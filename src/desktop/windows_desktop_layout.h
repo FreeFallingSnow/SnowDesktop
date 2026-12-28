@@ -58,10 +58,11 @@ struct ArrangeOptions
 // Run on a Shell STA. Only items already present in the desktop view can be
 // positioned. S_FALSE indicates that the desktop is in Auto Arrange mode.
 HRESULT ArrangeIcons(const std::vector<std::vector<std::wstring>>& groups,
-    ArrangeOptions options, std::stop_token stop);
+    std::span<const std::wstring> mappedSources, ArrangeOptions options, std::stop_token stop);
 
 // Run on a Shell STA after the file operation. Explorer may publish the
 // destination icons after the operation has already completed.
+HRESULT RefreshDesktopIcons();
 HRESULT PlaceDroppedIcons(std::span<const std::wstring> paths, POINT screenPoint, std::stop_token stop);
 
 // Persist a single SnowDesktop snapshot for the native desktop. The restore

@@ -95,6 +95,26 @@ bool TranslateLegacyBuiltinGlyph(
     return true;
 }
 
+wchar_t DefaultMenuAccessKey(UINT command, std::wstring_view label)
+{
+    switch (command)
+    {
+    case kContextOpenCommand: return L'O';
+    case kContextRevealLocationCommand: return L'I';
+    case kContextRunAsAdministratorCommand:
+    case kContextCopyPathCommand: return L'A';
+    case kContextPropertiesCommand: return L'R';
+    case kContextRenameCommand: return L'M';
+    case kContextCutCommand: return L'T';
+    case kContextCopyCommand: return L'C';
+    case kContextPasteCommand: return L'P';
+    case kContextDeleteCommand:
+        // Desktop namespace icons reuse this command for Hide.
+        return label == _LW("app.settings.delete") ? L'D' : 0;
+    default: return 0;
+    }
+}
+
 snowdesktop::MenuQuickIcon ResolveQuickIcon(UINT_PTR command)
 {
     using snowdesktop::MenuQuickIcon;
@@ -502,6 +522,17 @@ std::vector<snowdesktop::modern_menu::Item> DesktopApp::BuildModernMenuItems(HME
         auto menuLabel = snowdesktop::DecodeMenuLabel(label.data());
         item.label = std::move(menuLabel.text);
         item.accessKey = menuLabel.accessKey;
+        if (!item.accessKey && !probe.hSubMenu && !(probe.fType & MFT_SEPARATOR))
+        {
+            item.accessKey = DefaultMenuAccessKey(item.command, item.label);
+            if (item.accessKey)
+            {
+                // Win11 hides the suffix but uses the same key without Alt.
+                const auto tab = item.label.find(L'\t');
+                item.label.insert(tab == std::wstring::npos ? item.label.size() : tab,
+                    std::wstring(L" (") + item.accessKey + L')');
+            }
+        }
         item.enabled =
             (probe.fState & (MFS_DISABLED | MFS_GRAYED)) == 0;
         item.checked = (probe.fState & MFS_CHECKED) != 0;

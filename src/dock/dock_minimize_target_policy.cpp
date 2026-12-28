@@ -1,11 +1,15 @@
 #include "dock_minimize_target_policy.h"
 #include "../platform/foreground_fullscreen.h"
+#include "../platform/window_support/window_taskbar_proxy.h"
 
 namespace snowdesktop::dock_minimize
 {
 bool UsesNativeTransition(HWND window) noexcept
 {
     const LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
+    // Let the window procedure choose the actual surface to restore. Cloaking
+    // and reactivating the button's HWND can interfere with that handoff.
+    if ((style & WS_MINIMIZE) && window_support::IsNonActivatingTaskbarWindow(window)) return true;
     if (!(style & WS_VISIBLE) || (style & WS_MINIMIZEBOX)) return false;
     if (!(style & WS_MINIMIZE)) return fullscreen::ObserveWindow(window).has_value();
 

@@ -112,8 +112,7 @@ function M.rememberGpuChoice(state, value, savedId, savedName, timestamp)
     return state.choice
 end
 
--- A card always describes one concrete device, including on legacy hosts.
-function M.summarizeGpu(value, selectedId, detailsAvailable)
+function M.summarizeGpu(value, selectedId)
     if not value or not value.adapters or #value.adapters == 0 then
         return nil
     end
@@ -128,9 +127,9 @@ function M.summarizeGpu(value, selectedId, detailsAvailable)
         names = {},
         count = 0,
     }
-    local usageKnown = detailsAvailable == true
-    local dedicatedKnown = detailsAvailable == true
-    local sharedKnown = detailsAvailable == true
+    local usageKnown = true
+    local dedicatedKnown = true
+    local sharedKnown = true
     for _, adapter in ipairs(value.adapters) do
         if adapter.id == choice.id then
             summary.count = summary.count + 1

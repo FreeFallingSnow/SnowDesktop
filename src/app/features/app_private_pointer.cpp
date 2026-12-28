@@ -1,10 +1,13 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
+#include "app/widgets/lua_floating_windows.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/utils.h"
 #include "app/dock/persistent_dock_host.h"
 #include "app_control_runtime.h"
 #include "ui/menu/menu_control_snapshot.h"
 #include "ui/input/text_input_window.h"
+#include "system/panel/system_panel.h"
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
@@ -45,6 +48,11 @@ bool DesktopApp::OwnsPrivatePointerWindow(HWND window) const
     if (!window || !IsWindow(window)) return false;
     DWORD process = 0;
     if (GetWindowThreadProcessId(window, &process) != GetCurrentThreadId() || process != GetCurrentProcessId()) return false;
+    if (luaFloatingWindows_ && luaFloatingWindows_->Owns(window)) return true;
+    if (nativeWidgets_ && nativeWidgets_->Owns(window)) return true;
+    if (NativeStorageActive() && nativeWidgets_ && window == nativeWidgets_->PrivateDesktopTarget()) return true;
+    if (statusBar_ && statusBar_->OwnsPrivatePointerHost(window)) return true;
+    if (systemPanel_ && systemPanel_->InputMethodWindow() == window) return true;
     if (window == hwnd_ || window == inputHwnd_ || window == floatingDockInputHwnd_ ||
         window == floatingPopupHwnd_ || window == quickNavigation_->hwnd) return true;
     // The desktop host is a child of Explorer's WorkerW. Windows promotes a
@@ -80,10 +88,22 @@ HWND DesktopApp::PrivatePointerWindowAt(POINT point) const
         if (control.depth > hitDepth && Contains(control.window, point)) { hit = control.window; hitDepth = control.depth; }
     }
     if (modal) return hit ? hit : modal;
+    // A disabled row, footer or animating card must not click through to the desktop.
+    if (systemPanel_ && systemPanel_->IsInputMethodOpen() && systemPanel_->ContainsPoint(point))
+        return systemPanel_->InputMethodRowAt(point);
     for (const HWND window : {renameInputWindow_, quickNavigation_->hwnd, floatingPopupHwnd_})
         if (Contains(window, point)) return window;
+    if (luaFloatingWindows_)
+        if (const HWND layer = luaFloatingWindows_->WindowAt(point)) return layer;
+    if (statusBar_)
+        if (const HWND bar = statusBar_->PrivatePointerWindowAt(point); Contains(bar, point)) return bar;
     for (auto it = persistentDockHosts_.rbegin(); it != persistentDockHosts_.rend(); ++it)
         if (*it && Contains((*it)->hwnd, point)) return (*it)->hwnd;
+    if (nativeWidgets_)
+        if (const HWND native = nativeWidgets_->WindowAt(point); Contains(native, point)) return native;
+    // A private blank press only dismisses our own state. Never route a
+    // private message to the Explorer list view or the hidden software grid.
+    if (NativeStorageActive() && nativeWidgets_) return nativeWidgets_->PrivateDesktopTarget();
     return Contains(hwnd_, point) ? hwnd_ : nullptr;
 }
 
@@ -175,7 +195,12 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
         std::string error;
         if (!device.Begin(monitor->bounds, initial, [this](POINT point) { return PrivatePointerWindowAt(point); },
             [this](HWND window) { return OwnsPrivatePointerWindow(window); }, error,
-            [](HWND window, POINT screen, POINT& client) {
+            [this](HWND window, POINT screen, POINT& client) {
+                if (nativeWidgets_ && NativeStorageActive() && window == nativeWidgets_->PrivateDesktopTarget())
+                {
+                    client = {}; // Message-only target; the handler reads the device's screen point.
+                    return true;
+                }
                 return snowdesktop::text_input::MapPrivatePointerPoint(window, screen, client);
             }))
         { device.SetObserver({}); throw Error(error.empty() ? "input_unavailable" : error, "Private pointer session could not start"); }
@@ -208,7 +233,8 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
         device.End(); runtime.cursor.Hide();
         return PrivatePointerState(false);
     }
-    if (method == "input.keyboard") Fields(params, {"sessionId", "type", "key", "text"});
+    if (method == "ui.openTrayMenu") Fields(params, {"sessionId"});
+    else if (method == "input.keyboard") Fields(params, {"sessionId", "type", "key", "text"});
     else Fields(params, {"sessionId", "type", "x", "y", "button", "delta"});
     if (Text(params, "sessionId") != runtime.privatePointerSessionId || !device.Current().enabled || device.Current().closing)
         throw Error("input_session_not_found", "Begin a current private input session first");
@@ -218,6 +244,28 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
     {
         device.End(); runtime.cursor.Hide();
         throw Error("display_changed", "The private pointer monitor changed; begin a new session");
+    }
+    if (method == "ui.openTrayMenu")
+    {
+        const auto& state = device.Current();
+        if (state.pendingEvents || state.buttons || state.captured || HasActiveContextMenuSession() ||
+            dragSession_.HasContext())
+            throw Error("busy", "Finish the current input gesture or menu before opening the tray menu");
+        // A modal menu pumps the animation scheduler for its own submenus.
+        // Dispatch as ordered private input so scheduler callbacks can run.
+        std::string error;
+        if (!device.QueueMenu([this, id = runtime.privatePointerSessionId](POINT anchor) {
+                if (!applicationControlRuntime_) return;
+                const auto& live = *applicationControlRuntime_;
+                const auto& current = live.privatePointer.Current();
+                if (exitRequested_ || live.privatePointerSessionId != id || !current.enabled ||
+                    current.closing || current.buttons || current.captured || HasActiveContextMenuSession() ||
+                    dragSession_.HasContext()) return;
+                OnRightButtonDown(nullptr);
+                ShowTrayMenu(anchor);
+            }, error))
+            throw Error("input_unavailable", "Could not schedule the SnowDesktop tray menu");
+        return Object({{"status", String("accepted")}});
     }
     const auto type = Text(params, "type");
     if (method == "input.keyboard")

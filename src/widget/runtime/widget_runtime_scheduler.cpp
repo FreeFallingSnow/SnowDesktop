@@ -300,21 +300,37 @@ std::size_t NamedTimerSchedule::Size() const noexcept
 }
 
 bool AnimationFrameRequests::Request(
-    std::string name, bool reducedMotion)
+    std::string name, bool reducedMotion, int delayMs)
 {
     if (!visible_ || reducedMotion || name.empty() ||
         name.size() > MaxNameBytes)
         return false;
-    if (std::find(pending_.begin(), pending_.end(), name) != pending_.end())
+    const auto due = delayMs > 0 ? Clock::now() + std::chrono::milliseconds(delayMs)
+                                 : TimePoint::min();
+    for (auto& frame : pending_)
+    {
+        if (frame.name != name) continue;
+        frame.due = std::min(frame.due, due);
         return true;
+    }
     if (pending_.size() >= MaxRequests) return false;
-    pending_.push_back(std::move(name));
+    pending_.push_back({std::move(name), due});
     return true;
+}
+
+int AnimationFrameRequests::NextDelayMs(TimePoint now) const noexcept
+{
+    if (dataRefreshPending_ || pending_.empty()) return 0;
+    auto due = pending_.front().due;
+    for (const auto& frame : pending_) due = std::min(due, frame.due);
+    return due <= now ? 0 : static_cast<int>(
+        std::chrono::ceil<std::chrono::milliseconds>(due - now).count());
 }
 
 bool AnimationFrameRequests::Cancel(std::string_view name)
 {
-    const auto found = std::find(pending_.begin(), pending_.end(), name);
+    const auto found = std::find_if(pending_.begin(), pending_.end(),
+        [name](const PendingFrame& frame) { return frame.name == name; });
     const bool removed = found != pending_.end();
     if (removed) pending_.erase(found);
     previousFrames_.erase(std::string(name));
@@ -346,11 +362,12 @@ std::vector<AnimationFrameRequests::Frame>
 AnimationFrameRequests::Consume(TimePoint now)
 {
     if (!visible_ || pending_.empty()) return {};
-    std::vector<std::string> names = std::exchange(pending_, {});
     std::vector<Frame> result;
-    result.reserve(names.size());
-    for (std::string& name : names)
+    result.reserve(pending_.size());
+    for (auto& frame : pending_)
     {
+        if (frame.due > now) continue;
+        auto& name = frame.name;
         std::int64_t deltaMilliseconds = 0;
         const auto previous = previousFrames_.find(name);
         if (previous != previousFrames_.end() && now > previous->second)
@@ -370,6 +387,7 @@ AnimationFrameRequests::Consume(TimePoint now)
         frameHistoryOrder_.push_back(name);
         result.push_back({ std::move(name), deltaMilliseconds });
     }
+    std::erase_if(pending_, [now](const PendingFrame& frame) { return frame.due <= now; });
     return result;
 }
 

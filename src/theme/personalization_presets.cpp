@@ -228,6 +228,7 @@ void ApplyAppearancePreset(PersonalizationSettings& settings, int presetId)
 {
     auto preset = MakeAppearancePreset(presetId);
     preset.cornerRadius = settings.cornerRadius;
+    preset.nativeWidgetScale = settings.nativeWidgetScale;
     preset.barHeight = settings.barHeight;
     preset.scrollableTitleBarOnTop = settings.scrollableTitleBarOnTop;
     preset.widgetTransformCursors = settings.widgetTransformCursors;

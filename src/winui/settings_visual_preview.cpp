@@ -2,6 +2,7 @@
 #include <algorithm>
 #include "settings/settings_snapshot.h"
 #include "settings_visual_preview.h"
+#include "taskbar_hook/taskbar_symbol_status.h"
 #include "icon_library_page_presenter.h"
 #include "settings/settings_search_catalog.h"
 #include "SettingsShell.xaml.h"
@@ -1163,8 +1164,15 @@ void Export(const std::filesystem::path& output, std::string_view selected, bool
     dock.advancedFeatureStatus = previewAdvancedStatus;
     shell->SetDockPageActions(std::move(dock));
     const auto modulePreviewPolicy = std::make_shared<runtime_modules::Policy>();
-    shell->SetRuntimeModulesQuery([modulePreviewPolicy](RuntimeModulesQueryScope scope, auto completed) {
+    shell->SetRuntimeModulesQuery([modulePreviewPolicy, scenarioRules](RuntimeModulesQueryScope scope, auto completed) {
         runtime_modules::Snapshot snapshot;
+        if (scenarioRules)
+        {
+            using taskbar_hook::SymbolPhase;
+            using taskbar_hook::SymbolStep;
+            snapshot.explorerSymbols = {SymbolPhase::Failed, 0, 0, ERROR_INVALID_DATA, SymbolStep::DownloadSize};
+            snapshot.taskbarSymbols = {SymbolPhase::Failed, 0, 0, ERROR_BAD_EXE_FORMAT, SymbolStep::CodeView};
+        }
         for (std::size_t i = 0; i < runtime_modules::kCount; ++i)
         {
             runtime_modules::Status status; status.module = static_cast<runtime_modules::Module>(i);

@@ -1,6 +1,8 @@
+#include "app/widgets/native_widget_layer.h"
 #include "app/app.h"
+#include "app/layout/grid_geometry.h"
+#include "ui/input/private_pointer.h"
 #include "common/l10n.h"
-#include "desktop/desktop_layer_recovery.h"
 #include "app/tray/desktop_icon_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
@@ -313,6 +315,13 @@ void DesktopApp::DrainBackgroundShellWork()
     const bool pointerInteraction = dragSession_.HasContext() || dragDropController_.IsTransportActive() || mouseDown_;
     if (fileOperationActive || pointerInteraction)
     {
+        // A silent storage move can span many frames. Existing icons can
+        // accept pixels while listing, shortcut and membership changes wait.
+        if (dockContentMigrationInFlight_ && fileOperationActive && !pointerInteraction)
+        {
+            iconWork_.DrainImages();
+            dockIconWork_.Drain();
+        }
         // Running-Dock lookup completions update only this gesture's pin
         // capability and indicator; actual pin commits retain the idle fence.
         if (dockRunningDrag_)
@@ -331,6 +340,17 @@ void DesktopApp::DrainBackgroundShellWork()
             iconWork_.Drain(prefix);
         }
         return;
+    }
+    // Superseding a queued layout save can cancel its callback altogether.
+    // Discard that plan even if the replacement write has not finished yet.
+    using Outcome = DesktopContentCheckpoint::Outcome;
+    if (desktopContentCheckpoint_.complete && desktopContentCheckpoint_.revision != layoutSaveRevision_)
+        desktopContentCheckpoint_.outcome = Outcome::Superseded;
+    if (desktopContentCheckpoint_.outcome != Outcome::Pending)
+    {
+        auto checkpoint = std::exchange(desktopContentCheckpoint_, {});
+        checkpoint.complete(checkpoint.outcome);
+        if (shellFileOperationInFlight_) return;
     }
     folderReadDelivery_.Drain(
         [this](const auto& key) { return folderReadVersions_[key]; },
@@ -402,6 +422,8 @@ void DesktopApp::QueueIconTask(IconLoadTask value)
         result->widgetId = input->widgetId;
         result->inlinePreviewHostId = input->inlinePreviewHostId;
         result->phase = input->phase;
+        result->refinement.requestedSize = static_cast<std::uint16_t>(
+            snowdesktop::icon_render_rules::SourcePixelsForTarget(input->requestedSize));
         result->isDesktopItem = input->isDesktopItem;
         result->folderPath = input->folderPath;
         return result;
@@ -483,6 +505,7 @@ void DesktopApp::QueueIconTask(IconLoadTask value)
             shellCalls::Call(L"Bitmap.ClampAlphaToColorKey", [&] {
                 return ClampAlphaToColorKey(result->bitmap, kTransparentKey);
             });
+        result->refinement.thumbnail = iconIsThumbnail;
         result->iconIsMediaThumbnail = snowdesktop::icon_render_rules::IsMediaThumbnail(
             iconIsThumbnail, shellFolder);
         if (!result->iconIsMediaThumbnail)
@@ -669,10 +692,7 @@ void DesktopApp::RefreshIconBitmapResolution()
     const int desktopRequired = GetMaximumShellIconBitmapSize();
     for (auto& item : items_)
     {
-        if (item.iconState == IconState::FullQuality &&
-            snowdesktop::icon_render_rules::SourceLongEdgeCoversTarget(
-                item.iconBitmapSize.cx, item.iconBitmapSize.cy,
-                desktopRequired))
+        if (snowdesktop::shell_icon_request::CoversRequest(item, desktopRequired))
             continue;
 
         IconLoadTask task;
@@ -696,10 +716,7 @@ void DesktopApp::RefreshIconBitmapResolution()
         const int required = GetShellIconBitmapSizeForPage(pageId);
         for (auto& entry : widget.folderEntries)
         {
-            if (entry.iconState == IconState::FullQuality &&
-                snowdesktop::icon_render_rules::SourceLongEdgeCoversTarget(
-                    entry.iconBitmapSize.cx, entry.iconBitmapSize.cy,
-                    required))
+            if (snowdesktop::shell_icon_request::CoversRequest(entry, required))
                 continue;
 
             IconLoadTask task;
@@ -789,21 +806,76 @@ void DesktopApp::SetSoftwareDesktopEnabled(bool enabled, bool persist)
         POINT cursor{};
         (void)GetCursorPos(&cursor);
         if (SetTimer(hwnd_, kHiddenHintTimerId, kHiddenHintVisibleMs, nullptr))
-            ShowOperationHint(OperationHint::DesktopHidden, _LW(generalSettings_.dockContentStorageEnabled
+            ShowOperationHint(OperationHint::DesktopHidden, _LW(generalSettings_.UsesContentStorage()
                 ? "settings.desktopContentStorage.nativeEnabled" : "settings.desktopContentStorage.nativeDisabled"), cursor);
     }
     if (enabled && !wasEnabled) ClearHiddenHint();
     if (enabled && !wasEnabled && !explorerDesktopRecreatePending_ && hwnd_ && IsWindow(hwnd_))
-        ReloadItems();
+    {
+        // The Shell model stays live for the Dock and native widgets. Reconcile
+        // it without throwing away ready icons or cancelling pending refinements.
+        if (desktopItemsReady_ && !initialShellReadPending_) RequestShellRefresh();
+        else ReloadItems();
+    }
+}
+
+void DesktopApp::RetireDesktopSurfaceInput(bool includeStorage)
+{
+    if (includeStorage)
+    {
+        pendingCollectionPopupOpen_.reset();
+        if (GetOpenPopupWidget()) CloseCollectionPopup(false, false);
+        if (renameController_.IsActive()) CommitRename(true);
+        if (CanCancelPointerPressAfterCaptureLoss()) CancelPointerPressWithoutCaptureRelease();
+        if (IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture()))
+            ReleaseCapturePreservingPointerState();
+        // The next placement may reuse the same widget ID with a different
+        // fold state. It must not inherit a live expansion or suppression.
+        if (widgetHoverExpansionFrameToken_) uiAnimationScheduler_.Cancel(widgetHoverExpansionFrameToken_);
+        widgetHoverExpansionFrameToken_ = 0;
+        widgetHoverExpansion_.clear();
+        hoverExpansionSuppressedWidgetId_.clear();
+        ClearListTitleHover();
+    }
+    // An outgoing Lua surface can still own capture, focus, or a queued
+    // popup replacement during either animation. Retire it before reload.
+    if (renameController_.IsWidget() && !customDesktopVisible_) CommitRename(true);
+    if (nativeWidgets_) nativeWidgets_->CancelInput();
+    SetNativeWidgetDropPreview();
+    HideLuaStackIndicator();
+    luaPanelOutsidePressGeneration_ = 0;
+    luaWidgetTooltip_.Hide();
+    pendingLuaWidgetPanelOpen_.reset();
+    pendingNativeBarPanelOpen_ = {};
+    if (!luaWidgetPanelRequest_.widgetId.empty()) FinalizeCloseLuaWidgetPanel(false);
+    if (widgetEngine_)
+    {
+        widgetEngine_->CancelInteractionPointerPress("desktop");
+        widgetEngine_->BlurHostInput(false);
+    }
 }
 
 // Presentation-only transitions must not reload containers held by a drag or
 // publish a temporary reveal to settings. The ordinary toggle owns those steps.
 void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
 {
-    namespace layer = snowdesktop::desktop_layer_recovery;
+    const bool retiringStorage = !NativeStorageActive() && std::ranges::any_of(widgets_,
+        [](const auto& widget) { return widget.IsProjectedStorage(); });
+    if (enabled != customDesktopVisible_ || retiringStorage)
+        RetireDesktopSurfaceInput(generalSettings_.nativeStorageWidgetsEnabled || retiringStorage);
     if (!enabled) EndDesktopPassthrough(false);
+    const bool returning = enabled && !customDesktopVisible_ && generalSettings_.softwareDesktopEnabled;
     customDesktopVisible_ = enabled;
+    if (NativeStorageActive()) desktopIconsHidden_ = false;
+    if (returning && desktopItemsReady_ && !dragSession_.HasContext() && !dragDropController_.IsTransportActive())
+    {
+        // Restore the entire software layout (including folded, off-screen and
+        // unprojected widgets), slot caches and scale before showing the host.
+        desktopIconsHidden_ = false;
+        LayoutItems();
+        UpdateDesktopWidgetCoverage({});
+    }
+    else RefreshNativeWidgets();
 
     if (!enabled)
     {
@@ -814,7 +886,27 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         ClearOperationHint(operationHintKind_);
         desktopBackdropCompositor_.SetVisible(false);
         if (hwnd_ && IsWindow(hwnd_))
-            layer::ShowOverlay(hwnd_, SW_HIDE);
+        {
+            const HWND render = hwnd_;
+            ShowWindow(render, SW_HIDE);
+            // The renderer and its glass sibling must both leave Explorer's
+            // input queue. Keep their child windows and composition resources
+            // on our hidden control window until the next software reveal.
+            if (!customDesktopVisible_ && hwnd_ == render && IsWindow(controlHwnd_) &&
+                (GetWindowLongPtrW(render, GWL_STYLE) & WS_CHILD) &&
+                GetAncestor(render, GA_PARENT) != controlHwnd_)
+            {
+                SetParent(render, controlHwnd_);
+                if (!customDesktopVisible_ && hwnd_ == render)
+                {
+                    if (GetAncestor(render, GA_PARENT) == controlHwnd_)
+                        desktopBackdropCompositor_.Reattach(render);
+                    else
+                        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Input,
+                            L"Native desktop could not detach the hidden renderer", DiagnosticLogLevel::Warning);
+                }
+            }
+        }
         if (inputHwnd_ && IsWindow(inputHwnd_))
             ShowWindow(inputHwnd_, SW_HIDE);
         RestoreExplorerIcons(true);
@@ -836,19 +928,18 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         return;
     }
 
-    HideExplorerIcons();
-    if (const HWND presentation = layer::ClassicPresentationHost(hwnd_))
+    if (!ExplorerRecoveryActive())
     {
-        const RECT bounds{virtualLeft_, virtualTop_,
-            virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_};
-        RECT previous{};
-        if (!GetWindowRect(presentation, &previous) || !EqualRect(&previous, &bounds))
-            AttachWindowToDesktopHost(desktopWindows_.host);
+        if (!ShowAttachedDesktop(SW_SHOWNA))
+        {
+            ApplyDesktopPassthroughHotkey();
+            return;
+        }
+        HideExplorerIcons();
     }
-    layer::ShowOverlay(hwnd_, SW_SHOWNA);
     if (!desktopBackdropCompositor_.IsAvailable())
     {
-        if (desktopBackdropCompositor_.Initialize(hwnd_))
+        if (desktopBackdropCompositor_.Initialize(hwnd_, !ExplorerRecoveryActive()))
         {
             nativeGlassPanelReadyLogged_ = false;
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Icons,
@@ -862,6 +953,11 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Icons, message.c_str(), DiagnosticLogLevel::Warning);
         }
     }
+    if (ExplorerRecoveryActive())
+    {
+        ApplyDesktopPassthroughHotkey();
+        return;
+    }
     desktopBackdropCompositor_.SetVisible(true);
     ReconcileDesktopHoverState(
         snowdesktop::desktop_hover_rules::
@@ -872,6 +968,7 @@ void DesktopApp::SetSoftwareDesktopPresentation(bool enabled)
         SetTimer(controlHwnd_, kDesktopHostWatchTimerId,
             kDesktopHostWatchIntervalMs, nullptr);
     InvalidateRect(hwnd_, nullptr, TRUE);
+    if (returning && !compositionPaintInProgress_) UpdateWindow(hwnd_);
     UpdatePersistentDockHostVisibility();
     ApplyDesktopPassthroughHotkey();
 }
@@ -894,7 +991,7 @@ void DesktopApp::RevealSoftwareDesktopForDockDrag(POINT clientPoint)
         (source && source == dockFolderPopupDragSourceContainer_.get()) ||
         (widgetSource && collectionPopupDockHost_ && popupWidgetIndex_ < widgets_.size() &&
             widgetSource->GetWidgetData() == &widgets_[popupWidgetIndex_]);
-    if (!fromDock || !hwnd_ || !IsWindow(hwnd_) || generalSettings_.dockContentStorageEnabled) return;
+    if (!fromDock || !hwnd_ || !IsWindow(hwnd_) || generalSettings_.UsesContentStorage()) return;
     POINT screenPoint = clientPoint;
     if (!ClientToScreen(hwnd_, &screenPoint) ||
         !IsBaseDesktopHoverSurfaceWindow(ResolveWindowBelowDragPreviewAt(screenPoint))) return;

@@ -219,13 +219,6 @@ inline Layout CompressFixedGridRows(Layout layout, int savedTitleHeight)
     return layout;
 }
 
-inline int AxisCellStart(const Axis& axis, int index)
-{
-    const int clamped = std::max(0, index);
-    return axis.start + axis.edge +
-        clamped * (axis.cell + axis.gap);
-}
-
 inline int BoundedAxisCellStart(const Axis& axis, int index)
 {
     if (axis.visualItemSize > 0 &&
@@ -267,6 +260,37 @@ inline int BoundedAxisCellStart(const Axis& axis, int index)
         geometry, index);
 }
 
+inline int RowPitch(const Axis& axis)
+{
+    return std::max(1, axis.cell + axis.gap);
+}
+
+inline int NearestRow(const Axis& axis, int offset)
+{
+    const int pitch = RowPitch(axis);
+    return (std::max(0, offset) + pitch / 2) / pitch;
+}
+
+inline int AxisCellStart(const Axis& axis, int index)
+{
+    return axis.start + axis.edge + std::max(0, index) * (axis.cell + axis.gap);
+}
+
+inline int RowStart(const Layout& layout, int row, int scrollOffset)
+{
+    const auto& axis = layout.vertical;
+    if (!layout.scrolling) return BoundedAxisCellStart(axis, row) - scrollOffset;
+    if (axis.visualItemSize <= 0) return AxisCellStart(axis, row) - scrollOffset;
+
+    // Keep rounding and outside margins tied to the visible grid. Offscreen
+    // rows must reveal by an exact number of pitches for keyboard navigation.
+    const int local = row - NearestRow(axis, scrollOffset);
+    if (local < 0) return axis.start + local * RowPitch(axis);
+    if (local >= axis.count)
+        return axis.start + axis.extent + (local - axis.count) * RowPitch(axis) + axis.gap;
+    return BoundedAxisCellStart(axis, local);
+}
+
 inline RECT ItemRect(const Layout& layout, std::size_t index,
     int scrollOffset = 0)
 {
@@ -278,9 +302,7 @@ inline RECT ItemRect(const Layout& layout, std::size_t index,
     const int left = layout.scrolling && layout.horizontal.visualOuterPadding < 0
         ? AxisCellStart(layout.horizontal, column)
         : BoundedAxisCellStart(layout.horizontal, column);
-    const int top = (layout.scrolling
-        ? AxisCellStart(layout.vertical, row)
-        : BoundedAxisCellStart(layout.vertical, row)) - scrollOffset;
+    const int top = RowStart(layout, row, scrollOffset);
     return RECT{ left, top,
         left + layout.horizontal.cell,
         top + layout.vertical.cell };
@@ -293,9 +315,12 @@ inline int ContentHeight(const Layout& layout, std::size_t itemCount)
         std::max(1, layout.horizontal.count));
     const int rows = static_cast<int>(
         (itemCount + columns - 1) / columns);
-    return layout.vertical.edge * 2 +
-        rows * layout.vertical.cell +
-        std::max(0, rows - 1) * layout.vertical.gap;
+    const auto& axis = layout.vertical;
+    if (layout.scrolling && axis.visualItemSize > 0)
+    {
+        return axis.extent + std::max(0, rows - axis.count) * RowPitch(axis);
+    }
+    return axis.edge * 2 + rows * axis.cell + (rows - 1) * axis.gap;
 }
 
 inline std::pair<std::size_t, std::size_t> VisibleRange(
@@ -303,13 +328,14 @@ inline std::pair<std::size_t, std::size_t> VisibleRange(
     int scrollOffset, int visibleHeight)
 {
     if (itemCount == 0) return { 0, 0 };
-    const int stride = std::max(
-        1, layout.vertical.cell + layout.vertical.gap);
-    const int firstRow = std::max(
-        0, (scrollOffset - layout.vertical.edge) / stride - 1);
-    const int lastRow =
-        (scrollOffset + std::max(1, visibleHeight) + stride - 1) /
-            stride + 1;
+    const auto& axis = layout.vertical;
+    const int pitch = RowPitch(axis);
+    const bool dense = layout.scrolling && axis.visualItemSize > 0;
+    const int first = dense ? NearestRow(axis, scrollOffset) : (scrollOffset - axis.edge) / pitch;
+    const int end = dense ? first + axis.count :
+        (scrollOffset + std::max(1, visibleHeight) + pitch - 1) / pitch;
+    const int firstRow = std::max(0, first - 1);
+    const int lastRow = end + 1;
     const std::size_t columns = static_cast<std::size_t>(
         std::max(1, layout.horizontal.count));
     return {

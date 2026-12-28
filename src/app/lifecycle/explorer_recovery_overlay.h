@@ -17,6 +17,11 @@ struct ExplorerRecoveryText
     std::wstring restartFailed;
     std::wstring startAction;
     std::wstring exitAction;
+    std::wstring missing;
+    std::wstring partial;
+    std::wstring reattach;
+    std::wstring taskManager;
+    std::wstring retry;
 };
 
 struct ExplorerRecoveryPresentation;
@@ -36,9 +41,19 @@ public:
     void Finish() noexcept;
     bool ShellOperationPending() const noexcept;
     bool LayoutResetFailed() const noexcept;
+    ULONGLONG Elapsed() const noexcept;
+    bool TakeRetryRequest() noexcept;
+    bool ShouldLogWait(const wchar_t* reason, DWORD explorer, DWORD taskbar) noexcept;
 
 private:
     std::shared_ptr<ExplorerRecoveryPresentation> presentation_;
+    // Only accessed on the desktop thread. Display changes can recreate
+    // the independent panel without restarting the recovery deadline.
+    bool retried_ = false;
+    ULONGLONG lastLog_ = 0;
+    const wchar_t* lastReason_ = nullptr;
+    DWORD lastExplorer_ = 0;
+    DWORD lastTaskbar_ = 0;
 };
 
 }

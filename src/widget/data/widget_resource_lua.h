@@ -18,7 +18,20 @@ enum class LuaResourceType : unsigned char
     Image,
     Font,
     Audio,
+    Rive,
 };
+
+inline constexpr const char* ResourceKind(LuaResourceType type)
+{
+    switch (type)
+    {
+    case LuaResourceType::Image: return "image";
+    case LuaResourceType::Audio: return "audio";
+    case LuaResourceType::Font: return "font";
+    case LuaResourceType::Rive: return "rive";
+    }
+    return "";
+}
 
 struct LuaResourceHandle
 {
@@ -40,8 +53,7 @@ inline int LuaResourceHandleToString(lua_State* state)
     const auto* handle = TestResourceHandle(state, 1);
     if (!handle)
         return luaL_error(state, "invalid package resource handle");
-    const char* type = handle->type == LuaResourceType::Image
-        ? "image" : handle->type == LuaResourceType::Audio ? "audio" : "font";
+    const char* type = ResourceKind(handle->type);
     lua_pushfstring(state, "resource.%s(%s)", type, handle->name);
     return 1;
 }
@@ -88,6 +100,7 @@ std::optional<std::string> ResolveResourceHandleImageContentKey(
 
 int lua_ResourceExists(lua_State* state);
 int lua_ResourceAudio(lua_State* state);
+int lua_ResourceRive(lua_State* state);
 int LoadLuaPackageImage(lua_State* state, const LuaResourceHost& host);
 int LoadLuaPackageFont(lua_State* state, const LuaResourceHost& host);
 int PushLuaResourceStatus(lua_State* state, const LuaResourceHost& host);

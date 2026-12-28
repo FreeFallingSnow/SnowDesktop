@@ -168,15 +168,16 @@ public:
 
     static ScrollContentClip ForExpandedTitles(ID2D1DeviceContext* context,
         ScrollContentFadeCache& cache, RECT viewport, LONG panelBottom,
-        int scrollOffset, float fadeLength)
+        int scrollOffset, int contentExtent, float fadeLength)
     {
-        // Keep the top fade and side edges. Expanded titles can continue
-        // down to the panel edge without fading at the scroll boundary.
+        // Keep the cell clip and fade aligned until the last row is reached.
+        // Only then may a selected title use the panel's bottom padding.
         const auto fade = ViewportFade(viewport, scrollOffset,
-            viewport.bottom - viewport.top, fadeLength, ScrollContentAxis::Vertical);
-        viewport.bottom = (std::max)(viewport.bottom, panelBottom);
+            contentExtent, fadeLength, ScrollContentAxis::Vertical);
+        if (contentExtent - (std::max)(0, scrollOffset) <= viewport.bottom - viewport.top)
+            viewport.bottom = (std::max)(viewport.bottom, panelBottom);
         return ScrollContentClip(context,
-            fade.leading > 0.0f ? cache.ExpandedTitles() : cache, viewport, fade);
+            (fade.leading > 0.0f || fade.trailing > 0.0f) ? cache.ExpandedTitles() : cache, viewport, fade);
     }
 
     ~ScrollContentClip()

@@ -21,8 +21,10 @@ class DesktopBackdropCompositor;
 namespace snowdesktop
 {
 struct PanelBackdropIcon;
+namespace window_observation { struct ReservedLayerPass; }
 namespace widget_runtime { class WidgetSystemDataProvider; }
 namespace tray { class Service; struct Icon; }
+namespace status_bar_input_method { struct Choice; enum class ModeAction; }
 // One application-owned drag surface shared with Dock. Only the captured
 // source starts/ends it; both destinations independently preview a drop.
 struct TrayDragFeedback
@@ -51,6 +53,7 @@ struct StatusBarMonitor
     bool reserveSpace = true; // Summon-only merged Dock keeps geometry without a Shell reservation.
     BarMonitorRole role = BarMonitorRole::First;
     int mergedCenterWidthScalePercent = kMergedCenterDefaultWidthScalePercent;
+    HWND desktopHost = nullptr; // Ordinary-layer anchor for a non-reserving standalone bar.
 };
 struct StatusBarDockState
 {
@@ -109,6 +112,13 @@ public:
     // Policy-owned presentation for an independently shown bar: true while it
     // should be presented, independent of a physical hide Explorer requested.
     bool HasIndependentPresentation() const;
+    struct Presentation
+    {
+        std::wstring monitorId;
+        bool merged, registered, visible, topmost, desktopLayer;
+        bool showOnlyWhenSummoned, maximizedAppOverlap, revealed;
+    };
+    std::vector<Presentation> InspectPresentation() const;
     // Release a lost device without unregistering the AppBar or sampling demands.
     void ReleaseGraphicsResources();
     bool IsFullscreen(HMONITOR monitor) const;
@@ -143,6 +153,20 @@ public:
     bool ContainsTrayMenuPoint(HMONITOR monitor, POINT screen) const;
     void CancelTrayMenuSession(HMONITOR monitor = nullptr);
     bool ContainsPoint(POINT screen) const;
+    struct PrivatePointerTarget
+    {
+        HWND window;
+        std::wstring widgetId;
+        RECT screen;
+        bool dock;
+        std::wstring tip;
+        std::wstring value;
+        std::string metricKey{};
+        bool showDesktop = false;
+    };
+    std::vector<PrivatePointerTarget> PrivatePointerTargets() const;
+    bool OwnsPrivatePointerHost(HWND window) const;
+    HWND PrivatePointerWindowAt(POINT screen) const;
     std::vector<StatusBarKeyboardTarget> KeyboardTargets(bool horizontal) const;
     bool FocusFromDesktop(const StatusBarKeyboardTarget& target);
     bool InvokeDesktopKeyboardFocus(bool repeated, bool contextMenu = false);
@@ -155,6 +179,11 @@ public:
     // desktop placement still uses the Shell-constrained work area above.
     RECT MergedSizingWorkArea(HMONITOR monitor, RECT screenWorkArea) const;
     HRESULT ShowInputMethod(RECT anchor, bool context, bool layoutPanel = false);
+    std::function<status_bar_input_method::ModeAction()> PrepareInputModeToggle(HWND owner);
+    void RequestInputMethodSample();
+    bool InputMethodSampleReady() const;
+    void RefreshInputMethodSelection(std::vector<status_bar_input_method::Choice>& choices,
+        bool& menuAvailable) const;
     std::shared_ptr<tray::Service> Tray() const;
     void SetSharedTray(std::shared_ptr<tray::Service> service);
     void SetTrayDragHandlers(std::function<void(const StatusBarSettings&)> changed,
@@ -185,13 +214,13 @@ public:
     void ApplyMergedDockIconGlass(HMONITOR monitor, ID2D1Device* drawDevice,
         std::vector<PanelBackdropIcon>& screenIcons);
     void SetDockChanged(std::function<void(bool geometry)> changed);
-    bool RepairReservedLayers(HMONITOR monitor, bool reenterBand);
+    bool RepairReservedLayers(HMONITOR monitor, window_observation::ReservedLayerPass pass);
     void SetMergedDockContentBounds(HMONITOR monitor, RECT screenBounds);
     void RefreshAdjacentDockEdge(HMONITOR monitor);
     HWND RegisteredAppBarWindow(HMONITOR monitor) const;
     // Host-private selection boundary for pointer presses, including tray icons
     // and merged blank background. Does not activate the no-activate bar.
-    void SetPointerPressed(std::function<void()> pressed);
+    void SetPointerPressed(std::function<void(bool widgetHit)> pressed);
     // Application-owned window observations; must not enable taskbar effects.
     void SetSceneProvider(std::function<StatusBarSceneState(HMONITOR)> provider);
     void SetFullscreenSourceProvider(std::function<std::optional<HWND>(HMONITOR)> provider);

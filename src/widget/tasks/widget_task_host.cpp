@@ -2108,6 +2108,7 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
                     action.id, false, "invalidArguments");
                 continue;
             }
+            request.animateGif = action.arguments.contains("animateGif");
             if (action.name == "filesystem.image" &&
                 !parseSize("maxDimension", 2048, request.maxDimension))
             {

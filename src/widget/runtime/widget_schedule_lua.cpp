@@ -326,9 +326,11 @@ int lua_ScheduleCancel(lua_State* state)
 
 int lua_AnimationRequestFrame(lua_State* state)
 {
-    if (lua_gettop(state) != 1)
-        return luaL_error(state,
-            "animation.requestFrame: expected one id");
+    if (lua_gettop(state) < 1 || lua_gettop(state) > 2)
+        return luaL_error(state, "animation.requestFrame: expected id and optional delayMs");
+    const auto delayMs = luaL_optinteger(state, 2, 0);
+    if (delayMs < 0 || delayMs > 3600000)
+        return luaL_error(state, "animation.requestFrame: delayMs must be 0 through 3600000");
     if (lua_type(state, 1) != LUA_TSTRING)
         return luaL_error(state,
             "animation.requestFrame: id must be a string");
@@ -347,7 +349,7 @@ int lua_AnimationRequestFrame(lua_State* state)
     auto* host = BoundWidgetEngine(state);
     const std::string error = host
         ? host->RuntimeRequestAnimationFrame(
-            BoundWidgetId(state), frameId)
+            BoundWidgetId(state), frameId, static_cast<int>(delayMs))
         : "hostUnavailable";
     lua_pushboolean(state, error.empty() ? 1 : 0);
     if (error.empty())

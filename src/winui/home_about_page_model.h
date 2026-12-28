@@ -38,8 +38,8 @@ enum class HomeAboutLink : std::uint8_t
     Yasb,
     MiSans, HarmonyOsSans,
     IntelDptf, Html2Md, Libical, WindowsAppSdk, WindowsMl, WebView2, CppWinRt,
-    Libwebp, Puff, MinHook, FontAwesome, FluentSystemIcons, WinUiAcrylicNoise,
-    Perfetto, GraphicsEffect, AttractionEffect, DeskMakeover, LiteMonitor, SteamworksSdk, QrCodeGenerator,
+    Libwebp, Rive, VisualCppRuntime, Puff, MinHook, FontAwesome, FluentSystemIcons, WinUiAcrylicNoise,
+    Perfetto, GraphicsEffect, AttractionEffect, DeskMakeover, LibreHardwareMonitor, LiteMonitor, SteamworksSdk, QrCodeGenerator,
 };
 
 [[nodiscard]] constexpr std::wstring_view HomeAboutLinkUri(
@@ -84,6 +84,10 @@ enum class HomeAboutLink : std::uint8_t
         return L"https://github.com/tim-gromeyer/html2md/tree/b07e348ccea18fd9231b30ebd575047363d37301";
     case HomeAboutLink::Libical:
         return L"https://github.com/libical/libical/tree/v4.0.5";
+    case HomeAboutLink::Rive:
+        return L"https://pub.dev/packages/rive_native/versions/0.1.11";
+    case HomeAboutLink::VisualCppRuntime:
+        return L"https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files";
     case HomeAboutLink::QrCodeGenerator:
         return L"https://github.com/nayuki/QR-Code-generator/tree/v1.8.0";
     case HomeAboutLink::WindowsAppSdk:
@@ -114,6 +118,8 @@ enum class HomeAboutLink : std::uint8_t
         return L"https://github.com/openharmony/graphic_graphic_2d/tree/e72069008cd4762ddd150d164861c43f8183e439";
     case HomeAboutLink::DeskMakeover:
         return L"https://github.com/nicepkg/deskmakeover";
+    case HomeAboutLink::LibreHardwareMonitor:
+        return L"https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6";
     case HomeAboutLink::LiteMonitor:
         return L"https://github.com/Diorser/LiteMonitor";
     case HomeAboutLink::SteamworksSdk:

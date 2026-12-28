@@ -4,6 +4,7 @@
 #include "app/layout/new_item_placement.h"
 #include "desktop/desktop_content_directory.h"
 #include "dock/dock_window_rules.h"
+#include "dock/dock_minimize_protocol.h"
 #include "dock/floating_dock_layer_rules.h"
 #include "dock/dock_window_transition.h"
 #include "common/l10n.h"
@@ -13,8 +14,8 @@
 #include "diagnostics/crashlog.h"
 #include "app/dock/persistent_dock_host.h"
 #include "desktop/desktop_hover_rules.h"
-#include "desktop/desktop_layer_recovery.h"
 #include "app/popup/popup_window_pair_z_order.h"
+#include "app/popup/reserved_layer_repair.h"
 #include "app/dock/dock_platform_helpers.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
 #include "app/dock/dock_input_diagnostics.h"
@@ -159,7 +160,7 @@ std::vector<snowdesktop::modern_menu::Item> DesktopApp::BuildShellNewMenuItems(
 
 std::wstring DesktopApp::NewDesktopFileDirectory(const DesktopWidget* widget) const
 {
-    if (!widget || !generalSettings_.dockContentStorageEnabled || !IsDockContentWidget(*widget))
+    if (!widget || !UsesWidgetContentStorage(*widget))
         return snowdesktop::desktop_source::Directory();
 
     // Create directly in the component's physical location so Explorer never
@@ -490,8 +491,8 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
         host.topmostLayerExpected = true;
         const bool restack = reserved && host.frameReady && host.reservedLayerRestackPending;
         const bool deferRestack = restack && HasActiveContextMenuSession();
-        const bool placed = host.backdrop.SetPopupWindowPairZOrder(
-            host.hwnd, HWND_TOPMOST, true, nullptr, restack && !deferRestack);
+        const bool placed = snowdesktop::reserved_layer::PlaceTopmost(
+            host.hwnd, &host.backdrop, restack && !deferRestack);
         if (restack && !deferRestack && placed) host.reservedLayerRestackPending = false;
         host.desktopLayerRestorePending = !placed || deferRestack;
     };
@@ -505,7 +506,7 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
         // Merged chrome belongs to the bar; the center has no separate glass
         // pair. Reapplying TOPMOST would raise it above a side-control menu
         // before that menu's message pump repairs its order on the next turn.
-        snowdesktop::popup_window_pair_z_order::MaintainContentBand(host.hwnd, true);
+        snowdesktop::reserved_layer::PlaceTopmost(host.hwnd, nullptr);
         if (statusBar_ && host.mergedPresentationActive)
             statusBar_->ApplyMergedDockPresentation(host.monitor, host.mergedPresentation);
         // Continue through the shared search/window-animation ordering below.
@@ -579,8 +580,15 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
     const bool promoted = floating ||
         hostsCollectionPopup ||
         (host.mergedPresentationActive && host.mergedAnimation.IsClosing());
+    // The scheduled handoff owns expiry. A delayed UI thread can outlive
+    // the animation deadline, so only a replaced or removed marker should
+    // cancel preparation before the foreground check.
+    if (host.preparingShowDesktopAction &&
+        (systemShowDesktopLayerGuardActive_ || ULongToHandle(host.preparingShowDesktopAction) !=
+            GetPropW(controlHwnd_, snowdesktop::dock_minimize::kShowDesktopActionProperty)))
+        host.preparingShowDesktopAction = 0;
     const bool systemShowDesktopGuard =
-        systemShowDesktopLayerGuardActive_ &&
+        (systemShowDesktopLayerGuardActive_ || host.preparingShowDesktopAction != 0) &&
         ShouldShowPersistentDockHost(host);
 
     if (!promoted && !systemShowDesktopGuard)
@@ -613,9 +621,7 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
         const auto isDockWindow = [this](HWND window) {
             return IsPersistentDockHostWindow(window) || IsPersistentDockBackdropWindow(window);
         };
-        const HWND presentation = snowdesktop::desktop_layer_recovery::ClassicPresentationHost(hwnd_);
-        const HWND desktopRoot = presentation && IsWindowVisible(presentation)
-            ? presentation : (desktopHost ? GetAncestor(desktopHost, GA_ROOT) : nullptr);
+        const HWND desktopRoot = desktopHost ? GetAncestor(desktopHost, GA_ROOT) : nullptr;
         // The desktop-layer contract permits other non-application windows
         // between the Dock and the lowest application. Requiring an exact
         // predecessor in that case needlessly restacks the backdrop against

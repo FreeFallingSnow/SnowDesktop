@@ -325,7 +325,24 @@ bool DesktopApp::DeferBarWidgetPreviewApply(POINT screenPoint,
         (package->permissionState != snowdesktop::widget::PermissionDecisionState::Granted &&
             (!snowdesktop::widget::PermissionsRequiringConsent(package->manifest.permissions).empty() ||
                 !snowdesktop::widget::PermissionsRequiringConsent(package->manifest.optionalPermissions).empty()));
-    if (!needsConsent) return false;
+    if (!needsConsent)
+    {
+        // Match AddLuaWidgetAt for scopes that the host grants without a prompt.
+        if (settings.barPosition == snowdesktop::WidgetBarPosition::NativeDesktop &&
+            package->permissionState != snowdesktop::widget::PermissionDecisionState::Granted)
+        {
+            std::string error;
+            if (!widgetEngine_ || !widgetEngine_->ApplyWidgetPermissionDecision(settings.packageId,
+                    snowdesktop::widget::PermissionDecisionState::Granted,
+                    snowdesktop::widget::DeclaredPermissions(package->manifest),
+                    package->manifest.networkDomains, error))
+            {
+                ReportWidgetPermissionSaveFailure(error);
+                return true;
+            }
+        }
+        return false;
+    }
     BeginLuaWidgetConsent(screenPoint, settings.packageId, {}, [this, screenPoint, settings] {
         ApplyWidgetPreviewSettings(screenPoint, settings);
     });

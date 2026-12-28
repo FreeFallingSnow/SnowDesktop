@@ -15,6 +15,7 @@
 
 #include "menu_icon_render.h"
 #include "diagnostics/performance_trace.h"
+#include "diagnostics/window_order_log.h"
 #include "modern_menu_appearance_rules.h"
 #include "modern_menu_access_keys.h"
 #include "keyboard_context_menu.h"
@@ -97,8 +98,9 @@ bool MatchesMenuTouchTap(POINT point, DWORD time, bool directPress)
 bool IsWindowAbove(HWND upper, HWND lower)
 {
     if (!upper || !lower) return false;
-    for (HWND current = upper; current;
-         current = GetWindow(current, GW_HWNDNEXT))
+    HWND current = upper;
+    for (unsigned visited = 0; current && visited < 4096;
+         ++visited, current = GetWindow(current, GW_HWNDNEXT))
         if (current == lower) return true;
     return false;
 }
@@ -1305,7 +1307,10 @@ public:
                     auto horizontal = popup.horizontalScrollRect; OffsetRect(&horizontal, originX, originY);
                     IntersectRect(&control.clip, &control.clip, &horizontal);
                 }
-                control.name = label;
+                // Keep identity based on the original label, independent of appearance.
+                std::wstring visibleLabel;
+                const std::wstring_view caption = DisplayLabel(item, visibleLabel);
+                control.name = caption.substr(0, caption.find(L'\t'));
                 control.value = item.textInput ? item.inputText : separator == std::wstring::npos ? L"" : item.label.substr(separator + 1);
                 control.textInput = item.textInput; control.enabled = item.enabled; control.checked = item.checked;
                 control.hasChildren = !item.children.empty(); control.depth = popup.depth; control.index = index;
@@ -2849,26 +2854,18 @@ private:
 
     bool SelectByAccessKey(wchar_t character)
     {
-        Popup* active = ActivePopup();
-        if (!active || character < L' ')
-            return false;
+        // A hover-opened child owns letters even while its parent has focus.
+        // Never dispatch an unmatched letter to a command on another level.
         Popup* popup = AccessKeyPopup();
+        if (!popup || character < L' ')
+            return false;
         const auto target = std::towlower(character);
-        const auto findMatches = [target](const Popup& candidate) {
-            std::vector<int> matches;
-            for (const int index : candidate.navigationOrder)
-            {
-                const auto& item = (*candidate.items)[index];
-                if (IsSelectable(item) && item.accessKey && std::towlower(item.accessKey) == target)
-                    matches.push_back(index);
-            }
-            return matches;
-        };
-        auto matches = findMatches(*popup);
-        if (matches.empty() && popup != active)
+        std::vector<int> matches;
+        for (const int index : popup->navigationOrder)
         {
-            popup = active;
-            matches = findMatches(*popup);
+            const auto& item = (*popup->items)[index];
+            if (IsSelectable(item) && item.accessKey && std::towlower(item.accessKey) == target)
+                matches.push_back(index);
         }
         if (matches.empty())
             return false;
@@ -2886,7 +2883,7 @@ private:
 
     void SelectByCharacter(wchar_t character)
     {
-        Popup* popup = ActivePopup();
+        Popup* popup = AccessKeyPopup();
         if (!popup || !std::iswalnum(character))
             return;
         const wchar_t target = static_cast<wchar_t>(std::towlower(character));
@@ -3878,8 +3875,12 @@ private:
         const bool keepTopmost = options_.topmost || floor;
         if (!keepTopmost && !companion)
             return;
-        bool needsRestore = floor &&
-            !IsWindowAbove(popups_.front()->hwnd, floor);
+        const HWND root = popups_.front()->hwnd;
+        const bool belowFloor = floor && !IsWindowAbove(root, floor);
+        if (!belowFloor) failedFloor_ = nullptr;
+        // A refused restack can generate further positioning messages.
+        // Throttle just that floor, leaving owner/submenu repairs independent.
+        bool needsRestore = belowFloor && (failedFloor_ != floor || GetTickCount64() >= retryFloorAfter_);
         HWND precedingWindow = IsWindow(options_.zOrderOwner)
             ? options_.zOrderOwner : nullptr;
         for (const auto& popup : popups_)
@@ -3902,6 +3903,7 @@ private:
             return;
 
         TraceOwnedPopupZOrder(L"restore-needed", nullptr, true);
+        const diagnostics::window_order::LayerChange layerTrace(L"menu-raise", root, floor);
 
         // Host paints, input, presentation and animations can all change
         // HWND order. Reconcile before presentation and the next queued
@@ -3916,8 +3918,12 @@ private:
             if (popup && popup->hwnd && IsWindow(popup->hwnd) &&
                 IsWindowVisible(popup->hwnd))
             {
+                // A root already marked TOPMOST can still be below the
+                // panel. Move it to the front of its existing band.
+                const bool alreadyTopmost = belowFloor &&
+                    (GetWindowLongPtrW(popup->hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
                 if (!SetWindowPos(
-                    popup->hwnd, keepTopmost ? HWND_TOPMOST : HWND_TOP,
+                    popup->hwnd, keepTopmost && !alreadyTopmost ? HWND_TOPMOST : HWND_TOP,
                     0, 0, 0, 0, flags))
                 {
                     allRepositionsSucceeded = false;
@@ -3930,6 +3936,12 @@ private:
                 keepTopmost ? HWND_TOPMOST : HWND_TOP,
                 0, 0, 0, 0, flags))
             allRepositionsSucceeded = false;
+        if (floor && IsWindowVisible(floor) && gActiveRootMenu.load() == root && !IsWindowAbove(root, floor))
+        {
+            failedFloor_ = floor;
+            retryFloorAfter_ = GetTickCount64() + 250;
+            allRepositionsSucceeded = false;
+        }
         TraceOwnedPopupZOrder(
             allRepositionsSucceeded
                 ? L"restore-result" : L"restore-failed",
@@ -4265,6 +4277,8 @@ private:
     std::optional<POINT> hoverOrigin_;
     bool hoverWaitingForMotion_ = false;
     DWORD openedAt_ = 0;
+    HWND failedFloor_ = nullptr;
+    ULONGLONG retryFloorAfter_ = 0;
     int activeDepth_ = 0;
     int keyTipDepth_ = -1;
     std::unordered_map<UINT, std::wstring> keyTips_;

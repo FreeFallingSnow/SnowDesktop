@@ -1,9 +1,11 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/dock/persistent_dock_host.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
 #include "dock/dock_appbar.h"
 #include "platform/window_observation.h"
+#include <algorithm>
 #include <dwmapi.h>
 #include <utility>
 
@@ -34,8 +36,9 @@ void DesktopApp::RefreshWindowObservations()
     }
     const HWND desktopSurface = desktopWindows_.defView ? desktopWindows_.defView : desktopWindows_.host;
     const HWND desktopRoot = desktopSurface ? GetAncestor(desktopSurface, GA_ROOT) : nullptr;
+    const HWND nativeRoot = !customDesktopVisible_ && nativeWidgets_ ? nativeWidgets_->CoverageRoot() : nullptr;
     auto snapshot = snowdesktop::window_observation::Observe(pages, desktopRoot,
-        customDesktopVisible_ && desktop ? GetAncestor(desktop, GA_ROOT) : nullptr);
+        customDesktopVisible_ && desktop ? GetAncestor(desktop, GA_ROOT) : nativeRoot);
     if (desktop != hwnd_ || left != virtualLeft_ || top != virtualTop_) return;
 
     const bool sceneChanged = snapshot.monitors.size() != observedMonitorWindows_.size() ||
@@ -50,6 +53,15 @@ void DesktopApp::RefreshWindowObservations()
         std::any_of(snapshot.monitors.begin(), snapshot.monitors.end(), [this](const auto& entry) {
             return observedMonitorWindows_.at(entry.first).fullscreenSource != entry.second.fullscreenSource;
         });
+    // Switching between two maximized apps can change the bar's visibility
+    // without changing the monitor's appearance or fullscreen state.
+    const bool watchBar = statusBar_ && !generalSettings_.statusBar.summonOnlyWhenMaximizedApps.empty();
+    const bool watchDock = dockAppBars_ && !dockSettings_.maximizedAppExceptions.empty();
+    const bool maximizedChanged = sceneChanged ||
+        ((watchBar || watchDock) &&
+            std::any_of(snapshot.monitors.begin(), snapshot.monitors.end(), [this](const auto& entry) {
+                return observedMonitorWindows_.at(entry.first).maximizedProcess != entry.second.maximizedProcess;
+            }));
     if (sceneChanged) ++monitorSceneRevision_;
     if (sceneChanged && desktop && generalSettings_.dockEnabled &&
         dockSettings_.blurReservedSpace && dockAppBars_)
@@ -128,12 +140,26 @@ void DesktopApp::RefreshWindowObservations()
     }
     observedWindowRevision_ = revision;
     windowObservationTick_ = GetTickCount();
-    for (auto& bounds : snapshot.desktopCoverage)
-        OffsetRect(&bounds, -left, -top);
-    UpdateDesktopWidgetCoverage(std::move(snapshot.desktopCoverage));
-    if (snapshot.desktopOccludersKnown)
+    if (!customDesktopVisible_)
+    {
+        UpdateDesktopWidgetCoverage({});
+        if (nativeWidgets_) nativeWidgets_->SetCoverage(snapshot.desktopCoverage);
+    }
+    else
+    {
+        for (auto& bounds : snapshot.desktopCoverage)
+            OffsetRect(&bounds, -left, -top);
+        UpdateDesktopWidgetCoverage(std::move(snapshot.desktopCoverage));
+    }
+    if (customDesktopVisible_ && snapshot.desktopOccludersKnown)
         RefreshExposedDesktopBackdrop(desktop, std::move(snapshot.desktopOccluders));
-    if (statusBar_ && fullscreenChanged) statusBar_->NotifyWindowObservations();
+    if (watchDock && maximizedChanged && dockAppBars_ && dockAppBars_->RefreshExceptions())
+    {
+        UpdatePersistentDockHostVisibility();
+        InvalidateDockRects();
+    }
+    if (statusBar_ && (fullscreenChanged || (watchBar && maximizedChanged)))
+        statusBar_->NotifyWindowObservations();
     if (statusBar_)
         for (const auto& [monitor, state] : observedMonitorWindows_)
         {
@@ -259,14 +285,14 @@ void DesktopApp::PresentDesktopBackdropExposure(HWND desktop,
     const RECT& to = sample.current;
     wchar_t message[768]{};
     swprintf_s(message, L"DesktopBackdropExposure tick=%llu source=%p reason=%ls trigger=%ls eventAgeMaxMs=%ld "
-        L"from=%ld,%ld,%ld,%ld to=%ld,%ld,%ld,%ld changed=%zu rebound=%zu "
+        L"from=%ld,%ld,%ld,%ld to=%ld,%ld,%ld,%ld changed=%zu rebound=%zu glassInputs=%zu "
         L"render=%p parent=%p defView=%p prev=%p next=%p foreground=%p "
         L"brushHr=0x%08X commit=%ls detail=%.128ls",
         now, sample.window, IsRectEmpty(&to) ? L"left-desktop-front" : L"moved-or-resized",
         eventAgeMs ? L"window-location" : L"window-scan",
         eventAgeMs ? static_cast<LONG>(*eventAgeMs) : -1L,
         from.left, from.top, from.right, from.bottom, to.left, to.top, to.right, to.bottom,
-        exposure.size(), result.rebound, desktop, GetParent(desktop), desktopWindows_.defView,
+        exposure.size(), result.rebound, result.glassInputs, desktop, GetParent(desktop), desktopWindows_.defView,
         GetWindow(desktop, GW_HWNDPREV), GetWindow(desktop, GW_HWNDNEXT), GetForegroundWindow(),
         static_cast<unsigned>(result.brushError),
         result.rebound == 0 ? L"none" : result.committed ? L"accepted" : L"failed",

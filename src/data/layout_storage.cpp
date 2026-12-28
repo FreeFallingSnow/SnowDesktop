@@ -307,17 +307,17 @@ bool ReadObjectArray(const JsonValue& root, std::string_view name,
     return true;
 }
 
-bool DecodePages(const JsonValue& root, Document& document,
+bool DecodePages(const JsonValue& root, const char* key, std::vector<PageRecord>& records,
     std::string* error)
 {
     const JsonValue* pages = nullptr;
-    if (!ReadObjectArray(root, "pages", pages, error)) return false;
+    if (!ReadObjectArray(root, key, pages, error)) return false;
     if (!pages) return true;
-    document.pages.reserve(pages->array.size());
+    records.reserve(pages->array.size());
     for (size_t index = 0; index < pages->array.size(); ++index)
     {
         const JsonValue& object = pages->array[index];
-        const std::string path = "pages[" + std::to_string(index) + "]";
+        const std::string path = std::string(key) + "[" + std::to_string(index) + "]";
         PageRecord record;
         if (!ReadRequiredString(object, "id", path + ".id",
                 record.id, error) ||
@@ -330,7 +330,7 @@ bool DecodePages(const JsonValue& root, Document& document,
         {
             return false;
         }
-        document.pages.push_back(std::move(record));
+        records.push_back(std::move(record));
     }
     return true;
 }
@@ -446,6 +446,23 @@ bool DecodeWidgets(const JsonValue& root, Document& document,
                 error) ||
             !ReadString(object, "dockIconAssetId", path + ".dockIconAssetId", record.dockIconAssetId, error) ||
             !ReadInteger(object, "barPosition", path + ".barPosition", record.barPosition, error) ||
+            !ReadString(object, "dockReturnPage", path + ".dockReturnPage", record.dockReturnPage, error) ||
+            !ReadInteger(object, "dockReturnColumn", path + ".dockReturnColumn", record.dockReturnColumn, error) ||
+            !ReadInteger(object, "dockReturnRow", path + ".dockReturnRow", record.dockReturnRow, error) ||
+            !ReadString(object, "nativeDisplay", path + ".nativeDisplay", record.nativeDisplay, error) ||
+            !ReadString(object, "nativeGroup", path + ".nativeGroup", record.nativeGroup, error) ||
+            !ReadInteger(object, "nativeAnchorX", path + ".nativeAnchorX", record.nativeAnchorX, error) ||
+            !ReadInteger(object, "nativeAnchorY", path + ".nativeAnchorY", record.nativeAnchorY, error) ||
+            !ReadInteger(object, "nativeX", path + ".nativeX", record.nativeX, error) ||
+            !ReadInteger(object, "nativeY", path + ".nativeY", record.nativeY, error) ||
+            !ReadInteger(object, "nativeWidth", path + ".nativeWidth", record.nativeWidth, error) ||
+            !ReadInteger(object, "nativeHeight", path + ".nativeHeight", record.nativeHeight, error) ||
+            !ReadBoolean(object, "nativeStorageLocked", path + ".nativeStorageLocked", record.nativeStorageLocked, error) ||
+            !ReadBoolean(object, "nativeStorageHidden", path + ".nativeStorageHidden", record.nativeStorageHidden, error) ||
+            !ReadOptionalBoolean(object, "nativeStorageHoverOnly", path + ".nativeStorageHoverOnly", record.nativeStorageHoverOnly, error) ||
+            !ReadOptionalBoolean(object, "nativeStorageCollapsed", path + ".nativeStorageCollapsed", record.nativeStorageCollapsed, error) ||
+            !ReadOptionalBoolean(object, "nativeStorageExpandOnHover", path + ".nativeStorageExpandOnHover", record.nativeStorageExpandOnHover, error) ||
+            !ReadInteger(object, "nativeFitAxis", path + ".nativeFitAxis", record.nativeFitAxis, error) ||
             !ReadInteger(object, "barOrder", path + ".barOrder", record.barOrder, error) ||
             !ReadInteger(object, "barVisibility", path + ".barVisibility", record.barVisibility, error) ||
             !ReadBoolean(object, "barShortcut", path + ".barShortcut", record.barShortcut, error) ||
@@ -542,6 +559,8 @@ bool DecodeWidgets(const JsonValue& root, Document& document,
                 error) ||
             !ReadBoolean(object, "privacyMode", path + ".privacyMode",
                 record.privacyMode, error) ||
+            !ReadBoolean(object, "positionLocked", path + ".positionLocked",
+                record.positionLocked, error) ||
             !ReadBoolean(object, "singleCellIconMode", path + ".singleCellIconMode",
                 record.singleCellIconMode, error) ||
             !ReadBoolean(object, "scrollContainerMode",
@@ -831,8 +850,18 @@ bool DecodeDocument(const JsonValue& root, Document& document,
             decoded.listRowSpacing, error) ||
         !ReadOptionalFloat(root, "componentSpacing", "componentSpacing",
             decoded.componentSpacing, error) ||
-        !ReadOptionalFloat(root, "iconSizeScale", "iconSizeScale",
-            decoded.iconSizeScale, error) ||
+        !ReadOptionalInteger(root, "iconSizePercent", "iconSizePercent",
+            decoded.iconSizePercent, error) ||
+        (!decoded.iconSizePercent && !ReadOptionalFloat(root, "iconSizeScale",
+            "iconSizeScale", decoded.iconSizeScale, error)) ||
+        !ReadOptionalFloat(root, "desktopIconOpacity", "desktopIconOpacity",
+            decoded.desktopIconOpacity, error) ||
+        !ReadOptionalFloat(root, "exposedWidgetIconOpacity", "exposedWidgetIconOpacity",
+            decoded.exposedWidgetIconOpacity, error) ||
+        !ReadOptionalFloat(root, "titleOpacity", "titleOpacity", decoded.titleOpacity, error) ||
+        !ReadOptionalFloat(root, "titleShadowStrength", "titleShadowStrength", decoded.titleShadowStrength, error) ||
+        !ReadOptionalFloat(root, "exposedWidgetTitleOpacity", "exposedWidgetTitleOpacity", decoded.exposedWidgetTitleOpacity, error) ||
+        !ReadOptionalFloat(root, "exposedWidgetTitleShadowStrength", "exposedWidgetTitleShadowStrength", decoded.exposedWidgetTitleShadowStrength, error) ||
         !ReadOptionalRootBoolean(root, "collectionLargeFolderTitleless",
             decoded.collectionLargeFolderTitleless, error) ||
         !ReadOptionalInteger(root, "shortcutArrowMode", "shortcutArrowMode",
@@ -964,7 +993,8 @@ bool DecodeDocument(const JsonValue& root, Document& document,
         !ReadOptionalFloat(root, "iconBeautifyShadowStrength",
             "iconBeautifyShadowStrength", decoded.iconBeautifyShadowStrength,
             error) ||
-        !DecodePages(root, decoded, error) ||
+        !DecodePages(root, "pages", decoded.pages, error) ||
+        !DecodePages(root, "nativeWidgetGrids", decoded.nativeWidgetGrids, error) ||
         !DecodeItems(root, decoded, error) ||
         !DecodeWidgets(root, decoded, error) ||
         !DecodeDockEntries(root, decoded, error) ||
@@ -1145,7 +1175,7 @@ bool BuildClearedDocument(std::string_view contents, std::string& cleared,
     if (!ParseJson(contents, root, error) || !DecodeDocument(root, document, error))
         return false;
     for (const char* key : {"pages", "items", "widgets", "dockEntries", "navTabOrder",
-             "firstPageMonitor", "lastPageMonitor", "desktopContentFileIdentities"})
+             "firstPageMonitor", "lastPageMonitor", "desktopContentFileIdentities", "nativeWidgetGrids"})
         root.object.erase(key);
     root.object["dockEnabled"] = BooleanValue(kDefaultDockEnabled);
     root.object["dockLayout"] = EncodeDockLayout(DockLayoutSettings{});
@@ -1156,6 +1186,13 @@ bool BuildClearedDocument(std::string_view contents, std::string& cleared,
     output << '\n';
     cleared = output.str();
     return ValidateDocument(cleared, error);
+}
+
+bool SaveReboundDocument(const std::filesystem::path& layoutPath,
+    std::string_view contents, std::string* error)
+{
+    return ValidateDocument(contents, error) &&
+        atomic_file::WriteWithRecovery(layoutPath, contents, error);
 }
 
 bool SaveClearedDocument(const std::filesystem::path& layoutPath,

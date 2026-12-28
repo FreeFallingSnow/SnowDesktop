@@ -617,6 +617,7 @@ struct DesktopBackdropCompositor::Impl
         std::optional<RECT> animationFence;
         // Engaged once the popup lifecycle owns this panel's scale and opacity.
         std::optional<bool> popupTransformAnimating;
+        bool popupSliding = false;
         RECT synchronizedRegionFrame{};
         float synchronizedRegionRadius = 0;
         bool regionFenceSynchronized = false;
@@ -901,6 +902,7 @@ struct DesktopBackdropCompositor::Impl
         bool sceneUsesLayers = false;
         RECT activeFrame{};
         RECT stagedFrame{};
+        bool popupSliding = false;
         bool staged = false;
         wuc::SpriteVisual visual{nullptr};
         std::shared_ptr<SrgbRetirement> retirement;
@@ -922,6 +924,15 @@ struct DesktopBackdropCompositor::Impl
     wuc::CompositionGraphicsDevice maskGraphicsDevice{nullptr};
     std::vector<PanelVisual> panels;
     std::unordered_map<std::uintptr_t, std::size_t> panelOwners;
+    // A direct crossing may report its boundaries in either order. Keep only
+    // this collection's rectangles, with no reference to another panel.
+    struct HoverTrace
+    {
+        RECT entered{};
+        RECT exited{};
+        bool pending = false;
+    } hoverTrace;
+    ULONGLONG nextHoverTrace = 0, nextHoverError = 0;
     struct DockPlateSample
     {
         struct Outline
@@ -955,6 +966,59 @@ struct DesktopBackdropCompositor::Impl
                 snowdesktop::desktop_backdrop_update_rules::PanelIdentityMatches(
                     panel.ownerKey, panel.frame, ownerKey, frame);
         });
+    }
+
+    bool ResizedPopupSample(const RECT& previous, const RECT& next) const noexcept
+    {
+        return srgbRootOnPopup && stableWindowRegion && popupSampling == PopupSampling::PanelBounds &&
+            !IsRectEmpty(&previous) &&
+            (previous.right - previous.left != next.right - next.left ||
+             previous.bottom - previous.top != next.bottom - next.top);
+    }
+
+    void RefreshGlassInputs(std::uintptr_t key, std::size_t& count)
+    {
+        if (!key || popupMode) return;
+        const auto panel = FindPanel({}, key);
+        if (panel == panels.end() || panel->sharedGlass || panel->dockPlateShared) return;
+        // The installed brush can be a masked icon effect rather than baseBlur.
+        // Replace its live input only, preserving the masks and sample extent.
+        const auto refresh = [&](const wuc::SpriteVisual& visual) {
+            if (!visual) return;
+            const auto brush = visual.Brush();
+            if (!brush) return;
+            if (const auto effect = brush.try_as<wuc::CompositionEffectBrush>())
+            {
+                effect.SetSourceParameter(L"backdrop", compositor.CreateBackdropBrush());
+                ++count;
+            }
+        };
+        refresh(panel->sample);
+        for (const auto& extension : panel->extensionSamples) refresh(extension);
+    }
+
+    void TraceHoverCommit(HRESULT status)
+    {
+        if (!hoverTrace.pending) return;
+        const auto sample = std::exchange(hoverTrace, {});
+        const bool failed = FAILED(status);
+        if (!failed && !snowdesktop::diagnostics::IsLogEnabled(DiagnosticLogModule::Rendering)) return;
+        const auto now = GetTickCount64();
+        auto& next = failed ? nextHoverError : nextHoverTrace;
+        if (now < next) return;
+        next = now + (failed ? 2000 : 500);
+        const bool inside = !IsRectEmpty(&sample.entered);
+        const RECT& frame = inside ? sample.entered : sample.exited;
+        wchar_t line[448]{};
+        swprintf_s(line, L"DesktopGlassHover tick=%llu inside=%d frame=%ld,%ld,%ld,%ld "
+            L"mode=observe-only exitFrame=%ld,%ld,%ld,%ld render=%p glass=%p paired=%d commitHr=0x%08X",
+            now, inside, frame.left, frame.top, frame.right, frame.bottom,
+            sample.exited.left, sample.exited.top, sample.exited.right, sample.exited.bottom,
+            contentWindow, backdropWindow,
+            backdropWindow && GetWindow(backdropWindow, GW_HWNDPREV) == contentWindow,
+            static_cast<unsigned>(status));
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Rendering, line,
+            failed ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Debug);
     }
 
     auto ErasePanel(std::vector<PanelVisual>::iterator panel)
@@ -1071,6 +1135,7 @@ struct DesktopBackdropCompositor::Impl
 
     void BeginCollection(bool complete, bool stableRegion = false)
     {
+        hoverTrace = {};
         completeCollection = complete;
         stableWindowRegion = stableRegion;
         collectingFrame = true;
@@ -1152,6 +1217,14 @@ struct DesktopBackdropCompositor::Impl
         return true;
     }
 
+    void PopupPlacement(RECT rect, POINT& origin, SIZE& size) const noexcept
+    {
+        const LONG margin = PlacementMargin();
+        origin = { rect.left - popupPadding.left - margin, rect.top - popupPadding.top - margin };
+        size.cx = std::max<LONG>(1, rect.right + popupPadding.right + margin - origin.x);
+        size.cy = std::max<LONG>(1, rect.bottom + popupPadding.bottom + margin - origin.y);
+    }
+
     bool QueryContentPlacement(HWND parent, POINT& origin, SIZE& size) const
     {
         if (!contentWindow || !IsWindow(contentWindow))
@@ -1161,10 +1234,7 @@ struct DesktopBackdropCompositor::Impl
             return false;
         if (popupMode)
         {
-            const LONG margin = PlacementMargin();
-            origin = { rect.left - popupPadding.left - margin, rect.top - popupPadding.top - margin };
-            size.cx = std::max<LONG>(1, rect.right + popupPadding.right + margin - origin.x);
-            size.cy = std::max<LONG>(1, rect.bottom + popupPadding.bottom + margin - origin.y);
+            PopupPlacement(rect, origin, size);
             return true;
         }
         if (!parent || !IsWindow(parent))
@@ -1304,6 +1374,7 @@ struct DesktopBackdropCompositor::Impl
             flags |= SWP_NOZORDER;
         if (!visibilityMatches)
             flags |= visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW;
+        snowdesktop::performance::Scope placeWindow("render", "backdrop.sync_window_pos");
         return SetWindowPos(
             backdropWindow,
             pairedZOrder ? nullptr : contentWindow,
@@ -1389,8 +1460,8 @@ struct DesktopBackdropCompositor::Impl
         // takes effect independently of the Composition commit: a tight new
         // fence can cut away the still-displayed old glass. Keep this HWND
         // fence stable and let the visual clips move with their own pixels.
-        // An empty collection still retires all glass synchronously.
-        HRGN panelRegion = fenceAllocation && (!panels.empty() || popupPresentationViewport)
+        // A Dock can still present its foreground when no glass is drawn.
+        HRGN panelRegion = fenceAllocation && (!panels.empty() || popupPresentationViewport || srgbRootOnPopup)
             ? CreateRectRgn(0, 0, windowSize.cx, windowSize.cy)
             : CreateRectRgn(0, 0, 0, 0);
         if (!panelRegion)
@@ -1562,6 +1633,7 @@ struct DesktopBackdropCompositor::Impl
                 snowdesktop::performance::Scope trace("composition.srgb", "commit");
                 compositorController.Commit();
             }
+            TraceHoverCommit(S_OK);
             frameCommitPending = false;
             // The glass and sRGB visuals share this compositor and were
             // submitted together by this commit.
@@ -1572,6 +1644,7 @@ struct DesktopBackdropCompositor::Impl
         }
         catch (const winrt::hresult_error& error)
         {
+            TraceHoverCommit(error.code());
             SetError(_LW("backdrop.update_panel"), error.code());
             return false;
         }
@@ -1646,6 +1719,7 @@ struct DesktopBackdropCompositor::Impl
                 if (geometry) context->FillGeometry(geometry, ink.get());
                 for (const auto& layer : layers)
                 {
+                    snowdesktop::performance::Value("render", "backdrop.icon_mask.opacity", {}, layer.opacity);
                     ink->SetOpacity(layer.opacity);
                     context->FillGeometry(layer.outline.Get(), ink.get());
                 }
@@ -1694,6 +1768,8 @@ struct DesktopBackdropCompositor::Impl
             }
             return;
         }
+        snowdesktop::performance::Scope moveScene("render",
+            onPopup ? "backdrop.scene_to_popup" : "backdrop.scene_to_content");
         auto children = placementRoot.Children();
         if (onPopup)
         {
@@ -1708,6 +1784,7 @@ struct DesktopBackdropCompositor::Impl
             catch (...) { children.InsertAtTop(srgbContentRoot); throw; }
         }
         srgbRootOnPopup = onPopup;
+        panelRegionSnapshotValid = false;
         // The glass target already translates the whole placement root.
         if (popupSceneOffset.x || popupSceneOffset.y)
             srgbContentRoot.TransformMatrix(SrgbSceneTranslation(onPopup ? POINT{} : popupSceneOffset));
@@ -1731,6 +1808,7 @@ struct DesktopBackdropCompositor::Impl
         srgbContentRoot = nullptr;
         srgbContentTarget = nullptr;
         srgbContentWindow = nullptr;
+        hoverTrace = {};
     }
 
     void EnsureSrgbContentTarget(HWND window)
@@ -2026,6 +2104,8 @@ struct DesktopBackdropCompositor::Impl
             std::equal(previous.masks.begin(), previous.masks.end(),
                 geometry.strongerMasks.begin(), geometry.strongerMasks.end(),
                 [](const auto& a, const auto& b) { return a.first == b.first; });
+        snowdesktop::performance::Scope paintMask("render",
+            reuse ? "backdrop.icon_mask.repaint" : "backdrop.icon_mask.create");
         const POINT inset{allocation.left - next.bounds.left, allocation.top - next.bounds.top};
         if (reuse)
         {
@@ -2114,6 +2194,7 @@ struct DesktopBackdropCompositor::Impl
         panels.clear();
         dockPlateSample = {};
         panelOwners.clear();
+        hoverTrace = {};
         changedIconPanels.clear();
         blurFactories.clear();
         if (!preserveSrgbContent)
@@ -2516,6 +2597,42 @@ void DesktopBackdropCompositor::SetVisible(bool visible)
         ShowWindow(impl_->backdropWindow, SW_HIDE);
 }
 
+void DesktopBackdropCompositor::PositionPopupWindowPair(HWND contentWindow, RECT bounds, LONG reserveBelow)
+{
+    constexpr UINT flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOCOPYBITS;
+    const auto width = bounds.right - bounds.left;
+    const auto height = bounds.bottom - bounds.top;
+    if (impl_ && impl_->available && impl_->popupMode && impl_->contentWindow == contentWindow &&
+        impl_->backdropWindow && IsWindow(impl_->backdropWindow))
+    {
+        POINT origin{};
+        SIZE size{};
+        // Calculate against the new input bounds. Applying padding to the old
+        // bounds first would resize the visual window twice during a fold.
+        impl_->popupPadding.bottom = reserveBelow;
+        impl_->PopupPlacement(bounds, origin, size);
+        RECT current{};
+        const RECT target{origin.x, origin.y, origin.x + size.cx, origin.y + size.cy};
+        if (GetWindowRect(impl_->backdropWindow, &current) && EqualRect(&target, &current) &&
+            SetWindowPos(contentWindow, nullptr, bounds.left, bounds.top, width, height, flags))
+            return;
+        HDWP batch = BeginDeferWindowPos(2);
+        if (batch)
+            batch = DeferWindowPos(batch, impl_->backdropWindow, nullptr,
+                origin.x, origin.y, size.cx, size.cy, flags);
+        if (batch)
+            batch = DeferWindowPos(batch, contentWindow, nullptr,
+                bounds.left, bounds.top, width, height, flags);
+        if (batch && EndDeferWindowPos(batch))
+        {
+            impl_->SyncPopupDisplayClip(origin);
+            return;
+        }
+    }
+    SetWindowPos(contentWindow, nullptr, bounds.left, bounds.top, width, height, flags);
+    if (impl_ && impl_->available) Reattach(contentWindow);
+}
+
 void DesktopBackdropCompositor::ShowPopupWindowPair(
     HWND contentWindow)
 {
@@ -2748,7 +2865,7 @@ bool DesktopBackdropCompositor::StartVisualTransformAnimation(
     float normalizedStartSlope,
     const snowdesktop::popup_motion_curve::Timeline* springTimeline,
     const snowdesktop::popup_motion_curve::Timeline* opacityTimeline,
-    std::uintptr_t panelOwnerKey, std::uintptr_t contentKey)
+    std::uintptr_t panelOwnerKey, std::uintptr_t contentKey, bool deferPanelCommit)
 {
     if (!impl_ || !impl_->compositor || durationMilliseconds == 0 ||
         (contentKey && panelOwnerKey) ||
@@ -2868,7 +2985,9 @@ bool DesktopBackdropCompositor::StartVisualTransformAnimation(
         target.StartAnimation(L"Opacity", opacityAnimation);
         if (panelOwnerKey)
         {
-            if (!impl_->RequestCommit())
+            // A multi-card panel queues all transforms on the same controller
+            // and commits them with the content, so their clocks start together.
+            if (!deferPanelCommit && !impl_->RequestCommit())
                 return false;
             panel->popupTransformAnimating = true;
         }
@@ -3125,9 +3244,28 @@ void DesktopBackdropCompositor::BeginFrame(bool completeCollection, const RECT* 
     }
 }
 
+bool DesktopBackdropCompositor::BeginPopupSceneFrame(bool presentOnBackdrop)
+{
+    if (!impl_->available || !impl_->popupMode || !impl_->srgbContentRoot || !impl_->srgbContentTarget)
+        return false;
+    try
+    {
+        impl_->SetSrgbRootOnPopup(presentOnBackdrop);
+    }
+    catch (const winrt::hresult_error& error)
+    {
+        impl_->SetError(L"backdrop.popup_scene_target", error.code());
+        return false;
+    }
+    BeginFrame(true);
+    impl_->stableWindowRegion = presentOnBackdrop;
+    return true;
+}
+
 void DesktopBackdropCompositor::CancelFrame()
 {
     if (!impl_->collectingFrame) return;
+    impl_->hoverTrace = {};
     impl_->collectingFrame = false;
     impl_->completeCollection = false;
     for (auto& panel : impl_->panels) panel.seen = true;
@@ -3178,9 +3316,11 @@ void DesktopBackdropCompositor::SetStagedPanelSampleAnchor(
     }
 }
 
-bool DesktopBackdropCompositor::ApplyStagedFrame(ID2D1Device* drawDevice)
+bool DesktopBackdropCompositor::ApplyStagedFrame(ID2D1Device* drawDevice, bool presentOnBackdrop)
 {
     if (!impl_->available || !impl_->stagingFrame) return false;
+    if (presentOnBackdrop && (!impl_->popupMode || !impl_->srgbContentRoot || !impl_->srgbContentTarget))
+        return false;
     const RECT occlusion = impl_->stagedOcclusionRect;
     impl_->stagingFrame = false;
     impl_->BeginCollection(true, true);
@@ -3257,6 +3397,16 @@ bool DesktopBackdropCompositor::ApplyStagedFrame(ID2D1Device* drawDevice)
     }
     if (!impl_->SynchronizeDockPlateSample(drawDevice))
     {
+        impl_->collectingFrame = false;
+        return false;
+    }
+    try
+    {
+        impl_->SetSrgbRootOnPopup(presentOnBackdrop);
+    }
+    catch (const winrt::hresult_error& error)
+    {
+        impl_->SetError(L"backdrop.dock_scene_target", error.code());
         impl_->collectingFrame = false;
         return false;
     }
@@ -3360,7 +3510,15 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
             cached.fixedIslandSample != fixedIslandSample ||
             cached.configuredIconRadius != configuredRadius ||
             !std::equal(cached.icons.begin(), cached.icons.end(), icons.begin(), icons.end(), blur::SameIcon);
-        if (!changed && panel->iconRegionsApplied) return true;
+        if (!changed && panel->iconRegionsApplied)
+        {
+            if (boundSamplesToOutline)
+                snowdesktop::performance::Value("render", "backdrop.cached_mask_count", {},
+                    static_cast<double>(cached.sample.masks.size()), ownerKey);
+            return true;
+        }
+        snowdesktop::performance::Scope applyRegions("render",
+            changed ? "backdrop.icon_regions.rebuild" : "backdrop.icon_regions.reapply");
         if (changed)
         {
             Impl::PanelVisual::IconRegions next;
@@ -3450,6 +3608,7 @@ bool DesktopBackdropCompositor::Impl::ApplyPanelIconRegions(std::uintptr_t owner
                     // Keep one uniform parent blur and the correct outline if
                     // an effect or mask surface is rejected by the backend.
                     if (iconsOnly) throw;
+                    snowdesktop::performance::Value("render", "backdrop.icon_mask.fallback", {}, error.code(), ownerKey);
                     lastError = FormatHresult(L"backdrop.icon_radius_mask", error.code());
                 }
             }
@@ -3780,10 +3939,14 @@ bool DesktopBackdropCompositor::UpdatePanel(
         }
         const bool keepDockSampling = customClip && existing->iconRegionsApplied &&
             !IsRectEmpty(&existing->iconRegions.samplingFrame);
+        // The pass-through HWND stays fixed while a title opens. Keeping
+        // its short effect surface can repeat the last sampled row across
+        // the newly exposed body. Reuse the factory, not the sized brush.
+        const bool resizedSample = impl_->ResizedPopupSample(existing->frame, frame);
         existing->frame = frame;
         existing->SetTransform(wfn::float4x4{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1});
 
-        if (existing->blurRadius != blurKey || !existing->baseBlur)
+        if (existing->blurRadius != blurKey || !existing->baseBlur || resizedSample)
         {
             impl_->blurFactoriesDirty = true;
             existing->blurRadius = blurKey;
@@ -4561,13 +4724,17 @@ bool DesktopBackdropCompositor::PublishSrgbContent(std::uintptr_t key, float opa
             frame.visual = std::move(visual);
             impl_->srgbContentOrderDirty = true;
         }
-        frame.visual.Offset({static_cast<float>(frame.stagedFrame.left),
-            static_cast<float>(frame.stagedFrame.top), 0.f});
+        if (!frame.popupSliding)
+            frame.visual.Offset({static_cast<float>(frame.stagedFrame.left),
+                static_cast<float>(frame.stagedFrame.top), 0.f});
         const wfn::float2 size{static_cast<float>(frame.candidate.size.cx),
             static_cast<float>(frame.candidate.size.cy)};
         frame.visual.Size(size);
         if (opacity >= 0.f) frame.visual.Opacity(std::clamp(opacity, 0.f, 1.f));
-        // Keep the backdrop input attached to the same visual across content changes.
+        // Refresh the scene's live input in the same commit as the glass
+        // when the sampled area changes. Ordinary content updates retain it.
+        if (impl_->ResizedPopupSample(frame.activeFrame, frame.stagedFrame))
+            frame.sceneEffect.SetSourceParameter(L"backdrop", impl_->compositor.CreateBackdropBrush());
         // The back buffer becomes visible only after its complete draw succeeded.
         frame.sceneBrush.Surface(frame.candidate.surface);
         if (useLayers)
@@ -4765,6 +4932,7 @@ bool DesktopBackdropCompositor::CommitSrgbContent()
     try
     {
         impl_->compositorController.Commit();
+        impl_->TraceHoverCommit(S_OK);
         impl_->srgbContentCommitPending = false;
         if (impl_->srgbContent.empty())
             impl_->srgbPublicationFailed = false;
@@ -4772,10 +4940,20 @@ bool DesktopBackdropCompositor::CommitSrgbContent()
     }
     catch (const winrt::hresult_error& error)
     {
+        impl_->TraceHoverCommit(error.code());
         impl_->lastError = FormatHresult(L"backdrop.srgb_content_commit", error.code());
         impl_->srgbPublicationFailed = true;
         return false;
     }
+}
+
+void DesktopBackdropCompositor::RecordDesktopPanelHover(const RECT& frame, bool inside) noexcept
+{
+    if (!impl_->available || impl_->popupMode || !impl_->collectingFrame) return;
+    auto& trace = impl_->hoverTrace;
+    if (inside) trace.entered = frame;
+    else trace.exited = frame;
+    trace.pending = true;
 }
 
 DesktopBackdropCompositor::BackdropRefreshResult
@@ -4805,6 +4983,7 @@ DesktopBackdropCompositor::RefreshExposedSrgbBackdrop(std::span<const BackdropEx
             impl_->srgbContentCommitPending = true;
             ++result.rebound;
             UnionRect(&reboundBounds, &reboundBounds, &frame.activeFrame);
+            impl_->RefreshGlassInputs(key, result.glassInputs);
         }
         catch (const winrt::hresult_error& error)
         {
@@ -4903,6 +5082,119 @@ bool DesktopBackdropCompositor::SetPanelTransform(std::uintptr_t ownerKey,
     {
         impl_->SetError(_LW("backdrop.update_panel"), error.code());
         return false;
+    }
+}
+
+bool DesktopBackdropCompositor::StartPopupSlide(std::uintptr_t contentKey, std::uintptr_t panelKey,
+    POINT travel, const RECT& viewport, const snowdesktop::popup_motion_curve::Timeline& progress)
+{
+    const auto content = impl_->srgbContent.find(contentKey);
+    const auto panel = panelKey ? impl_->FindPanel({}, panelKey) : impl_->panels.end();
+    if (content == impl_->srgbContent.end() || !content->second.visual ||
+        (panelKey && (panel == impl_->panels.end() || !impl_->available)) ||
+        progress.segments.empty() || progress.durationMilliseconds <= 0.0 || IsRectEmpty(&viewport) ||
+        (!travel.x && !travel.y)) return false;
+    try
+    {
+        // The surface, its transparent padding and the blur sample can have
+        // different origins. Move their shared edge by exactly the same amount
+        // as the content, with the opposite change in the local clip.
+        const auto animate = [&](const wuc::SpriteVisual& visual, const RECT& frame,
+            const wuc::SpriteVisual& clipped, const RECT& sample) {
+            const auto offset = [&](double p) {
+                return wfn::float3{static_cast<float>(frame.left + travel.x * (1.0 - p)),
+                    static_cast<float>(frame.top + travel.y * (1.0 - p)), 0.f};
+            };
+            const auto inset = [&](double p) {
+                const auto delta = 1.0 - p;
+                return static_cast<float>(travel.x < 0 ? viewport.left - sample.left - travel.x * delta :
+                    travel.x > 0 ? sample.right - viewport.right + travel.x * delta :
+                    travel.y < 0 ? viewport.top - sample.top - travel.y * delta :
+                    sample.bottom - viewport.bottom + travel.y * delta);
+            };
+            auto translation = impl_->compositor.CreateVector3KeyFrameAnimation();
+            auto edge = impl_->compositor.CreateScalarKeyFrameAnimation();
+            const wf::TimeSpan duration{std::llround(progress.durationMilliseconds * 10'000.0)};
+            translation.Duration(duration);
+            edge.Duration(duration);
+            translation.InsertKeyFrame(0.f, offset(progress.segments.front().constant));
+            edge.InsertKeyFrame(0.f, inset(progress.segments.front().constant));
+            for (const auto& segment : progress.segments)
+            {
+                const auto easing = impl_->compositor.CreateCubicBezierEasingFunction(
+                    {1.f / 3.f, static_cast<float>(segment.StartControl())},
+                    {2.f / 3.f, static_cast<float>(segment.EndControl())});
+                const float t = std::clamp(static_cast<float>((segment.startSeconds + segment.durationSeconds)
+                    * 1000.0 / progress.durationMilliseconds), 0.f, 1.f);
+                const auto p = segment.EvaluateLocal(segment.durationSeconds).position;
+                translation.InsertKeyFrame(t, offset(p), easing);
+                edge.InsertKeyFrame(t, inset(p), easing);
+            }
+            auto clip = impl_->compositor.CreateInsetClip();
+            clip.StartAnimation(travel.x < 0 ? L"LeftInset" : travel.x > 0 ? L"RightInset" :
+                travel.y < 0 ? L"TopInset" : L"BottomInset", edge);
+            clipped.Clip(clip);
+            visual.StartAnimation(L"Offset", translation);
+        };
+        auto& body = content->second;
+        body.popupSliding = true;
+        body.visual.Opacity(1.f);
+        body.visual.Scale({1.f, 1.f, 1.f});
+        animate(body.visual, body.stagedFrame, body.visual, body.stagedFrame);
+        impl_->srgbContentCommitPending = true;
+        if (panelKey)
+        {
+            panel->popupSliding = true;
+            panel->animationFence = viewport;
+            panel->popupTransformAnimating = true;
+            panel->SetTransform(wfn::float4x4{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1});
+            panel->visual.Scale({1.f, 1.f, 1.f});
+            panel->visual.Opacity(1.f);
+            panel->slideClip = nullptr;
+            RECT sample = panel->sampleLocal;
+            OffsetRect(&sample, panel->frame.left, panel->frame.top);
+            animate(panel->visual, panel->frame, panel->sample, sample);
+            if (!impl_->SyncPanelWindowRegion()) return false;
+        }
+        return true;
+    }
+    catch (const winrt::hresult_error& error)
+    {
+        impl_->lastError = FormatHresult(L"backdrop.popup_slide", error.code());
+        return false;
+    }
+}
+
+void DesktopBackdropCompositor::StopPopupSlide(std::uintptr_t contentKey, std::uintptr_t panelKey)
+{
+    try
+    {
+        const auto body = impl_->srgbContent.find(contentKey);
+        if (body != impl_->srgbContent.end() && std::exchange(body->second.popupSliding, false))
+        {
+            auto& frame = body->second;
+            frame.visual.StopAnimation(L"Offset");
+            frame.visual.Offset({static_cast<float>(frame.stagedFrame.left),
+                static_cast<float>(frame.stagedFrame.top), 0.f});
+            frame.visual.Clip(nullptr);
+            impl_->srgbContentCommitPending = true;
+        }
+        const auto panel = impl_->FindPanel({}, panelKey);
+        if (panel != impl_->panels.end() && std::exchange(panel->popupSliding, false))
+        {
+            panel->visual.StopAnimation(L"Offset");
+            panel->submittedOffset.reset();
+            panel->SetOffset({static_cast<float>(panel->frame.left),
+                static_cast<float>(panel->frame.top), 0.f});
+            panel->sample.Clip(nullptr);
+            panel->animationFence.reset();
+            panel->popupTransformAnimating = false;
+            impl_->transformedRegionDirty = true;
+        }
+    }
+    catch (const winrt::hresult_error& error)
+    {
+        impl_->lastError = FormatHresult(L"backdrop.stop_popup_slide", error.code());
     }
 }
 
@@ -5325,7 +5617,9 @@ bool DesktopBackdropCompositor::StopRootTranslationAnimation(float x, float y)
     try
     {
         const wfn::float3 offset{x, y, 0.f};
-        impl_->SetSrgbRootOnPopup(false);
+        // Only the temporary popup animation hands its foreground back.
+        // A Dock's target is owned by its staged presentation, even at rest.
+        if (impl_->popupPresentationViewport) impl_->SetSrgbRootOnPopup(false);
         if (impl_->srgbContentRoot)
         {
             impl_->srgbContentRoot.StopAnimation(L"Offset");

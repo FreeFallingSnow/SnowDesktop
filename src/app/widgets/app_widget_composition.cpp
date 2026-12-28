@@ -1,7 +1,9 @@
 #include "app/app.h"
+#include "native_widget_layer.h"
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
 #include "app/render/desktop_backdrop_update_rules.h"
+#include "dock/dock_settings.h"
 #include "diagnostics/performance_trace.h"
 #include "settings/animation_settings.h"
 #include "widget/view/widget_surface_retention.h"
@@ -204,6 +206,11 @@ bool DesktopApp::QueueDesktopWidgetComposition(
     if (memberIndex < widgets_.size())
     {
         const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[memberIndex]);
+        if (NativeStorageActive() && owner.IsProjectedStorage() && nativeWidgets_)
+        {
+            nativeWidgets_->Invalidate(owner.id, std::nullopt);
+            return true;
+        }
         if (owner.id != widgetId)
             return ResolveLuaWidgetContent(&owner) == &widgets_[memberIndex]
                 ? QueueDesktopWidgetComposition(owner.id, damage) : true;
@@ -682,7 +689,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             collapsedBounds.bottom < expandedBounds.bottom;
         const RECT bounds = drawRollSnapshot ? expandedBounds : visibleBounds;
         const bool reserveHoverSampling = widgetContainer && !widgetContainer->IsHosted() &&
-            widgetData->titleBarCollapsed && widgetData->titleBarExpandOnHover && CanFoldWidget(*widgetData);
+            widgetData->ViewCollapsed() && widgetData->ViewExpandOnHover() && CanFoldWidget(*widgetData);
         const RECT hoverSamplingEnvelope = reserveHoverSampling
             ? (animating ? expandedBounds : GetExpandedWidgetFrameRect(*widgetData)) : RECT{};
         const LONG rawWidth = bounds.right - bounds.left;
@@ -1147,14 +1154,24 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
                 desktopBackdropCompositor_.SetPanelAnimationFence(item.BackdropOwnerKey(), hoverSamplingEnvelope);
             if (showContent)
             {
-                const float fileIconBlur = dynamic_cast<ScrollingItemWidget*>(widgetContainer) &&
+                const auto* scrolling = dynamic_cast<ScrollingItemWidget*>(widgetContainer);
+                const float fileIconBlur = scrolling &&
                     iconBeautifySettings_.enabled && iconBeautifySettings_.glassEnabled
                     ? iconBeautifySettings_.glassBlurRadius : 0.f;
                 item.iconBackdrops.Publish(desktopBackdropCompositor_, item.HoverOpacity(),
                     item.backdropRegistered ? item.BackdropOwnerKey() : 0, d2dDevice_.Get(), fileIconBlur);
+                // Hover changes the painted content. Keep both live background inputs attached.
+                const bool inside = scrolling && item.backdropRegistered && PtInRect(&visibleBounds, paintPointer);
+                if (inside != item.pointerInsideGlass && scrolling && item.backdropRegistered &&
+                    !boundsChanged && !animating && !mouseDown_ && IsClassicSystemTaskbar())
+                    desktopBackdropCompositor_.RecordDesktopPanelHover(contentFrame, inside);
+                item.pointerInsideGlass = inside;
             }
             else
+            {
+                item.pointerInsideGlass = false;
                 item.iconBackdrops.DiscardDraw();
+            }
         }
     }
 
@@ -1326,7 +1343,7 @@ bool DesktopApp::SyncDesktopWidgetPresentationVisibility(
         if (!visible) fade.waitingForPixels = false;
         visible = visible || fade.motion.IsAnimating();
     }
-    SetDesktopWidgetCompositionVisible(widget.id, visible, bounds, widget.titleBarExpandOnHover);
+    SetDesktopWidgetCompositionVisible(widget.id, visible, bounds, widget.ViewExpandOnHover());
     return visible;
 }
 
@@ -1563,7 +1580,7 @@ void DesktopApp::KeepDesktopWidgetBackdropPanels()
             if (index < widgets_.size())
             {
                 const auto& widget = widgets_[index];
-                if (widget.titleBarCollapsed && widget.titleBarExpandOnHover && CanFoldWidget(widget))
+                if (widget.ViewCollapsed() && widget.ViewExpandOnHover() && CanFoldWidget(widget))
                     animationFence = GetExpandedWidgetFrameRect(widget);
             }
             desktopBackdropCompositor_.SetPanelAnimationFence(item.BackdropOwnerKey(), animationFence);
@@ -1799,7 +1816,39 @@ void DesktopApp::PruneDesktopWidgetCompositions()
             removedWidgetIds.push_back(widgetId);
     }
     for (const auto& widgetId : removedWidgetIds)
+    {
+        // A dissolving stack may already be presenting its last member. Keep
+        // the node address (the glass and sRGB owner) through the first frame
+        // under the member's own ID. Never adopt the outgoing drag pixels.
+        const auto& item = desktopWidgetCompositionItems_.at(widgetId);
+        const auto member = FindWidgetIndexById(item.renderedContentId);
+        if (item.visible && item.contentVisible && member < widgets_.size() &&
+            widgets_[member].type == DesktopWidgetType::LuaScript &&
+            !widgets_[member].barPlacement.ReplacesDesktop() && !IsGroupedWidget(widgets_[member]) &&
+            SameRect(item.bounds, GetStandaloneWidgetFrameRect(widgets_[member])))
+        {
+            const auto& id = widgets_[member].id;
+            // The member may still have a hidden standalone surface from
+            // before stacking. Retire only that cache in this paint transaction.
+            const auto previous = desktopWidgetCompositionItems_.find(id);
+            if (previous == desktopWidgetCompositionItems_.end() || !previous->second.contentVisible)
+            {
+                if (previous != desktopWidgetCompositionItems_.end())
+                    RemoveDesktopWidgetComposition(id, false);
+                auto node = desktopWidgetCompositionItems_.extract(widgetId);
+                node.key() = id;
+                desktopWidgetCompositionItems_.insert(std::move(node));
+                if (auto text = widgetMarqueeCompositionItems_.extract(widgetId); text)
+                {
+                    text.key() = id;
+                    widgetMarqueeCompositionItems_.insert(std::move(text));
+                }
+                pendingDesktopWidgetCompositions_.insert_or_assign(id, std::nullopt);
+                desktopWidgetCompositionZOrder_.clear();
+            }
+        }
         RemoveDesktopWidgetComposition(widgetId, false);
+    }
 }
 
 bool DesktopApp::SyncDesktopWidgetCompositionZOrder()

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/types.h"
+#include "desktop/desktop_namespace_registry.h"
 
 #include <algorithm>
 #include <chrono>
@@ -28,10 +29,13 @@ struct KeyLess
 
 using KeySet = std::set<std::wstring, KeyLess>;
 
-inline bool Expired(std::int64_t missingSince, std::int64_t now)
+inline bool Expired(const MissingDesktopWidgetItem& entry, std::int64_t now)
 {
-    return missingSince <= 0 ||
-        (now >= missingSince && now - missingSince >= kRetentionSeconds);
+    // Hiding a Windows system icon can last indefinitely. Preserve its
+    // position until it is shown again or claimed by another owner.
+    return entry.missingSince <= 0 ||
+        (now >= entry.missingSince && now - entry.missingSince >= kRetentionSeconds &&
+            !IsStandardDesktopIconClsid(entry.key));
 }
 
 // Reinsert hidden members only into a temporary logical order. The renderer,
@@ -106,7 +110,7 @@ inline bool PruneExpired(std::vector<DesktopWidget>& widgets, std::int64_t now)
         if (widget.type == DesktopWidgetType::FolderMapping || widget.missingItems.empty()) continue;
         if (std::none_of(widget.missingItems.begin(), widget.missingItems.end(),
                 [now](const auto& entry) {
-                    return Expired(entry.missingSince, now) || entry.missingSince > now;
+                    return Expired(entry, now) || entry.missingSince > now;
                 }))
             continue;
         const auto before = widget.missingItems;
@@ -120,7 +124,7 @@ inline bool PruneExpired(std::vector<DesktopWidget>& widgets, std::int64_t now)
         {
             if (entry.missingSince != 0)
             {
-                if (Expired(entry.missingSince, now)) continue;
+                if (Expired(entry, now)) continue;
                 entry.missingSince = std::min(entry.missingSince, now);
                 entry.index = index;
                 widget.missingItems.push_back(std::move(entry));
@@ -163,7 +167,7 @@ inline bool Reconcile(std::vector<DesktopWidget>& widgets,
         for (auto entry : order)
         {
             const bool recovering = entry.missingSince != 0;
-            if (recovering && (Expired(entry.missingSince, now) || claimed.contains(entry.key)))
+            if (recovering && (Expired(entry, now) || claimed.contains(entry.key)))
                 continue;
             if (available.contains(entry.key) || (!complete && !recovering))
             {

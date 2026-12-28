@@ -487,6 +487,12 @@ DesktopApp::ExportNativeComponentPreviews(
                 L"collection-scroll-grid.png", 0, true, false });
             variants.push_back({ "scroll-list",
                 L"collection-scroll-list.png", 0, true, true });
+            variants.push_back({ "scroll-grid-titleless",
+                L"collection-scroll-grid-titleless.png", 0, true, false,
+                std::nullopt, std::nullopt, std::nullopt, true });
+            variants.push_back({ "scroll-list-titleless",
+                L"collection-scroll-list-titleless.png", 0, true, true,
+                std::nullopt, std::nullopt, std::nullopt, true });
             return variants;
         }
         if (component == "collection-group")
@@ -636,6 +642,7 @@ DesktopApp::ExportNativeComponentPreviews(
             titleBarWidget.gridSpan.columns = settings.columns;
             titleBarWidget.gridSpan.rows = settings.rows;
             titleBarWidget.scrollContainerMode = settings.scrollContainerMode;
+            titleBarWidget.largeFolderTitleless = settings.largeFolderTitleless;
             result.outputs.push_back({ std::string(definition.id), variant.id,
                 outputPath, settings.listMode,
                 settings.scrollContainerMode,

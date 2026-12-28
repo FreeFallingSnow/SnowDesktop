@@ -10,6 +10,7 @@
 #include <dwmapi.h>
 #include <MinHook.h>
 #include <algorithm>
+#include <climits>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -42,22 +43,56 @@ UINT PowerMenuAccessMessage() noexcept
     return message;
 }
 
+constexpr bool AutoHideReady(AutoHideEvidence evidence) noexcept
+{
+    return evidence == AutoHideEvidence::Hidden || evidence == AutoHideEvidence::FreeEdge ||
+        evidence == AutoHideEvidence::Registered || evidence == AutoHideEvidence::HostReserved;
+}
+
+struct AutoHideProof
+{
+    bool confirmed = false;
+    ULONGLONG until = 0;
+
+    constexpr bool Accept(AutoHideEvidence evidence, ULONGLONG now, bool cloaked)
+    {
+        if (AutoHideReady(evidence))
+        {
+            confirmed = true;
+            until = 0;
+            return true;
+        }
+        if (confirmed && cloaked && (evidence == AutoHideEvidence::NoOwner ||
+            evidence == AutoHideEvidence::InvalidGeometry))
+        {
+            if (!until) until = now + 1500;
+            if (now < until) return true;
+        }
+        *this = {};
+        return false;
+    }
+};
+
 struct WindowState
 {
     SharedState* mapping = nullptr;
     HANDLE owner = nullptr;
     DWORD ownerId = 0;
     bool classic = false;
-    bool primary = false, ownsAutoHide = false, updatingAutoHide = false;
-    bool autoHideEnableAttempted = false;
+    bool primary = false, updatingAutoHide = false;
+    DWORD recoverySequence = 0;
+    AutoHideProof proof;
+    bool verifyCloak = false;
     AppBarMessage appBarMessage = nullptr;
     CursorPosition cursorPosition = &GetCursorPos;
     CloakWriter cloakWriter = nullptr;
     bool detaching = false, updatingCloak = false;
     HMONITOR autoHideMonitor = nullptr;
     TaskbarMaterialEdge autoHideRim = TaskbarMaterialEdge::Top;
-    RECT autoHideWorkArea{};
-    bool observedNativeHide = false;
+    RECT autoHideScreen{};
+    LONG autoHideInset = 0;
+    ULONGLONG nextOwnerCheck = 0;
+    AutoHideEvidence evidence = AutoHideEvidence::Unknown;
     std::mutex mutex;
     bool cloaked = false, styled = false;
     MinimizeProtection minimize;
@@ -125,7 +160,7 @@ bool IsTrayOrigin(HWND source, HWND taskbar)
     GetWindowThreadProcessId(root, &sourceProcess);
     GetWindowThreadProcessId(taskbar, &taskbarProcess);
     return sourceProcess && sourceProcess == taskbarProcess &&
-        snowdesktop::taskbar_monitor::Resolve(root) == snowdesktop::taskbar_monitor::Resolve(taskbar);
+        snowdesktop::taskbar_monitor::Resolve(root) == snowdesktop::taskbar_monitor::ResolveTaskbar(taskbar);
 }
 
 bool ReadMenu(DWORD thread, GUITHREADINFO& info)
@@ -257,7 +292,7 @@ bool HasContextMenu(HWND taskbar, const std::shared_ptr<WindowState>& state)
                 DWORD process = 0;
                 GetWindowThreadProcessId(popup, &process);
                 if ((process == foregroundProcess || process == taskbarProcess || process == state->ownerId) &&
-                    snowdesktop::taskbar_monitor::Resolve(popup) == snowdesktop::taskbar_monitor::Resolve(taskbar))
+                    snowdesktop::taskbar_monitor::Resolve(popup) == snowdesktop::taskbar_monitor::ResolveTaskbar(taskbar))
                 {
                     state->contextMenuPopup = popup;
                     break;
@@ -287,7 +322,7 @@ void HoldClassicMenuPosition(HWND window, const std::shared_ptr<WindowState>& st
     RECT current{};
     MONITORINFO monitor{sizeof(monitor)};
     if (!GetWindowRect(window, &current) ||
-        !GetMonitorInfoW(snowdesktop::taskbar_monitor::Resolve(window), &monitor)) return;
+        !GetMonitorInfoW(snowdesktop::taskbar_monitor::ResolveTaskbar(window), &monitor)) return;
     const LONG width = current.right - current.left, height = current.bottom - current.top;
     if (!(position.flags & SWP_NOSIZE) && (position.cx != width || position.cy != height)) return;
     POINT next{position.x, position.y};
@@ -387,31 +422,37 @@ catch (...)
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
+HMONITOR TargetMonitor(const Snapshot& snapshot, HWND window) noexcept
+{
+    for (LONG i = 0; i < snapshot.targetCount; ++i)
+        if (snapshot.targets[i].taskbar == reinterpret_cast<std::uintptr_t>(window))
+            return reinterpret_cast<HMONITOR>(snapshot.targets[i].monitor);
+    return nullptr;
+}
+
 HRESULT WINAPI SetDwmHook(HWND window, DWORD attribute, const void* data, DWORD size)
 {
     if (attribute == DWMWA_CLOAK && data && size == sizeof(BOOL))
         if (auto state = Find(window))
         {
             const bool contextMenu = HasContextMenu(window, state);
+            const auto snapshot = ReadNativeSnapshot(state->mapping);
+            const auto expected = snapshot ? TargetMonitor(*snapshot, window) : nullptr;
+            const bool bound = expected && snowdesktop::taskbar_monitor::ResolveTaskbar(window, expected) == expected;
             bool enforce = false;
             {
                 std::lock_guard lock(state->mutex);
                 if (state->cloaked)
                 {
                     state->restoreCloak = *static_cast<const BOOL*>(data);
-                    const auto snapshot = ReadNativeSnapshot(state->mapping);
                     // Observe a newly opened panel before the posted apply
                     // message arrives, so Explorer's own reveal is not blocked.
-                    enforce = (snapshot
-                            ? snapshot->ownerProcessId == state->ownerId &&
-                                (ShouldSuppressTaskbar(*snapshot, reinterpret_cast<std::uintptr_t>(window),
-                                        GetTickCount64(), state->startMenu.suppress) ||
-                                    (state->minimize.active &&
-                                        state->minimize.sequence == snapshot->minimizeSequence &&
-                                        snapshot->minimizeCancelled != snapshot->minimizeSequence &&
-                                        ProtectsTaskbarMinimize(*snapshot, reinterpret_cast<std::uintptr_t>(window))))
-                            : state->mapping->ownerProcessId == state->ownerId && state->mapping->enabled &&
-                                (state->mapping->suppressTaskbar || state->minimize.active)) &&
+                    enforce = bound && snapshot->ownerProcessId == state->ownerId &&
+                        (ShouldSuppressTaskbar(*snapshot, reinterpret_cast<std::uintptr_t>(window),
+                                GetTickCount64(), state->startMenu.suppress) ||
+                            (state->minimize.active && state->minimize.sequence == snapshot->minimizeSequence &&
+                                snapshot->minimizeCancelled != snapshot->minimizeSequence &&
+                                ProtectsTaskbarMinimize(*snapshot, reinterpret_cast<std::uintptr_t>(window)))) &&
                         WaitForSingleObject(state->owner, 0) == WAIT_TIMEOUT && !contextMenu;
                 }
             }
@@ -576,78 +617,134 @@ bool Restore(HWND window, const std::shared_ptr<WindowState>& state)
     return true;
 }
 
-bool UpdateAutoHide(HWND window, const std::shared_ptr<WindowState>& state, bool requested)
+// The material rim faces the desktop, opposite the registered appbar edge.
+constexpr UINT AutoHideEdge(TaskbarMaterialEdge rim) noexcept
 {
-    if (!state->primary || state->updatingAutoHide) return true;
-    state->updatingAutoHide = true;
-    struct ResetFlag { bool& flag; ~ResetFlag() { flag = false; } } reset{state->updatingAutoHide};
-    APPBARDATA data{};
-    data.cbSize = sizeof(data);
-    data.hWnd = window;
-    const UINT_PTR current = state->appBarMessage(ABM_GETSTATE, &data);
-    if (requested && !state->ownsAutoHide)
-    {
-        InterlockedCompareExchange(&state->mapping->autoHideRestore,
-            (current & ABS_AUTOHIDE) ? TRUE : FALSE, -1);
-        state->ownsAutoHide = true;
-    }
-    if (!state->ownsAutoHide) return true;
-    const bool wanted = requested || state->mapping->autoHideRestore == TRUE;
-    const bool apply = !requested || !state->autoHideEnableAttempted;
-    state->autoHideEnableAttempted = requested;
-    // Attempt enable once for this suppression request. Further attempts are
-    // explicit so an unavailable edge does not continuously change Shell state.
-    if (apply && ((current & ABS_AUTOHIDE) != 0) != wanted)
-    {
-        data.lParam = static_cast<LPARAM>(wanted ? current | ABS_AUTOHIDE :
-            current & ~static_cast<UINT_PTR>(ABS_AUTOHIDE));
-        state->appBarMessage(ABM_SETSTATE, &data);
-    }
-    // ABM_SETSTATE always returns TRUE; verify actual state independently.
-    const bool applied = ((state->appBarMessage(ABM_GETSTATE, &data) & ABS_AUTOHIDE) != 0) == wanted;
-    InterlockedExchange(&state->mapping->autoHideStatus,
-        !applied ? kStatusFailed : requested ? kStatusApplied : kStatusIdle);
-    if (applied && !requested)
-    {
-        state->ownsAutoHide = false;
-        InterlockedExchange(&state->mapping->autoHideRestore, -1);
-    }
-    return applied;
-}
-
-bool ConfirmNativeAutoHide(HWND window, WindowState& state, HMONITOR monitor,
-    const RECT& rect, const MONITORINFO& info, bool enabled)
-{
-    if (!enabled || !monitor || IsRectEmpty(&rect))
-    {
-        state.autoHideMonitor = nullptr;
-        return false;
-    }
-    const auto rim = ResolveTaskbarMaterialEdge(rect, info.rcMonitor);
-    if (monitor != state.autoHideMonitor || rim != state.autoHideRim ||
-        !EqualRect(&info.rcWork, &state.autoHideWorkArea))
-    {
-        state.autoHideMonitor = monitor;
-        state.autoHideRim = rim;
-        state.autoHideWorkArea = info.rcWork;
-        state.observedNativeHide = false;
-    }
-    // A Dock or other appbar can reserve the same edge even after Explorer
-    // has released its own space. In that case wait for a native hide at
-    // this edge, and remember it across temporary taskbar reveals.
-    const LONG revealStrip = std::max(2L, static_cast<LONG>((2 * GetDpiForWindow(window) + 95) / 96));
-    state.observedNativeHide |= IsAutoHiddenTaskbar(rect, info.rcMonitor, revealStrip);
-    if (state.observedNativeHide) return true;
-    // The material rim faces the desktop. Its opposite side is the screen
-    // edge where the taskbar can reserve work area.
     switch (rim)
     {
-    case TaskbarMaterialEdge::Top: return info.rcWork.bottom == info.rcMonitor.bottom;
-    case TaskbarMaterialEdge::Bottom: return info.rcWork.top == info.rcMonitor.top;
-    case TaskbarMaterialEdge::Left: return info.rcWork.right == info.rcMonitor.right;
-    case TaskbarMaterialEdge::Right: return info.rcWork.left == info.rcMonitor.left;
+    case TaskbarMaterialEdge::Top: return ABE_BOTTOM;
+    case TaskbarMaterialEdge::Bottom: return ABE_TOP;
+    case TaskbarMaterialEdge::Left: return ABE_RIGHT;
+    case TaskbarMaterialEdge::Right: return ABE_LEFT;
+    }
+    return UINT_MAX;
+}
+
+constexpr AutoHideEvidence AutoHideOwner(UINT_PTR window, UINT_PTR owner) noexcept
+{
+    if (!owner) return AutoHideEvidence::NoOwner;
+    return owner == window ? AutoHideEvidence::Registered : AutoHideEvidence::OtherOwner;
+}
+
+// The host must account for the entire inset. A second strip left for Explorer
+// or another AppBar is not equivalent to a free edge.
+constexpr bool MatchesHostReservation(UINT edge, const RECT& screen, const RECT& work,
+    const RECT& reserved, const RECT& taskbar) noexcept
+{
+    const bool horizontal = reserved.left == screen.left && reserved.right == screen.right &&
+        taskbar.left == screen.left && taskbar.right == screen.right;
+    const bool vertical = reserved.top == screen.top && reserved.bottom == screen.bottom &&
+        taskbar.top == screen.top && taskbar.bottom == screen.bottom;
+    switch (edge)
+    {
+    case ABE_BOTTOM: return horizontal && taskbar.bottom >= screen.bottom &&
+        reserved.top == work.bottom && reserved.bottom == screen.bottom;
+    case ABE_TOP: return horizontal && taskbar.top <= screen.top &&
+        reserved.bottom == work.top && reserved.top == screen.top;
+    case ABE_LEFT: return vertical && taskbar.left <= screen.left &&
+        reserved.right == work.left && reserved.left == screen.left;
+    case ABE_RIGHT: return vertical && taskbar.right >= screen.right &&
+        reserved.left == work.right && reserved.right == screen.right;
+    default: return false;
+    }
+}
+
+bool HostReservesEdge(DWORD host, HMONITOR monitor, UINT edge, const MONITORINFO& info, const RECT& taskbar)
+{
+    // The Dock reservation window is intentionally hidden. Check registration
+    // and actual placement, not visibility or the configured Dock height.
+    for (const auto* name : {L"SnowDesktop.StatusBar", L"SnowDesktop.DockAppBar"})
+    {
+        HWND bar = nullptr;
+        for (std::size_t i = 0; i < kMaximumTaskbarTargets; ++i)
+        {
+            bar = FindWindowExW(nullptr, bar, name, nullptr);
+            if (!bar) break;
+            DWORD pid = 0;
+            RECT bounds{};
+            if (GetWindowThreadProcessId(bar, &pid) && pid == host &&
+                GetPropW(bar, taskbar_monitor::kReservedMonitor) == monitor &&
+                GetWindowRect(bar, &bounds) && !IsRectEmpty(&bounds) &&
+                MatchesHostReservation(edge, info.rcMonitor, info.rcWork, bounds, taskbar)) return true;
+        }
     }
     return false;
+}
+
+AutoHideEvidence ConfirmNativeAutoHide(HWND window, WindowState& state, HMONITOR monitor,
+    const RECT& rect, const MONITORINFO& info, bool enabled)
+{
+    if (!enabled || !monitor || IsRectEmpty(&rect) || IsRectEmpty(&info.rcMonitor) || IsRectEmpty(&info.rcWork))
+    {
+        if (!enabled || !monitor || monitor != state.autoHideMonitor ||
+            !EqualRect(&info.rcMonitor, &state.autoHideScreen))
+        {
+            state.autoHideMonitor = nullptr;
+            state.proof = {};
+        }
+        state.nextOwnerCheck = 0;
+        return enabled ? AutoHideEvidence::InvalidGeometry : AutoHideEvidence::Disabled;
+    }
+    const auto rim = ResolveTaskbarMaterialEdge(rect, info.rcMonitor);
+    const UINT edge = AutoHideEdge(rim);
+    const auto& screen = info.rcMonitor;
+    const auto& work = info.rcWork;
+    const LONG inset = edge == ABE_BOTTOM ? screen.bottom - work.bottom :
+        edge == ABE_TOP ? work.top - screen.top :
+        edge == ABE_RIGHT ? screen.right - work.right : work.left - screen.left;
+    if (monitor != state.autoHideMonitor || rim != state.autoHideRim ||
+        !EqualRect(&screen, &state.autoHideScreen))
+    {
+        state.proof = {};
+        state.autoHideMonitor = monitor;
+        state.autoHideRim = rim;
+        state.autoHideScreen = screen;
+        state.nextOwnerCheck = 0;
+    }
+    if (inset != state.autoHideInset)
+    {
+        state.autoHideInset = inset;
+        state.nextOwnerCheck = 0;
+    }
+    // A reservation on another edge does not invalidate a witnessed slide.
+    const LONG revealStrip = std::max(2L, static_cast<LONG>((2 * GetDpiForWindow(window) + 95) / 96));
+    if (IsAutoHiddenTaskbar(rect, screen, revealStrip))
+    {
+        // A witnessed slide covers the reveal animation, but must not mask a
+        // later owner change indefinitely when the bar stays on screen.
+        state.nextOwnerCheck = GetTickCount64() + 5000;
+        return AutoHideEvidence::Hidden;
+    }
+    if (!inset) return AutoHideEvidence::FreeEdge;
+
+    // The Dock itself may reserve this edge. After a display change Explorer
+    // can already own auto-hide here without performing another visible slide.
+    // Never override another registered owner. A null result alone is ambiguous.
+    const auto now = GetTickCount64();
+    if (now < state.nextOwnerCheck) return state.evidence;
+    state.nextOwnerCheck = now + 5000;
+    APPBARDATA data{};
+    data.cbSize = sizeof(data);
+    data.uEdge = edge;
+    data.rc = screen;
+    state.updatingAutoHide = true;
+    struct ResetFlag { bool& flag; ~ResetFlag() { flag = false; } } reset{state.updatingAutoHide};
+    const auto owner = state.appBarMessage(ABM_GETAUTOHIDEBAREX, &data);
+    // Shell calls can pump a nested display change. Discard the old reply.
+    if (!state.nextOwnerCheck) return AutoHideEvidence::InvalidGeometry;
+    if (!owner && inset > 0 && HostReservesEdge(state.ownerId, monitor, edge, info, rect))
+        return AutoHideEvidence::HostReserved;
+    return AutoHideOwner(reinterpret_cast<UINT_PTR>(window), owner);
 }
 
 LRESULT CALLBACK Subclass(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
@@ -663,16 +760,16 @@ bool Detach(HWND window, const std::shared_ptr<WindowState>& state, bool destroy
         state->powerMenuEventHook = nullptr;
     }
     const bool cloakRestored = Restore(window, state);
-    // If Shell has not accepted the restore yet, retain the owner-thread timer
-    // to retry after normal shutdown or owner death. Never retain a dead HWND.
-    const bool autoHideRestored = UpdateAutoHide(window, state, false);
-    if ((!cloakRestored || !autoHideRestored) && !destroying) return false;
+    // Only our application cloak is temporary. Keep the Windows preference.
+    if (!cloakRestored && !destroying) return false;
     KillTimer(window, kTimer);
     RemoveWindowSubclass(window, Subclass, kSubclass);
     RemovePropW(window, kAttachedProperty);
     RemovePropW(window, kContextMenuProperty);
     RemovePropW(window, kMinimizeInputTickProperty);
     RemovePropW(window, kAutoHideStateProperty);
+    RemovePropW(window, kAutoHideEvidenceProperty);
+    RemovePropW(window, snowdesktop::taskbar_monitor::kBoundMonitor);
     std::lock_guard lock(windowsMutex);
     windows.erase(window);
     return !windows.empty() || StopHooks();
@@ -694,21 +791,32 @@ bool Update(HWND window, const std::shared_ptr<WindowState>& state, bool force)
         Detach(window, state);
         return false;
     }
-    const bool autoHideApplied = UpdateAutoHide(window, state, snapshot.suppressTaskbar);
+    if (state->recoverySequence != snapshot.recoverySequence)
+    {
+        state->recoverySequence = snapshot.recoverySequence;
+        state->verifyCloak = true;
+        state->nextOwnerCheck = 0;
+    }
     const bool contextMenu = HasContextMenu(window, state);
     if (contextMenu) SetPropW(window, kContextMenuProperty, reinterpret_cast<HANDLE>(1));
     else RemovePropW(window, kContextMenuProperty);
     RECT rect{};
     POINT cursor{};
     MONITORINFO monitor{sizeof(monitor)};
-    const HMONITOR monitorHandle = snowdesktop::taskbar_monitor::Resolve(window);
-    const bool boundsValid = GetWindowRect(window, &rect) && GetMonitorInfoW(monitorHandle, &monitor);
+    const auto expected = TargetMonitor(snapshot, window);
+    const auto monitorHandle = snowdesktop::taskbar_monitor::ResolveTaskbar(window, expected);
+    const bool bound = expected && expected == monitorHandle;
+    const bool boundsValid = GetMonitorInfoW(monitorHandle, &monitor) && GetWindowRect(window, &rect);
+    if (bound && boundsValid && GetPropW(window, snowdesktop::taskbar_monitor::kBoundMonitor) != expected)
+        SetPropW(window, snowdesktop::taskbar_monitor::kBoundMonitor, expected);
+    else if (!bound || !boundsValid)
+        RemovePropW(window, snowdesktop::taskbar_monitor::kBoundMonitor);
     const bool geometryValid = boundsValid && state->cursorPosition(&cursor);
     const HWND source = reinterpret_cast<HWND>(snapshot.minimizeSource);
     const bool sourceMinimized = source && (!IsWindow(source) || IsIconic(source) || !IsWindowVisible(source));
     const MinimizeProtectionInput protection{
         snapshot.minimizeSequence, snapshot.minimizeStarted, GetTickCount64(),
-        geometryValid && ProtectsTaskbarMinimize(snapshot, reinterpret_cast<std::uintptr_t>(window)),
+        bound && geometryValid && ProtectsTaskbarMinimize(snapshot, reinterpret_cast<std::uintptr_t>(window)),
         snapshot.minimizeCancelled == snapshot.minimizeSequence,
         contextMenu || (geometryValid && IsTaskbarRevealEdge(rect, monitor.rcMonitor, cursor)),
         sourceMinimized, geometryValid && IsAutoHiddenTaskbar(rect, monitor.rcMonitor)};
@@ -718,16 +826,39 @@ bool Update(HWND window, const std::shared_ptr<WindowState>& state, bool force)
         std::any_of(snapshot.targets, snapshot.targets + snapshot.targetCount, [window](const auto& target) {
             return target.taskbar == reinterpret_cast<std::uintptr_t>(window) && target.suppressTaskbar;
         });
-    bool nativeAutoHide = permanent && autoHideApplied;
-    if (nativeAutoHide && !state->primary)
+    const bool primary = state->primary && snapshot.primaryTaskbar == reinterpret_cast<std::uintptr_t>(window);
+    bool nativeAutoHide = false;
+    if (snapshot.suppressTaskbar && (primary || (permanent && bound && !state->primary)))
     {
         APPBARDATA data{};
         data.cbSize = sizeof(data);
         data.hWnd = window;
+        state->updatingAutoHide = true;
         nativeAutoHide = (state->appBarMessage(ABM_GETSTATE, &data) & ABS_AUTOHIDE) != 0;
+        state->updatingAutoHide = false;
+        if (state->detaching || state->mapping->generation != snapshot.generation) return !state->detaching;
+        if (primary) InterlockedExchange(&state->mapping->autoHideStatus,
+            nativeAutoHide ? kStatusApplied : kStatusFailed);
     }
-    const bool autoHideReady = ConfirmNativeAutoHide(window, *state,
-        boundsValid ? monitorHandle : nullptr, rect, monitor, nativeAutoHide);
+    const auto confirmation = ConfirmNativeAutoHide(window, *state,
+        monitorHandle, rect, monitor, bound && permanent && nativeAutoHide);
+    if (state->detaching) return false;
+    if (state->mapping->generation != snapshot.generation)
+    {
+        state->nextOwnerCheck = 0;
+        return true;
+    }
+    const auto evidence = !permanent ? AutoHideEvidence::Unknown :
+        !bound ? AutoHideEvidence::MonitorChanged : confirmation;
+    if (state->evidence != evidence)
+    {
+        state->evidence = evidence;
+        if (!permanent) RemovePropW(window, kAutoHideEvidenceProperty);
+        else SetPropW(window, kAutoHideEvidenceProperty, reinterpret_cast<HANDLE>(static_cast<std::uintptr_t>(evidence)));
+    }
+    const bool autoHideReady = state->proof.Accept(evidence, GetTickCount64(), state->cloaked);
+    if (state->proof.until && state->nextOwnerCheck)
+        state->nextOwnerCheck = std::min(state->nextOwnerCheck, GetTickCount64() + 250);
     const auto autoHideState = !permanent ? AutoHideState::Unknown :
         autoHideReady ? AutoHideState::Ready : AutoHideState::Unavailable;
     if (autoHideState != ReadAutoHideState(window))
@@ -764,12 +895,20 @@ bool Update(HWND window, const std::shared_ptr<WindowState>& state, bool force)
     {
         if (SetTimer(window, kTimer, interval, nullptr)) state->timerInterval = interval;
     }
-    const bool suppress = (!permanent || autoHideReady) && (ShouldSuppressTaskbar(snapshot, reinterpret_cast<std::uintptr_t>(window),
+    const bool suppress = bound && (!permanent || autoHideReady) && (ShouldSuppressTaskbar(snapshot, reinterpret_cast<std::uintptr_t>(window),
         protection.now, protectStart) || temporary) && !contextMenu;
-    bool cloakChanged = false;
+    bool cloakChanged = false, repairCloak = false;
     BOOL restoreCloak = FALSE;
     {
         std::lock_guard lock(state->mutex);
+        // Explorer/DWM can drop the application cloak while retaining the
+        // same HWND. Confirm only on control refresh, not every timer tick.
+        if (std::exchange(state->verifyCloak, false) && permanent && suppress && state->cloaked)
+        {
+            DWORD actual = 0;
+            repairCloak = SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &actual, sizeof(actual))) &&
+                !(actual & DWM_CLOAKED_APP);
+        }
         if (suppress != state->cloaked)
         {
             if (suppress)
@@ -787,13 +926,13 @@ bool Update(HWND window, const std::shared_ptr<WindowState>& state, bool force)
             cloakChanged = true;
         }
     }
-    if (cloakChanged)
+    if (cloakChanged || repairCloak)
     {
         const BOOL value = suppress ? TRUE : restoreCloak;
         const HRESULT result = WriteCloak(window, state, value, !suppress);
         InterlockedExchange(&state->mapping->suppressionStatus,
             FAILED(result) ? kStatusFailed : (snapshot.suppressTaskbar ? kStatusApplied : kStatusIdle));
-        if (FAILED(result))
+        if (FAILED(result) && cloakChanged)
         {
             std::lock_guard lock(state->mutex);
             state->cloaked = !suppress;
@@ -899,6 +1038,14 @@ LRESULT CALLBACK Subclass(HWND window, UINT message, WPARAM wParam, LPARAM lPara
         Detach(window, state, true);
         return DefSubclassProc(window, message, wParam, lParam);
     }
+    if (message == WM_DISPLAYCHANGE || message == WM_DPICHANGED ||
+        (message == WM_POWERBROADCAST && (wParam == PBT_APMRESUMEAUTOMATIC || wParam == PBT_APMRESUMESUSPEND)))
+    {
+        if (message == WM_DISPLAYCHANGE || message == WM_DPICHANGED)
+            RemovePropW(window, snowdesktop::taskbar_monitor::kBoundMonitor);
+        state->nextOwnerCheck = 0;
+        state->verifyCloak = true;
+    }
     // These are explicit taskbar keyboard/mouse operations, not passive
     // WM_ACTIVATE/WM_SETFOCUS caused by another application minimizing.
     const bool powerUserMenu = IsPowerUserMenuHotkey(message, lParam);
@@ -964,6 +1111,7 @@ LRESULT CALLBACK Subclass(HWND window, UINT message, WPARAM wParam, LPARAM lPara
     const UINT apply = RegisterWindowMessageW(kApplyMessageName);
     if (message == apply)
     {
+        state->verifyCloak = true;
         if (wParam == state->ownerId && lParam == kStartMenuBeginCommand)
         { std::lock_guard lock(state->mutex); state->startMenu.Reset(); }
         const bool updated = Update(window, state, false);

@@ -22,7 +22,9 @@ struct PreviewRenderRequest
     std::string appearance = "dark";
     std::string dataState = "ready";
     std::string surface = "desktop";
+    std::string floatingId;
     int barThickness = 0;
+    std::optional<int> panelCornerRadius;
     int panelWidth = 0;
     int panelHeight = 0;
     std::filesystem::path backgroundImage;
@@ -65,6 +67,7 @@ struct PreviewRenderResult
     int placementWidth = 0;
     int placementHeight = 0;
     int cornerRadius = 0;
+    std::optional<int> requestedCornerRadius;
     int columns = 0;
     int rows = 0;
     unsigned dpi = 0;
@@ -75,6 +78,7 @@ struct PreviewRenderResult
     std::string foregroundTheme;
     std::string dataState;
     std::string surface = "desktop";
+    std::string floatingId;
     int barThickness = 0;
     std::filesystem::path backgroundImage;
     bool contentOnly = false;

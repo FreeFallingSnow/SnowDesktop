@@ -19,6 +19,7 @@ namespace detail
 {
 std::atomic<int> mode{DefaultMode};
 std::atomic<int> popupEffect{Scale};
+std::atomic<int> barPopupEffect{BarSlide};
 std::atomic<int> speed{1};
 std::atomic<int> frameLimit{0};
 std::atomic<bool> energySaver{true};
@@ -100,10 +101,12 @@ int ResolveFrameLimit(int requested, bool energySaverPreference,
 bool SystemAnimationsEnabled(bool refresh) noexcept
 {
     static std::atomic<ULONGLONG> lastRead{0};
+    static std::atomic<ULONGLONG> minimizeOffSince{0};
     static std::atomic<bool> cached{true};
     const auto now = GetTickCount64();
     const auto last = lastRead.load(std::memory_order_relaxed);
-    if (!refresh && last != 0 && now - last < 250)
+    constexpr ULONGLONG pollMs = 250;
+    if (!refresh && last != 0 && now - last < pollMs)
         return cached.load(std::memory_order_relaxed);
     ANIMATIONINFO info{sizeof(info)};
     const bool minimize = !SystemParametersInfoW(SPI_GETANIMATION,
@@ -111,17 +114,30 @@ bool SystemAnimationsEnabled(bool refresh) noexcept
     BOOL enabled = TRUE;
     const bool client = !SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,
         0, &enabled, 0) || enabled != FALSE;
-    cached.store(minimize && client, std::memory_order_relaxed);
+    // Win10 Explorer transiently clears SPI_GETANIMATION while minimizing
+    // a group. Confirm an isolated falling edge on the next poll. Startup,
+    // explicit settings notifications and disabled client animations still
+    // take effect immediately.
+    bool enabledNow = minimize && client;
+    if (!refresh && last && !minimize && client && cached.load(std::memory_order_relaxed))
+    {
+        ULONGLONG since = 0;
+        minimizeOffSince.compare_exchange_strong(since, now, std::memory_order_relaxed);
+        enabledNow = !since || now <= since || now - since < pollMs;
+    }
+    else minimizeOffSince.store(0, std::memory_order_relaxed);
+    cached.store(enabledNow, std::memory_order_relaxed);
     lastRead.store(now, std::memory_order_relaxed);
-    return minimize && client;
+    return enabledNow;
 }
 
 void SetRuntimePreferences(int mode, int popupEffect, int speed,
     int frameLimit, bool energySaver, bool onBattery, int windowEffect,
-    int dockPosition, const SpeedOverrides& overrides) noexcept
+    int dockPosition, const SpeedOverrides& overrides, int barPopupEffect) noexcept
 {
     detail::mode.store(NormalizeMode(mode), std::memory_order_relaxed);
     detail::popupEffect.store(NormalizePopupEffect(popupEffect), std::memory_order_relaxed);
+    detail::barPopupEffect.store(NormalizeBarPopupEffect(barPopupEffect), std::memory_order_relaxed);
     detail::speed.store(NormalizeSpeed(speed), std::memory_order_relaxed);
     for (std::size_t i = 0; i < scenePresets.size(); ++i)
         scenePresets[i].store(NormalizeSpeedOverride(overrides.*kSpeedOverrideMembers[i]) + 1,
@@ -161,6 +177,12 @@ int RuntimePopupEffect() noexcept
 {
     return RuntimeAnimationsEnabled()
         ? detail::popupEffect.load(std::memory_order_relaxed) : NoEffect;
+}
+
+int RuntimeBarPopupEffect() noexcept
+{
+    return RuntimeAnimationsEnabled()
+        ? detail::barPopupEffect.load(std::memory_order_relaxed) : NoEffect;
 }
 
 int RuntimeWindowEffect() noexcept

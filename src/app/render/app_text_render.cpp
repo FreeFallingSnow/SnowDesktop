@@ -232,9 +232,13 @@ void snowdesktop::ItemTitleRenderer::DrawStyledLayout(ID2D1RenderTarget* context
     IDWriteTextLayout* layout, const std::wstring& shadowKey,
     D2D1_POINT_2F origin, D2D1_SIZE_F layoutSize,
     float layoutScale, float opacity, bool lightTheme,
-    bool lightPanelShadow, bool componentList)
+    bool lightPanelShadow, LabelSurface surface)
 {
     if (!context || !layout || shadowKey.empty()) return;
+    const Effects effects = popup_ ? Effects{} :
+        surface == LabelSurface::Desktop ? desktopEffects : widgetEffects;
+    opacity *= effects.opacity;
+    const float shadowOpacity = opacity * effects.shadowStrength;
     auto textBrush = drawing.GetSolidBrush(context,
         lightTheme ? D2D1::ColorF(0.10f, 0.12f, 0.16f, opacity)
                    : D2D1::ColorF(1.0f, 1.0f, 1.0f, opacity));
@@ -261,9 +265,9 @@ void snowdesktop::ItemTitleRenderer::DrawStyledLayout(ID2D1RenderTarget* context
 
     // Cache by layout AND shadow style: an identical title can appear on both
     // the desktop and a glass panel during the same frame.
-    if (supportsEffects && effectContext_ && !lightTheme)
+    if (shadowOpacity > 0.0f && supportsEffects && effectContext_ && !lightTheme)
     {
-        auto& shadowCache = componentList
+        auto& shadowCache = surface == LabelSurface::WidgetList
             ? listShadows_
             : gridShadows_;
         const std::wstring cacheKey = lightPanelShadow
@@ -394,14 +398,14 @@ void snowdesktop::ItemTitleRenderer::DrawStyledLayout(ID2D1RenderTarget* context
                     origin.y - shadowPadding,
                     origin.x - shadowPadding + shadowSize.width,
                     origin.y - shadowPadding + shadowSize.height),
-                opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                shadowOpacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
         }
     }
-    else
+    else if (shadowOpacity > 0.0f)
     {
         auto shadowBrush = drawing.GetSolidBrush(context, lightTheme
-            ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.12f * opacity)
-            : D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.80f * opacity));
+            ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.12f * shadowOpacity)
+            : D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.80f * shadowOpacity));
         if (shadowBrush)
         {
             context->DrawTextLayout(
@@ -631,7 +635,8 @@ void snowdesktop::ItemTitleRenderer::DrawGrid(ID2D1RenderTarget* context, D2DDra
         DrawStyledLayout(context, drawing, device, layoutIt->second.layout.Get(), layoutIt->first,
             D2D1::Point2F(static_cast<float>(textRect.left), y),
             D2D1::SizeF(tw, th), fontScale, style.opacity, lightTheme,
-            !lightTheme && componentPanel && glassEnabled, false);
+            !lightTheme && componentPanel && glassEnabled,
+            componentPanel ? LabelSurface::WidgetGrid : LabelSurface::Desktop);
     };
     if (selected && metrics.lineCount > 1 && gridTitlePaint_ && gridTitlePaint_->target_ == context)
     {
@@ -729,7 +734,7 @@ void snowdesktop::ItemTitleRenderer::DrawList(ID2D1DeviceContext* context, D2DDr
                         DrawStyledLayout(context, drawing, device, layout.Get(), shadowKey,
                             D2D1::Point2F(textRect.left - *offset + shift, static_cast<float>(textRect.top)),
                             D2D1::SizeF(layout->GetMaxWidth(), height), layoutScale, 1.0f,
-                            lightTheme, lightPanelShadow, true);
+                            lightTheme, lightPanelShadow, LabelSurface::WidgetList);
                     context->PopAxisAlignedClip();
                     return;
                 }
@@ -739,7 +744,7 @@ void snowdesktop::ItemTitleRenderer::DrawList(ID2D1DeviceContext* context, D2DDr
     if (const auto layout = getLayout(false))
         DrawStyledLayout(context, drawing, device, layout.Get(), layoutKey,
             D2D1::Point2F(static_cast<float>(textRect.left), static_cast<float>(textRect.top)),
-            D2D1::SizeF(width, height), layoutScale, 1.0f, lightTheme, lightPanelShadow, true);
+            D2D1::SizeF(width, height), layoutScale, 1.0f, lightTheme, lightPanelShadow, LabelSurface::WidgetList);
 }
 
 void DesktopApp::DrawQuickNavItemText(ID2D1RenderTarget* ctx, RECT bounds,

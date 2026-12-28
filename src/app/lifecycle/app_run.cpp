@@ -1,3 +1,5 @@
+#include "app/widgets/lua_floating_windows.h"
+#include "app/shell/display_change_dispatch.h"
 #include "platform/force_restart_hotkey.h"
 #include "ui/input/touch_input.h"
 #include "ui/input/touch_simulator.h"
@@ -9,12 +11,14 @@
 #include "settings/settings_search_catalog.h"
 #include "settings/bar_settings_rules.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "settings/settings_search_index.h"
 #include "dock/dock_window_preview.h"
 #include "common/l10n.h"
 #include "icons/icon_library.h"
 #include "ui/render/app_font.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "widget/packages/widget_package_host.h"
 #include "widget/runtime/widget_engine.h"
 #include "platform/single_instance.h"
@@ -39,6 +43,7 @@
 #include "app/navigation/quick_navigation_state.h"
 #include "ui/menu/modern_menu.h"
 #include "ui/menu/menu_fluent_glyphs.h"
+#include <chrono>
 #include "system/controls/system_control_prompt.h"
 #include "shell/native_start_menu.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
@@ -50,6 +55,10 @@
 #include "platform/shell_overlay_window.h"
 #include "drag_drop/drag_input_rules.h"
 #include "desktop/desktop_hover_rules.h"
+#include "common/types.h"
+#include "desktop/desktop_layer_recovery.h"
+#include "dock/dock_minimize_protocol.h"
+#include "dock/dock_settings.h"
 #include "steam/steam_app_identity.h"
 #include "steam/steam_child_environment.h"
 #include "steam/steam_runtime_startup.h"
@@ -57,6 +66,7 @@
 #include "widget/settings/widget_engine_settings_backend.h"
 #include "widget/settings/widget_settings_service.h"
 #include "widget/data/widget_system_data_provider.h"
+#include "system/thermal_detection.h"
 
 #include "diagnostics/slow_call_limiter.h"
 #include "diagnostics/performance_trace.h"
@@ -68,6 +78,40 @@
 
 namespace
 {
+bool CanSeparateStartupDesktop(const DesktopWindows& current)
+{
+    namespace layer = snowdesktop::desktop_layer_recovery;
+    return current.progman && current.host == current.progman && current.defView && current.listView &&
+        IsWindowVisible(current.host) && current.progman == GetShellWindow() &&
+        layer::OverlayParent(current.host, current.defView) == current.defView;
+}
+
+bool StartupDesktopSeparated(const DesktopWindows& before, const DesktopWindows& after)
+{
+    namespace layer = snowdesktop::desktop_layer_recovery;
+    return before.progman == GetShellWindow() && after.progman == before.progman &&
+        after.defView == before.defView && after.host != before.progman &&
+        layer::IsHostReady(after.host, after.defView, layer::WindowProcessId(before.progman));
+}
+
+DesktopWindows SeparateStartupDesktop(const DesktopWindows& current, bool afterHandoff)
+{
+    // Classic Explorer can temporarily hide DefView when moving it out of
+    // Progman for Win+D. Check the actual parent after this private message.
+    DWORD_PTR result = 0;
+    SetLastError(ERROR_SUCCESS);
+    const bool sent = SendMessageTimeoutW(current.progman, 0x052C, 0xD, 1,
+        SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 350, &result) != 0;
+    const DWORD error = sent ? ERROR_SUCCESS : GetLastError();
+    const auto observed = FindDesktopWindows();
+    wchar_t message[256]{};
+    swprintf_s(message, L"Desktop separation: %ls progman=%p view=%p host=%p sent=%d error=%lu separated=%d",
+        afterHandoff ? L"settled" : L"initial", current.progman, observed.defView, observed.host,
+        sent, error, StartupDesktopSeparated(current, observed));
+    WriteDiagnosticLogEntry(message);
+    return observed;
+}
+
 snowdesktop::SlowCallLimiter slowCallLimiter;
 constexpr const wchar_t* slowCallPhaseNames[] = {
     L"DispatchMessage", L"FlushComposition", L"FlushQuickNavigation", L"DispatchDue" };
@@ -574,10 +618,14 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
 
     // Discover Explorer now, but retain its icons until our first complete
     // composition frame has been prepared. Bootstrap can take several seconds.
-    // The overlay belongs above DefView in its existing parent. Requesting a
-    // separate wallpaper WorkerW is unnecessary and can disturb Wallpaper
-    // Engine's host before tray re-registration (issue #29).
-    desktopWindows_ = startup::Call(L"FindDesktopWindows", [] { return FindDesktopWindows(); });
+    // Limit separation to classic Explorer startup. Leave existing wallpaper
+    // hosts and periodic desktop discovery alone (issue #29).
+    const bool separateDesktop = customDesktopVisible_ && IsClassicSystemTaskbar();
+    desktopWindows_ = startup::Call(L"FindDesktopWindows", [separateDesktop] {
+        const auto current = FindDesktopWindows();
+        return separateDesktop && CanSeparateStartupDesktop(current)
+            ? SeparateStartupDesktop(current, false) : current;
+    });
     if (desktopWindows_.host && IsWindow(desktopWindows_.host))
         GetWindowThreadProcessId(desktopWindows_.host,
             &desktopHostExplorerProcessId_);
@@ -633,6 +681,12 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         desktopSettings.scrollingIconSpacingYScale = scrollingIconSpacingYScale_;
         desktopSettings.listRowSpacingScale = listRowSpacingScale_;
         desktopSettings.itemIconSizeScale = itemIconSizeScale_;
+        desktopSettings.iconOpacity = desktopIconOpacity_;
+        desktopSettings.exposedWidgetIconOpacity = exposedWidgetIconOpacity_;
+        desktopSettings.titleOpacity = itemTitleRenderer_.desktopEffects.opacity;
+        desktopSettings.titleShadowStrength = itemTitleRenderer_.desktopEffects.shadowStrength;
+        desktopSettings.exposedWidgetTitleOpacity = itemTitleRenderer_.widgetEffects.opacity;
+        desktopSettings.exposedWidgetTitleShadowStrength = itemTitleRenderer_.widgetEffects.shadowStrength;
         desktopSettings.itemFontSizeCu = itemFontSizeCu_;
         desktopSettings.listItemFontSizeCu = listItemFontSizeCu_;
         desktopSettings.fanTitleFontSizeCu = fanTitleFontSizeCu_;
@@ -650,9 +704,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             std::move(desktopSettings));
     }
     UpdateLayoutWorkArea();
-    displayTopologySignature_ = CaptureDisplayTopologySignature();
+    displayTopologySignature_ = CaptureDisplayTopologySignature(&settledMonitorLayout_);
 
-    HWND parent = desktopWindows_.host ? desktopWindows_.host : GetDesktopWindow();
+    const HWND parent = desktopWindows_.host ? desktopWindows_.host : GetDesktopWindow();
     POINT origin{ virtualLeft_, virtualTop_ };
     ScreenToClient(parent, &origin);
 
@@ -792,6 +846,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     {
         WNDCLASSEXW cwc{};
         cwc.cbSize = sizeof(cwc);
+        cwc.cbWndExtra = snowdesktop::display_change::WindowBytes;
         cwc.lpfnWndProc = ControlWndProc;
         cwc.hInstance = instance;
         cwc.lpszClassName = kControlWindowClassName;
@@ -830,6 +885,11 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         // A touch can replace its menu before the global observer delivers the press.
         if (touchPress && snowdesktop::modern_menu::ActiveMenuOpenedAfterObservedPress(event.time))
             return;
+        if ((touchPress || event.message == WM_LBUTTONDOWN) && !dockActivationIntent_.expired())
+            ObserveDockActivationSelection(WindowFromPoint(event.point), event.time, true);
+        if (event.message == WM_LBUTTONDOWN)
+            snowdesktop::diagnostics::window_order::ObservePress(
+                uiAnimationScheduler_, statusBar_.get(), event.point, event.time);
         // Local events only wake the original live sampler. Replaying their
         // queued positions/buttons can turn a completed gesture into a fresh
         // outside click. Remote events supply otherwise inaccessible input.
@@ -847,6 +907,25 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         }
         const bool down = event.message == WM_LBUTTONDOWN || event.message == WM_RBUTTONDOWN ||
             event.message == WM_MBUTTONDOWN || event.message == WM_XBUTTONDOWN;
+        if (down && widgetEngine_)
+        {
+            const HWND pressedWindow =
+                snowdesktop::private_pointer::WindowAtPoint(event.point);
+            DWORD pressedProcess = 0;
+            if (pressedWindow)
+                GetWindowThreadProcessId(pressedWindow, &pressedProcess);
+            if (pressedProcess != 0 && pressedProcess != GetCurrentProcessId())
+            {
+                std::optional<std::chrono::steady_clock::time_point> openedBefore;
+                if (event.time != 0)
+                {
+                    const DWORD age = static_cast<DWORD>(GetTickCount() - event.time);
+                    openedBefore = std::chrono::steady_clock::now() -
+                        std::chrono::milliseconds(age);
+                }
+                widgetEngine_->DismissExpandedSelects({}, {}, {}, 0, 0, 1, openedBefore);
+            }
+        }
         if (down && dockWindowPreview_ && dockWindowPreview_->TouchOpened() &&
             !dockWindowPreview_->ContainsInteractionPoint(event.point) &&
             !PtInRect(&dockWindowPreviewAnchorScreen_, event.point))
@@ -855,6 +934,12 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             static_cast<LONG>(event.time - floatingPopupPointerGenerationStartedAt_) > 0)
             HandleFloatingPopupExternalPointerDown(floatingPopupMouseHookGeneration_,
                 snowdesktop::floating_popup_rules::PackScreenPoint(event.point));
+
+        // Explorer can already be foreground, so a foreground change cannot
+        // be used as the desktop click signal. Leave its input untouched.
+        if (down && NativeStorageActive() && nativeWidgets_ &&
+            IsBaseDesktopHoverSurfaceWindow(snowdesktop::private_pointer::WindowAtPoint(event.point)))
+            HandleNativeStorageInput(nullptr, {}, event.message, 0, 0, event.point);
 
         if (!touchPress || dragSession_.HasContext() || dragDropController_.IsTransportActive()) return;
         const HWND target = snowdesktop::private_pointer::WindowAtPoint(event.point);
@@ -937,7 +1022,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             DiagnosticLogLevel::Error);
         return static_cast<int>(ERROR_GEN_FAILURE);
     }
-    displayTopologySignature_ = CaptureDisplayTopologySignature();
+    displayTopologySignature_ = CaptureDisplayTopologySignature(&settledMonitorLayout_);
     logStartupStage(L"bar work area ready");
 
     // Use the same placement pipeline as runtime refreshes so a desktop that
@@ -1067,6 +1152,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         }
         return conflict;
     };
+    settingsHostOptions.thermalReadings = [this, detection = std::make_shared<snowdesktop::ThermalDetection>()](
+        bool start, bool authorizationChanged) {
+        return detection->Query(systemDataProvider_, generalSettings_.statusBar.gpuAdapterId, start, authorizationChanged);
+    };
     settingsHostOptions.windowSupportStatus = [] {
         return snowdesktop::window_support::WindowSupport().Status();
     };
@@ -1168,6 +1257,12 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         desktop.scrollingIconSpacingYScale = scrollingIconSpacingYScale_;
         desktop.listRowSpacingScale = listRowSpacingScale_;
         desktop.itemIconSizeScale = itemIconSizeScale_;
+        desktop.iconOpacity = desktopIconOpacity_;
+        desktop.exposedWidgetIconOpacity = exposedWidgetIconOpacity_;
+        desktop.titleOpacity = itemTitleRenderer_.desktopEffects.opacity;
+        desktop.titleShadowStrength = itemTitleRenderer_.desktopEffects.shadowStrength;
+        desktop.exposedWidgetTitleOpacity = itemTitleRenderer_.widgetEffects.opacity;
+        desktop.exposedWidgetTitleShadowStrength = itemTitleRenderer_.widgetEffects.shadowStrength;
         desktop.itemFontSizeCu = itemFontSizeCu_;
         desktop.listItemFontSizeCu = listItemFontSizeCu_;
         desktop.fanTitleFontSizeCu = fanTitleFontSizeCu_;
@@ -1519,8 +1614,17 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                 const std::optional<RECT>& requestedDirty,
                 std::string_view surface) {
             if (!hwnd_) return;
+            if (snowdesktop::widget_runtime::IsFloatingSurface(surface))
+            {
+                if (luaFloatingWindows_) luaFloatingWindows_->Refresh(widgetId, surface);
+                return;
+            }
             if (widgetId.empty())
             {
+                if (!customDesktopVisible_ && nativeWidgets_ &&
+                    snowdesktop::widget_composition_layer_rules::SurfaceIncludesDesktop(surface))
+                    for (const auto& widget : widgets_)
+                        if (widget.barPlacement.Native()) nativeWidgets_->Invalidate(widget.id, std::nullopt);
                 if (customDesktopVisible_)
                     InvalidateRect(hwnd_, nullptr, FALSE);
                 return;
@@ -1549,6 +1653,12 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                 if (widget.id != widgetId || widget.type != DesktopWidgetType::LuaScript)
                     continue;
                 const auto& frameOwner = ResolveLuaWidgetFrameOwner(widget);
+                if (frameOwner.barPlacement.Native())
+                {
+                    if (nativeWidgets_ && snowdesktop::widget_composition_layer_rules::SurfaceIncludesDesktop(surface))
+                        nativeWidgets_->Invalidate(widgetId, requestedDirty);
+                    return;
+                }
                 const bool dockMember = &frameOwner != &widget &&
                     snowdesktop::IsDockWidgetPosition(frameOwner.barPlacement.position);
                 if ((widget.barPlacement.OnBar() || dockMember) &&
@@ -1650,6 +1760,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             BeginLuaInlineTextEdit(request);
         });
         widgetEngine_->SetHostInputFocusCallback([this]() {
+            if (luaFloatingWindows_ && luaFloatingWindows_->HasInput()) return;
             for (auto& container : containers_)
             {
                 auto* searchable =
@@ -1806,6 +1917,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                 }
             }
         });
+        InitializeLuaFloatingWindows();
         widgetEngine_->SetOpenWidgetPanelCallback(
             [this](const LuaWidgetPanelRequest& request) {
                 OpenLuaWidgetPanel(request);
@@ -1896,40 +2008,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     InitializeApplicationControl();
     RefreshTrayNamespaceRegistrations();
     logStartupStage(L"services ready");
-    if (customDesktopVisible_)
-    {
-        startup::Scope prepareFirstFrame(L"PrepareDesktopFirstFrame", true);
-        // Consume only already-completed icon work, without pumping unrelated
-        // commands or waiting for slow Shell providers. Bound the batch even if
-        // phase-two results arrive while phase-one completions are applied.
-        startup::Call(L"PollInitialShellRead", [&] { PollInitialShellRead(); });
-        startup::Call(L"DrainReadyIcons", [&] { iconWork_.Drain(); });
-        startup::Call(L"FinishWidgetGroupTransitions", [&] { FinishWidgetGroupTransitions(); });
-        if (!startup::Call(L"PaintDesktop", [&] { return OnPaint(); }) ||
-            !startup::Call(L"FlushDesktopComposition", [&] { return FlushPendingCompositionCommit(); }))
-        {
-            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
-                L"Startup first frame FAILED; native desktop retained",
-                DiagnosticLogLevel::Error);
-            return static_cast<int>(ERROR_GEN_FAILURE);
-        }
-        logStartupStage(L"first frame ready");
-    }
-    // Retire cancellation before any Explorer ownership change. If a click
-    // wins this race, the animation thread terminates the process and this
-    // thread cannot hide native icons or attach an input queue to Explorer.
-    if (!startupAnimation.BeginDesktopHandoff())
-        return ERROR_CANCELLED;
-    startup::Scope prepareHandoff(L"PrepareDesktopHandoff", true);
-    // Resolve the current host again after slow Shell/widget initialization.
-    // Attach only once the full initial model and its first frame are ready.
-    startup::Call(L"AttachDesktopHost", [&] {
-        desktopWindows_ = FindDesktopWindows();
-        parent = desktopWindows_.host ? desktopWindows_.host : GetDesktopWindow();
-        AttachWindowToDesktopHost(parent);
-    });
-    if (customDesktopVisible_)
-    {
+    const auto initializeDesktopBackdrop = [this] {
         if (startup::Call(L"InitializeDesktopBackdrop", [&] {
                 return desktopBackdropCompositor_.Initialize(hwnd_, false);
             }))
@@ -1945,13 +2024,83 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                 desktopBackdropCompositor_.LastError();
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, message.c_str(), DiagnosticLogLevel::Warning);
         }
+    };
+    // The message loop cannot service a queued device loss yet. Share one
+    // recovery attempt across both hidden frames, outside all drawing scopes.
+    bool startupGraphicsRetried = false;
+    const auto prepareDesktopFrame = [&](bool withBackdrop) {
+        const auto submit = [&] {
+            if (graphicsDeviceRecovery_.Pending() || exitRequested_) return false;
+            if (withBackdrop) initializeDesktopBackdrop();
+            const wchar_t* stage = withBackdrop ? L"PaintDesktopWithBackdrop" : L"PaintDesktop";
+            const bool submitted = startup::Call(stage, [&] { return OnPaint(); }) &&
+                startup::Call(L"FlushDesktopComposition", [&] { return FlushPendingCompositionCommit(); });
+            // The device can fail asynchronously even if Commit succeeded.
+            return !exitRequested_ && !RequestGraphicsDeviceRecovery(stage, S_OK) && submitted;
+        };
+        if (submit()) return true;
+        if (startupGraphicsRetried || exitRequested_ || !graphicsDeviceRecovery_.Pending())
+            return false;
+
+        startupGraphicsRetried = true;
+        startup::Call(L"RecoverStartupGraphics", [&] { ProcessGraphicsDeviceRecovery(); });
+        return submit();
+    };
+    if (customDesktopVisible_)
+    {
+        startup::Scope prepareFirstFrame(L"PrepareDesktopFirstFrame", true);
+        // Consume only already-completed icon work, without pumping unrelated
+        // commands or waiting for slow Shell providers. Bound the batch even if
+        // phase-two results arrive while phase-one completions are applied.
+        startup::Call(L"PollInitialShellRead", [&] { PollInitialShellRead(); });
+        startup::Call(L"DrainReadyIcons", [&] { iconWork_.Drain(); });
+        startup::Call(L"FinishWidgetGroupTransitions", [&] { FinishWidgetGroupTransitions(); });
+        if (!prepareDesktopFrame(false))
+        {
+            if (exitRequested_) return ERROR_CANCELLED;
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
+                L"Startup first frame FAILED; native desktop retained",
+                DiagnosticLogLevel::Error);
+            return static_cast<int>(ERROR_GEN_FAILURE);
+        }
+        logStartupStage(L"first frame ready");
+    }
+    // Retire cancellation before any Explorer ownership change. If a click
+    // wins this race, the animation thread terminates the process and this
+    // thread cannot hide native icons or attach an input queue to Explorer.
+    if (!startupAnimation.BeginDesktopHandoff())
+        return ERROR_CANCELLED;
+    startup::Scope prepareHandoff(L"PrepareDesktopHandoff", true);
+    // Resolve the current host again after slow Shell/widget initialization.
+    // Attach only once the full initial model and its first frame are ready.
+    const bool attached = startup::Call(L"AttachDesktopHost", [&] {
+        desktopWindows_ = FindDesktopWindows();
+        // Native widgets and the Dock need the Shell identity for placement,
+        // but even a hidden child would share Explorer's input queue.
+        if (!customDesktopVisible_ || !desktopWindows_.defView ||
+            !AttachWindowToDesktopHost(desktopWindows_.host))
+            return false;
+        desktopHostExplorerProcessId_ =
+            snowdesktop::desktop_layer_recovery::WindowProcessId(desktopWindows_.host);
+        return true;
+    });
+    if (customDesktopVisible_ && !attached)
+    {
+        // Keep native icons until the control window's host watch can
+        // recreate the hidden renderer against a complete Explorer view.
+        explorerDesktopRecreatePending_ = true;
+        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
+            L"Startup desktop attachment deferred; native desktop retained", DiagnosticLogLevel::Warning);
+    }
+    else if (customDesktopVisible_)
+    {
         // The first content frame precedes backdrop initialization. Collect
         // all visible panels while both desktop windows are still hidden;
         // WM_PAINT after ShowWindow may cover only part of the virtual screen.
         // A successful submission does not certify the eventual DWM pixels.
-        if (!startup::Call(L"PaintDesktopWithBackdrop", [&] { return OnPaint(); }) ||
-            !startup::Call(L"FlushDesktopComposition", [&] { return FlushPendingCompositionCommit(); }))
+        if (!prepareDesktopFrame(true))
         {
+            if (exitRequested_) return ERROR_CANCELLED;
             LogDesktopWidgetBackdropState(L"prepare-failed");
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime,
                 L"Startup glass frame FAILED; native desktop retained",
@@ -1959,13 +2108,16 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             return static_cast<int>(ERROR_GEN_FAILURE);
         }
         LogDesktopWidgetBackdropState(L"prepared");
+        if (startupGraphicsRetried)
+            WriteDiagnosticLogEntry(L"Startup desktop frames ready after WARP recovery");
     }
     desktopStartupPresentationPending_ = false;
     if (statusBar_) statusBar_->SetPresentationEnabled(true);
     ScheduleReservedLayerCheck();
     AddTrayIcon();
-    SetSoftwareDesktopEnabled(customDesktopVisible_, false);
-    if (customDesktopVisible_)
+    if (attached || !customDesktopVisible_)
+        SetSoftwareDesktopEnabled(customDesktopVisible_, false);
+    if (customDesktopVisible_ && IsWindowVisible(hwnd_))
     {
         ReconcileDesktopHoverState(
             snowdesktop::desktop_hover_rules::
@@ -1975,6 +2127,50 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         LogDesktopWidgetBackdropState(L"shown");
     }
     startupAnimation.Finish();
+    // At logon Explorer may still be creating its desktop, or may move the
+    // same view back to Progman after our initial discovery. Recheck only
+    // during startup, sending at most one additional request while idle.
+    if (separateDesktop)
+    {
+        const auto deadline = GetTickCount64() + 10'000;
+        uiAnimationScheduler_.ScheduleInterval(kDesktopHostWatchIntervalMs,
+            [this, deadline](snowdesktop::UiScheduleToken token) {
+                namespace layer = snowdesktop::desktop_layer_recovery;
+                namespace minimize = snowdesktop::dock_minimize;
+                if (exitRequested_ || !customDesktopVisible_ || GetTickCount64() >= deadline)
+                {
+                    uiAnimationScheduler_.Cancel(token);
+                    return;
+                }
+                if (desktopPassthroughActive_ || desktopHostRecoveryInProgress_ || ExplorerRecoveryActive() ||
+                    mouseDown_ || dragSession_.IsActive() || HasActiveContextMenuSession() ||
+                    minimize::CurrentShowDesktopAction(controlHwnd_) ||
+                    minimize::CurrentMinimizeAllAction(controlHwnd_))
+                    return;
+
+                const auto current = FindDesktopWindows();
+                if (!CanSeparateStartupDesktop(current) ||
+                    layer::WindowProcessId(current.host) != desktopHostExplorerProcessId_ ||
+                    !layer::IsOverlayVisibleOnHost(hwnd_, current.defView))
+                    return;
+
+                uiAnimationScheduler_.Cancel(token);
+                const auto observed = SeparateStartupDesktop(current, true);
+                if (!StartupDesktopSeparated(current, observed))
+                {
+                    // A timeout can still be followed by a late Explorer
+                    // move. Verify once without issuing another request.
+                    uiAnimationScheduler_.ScheduleOnce(kDesktopHostWatchIntervalMs,
+                        [this, current](snowdesktop::UiScheduleToken) {
+                            if (exitRequested_ || !customDesktopVisible_ || ExplorerRecoveryActive()) return;
+                            const auto latest = FindDesktopWindows();
+                            WriteDiagnosticLogEntry(StartupDesktopSeparated(current, latest)
+                                ? L"Desktop separation: delayed separation confirmed"
+                                : L"Desktop separation: unconfirmed; keeping existing desktop host");
+                        });
+                }
+            });
+    }
     // Queue background blur-factory work after the first frame. Only the
     // hidden HWND and host-device binding remain on their owning UI thread.
     uiAnimationScheduler_.ScheduleOnce(250u, [this](snowdesktop::UiScheduleToken) {
@@ -1994,9 +2190,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     snowdesktop::InputDiagnostics inputDiagnostics(controlHwnd_);
     ShowUsageGuideWelcome();
     TryShowPendingSettingsWindow();
-    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, customDesktopVisible_
-        ? L"Window shown, entering loop"
-        : L"Native desktop active, entering loop");
+    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Runtime, customDesktopVisible_ && IsWindowVisible(hwnd_)
+        ? L"Window shown, entering loop" : L"Native desktop active, entering loop");
 
     MSG msg{};
     bool running = true;
@@ -2255,54 +2450,5 @@ snowdesktop::SettingsSearchIndexInput DesktopApp::BuildSettingsSearchInput()
             snowdesktop::ResolveBarSettingsAvailability(generalSettings_.dockEnabled, dockSettings_, generalSettings_.statusBar, GetSystemMetrics(SM_CMONITORS)).anyMerged,
             steamEntitlementService_ && steamEntitlementService_->Current().bridgeAvailable,
             steamEntitlementService_ && steamEntitlementService_->Current().widgetMultiplayerAvailable);
-        if (!widgetSettingsBackend_)
-            return input;
-        // Indexing must not replace live WidgetSettingsService sessions or
-        // advance their revisions. A short-lived reader evaluates the same
-        // v2 dependency/visibility rules without publishing UI events.
-        snowdesktop::widget_runtime::WidgetSettingsService searchReader(
-            *widgetSettingsBackend_);
-        for (const auto& widget : widgets_)
-        {
-            if (widget.type != DesktopWidgetType::LuaScript)
-                continue;
-            const auto loaded = searchReader.Load(widget.id);
-            if (!loaded.Succeeded() || !loaded.snapshot)
-            {
-                continue;
-            }
-            const auto& snapshot = *loaded.snapshot;
-            snowdesktop::WidgetSettingsSearchDescriptor searchable;
-            searchable.instanceId = widget.id;
-            searchable.widgetName = Utf8ToWide(snapshot.widgetName);
-            if (searchable.widgetName.empty())
-                searchable.widgetName = widget.title;
-
-            std::unordered_map<std::string, std::wstring> groupLabels;
-            for (const auto& group : snapshot.groups)
-                groupLabels[group.id] = Utf8ToWide(group.label);
-            std::unordered_set<std::string> indexedKeys;
-            for (const auto& fieldState : snapshot.fields)
-            {
-                const auto& schema = fieldState.schema;
-                if (!fieldState.visible || schema.key.empty() ||
-                    schema.label.empty() ||
-                    !indexedKeys.insert(schema.key).second)
-                {
-                    continue;
-                }
-                snowdesktop::WidgetSettingSearchFieldDescriptor field;
-                field.key = schema.key;
-                field.focusId = schema.key;
-                field.label = Utf8ToWide(schema.label);
-                field.description = Utf8ToWide(schema.description);
-                const auto group = groupLabels.find(schema.group);
-                if (group != groupLabels.end())
-                    field.groupLabel = group->second;
-                searchable.fields.push_back(std::move(field));
-            }
-            if (!searchable.fields.empty())
-                input.widgets.push_back(std::move(searchable));
-        }
         return input;
 }

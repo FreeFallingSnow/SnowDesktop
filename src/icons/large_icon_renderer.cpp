@@ -250,7 +250,7 @@ void DrawFrame(ID2D1RenderTarget* target, IDWriteFactory* fonts, const LargeIcon
         const unsigned textColor = large_icon_render_rules::TextColor(c,
             fill ? view.neutral : background.color, view.componentForeground);
         ComPtr<ID2D1SolidColorBrush> brush;
-        target->CreateSolidColorBrush(D2D1::ColorF(textColor, view.hover * view.opacity), &brush);
+        target->CreateSolidColorBrush(D2D1::ColorF(textColor, view.hover * view.titleOpacity), &brush);
         if (brush)
         {
             const float slide = view.animations ? (1 - view.hover) * 6 * view.scale : 0;

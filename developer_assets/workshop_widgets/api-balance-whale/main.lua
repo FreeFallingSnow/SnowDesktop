@@ -2,16 +2,10 @@ local providers=module.require("modules/providers.lua")
 local client=module.require("modules/client.lua")
 local json=module.require("modules/json.lua")
 local whale=resource.image("whale")
-local canPickImage=widget.hasFeature("settings.fileHandle") and widget.hasFeature("task.filesystem.image")
 local DEFAULT_ACCENT=0x2865C9
-local CENTER_GLYPH = widget.hasFeature("draw.glyph")
 
 local function drawFa(glyph, cx, cy, size, color)
-    if CENTER_GLYPH then
-        draw.glyph(glyph, cx, cy, size, color, "fa")
-    else
-        draw.fa(glyph, cx - size / 2, cy - size / 2, size, color)
-    end
+    draw.glyph(glyph, cx, cy, size, color, "fa")
 end
 
 local fluent={
@@ -84,7 +78,7 @@ local function palette()
         accent=accent or (darkText and DEFAULT_ACCENT or 0x92BEFF),green=darkText and 0x197352 or 0x8DDBB5,
         orange=darkText and 0xA55319 or 0xFFC18B}
 end
-local CENTER_TEXT = widget.hasFeature("draw.text.inkAlignment") and {y="center"} or nil
+local CENTER_TEXT = {y="center"}
 
 local function text(x,y,value,size,color,width,bold,height)
     local measured=draw.measureText(tostring(value),size,0,bold or false)
@@ -288,7 +282,18 @@ local function render(_context,m)
         local imageY=imageTop+(imageHeight-imageSide)*0.55
         region("whale",imageX,imageY,imageSide,imageSide,c.refresh,true)
         local shrink=interaction.isPressed("whale") and 0.95 or 1
-        draw.imageFit(m.portrait or whale,imageX+imageSide*(1-shrink)*0.5,imageY+imageSide*(1-shrink)*0.5,imageSide*shrink,imageSide*shrink,"contain","center",1)
+        local gif=m.gif
+        if gif then
+            local fw,fh=gif.frameWidth,gif.frameHeight
+            local scale=imageSide*shrink/math.max(fw,fh)
+            local columns=gif.width//fw
+            local index=m.frame-1
+            draw.imageRegion(gif.image,index%columns*fw,index//columns*fh,fw,fh,
+                imageX+(imageSide-fw*scale)*0.5,imageY+(imageSide-fh*scale)*0.5,fw*scale,fh*scale,1)
+        else
+            local inset=imageSide*(1-shrink)*0.5
+            draw.imageFit(m.portrait or whale,imageX+inset,imageY+inset,imageSide*shrink,imageSide*shrink,"contain","center",1)
+        end
     else
         local available=bottom-top
         local bodyWidth=w-pad*2;local innerPad=row*0.70
@@ -347,14 +352,28 @@ local function render(_context,m)
         end
     end
 end
+local function syncPlayback(m)
+    if m.gif and m.visible~=false and storage.get("mode")~="data" then
+        if not m.frameDue then
+            local delay=m.gif.frameDelays[m.frame]
+            if animation.requestFrame("portrait",delay) then m.frameDue=time.monotonic()+delay end
+        end
+    else
+        m.frameDue=nil
+        animation.cancelFrame("portrait")
+    end
+end
+
 local function loadPortrait(m)
-    if not canPickImage or m.preview then return end
+    if m.preview then return end
     if m.imageTask then task.cancel(m.imageTask) end
     m.imageTask=nil
     m.portrait=nil
+    m.gif=nil
+    syncPlayback(m)
     local handle=storage.get("portrait")
     if handle and widget.hasPermission("filesystem.userSelected.read") then
-        m.imageTask=task.start("filesystem.image",{handle=handle,maxDimension=1024})
+        m.imageTask=task.start("filesystem.image",{handle=handle,maxDimension=1024,animateGif=true})
     end
 end
 
@@ -393,16 +412,41 @@ local function menu()
         {id="settings",label=c.settings,icon=fluent.settings,iconFont="fluent"}})
 end
 local function event(_context,m,e)
+    if e.kind=="frame" and e.id=="portrait" then
+        local gif=m.gif
+        if not gif or m.visible==false or storage.get("mode")=="data" then return end
+        if not m.frameDue then return end
+        local now=time.monotonic()
+        -- Skip missed frames after a stall without accumulating timer drift.
+        local late=now-m.frameDue
+        if late>=m.cycle then m.frameDue=m.frameDue+(late//m.cycle)*m.cycle end
+        while m.frameDue<=now do
+            m.frame=m.frame%#gif.frameDelays+1
+            m.frameDue=m.frameDue+gif.frameDelays[m.frame]
+        end
+        if not animation.requestFrame("portrait",m.frameDue-now) then m.frameDue=nil end
+        -- Successful lifecycle events already invalidate the widget.
+        return
+    end
+    if e.kind=="visibility" then m.visible=e.visible;syncPlayback(m) end
     if e.kind=="task.complete" then
         if m.imageTask and e.taskId==m.imageTask then
             m.imageTask=nil
-            if e.ok and e.value then m.portrait=e.value.image end
+            if e.ok and e.value then
+                m.portrait=e.value.image
+                if e.value.frameDelays then
+                    m.gif,m.frame,m.cycle=e.value,1,0
+                    for _,delay in ipairs(m.gif.frameDelays) do m.cycle=m.cycle+delay end
+                    syncPlayback(m)
+                end
+            end
         elseif e.taskId==m.openTask then m.openTask=nil
         elseif not m.preview then m.client:complete(e) end
     elseif e.kind=="settings.changed" and not e.preview and not m.preview then
         local updateClient=not e.keys or #e.keys==0
         for _,key in ipairs(e.keys or {}) do
             if key=="portrait" then loadPortrait(m)
+            elseif key=="mode" then syncPlayback(m)
             elseif key~="accent" and key~="customAccent" then updateClient=true end
         end
         if updateClient then m.client:settingsChanged(e.keys) end
@@ -413,10 +457,10 @@ local function event(_context,m,e)
         if id=="keyboard" then if e.key~="Enter" and e.key~="Space" then return end;id=e.value end
         if (id=="refresh" or id=="whale") and not m.preview then m.client:refresh(true)
         elseif id=="settings" then widget.openSettings()
-        elseif id=="mode.whale" then storage.set("mode","whale")
-        elseif id=="mode.data" then storage.set("mode","data")
+        elseif id=="mode.whale" then storage.set("mode","whale");syncPlayback(m)
+        elseif id=="mode.data" then storage.set("mode","data");syncPlayback(m)
         elseif id=="console" and not m.preview then
-            if widget.hasFeature("task.shell.openUri") and widget.hasPermission("shell.launch") and config().console then
+            if widget.hasPermission("shell.launch") and config().console then
                 if m.openTask then task.cancel(m.openTask) end
                 m.openTask=task.start("shell.openUri",{url=config().console})
             else widget.openSettings() end
@@ -437,12 +481,10 @@ local function settings()
         if provider then field.showWhen={key="provider",operator="equals",value=provider} end
         fields[#fields+1]=field
     end
-    if canPickImage then
-        add({key="portrait",type="fileHandle",access="read",extensions={"png","jpg","jpeg","webp","bmp","gif"},
-            label=l10n.tr("lua_widget.api_balance_whale.portrait"),
-            description=l10n.tr("lua_widget.api_balance_whale.portrait_hint"),
-            agentDescription="Select a local image for whale mode. It fits without cropping and remains clickable to refresh. Clearing the selection, denying read access or a decode failure restores the whale. Data mode hides the image."})
-    end
+    add({key="portrait",type="fileHandle",access="read",extensions={"png","jpg","jpeg","webp","bmp","gif"},
+        label=l10n.tr("lua_widget.api_balance_whale.portrait"),
+        description=l10n.tr("lua_widget.api_balance_whale.portrait_hint"),
+        agentDescription="Select a local image for whale mode. Supported animated GIFs loop while visible when motion is allowed. Oversized animations show the first frame. It fits without cropping and remains clickable to refresh. Clearing the selection, denying read access or a decode failure restores the whale. Data mode hides the image."})
     add({key="customAccent",type="bool",default=false,label=l10n.tr("lua_widget.api_balance_whale.custom_accent"),
         agentDescription="Use the selected accent in both modes. Turn off to restore adaptive blue without losing the chosen color."})
     add({key="accent",type="color",default=DEFAULT_ACCENT,label=l10n.tr("lua_widget.api_balance_whale.accent"),
@@ -468,6 +510,7 @@ return widget.define({name=copy().name,useCustomStyle=true,followPersonalization
     dispose=function(_context,m)
         m.client:dispose()
         schedule.cancel("balance.tick")
+        animation.cancelFrame("portrait")
         if m.imageTask then task.cancel(m.imageTask) end
         if m.openTask then task.cancel(m.openTask) end
     end})

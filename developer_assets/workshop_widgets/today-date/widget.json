@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.18.0",
+  "minHostVersion": "1.0.21.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "Today’s Date",
   "nameKey": "lua_widget.today_date.name",
-  "version": "1.2.2",
+  "version": "1.2.4",
   "description": "Show the local date and weekday, with a ring marking the progress of the month.",
   "descriptionKey": "lua_widget.today_date.description",
   "locales": {
@@ -361,23 +361,41 @@
     "calendar.dateMath",
     "draw.immediate",
     "draw.text.inkAlignment",
+    "draw.textInkMetrics",
     "l10n.basic",
     "lifecycle.model",
     "schedule.basic",
     "schedule.visibility",
     "settings.select.localizedOptions",
     "time.calendar",
-    "widget.context"
-  ],
-  "optionalFeatures": [
-    "draw.textInkMetrics",
+    "widget.context",
+    "widget.creationPresets",
     "widget.outline.condition"
   ],
+  "optionalFeatures": [],
   "permissions": [],
   "preview": "workshop-preview.png",
   "previewGallery": [
     "previews/zh-CN.png",
     "previews/en-shape-circle.png",
     "previews/en-size-wide.png"
+  ],
+  "creationPresets": [
+    {
+      "id": "rounded-rectangle",
+      "title": "Rounded Rectangle",
+      "titleKey": "lua_widget.today_date.shape_rounded_rectangle",
+      "values": {
+        "shape": "roundedRectangle"
+      }
+    },
+    {
+      "id": "circle",
+      "title": "Circle",
+      "titleKey": "lua_widget.today_date.shape_circle",
+      "values": {
+        "shape": "circle"
+      }
+    }
   ]
 }

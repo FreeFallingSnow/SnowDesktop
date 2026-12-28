@@ -1,4 +1,5 @@
 #include "window_support_runtime.h"
+#include "window_taskbar_proxy.h"
 #include "window_support_authorization.h"
 #include "window_support_security.h"
 #include "window_support_pipe.h"
@@ -700,6 +701,15 @@ void Runtime::Poll()
     std::erase_if(impl_->windowObservations, [now](const auto& observation) {
         if (!ActionStillPending(observation.action, observation.target)) return true;
         if (now < observation.deadline) return false;
+        // A non-activating taskbar window may stay iconic and present another
+        // surface without taking focus. Its own placement cannot prove failure.
+        // Keep the timeout for a hung UI thread and leave explicit errors intact.
+        if (observation.action == WindowAction::Restore)
+        {
+            const HWND window = protocol::Window(observation.target);
+            if (IsNonActivatingTaskbarWindow(window) && !IsHungAppWindow(window))
+                return true;
+        }
         NotifyWindowActionFailure(observation.action, ERROR_TIMEOUT, observation.target);
         return true;
     });

@@ -1,7 +1,7 @@
 ---@meta SnowDesktop API v2
 
 ---@alias SnowWidgetSizeClass 'small'|'medium'|'large'
----@alias SnowWidgetSurfaceKind 'desktop'|'panel'|'dialog'|'popover'|'dock'|'statusBar'|'preview'
+---@alias SnowWidgetSurfaceKind 'desktop'|'panel'|'dialog'|'popover'|'floating'|'dock'|'statusBar'|'preview'
 ---@alias SnowResourceState 'pending'|'ready'|'error'
 ---@alias SnowResourceLoadError 'loadPhaseRequired'|'invalidName'|'notDeclared'|'typeMismatch'|'hostUnavailable'|'unavailable'|'quotaExceeded'|'decodeFailed'|'deviceUnavailable'|'fontLoadFailed'|'invalidHandle'
 ---@alias SnowDateStyle 'none'|'short'|'long'
@@ -70,6 +70,7 @@
 ---@field focused boolean Whether any host-managed input or declarative element on this surface owns focus.
 ---@field selected boolean
 ---@field surface SnowWidgetSurfaceKind
+---@field floatingId? string Instance-local ID when surface is floating.
 ---@field orientation? 'horizontal'|'vertical' Present in status bar and Dock callbacks.
 
 ---@class SnowWidgetInfo
@@ -472,6 +473,7 @@
 ---@field tabIndex? integer Sequential host focus order from -1 through 32767. -1 skips Tab/spatial traversal; positive values sort before 0/source order.
 ---@field cursor? string
 ---@field tooltip? string|SnowTooltipDescriptor Bounded host tooltip; descriptor form requires view.tooltip.rich and also enters semantic help text when no validation message is present.
+---@field dragWindow? boolean A primary drag on this target moves its floating window. A tap still clicks.
 ---@field capturePointer? boolean Keep primary-pointer move/up routed to the pressed stable key until release or host cancellation; requires interaction.pointerCapture plus pointerMove or pointerUp.
 ---@field accessKey? string One ASCII letter or digit, unique in the tree; Alt+key focuses or activates this node after probing view.keyboard.accessKey.
 ---@field acceleratorText? string UI Automation shortcut description up to 64 UTF-8 bytes; it does not register a shortcut. Requires view.keyboard.accessKey.
@@ -549,6 +551,7 @@
 ---@field radius? number Required for circle; optional corner radius for roundedRect.
 
 ---@class SnowInteractionEvents
+---@field dragStart? SnowInteractionAction Immediate desktop region only. Probe widget.floating.dragDrop. Consumes the click after crossing the drag threshold.
 ---@field pointerEnter? SnowInteractionAction
 ---@field pointerLeave? SnowInteractionAction
 ---@field pointerDown? SnowInteractionAction
@@ -580,6 +583,7 @@
 ---@field dragImage? SnowImageResource Live runtime image for a native copy drag from this region. Requires interaction.dragImage.
 ---@field tooltip? string|SnowTooltipDescriptor Bounded host tooltip; descriptor form additionally requires interaction.tooltip.rich.
 ---@field tooltipAnchor? {x:number, y:number, width:number, height:number} Optional desktop tooltip rectangle in widget-local coordinates, independent of interaction hit testing. Requires interaction.tooltip.anchor.
+---@field dragWindow? boolean A primary drag on this target moves its floating window. A tap still clicks.
 ---@field capturePointer? boolean Keep primary-pointer move/up routed to this stable key until release or host cancellation; requires interaction.pointerCapture plus pointerMove or pointerUp.
 ---@field events? SnowInteractionEvents
 ---@field accessibility? SnowInteractionAccessibility
@@ -639,7 +643,7 @@
 ---@field placeholderWhenWhitespace? boolean Show the placeholder for unfocused whitespace-only values.
 ---@field maxBytes? integer UTF-8 limit from 1..65536; defaults to 65536.
 
----@alias SnowMenuSurface 'desktop'|'statusBar'|'dock'|'panel'|'dialog'|'popover'
+---@alias SnowMenuSurface 'desktop'|'statusBar'|'dock'|'panel'|'dialog'|'popover'|'floating'
 
 ---@class SnowMenuRequest
 ---@field id string The region contextMenu binding ID.
@@ -706,6 +710,7 @@
 ---@field backgroundLayer? SnowWidgetBackgroundLayer Optional decorative desktop background above the host material tint and below foreground content; requires widget.backgroundLayer and can coexist with render or view.
 ---@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the host-owned auxiliary panel surface opened with widget.openPanel. Return a declarative view after probing view.surface.panel, or nil for immediate drawing.
 ---@field dialog? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the non-blocking modal surface opened with widget.openDialog. Return a declarative view after probing view.surface.dialog, or nil for immediate drawing.
+---@field floating? fun(context: SnowWidgetContext, model: any): SnowViewNode? Draw by context.floatingId. Returning a view requires view.surface.floating.
 ---@field popover? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the element-anchored surface opened with widget.openPopover. Return a declarative view after probing view.surface.popover, or nil for immediate drawing.
 ---@field statusBar? SnowWidgetStatusBar Registers status bar foreground and an optional panel. Requires widget.bar.
 ---@field dock? SnowWidgetDock Registers rendering at the leading or trailing Dock end. Requires widget.bar.
@@ -729,8 +734,8 @@
 
 ---@class SnowWidgetEvent Lifecycle event. Raw pointer events are emitted only for immediate render surfaces; declarative views use explicit node pointer actions and host-owned visual state.
 ---@field items? SnowFilesystemPickerTaskValue[] fileDrop selections: opaque read handles, basenames and kinds; no absolute paths.
----@field kind 'visibility'|'resize'|'pointer'|'timer'|'schedule'|'frame'|'action'|'selection'|'environment'|'settings.changed'|'panel'|'dialog'|'popover'|'data.change'|'task.complete'|'native.event'|'audio.state'|'audio.command'|'slot.changed'|'notification.delivered'|'notification.action'|'shared.run'|'shared.cancel'|'shared.change'
----@field action? 'click'|'change'|'selectionChange'|'focus'|'blur'|'submit'|'doubleClick'|'pointerDown'|'pointerMove'|'pointerUp'|'wheel'|'keyDown'|'keyUp'|'opened'|'closed'|string
+---@field kind 'visibility'|'resize'|'pointer'|'timer'|'schedule'|'frame'|'action'|'selection'|'environment'|'settings.changed'|'panel'|'dialog'|'popover'|'floating'|'data.change'|'task.complete'|'native.event'|'audio.state'|'audio.command'|'slot.changed'|'notification.delivered'|'notification.action'|'shared.run'|'shared.cancel'|'shared.change'
+---@field action? 'click'|'change'|'selectionChange'|'focus'|'blur'|'submit'|'doubleClick'|'pointerDown'|'pointerMove'|'pointerUp'|'wheel'|'keyDown'|'keyUp'|'opened'|'closed'|'backgroundPress'|string Declare widget.panel.backgroundPress for non-trusted panel, dialog or popover header and margin presses.
 ---@field id? string
 ---@field name? string
 ---@field missed? integer
@@ -777,7 +782,19 @@
 ---@field cancelled? boolean True when Escape reverts an input or reports blur cancellation.
 ---@field clickCount? integer
 ---@field trustedGesture? boolean
----@field surface? 'desktop'|'panel'|'dialog'|'popover'
+---@field floatingId? string
+---@field dropTargetKey? string Region of the same instance under the pointer on a floating dragEnd (move only). Requires widget.floating.dragDrop.
+---@field dropFloatingId? string Present for sibling floating targets. A drop key without this ID targets the desktop.
+---@field offsetX? integer Horizontal target offset from the follower center in DIPs on floating followMove.
+---@field offsetY? integer Vertical target offset from the follower center in DIPs on floating followMove.
+---@field dragX? integer Grip position in DIPs from the left window edge on a dragMotion dragStart or dragMove.
+---@field dragY? integer Grip position in DIPs from the top window edge on a dragMotion dragStart or dragMove.
+---@field travelX? integer Horizontal DIP movement of the pointer (dragMove) or follower (followMove).
+---@field travelY? integer Vertical DIP movement of the pointer (dragMove) or follower (followMove).
+---@field dragging? boolean
+---@field cornerRadius? integer Effective floating radius in physical pixels.
+---@field position? {x:integer,y:integer}
+---@field surface? 'desktop'|'panel'|'dialog'|'popover'|'floating'
 ---@field reason? string
 ---@field topic? string Updated data subscription topic for data.change.
 ---@field revision? integer Monotonic provider revision for data.change.
@@ -939,6 +956,7 @@
 ---@field bottom? integer 0–900 pixels.
 
 ---@class SnowWidgetPanelOptions
+---@field cornerRadius? integer Physical pixels, 0..2048, default 18. Probe widget.panel.cornerRadius.
 ---@field title? string
 ---@field width? integer Logical pixels for bar-anchored panels. Physical pixels for other panels.
 ---@field height? integer Uses the same units as width.
@@ -981,7 +999,7 @@
 
 ---@class SnowResourceStatus
 ---@field state SnowResourceState
----@field type 'image'|'font'|'audio'
+---@field type 'image'|'font'|'audio'|'rive'
 ---@field name string
 ---@field resident? boolean Whether an image currently has decoded pixels.
 ---@field error? 'unavailable' Stable when state is error.
@@ -1369,7 +1387,67 @@ function widget.openPopover(options) end
 
 function widget.closePopover() end
 
----@param options? {surface:"dock",x:number,y:number,width:number,height:number} Slot-local pixels for a content-only repaint. Requires widget.invalidate.dockRect.
+---@class SnowFloatingOptions
+---@field defaultTopmost? boolean Create only. Initial pin state, subject to user controls and fullscreen policy. Probe widget.floating.defaultTopmost.
+---@field startDrag? boolean Create only, in an immediate desktop dragStart action. Movement may cross display edges. Surviving windows fit one full monitor on release. Probe widget.floating.dragDrop.
+---@field followerId? string Create only with startDrag. ID of a movable sibling to follow this drag. Probe widget.floating.followDrag.
+---@field followSpeed? integer Create with startDrag to enable dragMotion. Maximum 64..1200 DIPs per second. Probe widget.floating.dragMotion.
+---@field followPoint? {x:integer,y:integer} Update alone during a dragMotion drag with a follower. Target within the dragged outer window in DIPs.
+---@field cornerRadius? integer Physical pixels, 0..2048, default 18. Probe widget.floating.cornerRadius. Ignored for transparent backgrounds.
+---@field title? string
+---@field width? integer Outer dimensions in DIPs, 32..2048. Default 320.
+---@field height? integer Default 240.
+---@field minWidth? integer
+---@field minHeight? integer
+---@field padding? integer
+---@field showHeader? boolean
+---@field background? 'popup'|'none'
+---@field focus? 'onClick'|'none'
+---@field scope? 'page'|'instance' Both values keep the window open across pages. Game mode temporarily hides it.
+---@field opacity? number 0.05..1
+---@field hitTest? 'bounds'|'regions'|'none'
+---@field draggable? boolean
+---@field resizable? boolean
+---@field closeOnEscape? boolean
+---@field rememberPosition? boolean
+---@field rememberSize? boolean
+---@field position? {x:integer,y:integer} DIPs relative to the work-area origin. Negative offsets are allowed. Placement uses the full display bounds.
+---@field placementBounds? {left?:number,top?:number,right?:number,bottom?:number,marginPx?:integer} Normalized outer-frame edges for placement of headerless transparent windows. Only overflowing axes receive the physical pixel margin. Requires widget.floating.placementBounds.
+---@field placement? {anchor?:'center'|'cursor'|'widget'|'topLeft'|'topRight'|'bottomLeft'|'bottomRight',inset?:integer,offsetX?:integer,offsetY?:integer} Center and corner anchors use full display bounds. The widget anchor requires widget.floating.followDrag.
+
+---@class SnowFloatingInfo
+---@field cornerRadius integer Effective radius in physical pixels after fitting the window.
+---@field visible boolean
+---@field focused boolean
+---@field opened boolean
+---@field dragging boolean
+---@field width integer
+---@field height integer
+---@field position {x:integer,y:integer} DIPs relative to the work-area origin. Read after boundsChanged for final placement.
+
+---Requires widget.floating and a trusted user action for creation. Accepted asynchronously.
+---@param id string
+---@param options? SnowFloatingOptions
+---@return boolean? accepted, string? error
+function widget.openFloating(id, options) end
+
+---@param id string
+---@param changes SnowFloatingOptions
+---@return boolean? accepted, string? error
+function widget.updateFloating(id, changes) end
+
+---@param id string
+---@return boolean? accepted, string? error
+function widget.closeFloating(id) end
+
+---@param id string
+---@return SnowFloatingInfo? result, string? error
+function widget.floatingInfo(id) end
+
+---@return string[]? ids, string? error
+function widget.listFloating() end
+
+---@param options? {surface:"dock",x:number,y:number,width:number,height:number}|{surface:"floating",floatingId:string} Dock content rectangle or entire named floating surface.
 function widget.invalidate(options) end
 
 ---@param level 'debug'|'info'|'warn'|'error'
@@ -1424,11 +1502,46 @@ function schedule.cancel(id) end
 ---@class snow.animation
 animation = {}
 
+---@class SnowRiveResource
+---@class SnowAnimationOptions
+---@field artboard? string
+---@field stateMachine? string Mutually exclusive with animation.
+---@field animation? string Named timeline.
+---@field width? integer Raster width in pixels, 1 to 1024. Defaults to 256.
+---@field height? integer Raster height in pixels, 1 to 1024. Defaults to 256.
+
+---@class SnowAnimationStatus
+---@field active boolean
+---@field paused boolean
+---@field stateMachine boolean
+---@field artboardWidth number
+---@field artboardHeight number
+---@field width integer
+---@field height integer
+
+---@class SnowAnimationPlayer
+---@field advance fun(self:SnowAnimationPlayer, deltaMs:number):boolean?,string? Apply pending inputs and advance by 0 to 1000 ms.
+---@field seek fun(self:SnowAnimationPlayer, timeMs:number):boolean?,string? Sample a timeline at an absolute position.
+---@field set fun(self:SnowAnimationPlayer, values:table<string, number|boolean>):boolean?,string?
+---@field trigger fun(self:SnowAnimationPlayer, name:string):boolean?,string?
+---@field pause fun(self:SnowAnimationPlayer):boolean?,string?
+---@field resume fun(self:SnowAnimationPlayer):boolean?,string?
+---@field status fun(self:SnowAnimationPlayer):SnowAnimationStatus?,string?
+---@field close fun(self:SnowAnimationPlayer):boolean?,string?
+
+---Create once during entry evaluation. Request frame events only while motion is needed.
+---@param asset SnowRiveResource
+---@param options? SnowAnimationOptions
+---@return SnowAnimationPlayer? player
+---@return string? error
+function animation.create(asset, options) end
+
 ---Request one host-coalesced next-frame event. Call again from the frame event to continue.
 ---@param id string
 ---@return boolean accepted
 ---@return nil|'hidden'|'reducedMotion'|'previewUnavailable'|'quotaExceeded'|'hostUnavailable'|'apiVersion' error
-function animation.requestFrame(id) end
+---@param delayMs? integer Minimum delay from 0 to 3600000 ms with animation.frame.delay. Earliest request wins.
+function animation.requestFrame(id, delayMs) end
 
 ---Cancel a pending named next-frame request.
 ---@param id string
@@ -2115,10 +2228,14 @@ function data.subscribe(topic, options) end
 ---@field grantHandles? boolean Defaults to true. False requires task.filesystem.list.names and omits child handles without consuming persistent handle quota.
 
 ---@class SnowFilesystemImageArguments: SnowFilesystemHandleArguments
+---@field animateGif? boolean Request a row-major GIF atlas with task.filesystem.image.gif. maxDimension limits each frame.
 ---@field name? string Direct child filename for a folder handle; omit for a file handle. No separators, traversal, alternate streams, or reparse points.
 ---@field maxDimension? integer Longest output edge, 1 through 2048; default 2048. The aspect ratio is preserved without upscaling.
 
 ---@class SnowFilesystemImageTaskValue: SnowFilesystemMetadata
+---@field frameWidth? integer Atlas cell width in pixels
+---@field frameHeight? integer Atlas cell height in pixels
+---@field frameDelays? integer[] One delay in milliseconds per frame in row-major order
 ---@field image SnowImageResource Temporary instance-scoped handle for draw.image, draw.imageFit or view.image. Do not persist; reload if resource.status reports eviction.
 ---@field width integer Decoded width after EXIF orientation and scaling.
 ---@field height integer Decoded height after EXIF orientation and scaling.
@@ -2725,12 +2842,29 @@ function resource.font(name) end
 ---@return SnowAudioResource
 function resource.audio(name) end
 
----@param handle SnowImageResource|SnowFontResource Invalid handles raise `resource.status: invalidHandle`.
+---Load a declared Rive resource during entry evaluation. Requires animation.rive.
+---Embedded PNGs and skinned image meshes also require animation.rive.imageMesh.
+---@param name string
+---@return SnowRiveResource
+function resource.rive(name) end
+
+---@param handle SnowImageResource|SnowFontResource|SnowAudioResource|SnowRiveResource Invalid handles raise `resource.status: invalidHandle`.
 ---@return SnowResourceStatus
 function resource.status(handle) end
 
 ---@class snow.draw
 draw = {}
+
+---Draw the current transparent frame without advancing the player.
+---@param player SnowAnimationPlayer
+---@param x number
+---@param y number
+---@param width number
+---@param height number
+---@param opacity? number
+---@return boolean? drawn
+---@return string? error
+function draw.animation(player, x, y, width, height, opacity) end
 
 ---@param x number
 ---@param y number

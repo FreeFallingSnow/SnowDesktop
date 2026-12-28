@@ -13,6 +13,7 @@ enum class WidgetBarPosition
     DockLeading,
     DockTrailing,
     StatusMixed,
+    NativeDesktop,
 };
 
 constexpr bool IsDockWidgetPosition(WidgetBarPosition position) noexcept
@@ -34,8 +35,12 @@ struct WidgetBarPlacement
     int visibility = kAllBarMonitorRoles;
     bool shortcut = false;
 
-    bool OnBar() const noexcept { return position != WidgetBarPosition::Desktop; }
-    bool ReplacesDesktop() const noexcept { return OnBar() && !shortcut; }
+    // A status shortcut is a second view of the same instance. Its desktop
+    // card may live in the grid or on the native desktop.
+    bool nativeShortcut = false;
+    bool Native() const noexcept { return position == WidgetBarPosition::NativeDesktop || (shortcut && nativeShortcut); }
+    bool OnBar() const noexcept { return position != WidgetBarPosition::Desktop && position != WidgetBarPosition::NativeDesktop; }
+    bool ReplacesDesktop() const noexcept { return Native() || (OnBar() && !shortcut); }
     bool operator==(const WidgetBarPlacement&) const = default;
 };
 

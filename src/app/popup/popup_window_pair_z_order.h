@@ -1,5 +1,6 @@
 #pragma once
 
+#include "diagnostics/window_order_log.h"
 #include <windows.h>
 #include <dwmapi.h>
 
@@ -32,8 +33,9 @@ inline bool IsAbove(HWND upperWindow, HWND lowerWindow)
 {
     if (!upperWindow || !lowerWindow)
         return false;
-    for (HWND current = upperWindow; current;
-         current = GetWindow(current, GW_HWNDNEXT))
+    HWND current = upperWindow;
+    for (unsigned visited = 0; current && visited < 4096;
+         ++visited, current = GetWindow(current, GW_HWNDNEXT))
     {
         if (current == lowerWindow)
             return true;
@@ -62,11 +64,9 @@ inline bool PreserveOwnedMenuZOrder(
  * @brief 将 popup 内容窗及其 backdrop 安全地放入同一 Z 序带并保持相邻。
  *
  * DeferWindowPos 不能在一次事务中可靠地把一个窗口跨 TOPMOST 边界，
- * 同时再用另一个正在跨边界的窗口作为 hWndInsertAfter。跨带时按视觉
- * 安全顺序归一化：降级先移动 backdrop；提升在同一事务内分别指定
- * TOPMOST（backdrop 在先、内容窗在后），不从边界窗口推断所属带。
- * 同线程、同带的自有锚点也使用延迟事务。同带外部锚点及向普通
- * 锚点降级使用同步定位，按移动方向保持背景位于内容下方。
+ * 同时再用另一个正在跨边界的窗口作为 hWndInsertAfter。提升时在同一
+ * 事务内为两窗指定同一个稳定锚点（先背景后内容）。外部锚点用同步
+ * 定位，提升先移内容，降级先移背景。
  */
 inline bool Apply(
     HWND contentWindow,
@@ -137,9 +137,11 @@ inline bool Apply(
 
     if (!backdropValid)
     {
-        if (contentInsertAfter != bandInsertAfter && IsTopmost(contentWindow) != topmost &&
-            !SetWindowPos(contentWindow, bandInsertAfter, 0, 0, 0, 0, contentFlags))
-            return false;
+        const diagnostics::window_order::LayerChange trace(
+            topmost ? L"topmost" : L"ordinary", contentWindow, contentInsertAfter);
+        // A single window crosses the band directly below its concrete anchor;
+        // normalizing to the band front first would flash above Dock and
+        // transition surfaces for one composition.
         return SetWindowPos(
             contentWindow, contentInsertAfter,
             0, 0, 0, 0, contentFlags) != FALSE && IsTopmost(contentWindow) == topmost;
@@ -163,6 +165,10 @@ inline bool Apply(
         return synchronizeBackdropGeometry();
     }
 
+    const diagnostics::window_order::LayerChange trace(
+        raiseTopmost ? L"raise" : topmost ? L"topmost" : L"ordinary",
+        contentWindow, contentInsertAfter, backdropWindow);
+
     // If User32 cannot commit a pair transaction, keep the helper hidden
     // while falling back to separate calls. A visible helper above its content
     // can sample that content into its BackdropBrush even if the final order
@@ -173,12 +179,7 @@ inline bool Apply(
                 contentFlags | SWP_NOZORDER | SWP_HIDEWINDOW))
             return false;
         const bool positioned =
-            SetWindowPos(backdropWindow, bandInsertAfter,
-                backdropOrigin.x, backdropOrigin.y, backdropSize.cx, backdropSize.cy,
-                backdropFlags) &&
-            SetWindowPos(contentWindow, bandInsertAfter, 0, 0, 0, 0, contentFlags) &&
-            (contentInsertAfter == bandInsertAfter ||
-                SetWindowPos(contentWindow, contentInsertAfter, 0, 0, 0, 0, contentFlags));
+            SetWindowPos(contentWindow, contentInsertAfter, 0, 0, 0, 0, contentFlags) != FALSE;
         // A rejected/disappearing anchor must not strand a previously visible
         // helper hidden. Repair the pair independently, then restore visibility
         // only after the helper is safely below its live content. Keep failure
@@ -187,12 +188,12 @@ inline bool Apply(
             SetWindowPos(backdropWindow, contentWindow,
                 backdropOrigin.x, backdropOrigin.y, backdropSize.cx, backdropSize.cy,
                 backdropFlags) &&
-            IsTopmost(contentWindow) == topmost &&
-            IsTopmost(backdropWindow) == topmost && IsPaired(contentWindow, backdropWindow);
+            IsTopmost(contentWindow) == IsTopmost(backdropWindow) &&
+            IsPaired(contentWindow, backdropWindow);
         if (!paired) return false;
         const bool visibilityRestored = !restoreVisible || SetWindowPos(backdropWindow, nullptr, 0, 0, 0, 0,
             contentFlags | SWP_NOZORDER | SWP_SHOWWINDOW) != FALSE;
-        return positioned && visibilityRestored;
+        return positioned && visibilityRestored && IsTopmost(contentWindow) == topmost;
     };
 
     // IsWindow cannot retain an external anchor's lifetime. User32 can leave
@@ -212,17 +213,16 @@ inline bool Apply(
         GetWindowThreadProcessId(backdropWindow, nullptr) == thread;
     const bool concreteAnchor = contentInsertAfter != bandInsertAfter &&
         contentInsertAfter != HWND_BOTTOM;
-    const bool localAnchor = concreteAnchor && !changesZOrderBand &&
+    const bool localAnchor = concreteAnchor && (!changesZOrderBand || topmost) &&
         GetWindowThreadProcessId(contentInsertAfter, nullptr) == thread;
-    const bool lowersTopmostContent = contentTopmost && !topmost;
     if (concreteAnchor && !localAnchor && sameThreadPair &&
-        (!changesZOrderBand || lowersTopmostContent) &&
         IsAbove(contentWindow, backdropWindow))
     {
         // When lowering the pair past the anchor, lower the helper first so
         // it cannot sample the content. Inserting after an ordinary anchor
         // also demotes a topmost helper before its content follows it down.
-        // When raising a same-band pair, move content first.
+        // When raising (including below a helper-process transition),
+        // move content first, directly below the anchor.
         // Synchronous calls tolerate an external HWND disappearing without
         // abandoning an HDWP or hiding the helper on each desktop-layer retry.
         const bool ready = IsAbove(contentInsertAfter, backdropWindow) ||
@@ -233,7 +233,7 @@ inline bool Apply(
             SetWindowPos(contentWindow, contentInsertAfter, 0, 0, 0, 0, contentFlags);
         // Rejoin the live content even when the anchor disappeared between
         // calls, keeping the failed placement visible to the caller.
-        const bool paired = IsPaired(contentWindow, backdropWindow)
+        const bool paired = IsPaired(contentWindow, backdropWindow) && IsTopmost(backdropWindow) == topmost
             ? synchronizeBackdropGeometry()
             : SetWindowPos(backdropWindow, contentWindow,
                 backdropOrigin.x, backdropOrigin.y, backdropSize.cx, backdropSize.cy,
@@ -246,24 +246,22 @@ inline bool Apply(
 
     if ((changesZOrderBand && topmost) || raiseTopmost)
     {
-        // Place both windows at the front in one transaction. The content is
-        // placed last so it remains above its helper, even if both were
-        // already in the topmost band.
+        // Use the same stable insert-after window for both layers. A pass
+        // through HWND_TOPMOST first can expose a frame above the animation.
+        const HWND target = localAnchor ? contentInsertAfter : bandInsertAfter;
         HDWP normalization = BeginDeferWindowPos(2);
         if (normalization)
-            normalization = DeferWindowPos(normalization, backdropWindow, bandInsertAfter,
+            normalization = DeferWindowPos(normalization, backdropWindow, target,
                 backdropOrigin.x, backdropOrigin.y, backdropSize.cx, backdropSize.cy,
                 backdropFlags);
         if (normalization)
-            normalization = DeferWindowPos(normalization, contentWindow, bandInsertAfter,
+            normalization = DeferWindowPos(normalization, contentWindow, target,
                 0, 0, 0, 0, contentFlags);
         if (!normalization || !EndDeferWindowPos(normalization))
             return placeSeparately();
-        if (contentInsertAfter == bandInsertAfter)
+        if (contentInsertAfter == target)
             return IsTopmost(contentWindow) == topmost && IsTopmost(backdropWindow) == topmost &&
                 IsPaired(contentWindow, backdropWindow);
-        // Both bands are now explicit; concrete-anchor placement can use the
-        // ordinary same-band transaction below.
     }
     else if (changesZOrderBand)
     {

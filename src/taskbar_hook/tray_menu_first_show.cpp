@@ -1,5 +1,6 @@
 #include "tray_menu_first_show.h"
 #include "tray_appbar_position.h"
+#include "tray_hover_placement.h"
 #ifdef _WIN64
 #include "tray_douyin_hover.h"
 #endif
@@ -7,8 +8,6 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <strsafe.h>
-#include <algorithm>
-#include <array>
 #include <cstdint>
 #include <iterator>
 #include <string_view>
@@ -231,22 +230,13 @@ POINT HoverOffset(const Request& request, const RECT& bounds)
     {
         if (!intersectsRow && contained) return {};
     }
-    else if (!intersectsRow || !IntersectRect(&overlap, &bounds, &request.work)) return {};
-    const auto& work = request.work;
-    const auto width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
-    if (width <= 0 || height <= 0 || width > work.right - work.left || height > work.bottom - work.top) return {};
-    const auto x = std::clamp(bounds.left, work.left, work.right - width);
-    const auto y = std::clamp(bounds.top, work.top, work.bottom - height);
-    const POINT above{x, request.row.top - request.gap - height};
-    const POINT below{x, request.row.bottom + request.gap};
-    const POINT left{request.row.left - request.gap - width, y};
-    const POINT right{request.row.right + request.gap, y};
-    const std::array positions{request.preferAbove ? above : below, request.preferAbove ? below : above, left, right};
-    for (const auto point : positions)
-        if (point.x >= work.left && point.x <= work.right - width &&
-            point.y >= work.top && point.y <= work.bottom - height)
-            return {point.x - bounds.left, point.y - bounds.top};
-    return {};
+    else if (!intersectsRow)
+    {
+        if (!watch.knownChromiumLayout || !hover_placement::NearQqIcon(bounds, request.icon, request.work))
+            return {};
+    }
+    else if (!IntersectRect(&overlap, &bounds, &request.work)) return {};
+    return hover_placement::RowOffset(bounds, request.row, request.work, request.gap, request.preferAbove != FALSE);
 }
 
 bool ConvertHoverGeometry(Request& request)
@@ -269,6 +259,7 @@ bool ConvertHoverGeometry(Request& request)
     if (physicalWidth <= 0 || physicalHeight <= 0 || logicalWidth <= 0 || logicalHeight <= 0) return false;
     const auto x = [&](LONG value) { return to.left + MulDiv(value - from.left, logicalWidth, physicalWidth); };
     const auto y = [&](LONG value) { return to.top + MulDiv(value - from.top, logicalHeight, physicalHeight); };
+    request.icon = {x(request.icon.left), y(request.icon.top), x(request.icon.right), y(request.icon.bottom)};
     request.row = {x(request.row.left), y(request.row.top), x(request.row.right), y(request.row.bottom)};
     request.work = logical.rcWork;
     request.gap = MulDiv(request.gap, logicalHeight, physicalHeight);
@@ -366,7 +357,7 @@ LRESULT CALLBACK WatchHover(int code, WPARAM wp, LPARAM lp)
                     watch.request.icon.right + 512, watch.request.icon.bottom + 512};
                 RECT overlap{};
                 const bool chromiumCard = watch.request.surface != Surface::ChromiumHover ||
-                    (!IsRectEmpty(&bounds) && bounds.right - bounds.left <= 640 && bounds.bottom - bounds.top <= 480 &&
+                    (hover_placement::ChromiumCardSize(bounds) &&
                         ((bounds.right < -8000 && bounds.bottom < -8000) || IntersectRect(&overlap, &bounds, &vicinity)));
                 const bool qtCard = watch.request.surface != Surface::QtToolHover ||
                     watch.wpsLayout || HasQtShadow(message.hwnd);
@@ -429,6 +420,9 @@ void Arm(const CWPSTRUCT& message)
     const bool appbarArmed = appbar::Arm(request, static_cast<DWORD>(message.wParam));
     if (request.surface == Surface::AppBarOnly)
     {
+        // A click can open a Chromium menu on the same thread before the
+        // previous QQ hover expires. Leave its placement to the menu session.
+        if (watch.knownChromiumLayout && request.receiver == watch.request.receiver) StopWatching();
         if (appbarArmed) InterlockedExchange(&view->armed, 1);
         return;
     }

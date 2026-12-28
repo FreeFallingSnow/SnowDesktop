@@ -46,6 +46,20 @@ bool SameExecutable(const std::wstring& a, const std::wstring& b) noexcept
     return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
 }
 
+void NormalizeApplications(std::vector<std::wstring>& paths, std::size_t limit)
+{
+    std::vector<std::wstring> unique;
+    for (auto& path : paths)
+    {
+        if (unique.size() == limit) break;
+        auto executable = NormalizeExecutable(std::move(path));
+        if (!executable.empty() && std::none_of(unique.begin(), unique.end(),
+                [&](const auto& existing) { return SameExecutable(existing, executable); }))
+            unique.push_back(std::move(executable));
+    }
+    paths = std::move(unique);
+}
+
 void NormalizeExceptions(std::vector<DockFullscreenException>& entries)
 {
     std::vector<DockFullscreenException> normalized;

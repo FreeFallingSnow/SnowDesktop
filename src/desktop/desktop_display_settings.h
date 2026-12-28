@@ -16,6 +16,12 @@ struct DesktopDisplaySettings
     float scrollingIconSpacingYScale = 1.0f;
     float listRowSpacingScale = 1.0f;
     float itemIconSizeScale = kDefaultItemIconSizeScale;
+    float iconOpacity = 1.0f;
+    float exposedWidgetIconOpacity = 1.0f;
+    float titleOpacity = 1.0f;
+    float titleShadowStrength = 1.0f;
+    float exposedWidgetTitleOpacity = 1.0f;
+    float exposedWidgetTitleShadowStrength = 1.0f;
     float itemFontSizeCu = kDefaultItemFontSizeCu;
     float listItemFontSizeCu = kDefaultItemFontSizeCu;
     float fanTitleFontSizeCu = kDefaultItemFontSizeCu;

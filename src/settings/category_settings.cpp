@@ -33,7 +33,7 @@ namespace
     const LegacyRuleDescriptor* LegacyRules(size_t& count)
     {
         static const LegacyRuleDescriptor rules[] = {
-            { L"folders", L10N_KEY("widget.categories.folder"), "folders", L".LNK:FOLDER" },
+            { L"folders", L10N_KEY("widget.categories.folder"), "folders", L".TYPE:FOLDER .LNK:FOLDER" },
             { L"videos", L10N_KEY("widget.categories.default_video"), "videos", L".MP4 .MOV .AVI .MKV .WMV .WEBM .M4V" },
             { L"images", L10N_KEY("widget.categories.default_image"), "images", L".PNG .JPG .JPEG .GIF .BMP .WEBP .HEIC .SVG" },
             { L"documents", L10N_KEY("widget.categories.default_document"), "documents", L".TXT .MD .DOC .DOCX .PDF .XLS .XLSX .PPT .PPTX .CSV" },
@@ -479,6 +479,17 @@ bool LoadCategorySettings(const wchar_t* path, CategorySettings& settings)
         for (auto& rule : settings.rules)
             if (rule.id == L"programs" && rule.extensions == L".EXE .MSI .BAT .CMD .LNK:APP .URL:STEAM")
                 rule.extensions += L" .URL:EPIC";
+    // Before v4, directories implicitly belonged to the folders rule.
+    if (syntaxVersion < 4)
+    {
+        for (auto& rule : settings.rules)
+        {
+            if (rule.id != L"folders") continue;
+            const auto tokens = ParseCategoryExtensionList(rule.extensions);
+            if (std::find(tokens.begin(), tokens.end(), L".TYPE:FOLDER") == tokens.end())
+                rule.extensions = NormalizeCategoryExtensionText(L".TYPE:FOLDER " + rule.extensions);
+        }
+    }
     return true;
 }
 
@@ -490,7 +501,7 @@ bool SaveCategorySettings(const wchar_t* path, const CategorySettings& settings)
     std::ostringstream file;
 
     file << "{\n";
-    file << "  \"ruleSyntaxVersion\": 3,\n";
+    file << "  \"ruleSyntaxVersion\": 4,\n";
     file << "  \"tabFontSize\": " << normalized.tabFontSize << ",\n";
     file << "  \"collectProgramsEnabled\": " <<
         (normalized.collectProgramsEnabled ? "true" : "false") << ",\n";
@@ -536,6 +547,15 @@ std::wstring GetCategoryLabel(const CategorySettings& settings, const std::wstri
     if (const LegacyRuleDescriptor* builtin = FindBuiltinRule(found->id))
         return _LW(builtin->labelKey);
     return _LW("widget.categories.unnamed");
+}
+
+std::wstring CategoryIdForDirectory(const CategorySettings& settings, std::wstring* snapshotId)
+{
+    if (snapshotId && !snapshotId->empty()) return *snapshotId;
+    auto id = CategoryIdForExtension(settings, L".TYPE:FOLDER");
+    if (id.empty()) id = L"others";
+    if (snapshotId) *snapshotId = id;
+    return id;
 }
 
 std::wstring CategoryIdForExtension(const CategorySettings& settings, const std::wstring& extensionUpper)

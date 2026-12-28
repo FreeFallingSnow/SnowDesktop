@@ -508,6 +508,18 @@ bool TryGetDropEffectData(IDataObject* dataObject, DWORD& effect)
 
 } // namespace
 
+ShellFileOperationStep CaptureDragSourceRemoval(std::vector<std::wstring> paths)
+{
+    if (paths.empty()) return {};
+    ShellFileOperationStep step{FO_DELETE, std::move(paths), {},
+        static_cast<FILEOP_FLAGS>(FOF_ALLOWUNDO | FOF_NOCONFIRMATION)};
+    auto identities = std::make_shared<std::vector<file_history::Identity>>();
+    identities->reserve(step.sources.size());
+    for (const auto& path : step.sources) identities->push_back(file_history::Identify(path));
+    step.dragIdentities = std::move(identities);
+    return step;
+}
+
 ShellFileOperationRequest CreateRecycleBinDeleteRequest(
     std::vector<std::wstring> sources)
 {
@@ -940,21 +952,42 @@ bool ShellFileOperationWorker::Execute(
             continue;
         attempted = true;
 
-        if (recycled && step.function == FO_DELETE && (step.flags & FOF_ALLOWUNDO))
+        const bool recycle = (step.flags & FOF_ALLOWUNDO) != 0;
+        if (step.function == FO_DELETE && (step.dragIdentities || (recycled && recycle) || step.sources.size() > 1))
         {
-            const HRESULT status = file_history::Recycle(
-                step.sources, step.flags, *recycled, false, request.recycleStarted);
+            file_history::Group discarded;
+            std::vector<file_history::DeleteFailure> errors;
+            const HRESULT status = file_history::DeleteItems(step.sources, step.flags,
+                recycle ? (recycled ? recycled : &discarded) : nullptr, errors, request.recycleStarted,
+                false, nullptr, step.dragIdentities.get());
             if (FAILED(status))
             {
                 allSucceeded = false;
-                // The confirmation can be dismissed or time out before the
-                // Shell deletes anything. Completion still reconciles any
-                // sources that left before a multi-item request was stopped.
                 const auto code = static_cast<DWORD>(status);
-                if (!isCancellation(code) && status != COPYENGINE_E_CANCELLED &&
+                if (!errors.empty())
+                {
+                    std::wstring detail;
+                    for (const auto& error : errors)
+                    {
+                        if (!detail.empty()) detail += L"\n";
+                        detail += error.path;
+                        const DWORD reason = error.status == COPYENGINE_E_SHARING_VIOLATION_SRC
+                            ? ERROR_SHARING_VIOLATION : static_cast<DWORD>(error.status);
+                        wchar_t message[512]{};
+                        if (FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                            nullptr, reason, 0, message, static_cast<DWORD>(std::size(message)), nullptr))
+                        {
+                            detail += L" — ";
+                            detail += message;
+                            detail.erase(detail.find_last_not_of(L"\r\n") + 1);
+                        }
+                    }
+                    record(detail, ERROR_SUCCESS);
+                }
+                else if (!isCancellation(code) && status != COPYENGINE_E_CANCELLED &&
                     status != HRESULT_FROM_WIN32(ERROR_TIMEOUT) &&
                     status != HRESULT_FROM_WIN32(WAIT_TIMEOUT))
-                    record(incompleteStep(step), code);
+                    record({}, code);
             }
             continue;
         }
@@ -996,7 +1029,8 @@ bool ShellFileOperationWorker::Execute(
             }
             HRESULT status = S_OK;
             bool shellHandledErrors = false;
-            if (!ExecuteTrackedDropStep(step, result, status, shellHandledErrors, name))
+            if (!ExecuteTrackedDropStep(step, result, status, shellHandledErrors, name,
+                    request.backgroundMaintenance && step.function == FO_MOVE && step.sources.size() > 1))
             {
                 allSucceeded = false;
                 if (!shellHandledErrors || isCancellation(static_cast<DWORD>(status)))

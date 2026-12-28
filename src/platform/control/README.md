@@ -84,6 +84,155 @@ preview before adding a real component, rather than an offline export renderer.
 pendingSurfaces and visible native element geometry/state. Opaque IDs identify
 models for inspection; actions describe pointer affordances. Use the current
 visible rectangle to choose a coordinate, then send raw private pointer events.
+When desktop content is hidden on the software desktop, `ui.snapshot` keeps
+only retained desktop icons and widgets as input targets. Use `desktop.inspect`
+to read the underlying layout, including hidden items.
+With capability `nativeDesktopWidgets:1` the private device also routes to the
+active native desktop widget windows. Snapshot roots use surface
+`native-desktop-widget` with move and resize children on unlocked frames.
+With `nativeStorageWidgets:1` this surface also includes storage widgets when
+`nativeStorageWidgetsEnabled` is active. Children use the same member, search,
+tab and button hit regions as the software desktop. The root ID identifies
+the frame. Its `nativeControlKey` identifies the displayed member. Hidden
+and overflow widgets have no interactive frame. On Windows a 1×1 storage card uses a compact preview, preserves the software icon preference and omits icon mode from editable settings. Use `settings.catalog` with
+a `native-widget` target to inspect the independent placement.
+Lua desktop view nodes use `lua` and the active member's ID. A widget running
+only on a bar or in a panel has no interactive desktop node at its former
+bounds. Use the visible `dock-widget` or `status-bar-widget` node for bar
+input. A retained desktop view still has its own nodes. A settled component
+panel uses `lua-popup`. These bounds are screen pixels on the selected display.
+On both desktop surfaces, storage members retain their IDs when folded or
+scrolled away. Only members intersecting both the content viewport and the
+current frame report visible. Use the intersection of bounds and clip for input.
+Dock slots use the magnified scroll viewport for `clip`. Fixed buttons retain
+their own hit area. Fully clipped slots keep their IDs and report `visible: false`.
+
+With capability `nativeDesktopDismiss:1` and native storage active, an
+`input.pointer` press on a monitor outside SnowDesktop controls invokes
+SnowDesktop's desktop background handler. It clears selection, closes
+nonmodal popups and finishes an active rename, subject to the normal drag
+and modal guards. No click is sent to Explorer or other applications.
+Older hosts may reject this target.
+
+With capability `desktopPresentationState:1`, `desktop.inspect` exposes
+`items[].iconAvailable` (a cached bitmap) and `iconLoading` (initial load in
+progress). These may both be true while an existing bitmap is retained.
+`widgets[].nativePresentation` is present on an active Windows desktop frame.
+`contentVisible` reports whether the last submitted frame contains content,
+`occluded` reports full coverage, and `dragging` indicates a native handle drag.
+`contentId` is the current member or an empty string while a drop hides the
+source. `showOnHoverOnly` is the owner's visibility preference. A transparent
+hover target can still have a hit region in `ui.snapshot`. These samples do
+not contribute to the layout revision.
+With `nativeWidgetHoverState:1`, `nativePresentation.hovered` tracks pointer
+presence on the native frame and `visibleHeight` reports its current panel
+height in physical pixels, excluding the rim. Compare these with `contentVisible`
+before entry, during expansion and after leaving. A selection, drag or open
+popup can retain content after the pointer leaves.
+
+With `nativeWidgetOrder:1`, `desktop.inspect.nativeWidgetOrder` is available
+on the Windows desktop while the native layer exists. `shown`, `topmost` and
+`unpaired` count presented widget windows, topmost content windows and
+backdrops separated from their content or in a different band. `protecting`
+is the current Show Desktop guard. `sequence` changes for a new guard.
+The last guard retains its placement `passes`, passes anchored with a tagged
+outgoing image (`withAnimation`), checks postponed for ordinary-band images
+(`deferred`) and rejected placements (`failures`). These UI-thread samples
+exclude compositor frames and do not change the layout revision.
+
+`app.getState.desktopContentMigration` reports the same `running`, `storing`,
+`completed`, `total` and `locationLocked` as Desktop Content settings. During
+preparation `running` is true with `total` zero. While running, `storing` is
+true for moving into storage and false for returning to the personal desktop.
+Completion counts attempted operations. Inspect membership to verify results.
+With `desktopInteractionState:1`, `desktopContentMigration.visibleMasks` counts
+visible work-area masks during a storage switch on the Windows desktop.
+`app.getState.dragPreviewVisible` reports visibility of the host drag preview
+window. It excludes the separate Shell drag image during external drag and
+drop. These fields describe window visibility, not pixel coverage by other apps.
+
+With capability `floatingWidgets:1`, visible interactive Lua floating layers
+use surface `lua-floating` and the layer ID as their name. The frame can
+contain transparent space. Only the host's actual input region accepts input.
+The owner instance ID is in `nativeControlKey`. On `native-desktop-widget`,
+`dock-widget` and `status-bar-widget` this field identifies the displayed member.
+During Ctrl detachment the source previews the remaining member, while
+`widgets.list` keeps the committed selection until drop. For a private drag,
+press the move handle or bar item first to establish logical focus, then
+hold Ctrl through the pointer release. This does not activate the OS window.
+
+With capability `barWidgets:1`, visible widget hit regions on standalone
+and merged bars use surfaces `dock-widget` and `status-bar-widget`. The active
+member's ID identifies the content. Visible `stack-indicator` buttons expose
+the member they select and the current selection. Use the live bounds with
+private input. This capability covers widget items only.
+
+With `statusBarPresentation:1`, `app.getState.statusBars` has one entry per
+configured bar, identified by `monitorId`. `merged` marks Dock-owned strips.
+`registered` reports the Shell AppBar registration. `visible` measures native
+window visibility, including a window covered by another app. `topmost`
+reports the native band. `desktopLayer` verifies placement below ordinary
+applications and above the desktop for a bar yielding its space.
+`showOnlyWhenSummoned` is the per-display preference. `maximizedAppOverlap`
+reports the separate maximized-app rule. `revealed` is a temporary reveal.
+Registration and placement can settle after the rule changes.
+
+With `statusBarShowDesktop:1`, `ui.snapshot` exposes the status bar's Show Desktop
+strip as a `status-bar-show-desktop` button with `nativeControlKey` set to
+`showDesktop` when enabled and available. Hidden and game-masked items are
+omitted. A private left click on its live bounds invokes the same Win+D action
+as a physical click. This can minimize or restore real windows across monitors.
+Check the resulting desktop state before another click. Skip this operation
+when the capability or button is absent.
+
+With `statusBarMetrics:1`, native readouts on standalone and merged bars appear
+as `status-bar-metric` buttons. Match `nativeControlKey` to `cpu`, `gpu`, `memory`,
+`processorPower`, `traffic` or `diskIo` on the intended monitor. The `value` field
+contains the displayed readings. Hidden or game-masked items are omitted.
+Drag with the middle or left button past a neighbor's midpoint to preview the
+order. Release to save the shared `general.statusBar.metricOrder`. A middle click
+alone does nothing. A left click invokes the configured action. Refresh the
+snapshot after reordering. If the metric advertises `contextMenu`, a private
+right click opens its status bar context menu. Refresh `ui.snapshot` for each
+submenu and read the switch state from the menu entry's `value`.
+
+With `inputMethodPanel:1`, a visible layout selector configured for SnowDesktop's
+own panel appears as a `status-bar-input-method` button with
+`nativeControlKey:"inputMethodLayout"`. Left-click it, then wait for
+`input-method-panel` items. Only visible rows of the settled list are exposed.
+Each row gives the profile name, language in `value`, and the selection shown
+by the panel. Row keys are local to that list. Refresh after scrolling
+or reopening. Left-clicking a row runs the normal close, focus restoration and
+Windows input switch request. This product action can change the session input
+method. Check the receiving application to confirm the switch. Reopening the
+list only shows the host's view. The Windows picker, IME context menu, settings
+links and notification icons are outside this route.
+
+With `inputMethodPresentation:1`, `ui.snapshot` also reports an optional
+`inputMethodPresentation` object while the host picker is open, including
+during its opening animation (`opening`). The first committed scene supplies
+`firstKey` and `firstName`. The latest committed scene supplies `selectedKey`,
+`selectedName` and `hoveredKey`. Keys match row `nativeControlKey` values in
+the same opening. Empty strings mean no corresponding row. `selectionChanges`
+counts changes of the selected key across committed scenes since opening.
+These are read-only observations of the host, independent of the element
+catalog's `snapshotRevision`. They do not describe Windows state or individual
+display frames. Wait for actionable rows before clicking. Clients without
+this capability can inspect settled rows only.
+
+With `inputMethodMode:1`, a visible conversion mode indicator appears separately
+as a `status-bar-input-mode` button with `nativeControlKey:"inputMethod"`.
+Its `value` is the displayed label (for example, 中 or 英). A private left click
+requests a real mode change for the active IME. Keep the intended editor focused
+and verify its actual mode, since the displayed label may reflect an earlier
+sample. Skip this action when the capability or button is absent.
+
+With capability `trayMenu:1`, invoke `ui.openTrayMenu {sessionId}` after the
+private pointer is idle. The accepted request queues SnowDesktop's own tray
+menu at the current pointer. Wait for `ui.snapshot` to show the menu, then
+send normal private input or dismiss it. There is no access to Explorer or
+another application's tray icons.
+
 The removed `ui.perform`, `ui.pointerState` and `ui.cancelPointer` are unavailable.
 
 Capability `nativePopupControls:1` adds the settled native storage popup as
@@ -92,6 +241,10 @@ clipping use the active popup layout, rather than the source widget's desktop
 slots. Categorized search, view/date toggles, category tabs and group controls
 use the same native hit-test regions as pointer input. Dock folder sort buttons
 are included. Querying restores the native view's previous frame projection.
+For an active inline folder preview, the popup members use the hosting
+card's window and visible frame. Covered host members report hidden. The
+host title exposes a clickable child with `nativeControlKey:"preview-exit"`
+while the preview is open. Query again after exiting or switching cards.
 Wait for `app.getState.popupAnimating:false` before resolving targets. Closing
 the popup retires its nodes. Fan layouts, tray popups and remaining popup detail
 controls are still outside this catalog and remain reported as pending.
@@ -111,7 +264,7 @@ to the Shell; this does not make WorkerW an input target.
 detail headers/dividers and common frame controls. Geometry comes from the real
 renderer and widget hit test. `nativeControlKey` is independent of translations.
 Catalog coverage does not claim acceptance of every control or every state.
-Native status-bar/system panels, extra popup/search-result controls, system and
+Other native status-bar/system controls, extra popup/search-result controls, system and
 external windows remain explicit coverage boundaries.
 
 ## Monitor screenshots
@@ -396,6 +549,16 @@ Antigravity uses `gemini-cli` (bit 5) and installs under
 copy is still installed under `~/.gemini/skills`, applying the checked
 Antigravity target installs the chosen edition and then removes that old copy.
 
+With `nativeWidgetGrid:1`, `pages.nativePages` lists connected Windows display
+roles with native widgets, including temporarily overflowing cards. Role 1 is
+Windows primary. Other roles follow left edge, then top edge. The display name
+is descriptive only. Use the returned ID with `page` to analyze and set a grid
+or update columns and rows. Each axis ranges from 1 to its reported maximum.
+Reset both keys together to use the original Explorer pitch and legacy
+`personalization.nativeWidgetScale` (now read-only). This changes size units
+and preserves free positioning. Cards that no longer fit remain in tray
+overflow. Native roles cannot be renamed, removed or included in page ordering.
+
 The `add` action on the `pages` target initializes an appended page with the current page's
 grid on the paging monitor. When those dimensions are unavailable, the host uses Explorer's
 icon spacing and the destination monitor's work area and DPI, with Windows icon and title
@@ -418,9 +581,13 @@ bounded, unknown keys and wrong types are rejected, and 64-bit model integers
 use decimal strings when needed to retain exact values. Target services may
 add their own schema, visibility, enablement and validation information.
 
-The Dock field `systemTaskbarAutoHide` retains the application's selected
-auto-hide setting if Windows fails to apply it. The Windows Taskbar settings
-page reports whether Explorer has applied the setting and provides a retry.
+All three hidden taskbar modes enable Windows auto-hide globally and retry
+a sustained loss while SnowDesktop is running. Closing SnowDesktop leaves
+the Windows preference in place. Set both Dock fields `systemTaskbarAutoHide`
+and `suppressSystemTaskbar` to false to select Always show. Suppression
+implies auto-hide and adds per-display hiding. Its scope follows the Dock
+unless `suppressSystemTaskbarAllMonitors` is true. The Taskbar settings page
+reports whether Explorer applied the selected mode and provides a retry.
 `personalization.contextMenuStyle` keeps stable stored IDs independently of UI
 order: 0 is Win11 opaque following system light/dark (the legacy compatible-follow
 selection), 1/2 are Win11 light/dark, 3/4 are Win11 opaque light/dark, 5/6 are Win10
@@ -499,6 +666,15 @@ folder source paths are read-only here; use the existing placement operation
 for layout changes. Native configuration applies through the shared host
 transaction and reports a persistence failure instead of successful application
 when the previous model must be restored.
+The optional read-only `placement.nativeDesktop` object describes the independent
+Windows desktop placement of the same storage ID. It reports `projected` (currently
+shown on that surface), `hidden` (explicitly hidden there), the display-role
+`pageId`, `anchorX`, `anchorY` in ten-thousandths of the available travel,
+logical `offsetX`, `offsetY` within the anchored group, `columns`, `rows` and
+`positionLocked`. The outer grid fields always describe the software desktop.
+The lock, `showOnHoverOnly`, `titleBarCollapsed` and `titleBarExpandOnHover` target the
+projected placement and are saved independently. Read the catalog again
+after switching desktops. Membership, groups and content settings are shared.
 Legacy callers must omit `showTitle` and `bottomBarHover` when changing or
 resetting a `native-widget` target. Collection bottom-bar behavior comes from
 the saved layout and the native creation defaults.
@@ -588,7 +764,7 @@ is independent of the Lua component `apiVersion`.
 | `widgets.agentActions` | `{id}` | English descriptions and argument types of actions declared by the loaded Lua instance |
 | `widgets.invokeAgentAction` | `{id,action,arguments?}` | Validate the named action and arguments, then deliver an untrusted `agent.action` event to that instance |
 | `widgets.place` | `{id,pageId,column,row,columns,rows,ifLayoutRevision}` | Move or resize a desktop component using the existing displacement rules. Bar-only components have no desktop placement. |
-| `widgets.open` | `{id}` | Request a standalone native storage widget's popup |
+| `widgets.open` | `{id}` | Open a visible storage widget's popup. With nativeStorageWidgets:1 this includes cards projected on the Windows desktop. Hidden and overflow cards have no popup anchor. |
 | `widgets.close` | `{}` | Request closing the current storage popup |
 | `navigation.open` | `{}` | Open Quick Navigation |
 | `navigation.close` | `{}` | Close Quick Navigation |
@@ -630,7 +806,9 @@ UI actions return `status: "accepted"`: this acknowledges the request, not the
 completion of an animation or a successful screen recording. Poll
 `app.getState` with a bounded deadline to observe presentation readiness and
 popup/navigation animation completion. `dock.show` remains subject to the
-existing fullscreen and display policies.
+existing fullscreen and display policies. During Explorer recovery, `dock.show`
+returns `busy`. Retry after the desktop has recovered. Earlier hosts may
+acknowledge the request while the Dock is still suppressed.
 
 Layout placement returns `status: "applied"`, the resulting layout and
 `persistence: "queued"`. This is an in-memory result; asynchronous persistence
@@ -675,7 +853,7 @@ absolute filesystem path.
 storage types. Each entry describes the purpose, supported presentations,
 minimum expanded and compact spans, and applicable controls. Read concrete
 `native-widget` catalogs for live actions and category IDs. Batch `addWidgets`
-accepts `singleCellIconMode` on a standalone 1×1 native component,
+accepts `singleCellIconMode` on a standalone 1×1 component on the software desktop,
 `showSearchBox` on searchable native component types and `showFileCategories`
 on a Desktop Files or Folder Mapping source. `desktop.inspect.widgets`
 reports the applicable presentation and visibility flags. A collection icon's

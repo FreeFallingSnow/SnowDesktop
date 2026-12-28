@@ -42,7 +42,7 @@ bool DesktopApp::ShouldRevealWidgetContents(const DesktopWidget& widget,
             keyboardNavVisualFocus_, keyboardNavInsideWidget_, keyboardNavWidgetIndex_, widgetIndex);
     return snowdesktop::widget_visibility_rules::ShouldRenderWidget(
         true, dragSession_.HasContext(), dragDropController_.IsExternalDragActive(),
-        widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging,
+        WidgetPlacementDragActive(),
         widget.selected, false, interactionRetained, pointerInside) ||
         HasSelectedFilesInWidget(widgetIndex);
 }
@@ -191,6 +191,7 @@ void DesktopApp::DrawStaticBackground(
          ++widgetIndex)
     {
         auto& widgetData = widgets_[widgetIndex];
+        if (widgetData.barPlacement.Native()) continue;
         const auto stackOwner = SupportsStorageRenderer(widgetData.type)
             ? snowdesktop::lua_stack::Owner(widgets_, widgetData.id) : widgets_.size();
         const auto& surfaceOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widgetData;
@@ -218,7 +219,7 @@ void DesktopApp::DrawStaticBackground(
             (!collectionOccludesPointer || GetInlineFolderPreviewData(widgetData)) &&
             (snowdesktop::touch_input::CanHover() || snowdesktop::private_pointer::Active()) &&
             PtInRect(&hoverFrame, interactionMousePoint) != FALSE;
-        const bool interactionVisible = !surfaceOwner.showOnHoverOnly ||
+        const bool interactionVisible = !surfaceOwner.ViewHoverOnly() ||
             ShouldRevealWidgetContents(widgetData, widgetIndex, pointerInHoverFrame, additionalRetention);
         const bool surfaceAvailable =
             !desktopPassthroughActive_ && !storageOwnsSurface &&
@@ -288,7 +289,7 @@ void DesktopApp::DrawStaticBackground(
         const bool wantsWidgetSurface = canPresentWidget && interactionVisible;
         const bool presentWidgetSurface = SyncDesktopWidgetPresentationVisibility(
             widgetData, widgetFrame, wantsWidgetSurface,
-            canPresentWidget && fadeOnHover && surfaceOwner.showOnHoverOnly);
+            canPresentWidget && fadeOnHover && surfaceOwner.ViewHoverOnly());
         if (presentWidgetSurface && (!IsGroupedWidget(widgetData) || presentsStackStorage) &&
             SyncDesktopWidgetOcclusion(widgetData, widgetFrame))
             continue;
@@ -518,7 +519,8 @@ void DesktopApp::DrawDynamicOverlays(
     const bool barStackTarget = barStackTargetIndex < widgets_.size();
     // Widget drag/resize preview
     if (!renderingFloatingPopup_ && !barWidgetDrop_ &&
-        (barDesktopDrop || barStackTarget || pairActive || ((widgetAction_ == WidgetAction::Move ||
+        (barDesktopDrop || barStackTarget || pairActive ||
+         (widgetDockTarget_ && !nativeStorageDragId_.empty()) || ((widgetAction_ == WidgetAction::Move ||
          widgetAction_ == WidgetAction::Resize) &&
         mouseDownWidgetIndex_ < widgets_.size())))
     {
@@ -677,6 +679,7 @@ void DesktopApp::DrawDynamicOverlays(
 
         RECT clipViewport{};
         RECT popupTargetRect{};
+        RECT popupContent{};
         float popupInsertionPad = 0.0f;
         auto* wc = dynamic_cast<WidgetContainer*>(targetContainer);
         const DesktopWidget* openPopupWidget =
@@ -726,6 +729,7 @@ void DesktopApp::DrawDynamicOverlays(
                 popupTargetRect = popup;
                 const RECT content =
                     GetCollectionPopupContentRect(popup);
+                popupContent = content;
                 const auto metrics = GetOpenCollectionPopupLayoutMetrics();
                 const bool listMode = UsesCollectionPopupList(*openPopupWidget) && GetCollectionPopupColumnCount(popup) == 1;
                 const bool fanMode = UsesCollectionPopupFan(*openPopupWidget);
@@ -831,7 +835,8 @@ void DesktopApp::DrawDynamicOverlays(
                 D2D1::ColorF(0.20f, 0.80f, 0.40f, 0.60f), 2.0f);
             ctx->SetTransform(handoffTransform);
         }
-        else
+        else if (!wc || groupEntryTarget || !wc->DrawDateGroupDropPreview(ctx, targetSlot, targetRegion,
+                     popupTarget ? &popupContent : nullptr))
         {
             // Group labels own their tab displacement/placeholder feedback.
             // The generic popup insertion bar would draw a second blue line
@@ -845,7 +850,7 @@ void DesktopApp::DrawDynamicOverlays(
                     const auto pose = GetCollectionPopupFanItem(popupTargetRect, targetSlot->GetIndex());
                     const auto metrics = GetOpenCollectionPopupLayoutMetrics();
                     const auto line = snowdesktop::collection_popup_layout::FanInsertionLine(
-                        pose, metrics, CollectionPopupFanRootAbove(), targetRegion == HitRegion::SortAfter);
+                        pose, popupTargetRect, metrics, CollectionPopupFanRootAbove(), targetRegion == HitRegion::SortAfter);
                     ComPtr<ID2D1SolidColorBrush> brush;
                     if (SUCCEEDED(ctx->CreateSolidColorBrush(D2D1::ColorF(0.39f, 0.66f, 1.0f, 0.92f), &brush)))
                         ctx->DrawLine(D2D1::Point2F(line.start.x, line.start.y),

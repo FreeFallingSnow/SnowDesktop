@@ -22,7 +22,9 @@
 #include "system/controls/system_quick_controls.h"
 #include "ui/menu/modern_menu.h"
 #include "ui/menu/keyboard_context_menu.h"
+#include "ui/input/private_pointer.h"
 #include "system/status_bar/status_bar_view.h"
+#include "system/status_bar/status_bar_input_method.h"
 #include "system/status_bar/status_bar_shell_shortcut.h"
 #include "system/status_bar/status_bar_shell_shortcut_relay.h"
 #include "system/status_bar/status_bar_task_view_input.h"
@@ -30,6 +32,7 @@
 #include "platform/taskbar_monitor.h"
 #include "taskbar_hook/taskbar_native.h"
 #include <shellscalingapi.h>
+#include <optional>
 #include <utility>
 
 namespace
@@ -94,6 +97,11 @@ struct DesktopApp::StatusBarActivationHold
     std::uint64_t shortcutGeneration = 0;
     bool shortcutFinished = false;
     HWND trayDragCapture = nullptr;
+    HWND inputMethodOwner = nullptr;
+    std::optional<RECT> toggleInputMode;
+    std::optional<RECT> reopenInputMethod;
+    std::function<bool()> modeTargetCurrent;
+    std::function<snowdesktop::status_bar_input_method::ModeAction()> modeCheck;
     ~StatusBarActivationHold()
     {
         if (release) release();
@@ -170,6 +178,21 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
             now, L"task-view-visible-or-transition");
         return;
     }
+    // The picker and conversion indicator share one input target. Coalesce
+    // reopens and cancel pairs of unsubmitted toggles, without replacing the
+    // close/restore continuation that still owns the selected profile.
+    if (action == Action::InputMethodPanel || action == Action::InputMethod)
+    {
+        if (auto pending = pendingInputMethodSelection_.lock();
+            pending && pending->shortcutGeneration == *statusBarActivationGeneration_ &&
+            pending->inputMethodOwner == owner)
+        {
+            if (action == Action::InputMethodPanel) pending->reopenInputMethod = anchor;
+            else if (pending->toggleInputMode) pending->toggleInputMode.reset();
+            else pending->toggleInputMode = anchor;
+            return;
+        }
+    }
     uiAnimationScheduler_.Cancel(statusBarActivationToken_);
     statusBarActivationToken_ = 0;
     const auto generation = ++*statusBarActivationGeneration_;
@@ -226,6 +249,16 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
     hold->shortcutAction = action;
     hold->shortcutGeneration = generation;
     hold->trayDragCapture = trayDragCapture;
+    if (action == Action::InputMethod)
+    {
+        hold->inputMethodOwner = owner;
+        hold->toggleInputMode = anchor;
+        // Sample in parallel with dispatch. A panel still holding focus
+        // must finish its own return to the typing window first.
+        if ((!systemPanel_ || !systemPanel_->IsOpen()) && !HasActiveContextMenuSession())
+            hold->modeCheck = statusBar_->PrepareInputModeToggle(owner);
+        pendingInputMethodSelection_ = hold;
+    }
     const auto keyboardTargets = statusBar_->KeyboardTargets(false);
     const auto keyboardSource = std::find_if(keyboardTargets.begin(), keyboardTargets.end(),
         [owner](const auto& target) { return target.window == owner && target.focused; });
@@ -578,20 +611,44 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     }
     auto chord = snowdesktop::ResolveStatusBarShellChord(action,
         snowdesktop::StatusBarSupportsSystemQuickSettings(), IsClassicSystemTaskbar());
+    const auto finishInput = [this, current, owner, generation, hold] {
+        if (!current()) return;
+        if (hold->toggleInputMode)
+        {
+            // Keep the generation until the last Windows action is submitted.
+            // Never enter a native picker inside a scheduler callback.
+            statusBar_->PostActivation(owner, [this, current, owner, generation, hold, mode = *hold->toggleInputMode] {
+                if (current()) ContinueStatusBarActivation(Action::InputMethod, owner, mode, generation, hold);
+            });
+            return;
+        }
+        pendingInputMethodSelection_.reset();
+        if (hold->reopenInputMethod)
+            ActivateStatusBar(Action::InputMethodPanel, owner, *hold->reopenInputMethod);
+    };
     if (action == Action::InputMethodPanel)
     {
         ensureSystemPanel();
         namespace input = snowdesktop::status_bar_input_method;
+        // Sample while the scheduler captures the typing target so the
+        // first layout need not wait for a periodic picker refresh.
+        statusBar_->RequestInputMethodSample();
         auto capture = input::WindowsTargetCallbacks();
+        // The UI thread may still see the old TIP until this panel takes
+        // focus. Leave room for the worker's 80 ms confirmation before
+        // committing the slide, but keep a fallback for a busy provider.
+        capture.valid = [this, valid = capture.valid, started = GetTickCount64()](const auto& target) {
+            return valid(target) && (statusBar_->InputMethodSampleReady() || GetTickCount64() - started >= 128);
+        };
         capture.current = [this, current](auto token) {
             return current() && token == statusBarActivationToken_;
         };
-        capture.finished = [this, current, owner, anchor, monitor, generation, hold](auto token, HRESULT result, input::Snapshot target) {
+        capture.finished = [this, current, owner, anchor, monitor, generation, hold, finishInput](auto token, HRESULT result, input::Snapshot target) {
             if (!current() || token != statusBarActivationToken_) return;
             statusBarActivationToken_ = 0;
             // Panel opening/native menus can pump messages. Dispatch completion
             // through the bar HWND, outside the scheduler's active snapshot.
-            statusBar_->PostActivation(owner, [this, current, owner, anchor, monitor, generation, hold, result, target] {
+            statusBar_->PostActivation(owner, [this, current, owner, anchor, monitor, generation, hold, result, target, finishInput] {
                 if (!current()) return;
                 hold->shortcutFinished = true;
                 if (result != S_OK)
@@ -599,7 +656,10 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                     snowdesktop::operation_feedback::ShowMessageBox(hwnd_, _LW("statusBar.inputMethodFailed"), _LW("statusBar.inputMethod"), MB_OK | MB_ICONINFORMATION);
                     return;
                 }
-                const auto selection = input::CaptureSelection(target);
+                auto selection = input::CaptureSelection(target);
+                if (!current()) return;
+                bool menuAvailable = input::MenuAvailable(selection.choices, target.layout);
+                statusBar_->RefreshInputMethodSelection(selection.choices, menuAvailable);
                 const auto restore = [this, current, owner, monitor, hold](const input::Snapshot& original,
                     std::function<void(input::Snapshot)> next) {
                     if (!current()) return;
@@ -628,23 +688,63 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 };
                 snowdesktop::SystemPanelInputMethodActions actions;
                 actions.choices = selection.choices;
-                actions.menuAvailable = std::any_of(selection.choices.begin(), selection.choices.end(), [](const auto& choice) {
-                    return choice.selected && choice.profile.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR;
-                }) || (selection.target.layout && ImmIsIME(selection.target.layout));
-                actions.select = [this, current, selection, restore, monitor](const input::Choice& choice) {
+                actions.refreshSelection = [this, current](auto& choices, bool& available) {
+                    if (current()) statusBar_->RefreshInputMethodSelection(choices, available);
+                };
+                actions.menuAvailable = menuAvailable;
+                actions.select = [this, current, selection, restore, monitor, owner, hold, finishInput](const input::Choice& choice) {
                     if (!current() || !systemPanel_) return;
                     statusBarActivationMonitor_ = monitor;
-                    systemPanel_->CloseThen([this, current, selection, choice, restore] {
+                    // Only the normal close/restore chain keeps this request alive.
+                    // A dismissal or a different activation still cancels it.
+                    hold->inputMethodOwner = owner;
+                    pendingInputMethodSelection_ = hold;
+                    systemPanel_->CloseThen([this, current, selection, choice, restore, hold, finishInput] {
                         if (!current()) return;
-                        restore(selection.target, [this, selection, choice](input::Snapshot resolved) {
+                        restore(selection.target, [this, current, selection, choice, hold, finishInput](input::Snapshot resolved) {
                             auto ready = selection;
                             ready.target = resolved;
                             const HRESULT selected = input::Select(ready, choice);
                             wchar_t message[128]{};
                             swprintf_s(message, L"StatusBar input method profile selection hr=0x%08lX", static_cast<unsigned long>(selected));
                             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message, selected != S_OK ? DiagnosticLogLevel::Warning : DiagnosticLogLevel::Info);
+                            if (!current()) return;
                             if (selected != S_OK)
+                            {
+                                pendingInputMethodSelection_.reset();
                                 snowdesktop::operation_feedback::ShowMessageBox(hwnd_, _LW("statusBar.inputMethodFailed"), _LW("statusBar.inputMethod"), MB_OK | MB_ICONINFORMATION);
+                                return;
+                            }
+                            if (choice.profile.dwProfileType != TF_PROFILETYPE_INPUTPROCESSOR)
+                            {
+                                hold->toggleInputMode.reset();
+                                finishInput();
+                                return;
+                            }
+                            // A click can also arrive just after Select returns.
+                            // Keep the handoff alive for a newly activated TIP.
+                            if (!hold->toggleInputMode && (choice.selected || hold->reopenInputMethod))
+                            {
+                                finishInput();
+                                return;
+                            }
+                            auto wait = input::SelectedModeTargetCallbacks(resolved, choice.profile);
+                            // Check again after the posted continuation. Focus can
+                            // move between the scheduler tick and the bar message.
+                            hold->modeTargetCurrent = [sample = wait.sample, valid = wait.valid] {
+                                return valid(sample());
+                            };
+                            wait.current = [this, current](auto id) {
+                                return current() && statusBarActivationToken_ == id;
+                            };
+                            wait.finished = [this, current, finishInput](auto id, HRESULT hr, input::Snapshot) {
+                                if (!current() || statusBarActivationToken_ != id) return;
+                                statusBarActivationToken_ = 0;
+                                if (hr == S_OK) finishInput();
+                            };
+                            statusBarActivationToken_ = input::ScheduleTarget(uiAnimationScheduler_, std::nullopt, std::move(wait));
+                            if (!statusBarActivationToken_)
+                                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, L"StatusBar input method stage=mode-scheduler-unavailable", DiagnosticLogLevel::Error);
                         });
                     }, selection.target.foreground);
                 };
@@ -686,6 +786,45 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     }
     else if (action == Action::InputMethod || action == Action::InputMethodMenu || action == Action::SystemInputMethodPanel)
     {
+        if (action == Action::InputMethod)
+        {
+            if (hold->modeTargetCurrent && (!hold->modeTargetCurrent() || !current())) return;
+            if (hold->toggleInputMode && hold->modeCheck)
+            {
+                using snowdesktop::status_bar_input_method::ModeAction;
+                const auto decision = hold->modeCheck();
+                if (decision == ModeAction::Wait)
+                {
+                    statusBarActivationToken_ = uiAnimationScheduler_.ScheduleInterval(16,
+                        [this, lifetime, current, hold, finishInput](auto token) {
+                            if (lifetime.expired()) return;
+                            const bool active = current() && token == statusBarActivationToken_;
+                            if (active && hold->toggleInputMode && hold->modeCheck() == ModeAction::Wait) return;
+                            uiAnimationScheduler_.Cancel(token);
+                            if (token == statusBarActivationToken_) statusBarActivationToken_ = 0;
+                            if (active) finishInput();
+                        });
+                    if (!statusBarActivationToken_)
+                        WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, L"StatusBar input method stage=mode-scheduler-unavailable", DiagnosticLogLevel::Error);
+                    return;
+                }
+                hold->modeCheck = {};
+                if (decision != ModeAction::Toggle)
+                {
+                    TraceStatusBarShellActivation(action, generation, L"finished", hold->shortcutStartedMilliseconds,
+                        decision == ModeAction::Satisfied ? L"mode-already-changed" : L"mode-target-cancelled");
+                    hold->toggleInputMode.reset();
+                }
+            }
+            if (!hold->toggleInputMode)
+            {
+                hold->shortcutFinished = true;
+                finishInput();
+                return;
+            }
+            anchor = *hold->toggleInputMode;
+            hold->toggleInputMode.reset();
+        }
         const HRESULT result = statusBar_->ShowInputMethod(anchor, action == Action::InputMethodMenu,
             action == Action::SystemInputMethodPanel);
         wchar_t message[192]{};
@@ -696,9 +835,15 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
         hold->shortcutFinished = true;
         TraceStatusBarShellActivation(action, generation, L"finished", hold->shortcutStartedMilliseconds,
             SUCCEEDED(result) ? L"requested" : L"failed");
+        if (!current()) return;
         if (FAILED(result))
         {
             snowdesktop::operation_feedback::ShowMessageBox(owner, _LW("statusBar.inputMethodFailed"), _LW("statusBar.inputMethod"), MB_OK | MB_ICONINFORMATION);
+        }
+        else if (action == Action::InputMethod)
+        {
+            finishInput();
+            return;
         }
         statusBarActivationMonitor_ = nullptr;
     }
@@ -979,7 +1124,8 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     // These commands can share a menu with file actions and widget auto-collection.
     constexpr UINT positionBase = 44000, mergedPositionBase = 44002, monitorVisibilityBase = 44010, scaleBase = 44020;
     constexpr UINT flagBase = 44100, clockBase = 44200, timePositionBase = 44210, controlBase = 44220, inputPanelBase = 44230,
-        controlDisplayBase = 44240, summonOnlyCommand = 44250, revealGestureBase = 44260, appNamePositionBase = 44270,
+        controlDisplayBase = 44240, summonOnlyCommand = 44250, reserveSpaceCommand = 44251,
+        revealGestureBase = 44260, appNamePositionBase = 44270,
         readoutBase = 44280, readoutFollow = 44285, itemMonitorBase = 44290, controlDisplayFollow = 44243;
     constexpr UINT mergedDetailedCommand = 44300;
     static_assert(positionBase > kContextWidgetAutoCollectCategoryLast);
@@ -1245,10 +1391,15 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
         if (const auto visibility = canShowMonitorLayout && independentStatus
             ? submenu(independentStatus, "settings.dock.visibilityAndSummon", L"\uE5F2") : nullptr)
         {
-            const std::wstring label = std::wstring(_LW("settings.dock.showOnlyWhenSummoned")) + L"\t" +
-                _LW(barLayout.showOnlyWhenSummoned ? "app.interact.on" : "app.interact.off");
-            AppendMenuW(visibility, MF_STRING, summonOnlyCommand, label.c_str());
-            SetMenuItemIcon(visibility, summonOnlyCommand, L"\uE5F2", MenuIconFont::FluentRegular);
+            const auto addToggle = [&](UINT command, const char* key, bool on, const wchar_t* glyph, bool disabled = false) {
+                const auto label = std::wstring(_LW(key)) + L"\t" + _LW(on ? "app.interact.on" : "app.interact.off");
+                AppendMenuW(visibility, MF_STRING | (disabled ? MF_GRAYED : 0), command, label.c_str());
+                SetMenuItemIcon(visibility, command, glyph, MenuIconFont::FluentRegular);
+            };
+            addToggle(summonOnlyCommand, "settings.dock.showOnlyWhenSummoned", barLayout.showOnlyWhenSummoned, L"\uE5F2");
+            // panel_top_contract_20 / panel_bottom_contract_20
+            addToggle(reserveSpaceCommand, "statusBar.reserveScreenSpace", barLayout.reserveScreenSpace,
+                barLayout.position == DockPosition::Top ? L"\uE8C6" : L"\uE8AD", barLayout.showOnlyWhenSummoned);
             if (const auto gesture = submenu(visibility, "settings.dock.edgeRevealGesture", kBarEdgeGesture))
             {
                 addChoice(gesture, revealGestureBase, _LW("settings.dock.gestureSwipe"), barLayout.edgeRevealGesture == 0, kBarEdgeGesture);
@@ -1452,6 +1603,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
             auto settings = settingsController_->Snapshot()->values.general;
             auto& bar = settings.statusBar;
             const auto currentLayout = bar.MonitorLayout(monitorRole);
+            if (command == reserveSpaceCommand && currentLayout.showOnlyWhenSummoned) return;
             if (monitorRole != BarMonitorRole::First)
             {
                 using Override = snowdesktop::StatusBarMonitorOverride;
@@ -1529,6 +1681,12 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
                     set(_LW("settings.dock.showOnlyWhenSummoned"), &Override::showOnlyWhenSummoned, &snowdesktop::StatusBarSettings::showOnlyWhenSummoned, !currentLayout.showOnlyWhenSummoned);
                     return;
                 }
+                if (command == reserveSpaceCommand)
+                {
+                    set(_LW("statusBar.reserveScreenSpace"), &Override::reserveScreenSpace,
+                        &snowdesktop::StatusBarSettings::reserveScreenSpace, !currentLayout.reserveScreenSpace);
+                    return;
+                }
                 if (command == revealGestureBase || command == revealGestureBase + 1)
                 {
                     const int gesture = static_cast<int>(command - revealGestureBase);
@@ -1546,6 +1704,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
                 bar.scale = scales[command - scaleBase];
             }
             else if (command == summonOnlyCommand) bar.showOnlyWhenSummoned = !bar.showOnlyWhenSummoned;
+            else if (command == reserveSpaceCommand) bar.reserveScreenSpace = !bar.reserveScreenSpace;
             else if (command == revealGestureBase || command == revealGestureBase + 1)
                 bar.edgeRevealGesture = static_cast<int>(command - revealGestureBase);
             else if (command == clockBase || command == clockBase + 1) bar.clockSystemPanel = command == clockBase + 1;
@@ -1582,8 +1741,9 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     else execute();
 }
 
-void DesktopApp::HandleStatusBarPointerPressed()
+void DesktopApp::HandleStatusBarPointerPressed(bool widgetHit)
 {
+    if (!widgetHit && widgetEngine_) widgetEngine_->DismissExpandedSelects();
     // Snapshot before ClearSelection: selected titles and keyboard-retained
     // widget frames can shrink or disappear when their model flags are cleared.
     std::unordered_set<const bool*> clearedFlags;
@@ -1712,8 +1872,13 @@ void DesktopApp::SyncStatusBar()
                 }
                 // Sample once at the input boundary. Deferred activation must
                 // not reinterpret either an ordinary click or a Ctrl click.
-                action = snowdesktop::ResolveStatusBarClick(action, (GetKeyState(VK_CONTROL) & 0x8000) != 0,
+                const bool privateClick = snowdesktop::private_pointer::IsDispatchingVirtualInput();
+                if (privateClick && (action == snowdesktop::StatusBarAction::MenuInputMethod ||
+                    action == snowdesktop::StatusBarAction::InputMethodMenu)) return;
+                const auto control = privateClick ? snowdesktop::private_pointer::KeyState(VK_CONTROL) : GetKeyState(VK_CONTROL);
+                action = snowdesktop::ResolveStatusBarClick(action, (control & 0x8000) != 0,
                     generalSettings_.statusBar, snowdesktop::StatusBarSupportsSystemQuickSettings());
+                if (privateClick && action == snowdesktop::StatusBarAction::SystemInputMethodPanel) return;
                 ActivateStatusBar(action, owner, anchor);
             },
             [this](HMONITOR monitor) { CancelStatusBarActivation(monitor); },
@@ -1738,8 +1903,8 @@ void DesktopApp::SyncStatusBar()
                 std::wstring_view hit, RECT bounds, RECT visibleBounds) {
                 return RouteBarWidgetPointer(window, message, keys, point, hit, bounds, visibleBounds);
             });
-        statusBar_->SetPointerPressed([this] {
-            HandleStatusBarPointerPressed();
+        statusBar_->SetPointerPressed([this](bool widgetHit) {
+            HandleStatusBarPointerPressed(widgetHit);
         });
         statusBar_->SetTrayDragHandlers([this](const auto& changed) {
             if (!settingsController_) return;
@@ -1869,6 +2034,7 @@ void DesktopApp::SyncStatusBar()
             {
                 scene.appWindow = found->second.visible;
                 scene.maximizedOrFullscreen = found->second.MaximizedOrFullscreen();
+                scene.maximizedProcess = found->second.maximizedProcess;
             }
             return scene;
         });
@@ -1899,7 +2065,8 @@ void DesktopApp::SyncStatusBar()
             }
             monitors.push_back({page.monitorId, monitor, mergedHeight,
                 snowdesktop::ReserveStatusBarSpace(mergedHeight != 0, dockLayout.showOnlyWhenSummoned), role,
-                mergedHeight ? dockLayout.mergedCenterWidthScalePercent : kMergedCenterDefaultWidthScalePercent});
+                mergedHeight ? dockLayout.mergedCenterWidthScalePercent : kMergedCenterDefaultWidthScalePercent,
+                desktopWindows_.host ? GetAncestor(desktopWindows_.host, GA_ROOT) : GetShellWindow()});
         }
     }
     statusBar_->SetPresentationEnabled(!desktopStartupPresentationPending_);

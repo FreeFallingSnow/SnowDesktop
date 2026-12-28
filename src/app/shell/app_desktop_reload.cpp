@@ -4,8 +4,10 @@
 #include "widget/runtime/widget_engine.h"
 #include "widgets/widget_folder_search.h"
 #include "platform/single_instance.h"
+#include "platform/user_environment.h"
 #include "steam/steam_room_status.h"
 #include "app/shell/icon_load_task.h"
+#include "display_change_dispatch.h"
 #include "common/utils.h"
 #include "dock/dock_settings.h"
 #include "desktop/desktop_source.h"
@@ -197,7 +199,7 @@ void DesktopApp::SyncFolderChangeNotifications()
     for (const auto& [host, preview] : inactiveInlineFolderPreviews_)
         addFolder(preview.model.data);
     const auto added = folderNotifications_.Sync(hwnd_, kFolderChangeMessage,
-        kFolderSubscriptionReadyMessage, paths);
+        kFolderSubscriptionReadyMessage, paths, storage);
     // Close the gap between the preceding enumeration and registration.
     if (!added.empty()) RequestFolderRefresh(added);
 }
@@ -407,6 +409,21 @@ LRESULT CALLBACK DesktopApp::ControlWndProc(HWND hwnd, UINT msg, WPARAM wp, LPAR
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
+void snowdesktop::display_change::Queue(HWND control, LONG work) noexcept
+{
+    if (!control) return;
+    const LONG pending = GetWindowLongW(control, 0);
+    // The owning UI thread is the only writer. A full posted-message queue
+    // can still accept a timer. Never leave a pending bit without a wakeup.
+    if (!pending && !PostMessageW(control, ApplyMessage, 0, 0) &&
+        !SetTimer(control, ApplyMessage, USER_TIMER_MINIMUM, nullptr))
+    {
+        WriteDiagnosticLogEntry(L"Display change dispatch unavailable", DiagnosticLogLevel::Warning);
+        return;
+    }
+    SetWindowLongW(control, 0, pending | work);
+}
+
 /**
  * @brief 处理控件窗口的消息：任务栏重启、托盘回调、定时器、命令、关闭、销毁等。
  * @param hwnd 窗口句柄。
@@ -417,7 +434,56 @@ LRESULT CALLBACK DesktopApp::ControlWndProc(HWND hwnd, UINT msg, WPARAM wp, LPAR
  */
 LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
+    namespace change = snowdesktop::display_change;
     if (snowdesktop::InputDiagnostics::Acknowledge(hwnd, msg, wp, lp)) return 0;
+    // These broadcasts can be delivered inside another Shell call. Return
+    // before entering any presentation scope or querying the taskbar.
+    if (msg == WM_DISPLAYCHANGE)
+    {
+        snowdesktop::InputDiagnostics::DisplayChange(lp);
+        NotifySystemTaskbarRecovery();
+        ScheduleDisplayTopologyRefresh();
+        change::Queue(hwnd, change::Display);
+        return 0;
+    }
+    if (msg == WM_DEVICECHANGE)
+    {
+        snowdesktop::InputDiagnostics::DeviceChange(wp);
+        if (wp == DBT_DEVNODES_CHANGED || wp == DBT_CONFIGCHANGED ||
+            wp == DBT_DEVICEARRIVAL || wp == DBT_DEVICEREMOVECOMPLETE)
+            ScheduleDisplayTopologyRefresh();
+        return TRUE;
+    }
+    if (msg == WM_SETTINGCHANGE)
+    {
+        const auto* area = reinterpret_cast<const wchar_t*>(lp);
+        if (area && !_wcsicmp(area, L"Environment"))
+        {
+            snowdesktop::RefreshUserEnvironment();
+            return 0;
+        }
+        const LONG work = change::Settings(area);
+        if (wp == SPI_SETWORKAREA || (work & change::TraySettings))
+            ScheduleDisplayTopologyRefresh();
+        if (wp != SPI_SETWORKAREA && work == change::Animation)
+        {
+            // Explorer view options can change names without a timestamp change.
+            shellMetadataCache_ = {};
+            RequestShellRefresh();
+        }
+        change::Queue(hwnd, work);
+        return 0;
+    }
+    if (msg == WM_THEMECHANGED)
+    {
+        change::Queue(hwnd, change::Theme);
+        return 0;
+    }
+    if (msg == WM_TIMER && wp == change::ApplyMessage)
+    {
+        KillTimer(hwnd, change::ApplyMessage);
+        msg = change::ApplyMessage;
+    }
     // The stable control HWND receives cross-process minimize preparation even
     // while Explorer reparents/recreates the desktop surface.
     if (dockShellHookMessage_ && msg == dockShellHookMessage_)
@@ -427,6 +493,9 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
          msg == snowdesktop::dock_minimize::RestoreRequestMessage() ||
          msg == snowdesktop::dock_minimize::CancelMessage() ||
          msg == snowdesktop::taskbar_hook::show_desktop::PrepareMessage() ||
+         msg == snowdesktop::taskbar_hook::show_desktop::SyncOrderMessage() ||
+         msg == snowdesktop::taskbar_hook::show_desktop::ProtectOrderMessage() ||
+         msg == snowdesktop::taskbar_hook::show_desktop::ReleaseOrderMessage() ||
          msg == snowdesktop::window_support::BeforeNativeMinimizeMessage()))
         return HandleMessage(hwnd, msg, wp, lp);
     static const UINT winKeyStart = RegisterWindowMessageW(snowdesktop::kWinKeyStartTapMessage);
@@ -550,6 +619,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     {
         trayIconController_.RequestRestore();
         NotifySystemTaskbarCreated();
+        NotifySystemTaskbarRecovery();
         statusBarTaskViewTransition_.Reset();
         systemTaskbarBackdropRefreshTick_ = 0;
         systemTaskbarTaskViewActive_ = false;
@@ -571,6 +641,9 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     }
     switch (msg)
     {
+    case WM_CREATE:
+        snowdesktop::RefreshUserEnvironment();
+        return 0;
     case WM_INPUT:
         if (!exitRequested_ && !snowdesktop::private_pointer::Active())
         {
@@ -585,12 +658,20 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         HandleScreenTimePower(wp, lp);
         if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND)
         {
+            NotifySystemTaskbarRecovery();
+            systemTaskbarBackdropRefreshTick_ = 0;
             if (statusBar_) statusBar_->NotifyWindowObservations();
             ScheduleReservedLayerSettleCheck();
         }
         return TRUE;
     case WM_WTSSESSION_CHANGE:
         HandleScreenTimeSession(wp);
+        if (wp == WTS_SESSION_UNLOCK || wp == WTS_REMOTE_CONNECT || wp == WTS_REMOTE_DISCONNECT ||
+            wp == WTS_CONSOLE_CONNECT || wp == WTS_CONSOLE_DISCONNECT)
+        {
+            NotifySystemTaskbarRecovery();
+            systemTaskbarBackdropRefreshTick_ = 0;
+        }
         if (wp == WTS_SESSION_UNLOCK) ScheduleReservedLayerSettleCheck();
         return 0;
     case WM_QUERYENDSESSION:
@@ -650,7 +731,7 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         if (!wp || exitRequested_ || !widgetEngine_)
             return static_cast<LRESULT>(Handoff::Unavailable);
         const auto room = widgetEngine_->SteamRoomStatus();
-        if (room.inRoom || room.busy)
+        if ((room.inRoom && !(room.host && room.phase == snowdesktop::steam_room::Phase::Waiting)) || room.busy)
             return static_cast<LRESULT>(Handoff::Busy);
         if (room.phase == snowdesktop::steam_room::Phase::Unavailable ||
             room.phase == snowdesktop::steam_room::Phase::Locked)
@@ -667,67 +748,32 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         }
         ShowSettingsWindow();
         return 0;
-    case WM_DISPLAYCHANGE:
-        ResetWindowEdgeReveal();
-        ScheduleDisplayTopologyRefresh();
-        return 0;
-    case WM_SETTINGCHANGE:
-    {
-        if (wp == SPI_SETWORKAREA)
-            ScheduleDisplayTopologyRefresh();
-        ApplyAnimationPreferences(true);
-        const wchar_t* settingArea =
-            reinterpret_cast<const wchar_t*>(lp);
-        const bool traySettings = settingArea &&
-            _wcsicmp(settingArea, L"TraySettings") == 0;
-        const bool immersiveColor = settingArea &&
-            _wcsicmp(settingArea, L"ImmersiveColorSet") == 0;
-        if (!traySettings && !immersiveColor)
-        {
-            // The embedded desktop is a child of Explorer; the top-level
-            // control window receives broadcasts for its view options.
-            // Display names can change without a file timestamp change.
-            if (wp != SPI_SETWORKAREA)
+    case change::ApplyMessage:
+        change::Drain(hwnd, [this](LONG work) {
+            if (exitRequested_) return;
+            if (work & change::Display)
             {
-                shellMetadataCache_ = {};
-                RequestShellRefresh();
+                ResetWindowEdgeReveal();
+                if (floatingPopupHwnd_ && IsWindow(floatingPopupHwnd_))
+                {
+                    CloseCollectionPopup(false);
+                    CloseLuaWidgetPanel(L"", "display-change");
+                }
+                if (!persistentDockHosts_.empty()) CloseAllFloatingDocks();
             }
-            break;
-        }
-
-        if (traySettings || immersiveColor)
-            SyncSystemTaskbarSettingsFromWindows();
-        if (immersiveColor)
-            ApplyPersistentDockHostAppearance();
-        if (traySettings)
-        {
-            ScheduleDisplayTopologyRefresh();
-        }
-        RefreshSystemTaskbarAppearance(false);
-        if (hwnd_ && IsWindow(hwnd_))
-            InvalidateRect(hwnd_, nullptr, FALSE);
+            if (work & change::Animation) ApplyAnimationPreferences(true);
+            if (work & change::ReloadDesktop) ReloadItems(false);
+            if (work & (change::TraySettings | change::ImmersiveColor)) SyncSystemTaskbarSettingsFromWindows();
+            if (work & (change::ImmersiveColor | change::DockAppearance)) ApplyPersistentDockHostAppearance();
+            if (work & (change::TraySettings | change::ImmersiveColor | change::Theme))
+            {
+                RefreshSystemTaskbarAppearance(false);
+                if ((work & change::Theme) && !(work & (change::ImmersiveColor | change::DockAppearance)))
+                    ApplyPersistentDockHostAppearance();
+                if (hwnd_ && IsWindow(hwnd_)) InvalidateRect(hwnd_, nullptr, FALSE);
+            }
+        });
         return 0;
-    }
-    case WM_THEMECHANGED:
-        RefreshSystemTaskbarAppearance(false);
-        ApplyPersistentDockHostAppearance();
-        if (hwnd_ && IsWindow(hwnd_))
-            InvalidateRect(hwnd_, nullptr, FALSE);
-        return 0;
-    case WM_DEVICECHANGE:
-        snowdesktop::InputDiagnostics::DeviceChange(wp);
-        switch (wp)
-        {
-        case DBT_DEVNODES_CHANGED:
-        case DBT_CONFIGCHANGED:
-        case DBT_DEVICEARRIVAL:
-        case DBT_DEVICEREMOVECOMPLETE:
-            ScheduleDisplayTopologyRefresh();
-            break;
-        default:
-            break;
-        }
-        return TRUE;
     case kTrayCallbackMessage:
         OnTrayCallback(lp);
         return 0;
@@ -1039,16 +1085,7 @@ void DesktopApp::ReloadItems(bool reloadLayoutFromDisk,
     if (!incremental) InvalidateDockShellMetadata();
     // Enumeration alone is not deletion evidence. PruneDockShellMetadata queues
     // a separate local-file confirmation, fenced by this refresh revision.
-    // The virtual Recycle Bin follows desktop enumeration directly.
-    std::erase_if(dockEntries_, [this, snapshot](const DockEntry& entry) {
-        if (snapshot && snapshot->desktopIncremental) return false;
-        if (entry.type != DockEntryType::DesktopItem)
-            return false;
-        if (IsRecycleBinDockEntry(entry))
-            return FindItemIndexByKey(entry.reference) == static_cast<size_t>(-1);
-
-        return false;
-    });
+    // Hidden Windows system icons keep their pins, including the Recycle Bin.
     PruneDockShellMetadata();
     if (!incremental) NormalizeDockRecycleBinPosition();
     RefreshCollectedKeysCache();
@@ -1636,7 +1673,7 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
                         item.shortcutTarget != target);
                 const auto incomingBitmap = result->bitmap;
                 snowdesktop::shell_icon_request::ApplyBitmap(item, result->phase,
-                    result->bitmap, result->bitmapSize, result->iconIsMediaThumbnail,
+                    result->bitmap, result->bitmapSize, result->iconIsMediaThumbnail, result->refinement,
                     [this](HBITMAP bitmap) { EraseD2DIconCacheForBitmap(bitmap); });
                 if (incomingBitmap && item.iconBitmap == incomingBitmap)
                     WarmStyledIconBitmap(incomingBitmap, result->preparedPixels,
@@ -1693,7 +1730,7 @@ bool DesktopApp::OnIconLoaded(WPARAM /*wParam*/, LPARAM lParam)
                 {
                     const auto incomingBitmap = result->bitmap;
                     snowdesktop::shell_icon_request::ApplyBitmap(entry, result->phase,
-                        result->bitmap, result->bitmapSize, result->iconIsMediaThumbnail,
+                        result->bitmap, result->bitmapSize, result->iconIsMediaThumbnail, result->refinement,
                         [this](HBITMAP bitmap) { EraseD2DIconCacheForBitmap(bitmap); });
                     if (incomingBitmap && entry.iconBitmap == incomingBitmap)
                         WarmStyledIconBitmap(incomingBitmap, result->preparedPixels,

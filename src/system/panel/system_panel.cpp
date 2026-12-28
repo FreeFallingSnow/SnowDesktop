@@ -5,19 +5,22 @@
 #include "system_panel_placement.h"
 #include "system_panel_transition.h"
 #include "system_panel_backdrop_placement.h"
+#include "app/popup/popup_window_pair_z_order.h"
 #include "ui/menu/modern_menu_appearance_rules.h"
 #include "layout/popup_round_geometry.h"
 #include "theme/flat_glass_rim.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "layout/popup_motion_curve.h"
-#include "navigation/quick_navigation_animation_rules.h"
+#include "layout/popup_animation_rules.h"
 #include "settings/animation_settings.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "diagnostics/performance_trace.h"
 #include "system/tray/tray_hover_popup.h"
 #include "ui/render/native_tooltip.h"
 #include "ui/input/touch_input.h"
+#include "ui/input/private_pointer.h"
 #include "ui/render/native_tooltip_preferences.h"
 #include "widget/view/widget_accessibility_provider.h"
 #include <d2d1_1helper.h>
@@ -188,7 +191,7 @@ struct SystemPanel::Impl
     std::function<UINT(POINT,HWND,CalendarMenuKind)> calendarMenuHandler;
     std::function<UINT(POINT,HWND,const std::vector<std::wstring>&,std::size_t)> calendarChoiceMenuHandler;
     std::function<UINT(POINT, HWND, bool, bool)> trayPanelMenuHandler;
-    UiAnimationScheduler* scheduler=nullptr;UiScheduleToken animationToken=0;quick_navigation_animation_rules::State slide;
+    UiAnimationScheduler* scheduler=nullptr;UiScheduleToken animationToken=0;popup_animation_rules::State popupMotion;
     struct ComposedSlide
     {
         popup_motion_curve::Timeline progress;
@@ -213,7 +216,10 @@ struct SystemPanel::Impl
         }
     };
     std::optional<ComposedSlide> composedSlide;
-    bool arrangeAfterSlide = false;
+    bool composedTransform = false;
+    bool arrangeAfterMotion = false;
+    int panelEffect = animation::BarSlide;
+    std::optional<InputMethodPresentation> inputMethodScene;
     std::optional<PanelResize> resize;
     UiScheduleToken resizeToken = 0;
     SIZE surfaceSize{};
@@ -279,7 +285,7 @@ struct SystemPanel::Impl
             }
         },[this,life=lifetime](const auto& id,UINT key,bool shift,bool control){if(life->alive){if(id.starts_with("control."))ControlKey(id,key,shift);else CalendarKey(id,key,shift,control);}},
         [this,life=lifetime]{if(life->alive)QueuePointerRefresh();});
-        accessibility=std::make_unique<WidgetAccessibilityProviderHost>([this]{return Accessible();},[this](const auto&,const auto& id){if(!showing||closing||modal||slide.IsAnimating()||resize||!model||!input.Focus(id))return false;StopPointerHover();if(model->Reveal(id)&&!Arrange())return false;if(!calendarInputs||!calendarInputs->Focus(id))SetFocus(window);Paint();if(accessibility)accessibility->RefreshEvents();return true;},[this](const auto& request){return AccessibleAction(request);});
+        accessibility=std::make_unique<WidgetAccessibilityProviderHost>([this]{return Accessible();},[this](const auto&,const auto& id){if(!showing||closing||modal||popupMotion.IsAnimating()||resize||!model||!input.Focus(id))return false;StopPointerHover();if(model->Reveal(id)&&!Arrange())return false;if(!calendarInputs||!calendarInputs->Focus(id))SetFocus(window);Paint();if(accessibility)accessibility->RefreshEvents();return true;},[this](const auto& request){return AccessibleAction(request);});
         accessibility->AttachWindow(window);
         return SUCCEEDED(composition->CreateTargetForHwnd(window,FALSE,&target))&&SUCCEEDED(composition->CreateVisual(&visual))&&SUCCEEDED(target->SetRoot(visual.Get()));
     }
@@ -298,6 +304,17 @@ struct SystemPanel::Impl
 
     D2D1_POINT_2F ModelPoint(LONG x,LONG y) const
     {return {static_cast<float>(x-kSurfacePadding)/scale,static_cast<float>(y-kSurfacePadding)/scale};}
+    bool InputMethodReady() const
+    {
+        return showing && !closing && !modal && !popupMotion.IsAnimating() && !resize && current &&
+            current->action == StatusBarAction::InputMethodPanel && model && window && IsWindowVisible(window);
+    }
+    bool IsProfilePoint(POINT client) const
+    {
+        if (!InputMethodReady() || !ContainsClientPoint(client)) return false;
+        const auto* node = model->View().Hit(ModelPoint(client.x, client.y));
+        return node && node->enabled && node->id.starts_with("input.profile:");
+    }
     bool Glass()const{return current&&current->appearance.glassEnabled&&!HighContrast();}
     void ReportBackdropFailure(const wchar_t* stage)
     {
@@ -310,6 +327,7 @@ struct SystemPanel::Impl
     }
     float HiddenSlideOffset() const
     {
+        if (panelEffect != animation::BarSlide) return 0.f;
         return current && current->monitorLayout.position == DockPosition::Bottom
             ? static_cast<float>(height) : -static_cast<float>(height);
     }
@@ -325,7 +343,7 @@ struct SystemPanel::Impl
             const auto sample = popup_motion_curve::Evaluate(composedSlide->progress, elapsed / 1000.0);
             return composedSlide->travel * (1.f - static_cast<float>(sample.position));
         }
-        return HiddenSlideOffset() * (1.f - slide.GetVisual().opacity);
+        return HiddenSlideOffset() * (1.f - popupMotion.GetVisual().scale);
     }
     bool ContainsClientPoint(POINT point, std::optional<float> presentedOffset = {}) const
     {
@@ -507,7 +525,7 @@ struct SystemPanel::Impl
     }
     void RefreshPointer(bool repaint=true)
     {
-        if (slide.IsAnimating() || resize)
+        if (popupMotion.IsAnimating() || resize)
         {
             RefreshMovingTooltip(SlideOffset());
             return;
@@ -515,12 +533,14 @@ struct SystemPanel::Impl
         const ui::Node* node=nullptr;POINT screen{};
         bool covered = false;
         const auto pressed = input.Pressed();
-        const bool located=GetCursorPos(&screen)!=FALSE;
+        const bool privatePanel = private_pointer::Active() && InputMethodReady();
+        const bool located=(privatePanel ? private_pointer::CursorPosition(&screen) : GetCursorPos(&screen))!=FALSE;
         if(located)pointerHover.Observe(screen);
         if(showing&&!closing&&!modal&&!context.process&&pointerHover.Enabled()&&
             touch_input::CanHover()&&model&&!input.Dragging()&&!scrollbarDragging&&located)
         {
-            const auto pointerWindow=ResolveNativeTooltipHoverWindow(WindowFromPoint(screen));
+            const auto pointerWindow=ResolveNativeTooltipHoverWindow(privatePanel ?
+                private_pointer::WindowAtPoint(screen) : WindowFromPoint(screen));
             covered = IsTrayPreviewWindow(pointerWindow);
             if (covered) node = model->View().Find(hovered);
             else if(pointerWindow==window||(calendarInputs&&calendarInputs->Contains(pointerWindow)))
@@ -550,7 +570,7 @@ struct SystemPanel::Impl
     }
     std::vector<LuaWidgetAccessibilitySnapshot> Accessible() const
     {
-        if(!showing||closing||modal||slide.IsAnimating()||resize||!model)return {};
+        if(!showing||closing||modal||popupMotion.IsAnimating()||resize||!model)return {};
         LuaWidgetAccessibilitySnapshot snapshot;snapshot.widgetId=L"system-panel";
         snapshot.name=_L(current->action==StatusBarAction::Calendar?"statusBar.clock":current->action==StatusBarAction::Tray?"statusBar.tray":current->action==StatusBarAction::SystemMenu?"statusBar.menu":"statusBar.controlCenter");snapshot.bounds={0,0,width,height};
         const auto regions=input.AccessibilityRegions();std::string focus;
@@ -589,7 +609,7 @@ struct SystemPanel::Impl
     }
     bool AccessibleAction(const LuaWidgetAccessibilityActionRequest& request)
     {
-        if(!showing||closing||modal||slide.IsAnimating()||resize||!model||request.widgetId!=L"system-panel")return false;
+        if(!showing||closing||modal||popupMotion.IsAnimating()||resize||!model||request.widgetId!=L"system-panel")return false;
         StopPointerHover();
         if(request.nodeKey=="panel.scroll"&&request.kind==LuaWidgetAccessibilityActionKind::SetScrollOffset)
         {if(!std::isfinite(request.numericValue))return false;model->Scroll(static_cast<float>(request.numericValue)-model->ScrollOffset());Arrange();Paint();if(accessibility)accessibility->RefreshEvents();return true;}
@@ -616,6 +636,9 @@ struct SystemPanel::Impl
         if(modal||transition.Releasing()){transition.Defer(std::move(request));return;}
         if(updatedAppearance) request.appearance=*updatedAppearance;
         if(!Ensure())return;current=std::move(request);const auto& r=*current;monitor=r.Monitor();
+        inputMethodScene.reset();
+        panelEffect = animation::RuntimeBarPopupEffect();
+        ConfigureMotion();
         const UINT dpi = GetDpiForWindow(r.owner);
         preferredScale = (dpi ? static_cast<float>(dpi) / 96.f : 1.f) * r.monitorLayout.scale;
         auto source=LiveSystemPanelSource(r.data);source.calendar=calendar;source.tray=[service=r.tray]{return service?service->Current():tray::Snapshot{};};
@@ -640,7 +663,7 @@ struct SystemPanel::Impl
         Paint();
         // The captured status bar still owns the drag. Make the panel an
         // immediate drop target without changing foreground or keyboard focus.
-        if (r.trayDragCapture) { slide.ShowImmediately(); Pose(); }
+        if (r.trayDragCapture) { popupMotion.ShowImmediately(); Pose(); }
         else Animate(true);
         backdrop.SetPopupWindowPairZOrder(window,HWND_TOPMOST,true);
         if(Glass()||composedSlide)backdrop.ShowPopupWindowPair(window);
@@ -652,7 +675,7 @@ struct SystemPanel::Impl
             if(!r.confirmPower.empty())FocusControlPage(false);
             else NativeTooltip::RestackHoveredAbove(window);
         }
-        SetTimer(window,1,500,nullptr);
+        SetTimer(window,1,r.action == StatusBarAction::InputMethodPanel ? 32 : 500,nullptr);
         if(r.action==StatusBarAction::Tray&&r.tray)r.tray->SubscribeChanges(window);
         ReportTrayState(showing&&!closing&&current&&current->action==StatusBarAction::Tray&&IsWindowVisible(window)?monitor:nullptr);
     }
@@ -680,9 +703,9 @@ struct SystemPanel::Impl
     bool Arrange(bool allowResize = true, const ui::Scene* beforeWheel = nullptr)
     {
         if(!model||!current||closing)return false;if(ApplyDismissRequest())return false;
-        if (composedSlide)
+        if (composedSlide || composedTransform)
         {
-            arrangeAfterSlide = true;
+            arrangeAfterMotion = true;
             return true;
         }
         MONITORINFO info{sizeof(info)};if(!GetMonitorInfoW(monitor,&info))return false;
@@ -744,9 +767,9 @@ struct SystemPanel::Impl
         RECT previous{};
         GetWindowRect(window, &previous);
         // Preserve fixed hit targets while an existing gesture or tray menu owns them.
-        const bool animate = allowResize && scheduler && IsWindowVisible(window) && !slide.IsAnimating() &&
+        const bool animate = allowResize && scheduler && IsWindowVisible(window) && !popupMotion.IsAnimating() &&
             !current->trayDragCapture && !committingTrayDrop && !dropIndicator && !context.process &&
-            !touchContact.Active() && GetCapture() != window && animation::RuntimePopupEffect() != animation::NoEffect;
+            !touchContact.Active() && GetCapture() != window && animation::RuntimeBarPopupEffect() != animation::NoEffect;
         if (animate)
         {
             if (resize && resize->Targets(next)) return ApplyGeometry({previous, cards});
@@ -800,7 +823,7 @@ struct SystemPanel::Impl
         // Prepare the first composited frame before starting the easing clock.
         if (!resize->started) resize->started = now;
         const double elapsed = now - *resize->started;
-        if (elapsed >= resize->timeline.durationMilliseconds || animation::RuntimePopupEffect() == animation::NoEffect)
+        if (elapsed >= resize->timeline.durationMilliseconds || animation::RuntimeBarPopupEffect() == animation::NoEffect)
         {
             FinishResize();
             return false;
@@ -979,10 +1002,11 @@ struct SystemPanel::Impl
         return S_OK;
     }
 
-    void Paint(bool geometryOnly = false)
+    void Paint(bool geometryOnly = false, bool selectionOnly = false)
     {
         if(!model||!current||!visual||closing||width<=0||height<=0)return;
-        if (composedSlide) { paintDirty = true; return; }
+        if ((composedSlide || composedTransform) && !selectionOnly) { paintDirty = true; return; }
+        performance::Scope trace("system.panel", "paint");
         const SIZE buffer{width, height};
         if (!surface || buffer.cx != surfaceSize.cx || buffer.cy != surfaceSize.cy)
         {
@@ -1015,7 +1039,8 @@ struct SystemPanel::Impl
         }
         const auto recorded = scene.Finish();
         const bool srgbPresented = SUCCEEDED(result) && SUCCEEDED(recorded) &&
-            backdrop.PublishSrgbScene(window, srgbKey, client, dc.Get(), offset, scene.Scene());
+            backdrop.PublishSrgbScene(window, srgbKey, client, dc.Get(), offset, scene.Scene(),
+                composedTransform ? -1.f : 1.f);
         dc.Reset();
         const auto end = surface->EndDraw();
         if (!srgbPresented || FAILED(end))
@@ -1025,14 +1050,42 @@ struct SystemPanel::Impl
             resizeDrawContext.Reset();
             return;
         }
-        backdrop.SetSrgbRootPose(1.f, 0.f, SlideOffset());
-        if (FAILED(backdrop.SetDirectContentForSrgb(
-                srgbKey, srgbPresented, composition.Get(), visual.Get(), surface.Get())) ||
-            FAILED(composition->Commit()))
-            return;
-        backdrop.OnDirectContentCommitted(composition.Get());
+        // Replace only the moving scene's pixels. Reassigning opacity,
+        // scale or offset here would interrupt an in-flight native track.
+        if (!composedSlide && !composedTransform)
+        {
+            backdrop.SetSrgbRootPose(1.f, 0.f, SlideOffset());
+            if (panelEffect != animation::BarSlide) SetPanelPose();
+            if (FAILED(backdrop.SetDirectContentForSrgb(
+                    srgbKey, srgbPresented, composition.Get(), visual.Get(), surface.Get())) ||
+                FAILED(composition->Commit()))
+                return;
+            backdrop.OnDirectContentCommitted(composition.Get());
+        }
         if (!backdrop.CommitSrgbContent()) return;
+        performance::Value("system.panel", "paint.pixels", {}, static_cast<double>(buffer.cx) * buffer.cy);
+        if (current && current->action == StatusBarAction::InputMethodPanel && model) RecordInputMethodScene();
         paintDirty = false;
+    }
+    void RecordInputMethodScene()
+    {
+        // The compositor can move this scene for the entire opening without
+        // another paint. Preserve its first selection even for late observers.
+        const auto& nodes = model->View().nodes;
+        const auto selected = std::find_if(nodes.begin(), nodes.end(), [](const auto& node) {
+            return node.selected && node.id.starts_with("input.profile:");
+        });
+        const std::string key = selected == nodes.end() ? std::string{} : selected->id;
+        if (!inputMethodScene)
+        {
+            auto& first = inputMethodScene.emplace();
+            first.firstKey = key;
+            if (selected != nodes.end()) first.firstName = selected->text;
+        }
+        else if (inputMethodScene->selectedKey != key) ++inputMethodScene->selectionChanges;
+        inputMethodScene->selectedKey = key;
+        inputMethodScene->selectedName = selected == nodes.end() ? std::wstring{} : selected->text;
+        inputMethodScene->hoveredKey = hovered.starts_with("input.profile:") ? hovered : std::string{};
     }
     OwnedRegion MakeWindowFence(float y) const
     {
@@ -1068,12 +1121,48 @@ struct SystemPanel::Impl
         POINT offset{};
         if (resize && inputCard && *inputCard < resize->target.cards.size()) offset = CardContentOffset(*inputCard);
         calendarInputs->Pose(SlideOffset() + static_cast<float>(offset.y),
-            showing && !closing && !modal && !slide.IsAnimating(), offset.x);
+            showing && !closing && !modal && !popupMotion.IsAnimating(), offset.x);
     }
 
+    void ConfigureMotion()
+    {
+        popupMotion.Configure(panelEffect == animation::Fade,
+            animation::RuntimeDurationScale(animation::SpeedScene::Popup), true);
+    }
+
+    POINT PanelAnchor() const
+    {
+        POINT anchor{current->anchor.left + (current->anchor.right - current->anchor.left) / 2,
+            current->monitorLayout.position == DockPosition::Bottom ? current->anchor.top : current->anchor.bottom};
+        ScreenToClient(window, &anchor);
+        anchor.x = std::clamp<LONG>(anchor.x, 0, width);
+        anchor.y = std::clamp<LONG>(anchor.y, 0, height);
+        return anchor;
+    }
+
+    void SetPanelPose()
+    {
+        const auto pose = popupMotion.GetVisual();
+        const float factor = panelEffect == animation::Scale ? pose.scale : 1.f;
+        const float opacity = panelEffect == animation::Fade ? pose.opacity : 1.f;
+        const POINT anchor = PanelAnchor();
+        const auto key = reinterpret_cast<std::uintptr_t>(this);
+        backdrop.SetSrgbContentPose(key, anchor, factor, opacity);
+        if (Glass())
+            for (std::size_t i = 0; i < cards.size(); ++i)
+                if (!IsRectEmpty(&cards[i]))
+                    backdrop.SetPopupPanelTransform(key + i, factor, opacity, anchor, false);
+    }
+    void AnimatePanelPose()
+    {
+        performance::Scope trace("system.panel", "animation.pose");
+        SetPanelPose();
+        if (Glass()) backdrop.CommitVisualChanges();
+        (void)backdrop.CommitSrgbContent();
+    }
     void Pose()
     {
-        if (composedSlide) return;
+        if (composedSlide || composedTransform) return;
         if(!visual||!current||!window)return;const float y=SlideOffset();
         if (!resize) visual->SetOffsetY(y);
         const int dyTop = static_cast<int>(std::floor(y)), dyBottom = static_cast<int>(std::ceil(y));
@@ -1093,6 +1182,7 @@ struct SystemPanel::Impl
         ApplyWindowFence(window, MakeWindowFence(y), clip.get());
         PoseInputs();
         if (!resize) composition->Commit();
+        if (panelEffect != animation::BarSlide) { AnimatePanelPose(); return; }
         if (Glass()) backdrop.CommitVisualChanges();
         if (!resize)
         {
@@ -1105,7 +1195,7 @@ struct SystemPanel::Impl
         if (!backdrop.StopRootTranslationAnimation(0.f, 0.f))
         {
             backdrop.Reset();
-            paintDirty = backdropDirty = arrangeAfterSlide = true;
+            paintDirty = backdropDirty = arrangeAfterMotion = true;
             if (window) InvalidateRect(window, nullptr, FALSE);
         }
         if (visual) visual->SetContent(surface.Get());
@@ -1121,10 +1211,10 @@ struct SystemPanel::Impl
 
     bool StartComposedSlide()
     {
-        if (!surface || !slide.IsAnimating() ||
+        if (!surface || !popupMotion.IsAnimating() ||
             !backdrop.HasSrgbContent(reinterpret_cast<std::uintptr_t>(this)))
             return false;
-        ComposedSlide motion{slide.RemainingTimeline(), 0, HiddenSlideOffset(),
+        ComposedSlide motion{popupMotion.RemainingTimeline(), 0, HiddenSlideOffset(),
             MakeWindowFence(0.f), MakeWindowFence(.5f), OwnedRegion(CreateRectRgn(0, 0, width, height)), {}};
         if (!motion.wholePixelFence || !motion.fractionalPixelFence || !motion.viewport) return false;
         const auto& progress = motion.progress;
@@ -1136,7 +1226,7 @@ struct SystemPanel::Impl
             return false;
         RECT viewport{};
         if (!GetWindowRect(window, &viewport) || !backdrop.SetPopupWindowPadding({}, viewport)) return false;
-        if (!motion.TrackWindowFence(window, travel * (1.f - slide.GetVisual().opacity))) return false;
+        if (!motion.TrackWindowFence(window, travel * (1.f - popupMotion.GetVisual().scale))) return false;
         if (glass)
         {
             for (std::size_t i = 0; i < cards.size(); ++i)
@@ -1154,7 +1244,7 @@ struct SystemPanel::Impl
         }
 
         motion.started = static_cast<std::uint64_t>(UiAnimationScheduler::MonotonicMilliseconds());
-        slide.ResumeAt(motion.started);
+        popupMotion.RebaseAnimationClock(motion.started);
         composedSlide = std::move(motion);
         animationToken = scheduler->StartAnimation(UiAnimationSurface::Popup, [this](double) {
             if (!composedSlide) return false;
@@ -1168,27 +1258,60 @@ struct SystemPanel::Impl
                 RefreshMovingTooltip(offset);
                 return true;
             }
-            animationToken = 0;
-            if (closing) { FinishClose(); return false; }
-            composedSlide->TrackWindowFence(window, 0.f);
-            slide.ShowImmediately();
-            StopComposedSlide();
-            Pose();
-            if (std::exchange(arrangeAfterSlide, false))
-            {
-                if (!Arrange()) return false;
-            }
-            else RefreshPointer(false);
-            if (paintDirty) Paint();
-            if (accessibility) accessibility->RefreshEvents();
+            FinishComposedMotion();
             return false;
         });
         if (!animationToken) return false;
         // Disabling a focused editor may dispatch a synchronous focus/paint
         // message. Publish ownership of both the visuals and the completion first.
-        if (calendarInputs) calendarInputs->Pose(travel * (1.f - slide.GetVisual().opacity), false);
+        if (calendarInputs) calendarInputs->Pose(travel * (1.f - popupMotion.GetVisual().scale), false);
         return true;
     }
+    void FinishComposedMotion()
+    {
+        animationToken = 0;
+        composedTransform = false;
+        if (closing) { FinishClose(); return; }
+        if (composedSlide) composedSlide->TrackWindowFence(window, 0.f);
+        popupMotion.ShowImmediately();
+        StopComposedSlide();
+        Pose();
+        if (std::exchange(arrangeAfterMotion, false))
+        {
+            if (!Arrange()) return;
+        }
+        else RefreshPointer(false);
+        if (paintDirty) Paint();
+        if (accessibility) accessibility->RefreshEvents();
+    }
+
+    bool StartComposedTransform()
+    {
+        if (!popupMotion.IsAnimating()) return false;
+        const auto track = popupMotion.RemainingTrack();
+        const POINT anchor = PanelAnchor();
+        const auto key = reinterpret_cast<std::uintptr_t>(this);
+        const auto start = [&](std::uintptr_t glassKey, std::uintptr_t contentKey) {
+            return backdrop.StartVisualTransformAnimation(track.from.scale, track.toScale,
+                track.from.opacity, track.toOpacity, static_cast<float>(anchor.x), static_cast<float>(anchor.y),
+                track.duration, track.startSlope, track.Spring(), nullptr, glassKey, contentKey, true);
+        };
+        if (!start(0, key)) return false;
+        if (Glass())
+            for (std::size_t i = 0; i < cards.size(); ++i)
+                if (!IsRectEmpty(&cards[i]) && !start(key + i, 0)) return false;
+        if (!backdrop.CommitSrgbContent()) return false;
+        performance::Value("system.panel", "motion.duration_ms", {}, track.duration);
+        popupMotion.RebaseAnimationClock(static_cast<std::uint64_t>(UiAnimationScheduler::MonotonicMilliseconds()));
+        animationToken = scheduler->ScheduleOnce(track.duration + 2, [this](UiScheduleToken token) {
+            if (composedTransform && token == animationToken) FinishComposedMotion();
+        });
+        if (!animationToken) return false;
+        composedTransform = true;
+        PoseInputs();
+        return true;
+    }
+
     void Animate(bool opening)
     {
         if(!opening&&(closing||transition.Releasing()))return;
@@ -1196,7 +1319,9 @@ struct SystemPanel::Impl
         // dismissal can dispatch another status-bar click.
         if (!opening)
         {
+            const bool releasePrivate = private_pointer::Active() && private_pointer::Capture() == window;
             closing = true;
+            if (releasePrivate) private_pointer::ReleasePointerCapture();
             ResetTrayClicks();
             StopResize();
             ClearTrayPreviewFocus();
@@ -1208,24 +1333,35 @@ struct SystemPanel::Impl
         if(!opening){KillTimer(window,kTrayMenuTimer);EndDragFeedback();dropIndicator.reset();trayPanelPress.reset();middleTrayPress.reset();lastMiddleTray.reset();if(GetCapture()==window)ReleaseCapture();}
         if(!opening&&modal){if(model)model->Close();CancelPrompt();}
         if(scheduler)scheduler->Cancel(animationToken);animationToken=0;
-        if(!scheduler||animation::RuntimePopupEffect()==animation::NoEffect){if(opening){slide.ShowImmediately();StopComposedSlide();Pose();}else FinishClose();return;}
-        slide.Configure(quick_navigation_animation_rules::Effect::Fade,animation::RuntimeDurationScale(animation::SpeedScene::Popup),false,true);const auto now=static_cast<std::uint64_t>(UiAnimationScheduler::MonotonicMilliseconds());
-        if(opening){slide.ResetHidden();slide.Open(now);}else{input.Cancel();slide.Close(now);}
-        const bool composed = StartComposedSlide();
-        performance::Value("system.panel", "slide.composed", {}, composed ? 1 : 0);
+        composedTransform = false;
+        const auto effect = animation::RuntimeBarPopupEffect();
+        if(!scheduler||effect==animation::NoEffect){if(opening){popupMotion.ShowImmediately();StopComposedSlide();Pose();}else FinishClose();return;}
+        if (!popupMotion.IsAnimating()) panelEffect = effect;
+        ConfigureMotion();
+        const auto now = static_cast<std::uint64_t>(UiAnimationScheduler::MonotonicMilliseconds());
+        if (opening) { popupMotion.ResetHidden(); popupMotion.Open(now); }
+        else { input.Cancel(); popupMotion.Close(now); }
+        const bool sliding = panelEffect == animation::BarSlide;
+        // The previous opening can have left a translated input region even
+        // when the new panel reuses exactly the same HWND dimensions.
+        if (!sliding && opening) Pose();
+        const bool composed = sliding ? StartComposedSlide() : StartComposedTransform();
+        performance::Value("system.panel", sliding ? "slide.composed" :
+            panelEffect == animation::Fade ? "fade.composed" : "scale.composed", {}, composed ? 1 : 0);
         if (composed) return;
         StopComposedSlide();
         Pose();
         animationToken = scheduler->StartAnimation(UiAnimationSurface::Popup, [this](double time) {
-            slide.Advance(static_cast<std::uint64_t>(time));
-            Pose();
-            if (slide.IsAnimating())
+            popupMotion.Advance(static_cast<std::uint64_t>(time));
+            if (panelEffect != animation::BarSlide) AnimatePanelPose();
+            else Pose();
+            if (popupMotion.IsAnimating())
             {
                 RefreshMovingTooltip(SlideOffset());
                 return true;
             }
             animationToken = 0;
-            if (slide.IsHidden()) FinishClose();
+            if (popupMotion.IsHidden()) FinishClose();
             else
             {
                 RefreshPointer();
@@ -1233,6 +1369,11 @@ struct SystemPanel::Impl
             }
             return false;
         });
+        if (!animationToken)
+        {
+            if (opening) { popupMotion.ShowImmediately(); Pose(); }
+            else FinishClose();
+        }
     }
     void CloseOnEscape()
     {
@@ -1251,7 +1392,9 @@ struct SystemPanel::Impl
     void HideNow()
     {
         auto release=transition.BeginRelease();if(!release)return;
+        const bool releasePrivate = private_pointer::Active() && private_pointer::Capture() == window;
         showing=false;closing=true;
+        if (releasePrivate) private_pointer::ReleasePointerCapture();
         StopResize();
         ClearTrayPreviewFocus();
         ClearPointerHover();
@@ -1268,11 +1411,26 @@ struct SystemPanel::Impl
         ResetTrayClicks();
         if(scheduler)scheduler->Cancel(animationToken);animationToken=0;input.Cancel();scrollbarDragging=false;if(GetCapture()==window)ReleaseCapture();
         if(calendarInputs)calendarInputs->Clear();if(oldModel)oldModel->Close();CancelPrompt();
-        if(window){KillTimer(window,1);KillTimer(window,kTrayMenuTimer);backdrop.HidePopupWindowPair(window);backdrop.SetPopupTopmost(false);ShowWindow(window,SW_HIDE);}
+        if(window)
+        {
+            KillTimer(window,1);KillTimer(window,kTrayMenuTimer);
+            const diagnostics::window_order::LayerChange layerTrace(
+                L"panel-hide",window,nullptr,backdrop.PopupBackdropWindow());
+            backdrop.HidePopupWindowPair(window);backdrop.SetPopupTopmost(false);ShowWindow(window,SW_HIDE);
+        }
+        // Retire the hidden scene before returning a translated root to its
+        // resting position. The next successful publication restores opacity.
+        const auto key = reinterpret_cast<std::uintptr_t>(this);
+        backdrop.SetSrgbContentPose(key, {}, 1.f, 0.f);
+        if (panelEffect != animation::BarSlide && oldRequest)
+            for (std::size_t i = 0; i < cards.size(); ++i)
+                backdrop.SetPopupPanelTransform(key + i, 1.f, 1.f, {}, false);
+        composedTransform = false;
         StopComposedSlide();
-        arrangeAfterSlide = false;
+        (void)backdrop.CommitSrgbContent();
+        arrangeAfterMotion = false;
         if(oldRequest&&oldRequest->tray&&oldModel){oldRequest->tray->CancelFocusReturn(oldRequest->owner);for(const auto& n:oldModel->View().nodes)if(n.id.starts_with("tray:"))oldRequest->tray->SetGeometry(n.id.substr(5),{});}
-        oldModel.reset();oldRequest.reset();context.Reset();slide.ResetHidden();closing=false;if(accessibility)accessibility->RefreshEvents();
+        oldModel.reset();oldRequest.reset();context.Reset();popupMotion.ResetHidden();closing=false;if(accessibility)accessibility->RefreshEvents();
     }
     void Queue(Request request)
     {
@@ -1296,7 +1454,7 @@ struct SystemPanel::Impl
         const auto placement=context.LayerPlacement(panelBounds);
         const HWND above=placement.above;
         const DWORD now=GetTickCount();
-        const bool trace=context.process&&trayLayerTraceCount<12&&
+        const bool trace=diagnostics::IsLogEnabled(DiagnosticLogModule::System)&&context.process&&trayLayerTraceCount<12&&
             (!trayLayerTraceCount||static_cast<DWORD>(now-trayLayerTraceLast)>=1000);
         struct NativeSurvey {RECT panel{};DWORD process=0;HWND owner=nullptr,overlap=nullptr,overlapOwner=nullptr;unsigned visible=0,intersecting=0,related=0;} survey;
         GUITHREADINFO gui{sizeof(gui)};
@@ -1332,9 +1490,7 @@ struct SystemPanel::Impl
             }
             foreground=GetForegroundWindow();foregroundThread=GetWindowThreadProcessId(foreground,&foregroundProcess);
             panelTopmostBefore=(GetWindowLongPtrW(window,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;
-            if(survey.overlap)
-                for(HWND candidate=survey.overlap;candidate;candidate=GetWindow(candidate,GW_HWNDNEXT))
-                    if(candidate==window){menuAboveBefore=true;break;}
+            menuAboveBefore=popup_window_pair_z_order::IsAbove(above,window);
         }
         // Move only our own pair. A non-topmost custom menu otherwise remains
         // covered by the overflow panel even after its focus is retained. A
@@ -1347,10 +1503,7 @@ struct SystemPanel::Impl
         else positioned=backdrop.SetPopupWindowPairZOrder(window,HWND_TOPMOST,true);
         if(trace)
         {
-            bool menuAboveAfter=false;
-            if(survey.overlap)
-                for(HWND candidate=survey.overlap;candidate;candidate=GetWindow(candidate,GW_HWNDNEXT))
-                    if(candidate==window){menuAboveAfter=true;break;}
+            const bool menuAboveAfter=popup_window_pair_z_order::IsAbove(above,window);
             wchar_t message[1024]{};
             swprintf_s(message,L"[TrayMenuLayer] age=%lu pid=%lu target=%p targetThread=%lu menuThread=%lu menuOwner=%p observed=%u foreground=%p/%lu/%lu gui=%u/0x%lX/%p native=%u/%u/%u sample=%p/%p anchor=%p/%u panelTop=%u/%u menuAbove=%u/%u requestedTop=%u positioned=%u preserveOrder=%u sampleEx=0x%llX",
                 static_cast<DWORD>(now-trayLayerTraceStarted),context.process,context.target,context.targetThread,
@@ -1383,7 +1536,7 @@ struct SystemPanel::Impl
     }
     void ControlKey(const std::string& id,UINT key,bool shift)
     {
-        if(!showing||closing||modal||slide.IsAnimating()||!model)return;
+        if(!showing||closing||modal||popupMotion.IsAnimating()||!model)return;
         StopPointerHover();input.Focus(id,true);
         if(key==VK_ESCAPE)model->ControlBack();
         else if(key==VK_TAB)model->HandleKey(input,key,shift);
@@ -1407,7 +1560,7 @@ struct SystemPanel::Impl
     void CalendarKey(const std::string& id,UINT key,bool shift,bool control)
     {
         (void)control;
-        if(!showing||closing||modal||slide.IsAnimating()||!model||!model->CalendarEditing())return;
+        if(!showing||closing||modal||popupMotion.IsAnimating()||!model||!model->CalendarEditing())return;
         StopPointerHover();const auto life=lifetime;auto active=model;input.Focus(id,true);
         if(key==VK_ESCAPE)active->CalendarBack();
         else if(key==VK_RETURN)active->Invoke(active->View().Find("calendar.edit.confirmDelete")?"calendar.edit.cancelDelete":"calendar.edit.save");
@@ -1644,6 +1797,9 @@ struct SystemPanel::Impl
     void Result(ui::InputResult result,POINT screen,bool keyboard=false,bool doubleClick=false)
     {
         if(result.kind==ui::InputResult::Kind::None||!model||!current||modal||closing)return;
+        if (private_pointer::IsDispatchingVirtualInput() &&
+            (!InputMethodReady() || result.kind != ui::InputResult::Kind::Invoke ||
+             !result.id.starts_with("input.profile:"))) return;
         if(result.id.starts_with("tray:")&&current->tray)
         {
             const auto key=result.id.substr(5);if(result.kind==ui::InputResult::Kind::Drag){POINT local=screen;ScreenToClient(window,&local);const auto life=lifetime;auto activeModel=model;const bool dropped=activeModel->Drop(key,ModelPoint(local.x,local.y));if(!life->alive)return;if(!dropped&&model==activeModel&&dropOutside){const auto drop=dropOutside;drop(key,screen);}if(life->alive){Arrange();Paint();}return;}
@@ -1685,6 +1841,7 @@ struct SystemPanel::Impl
     {
         auto* self=reinterpret_cast<Impl*>(GetWindowLongPtrW(w,GWLP_USERDATA));if(m==WM_NCCREATE){self=static_cast<Impl*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);self->window=w;SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
         if(!self)return DefWindowProcW(w,m,wp,lp);
+        if (!private_pointer::MessageAllowed(w, m, wp, lp)) return 0;
         const auto life=self->lifetime;
         try
         {
@@ -1795,11 +1952,21 @@ struct SystemPanel::Impl
                 if(wp==kTrayMenuTimer)return 0;
                 if (self->current->trayDragCapture && GetCapture() != self->current->trayDragCapture)
                 { self->Animate(false); return 0; }
+                if (self->current->action == StatusBarAction::InputMethodPanel)
+                {
+                    if (self->input.Pressed().empty() && !self->scrollbarDragging && !self->resize &&
+                        self->model->RefreshInputMethodSelection())
+                    {
+                        self->input.Sync(self->model->View());
+                        self->Paint(false, true);
+                        if (self->accessibility) self->accessibility->RefreshEvents();
+                    }
+                    return 0;
+                }
                 if(self->input.Pressed().empty()&&!self->scrollbarDragging&&!self->modal){self->Arrange();if(self->paintDirty)self->Paint();}
                 return 0;
             }
-            // Opening uses translated visuals; controls become interactive only
-            // once their drawn, hit-test and accessibility coordinates coincide.
+            // Keep input and accessibility gated until the presentation settles.
             const bool touched = touch_input::Observe(m, wp);
             if (touched && (m == WM_POINTERDOWN || m == WM_LBUTTONDOWN || m == WM_LBUTTONUP ||
                 m == WM_POINTERCAPTURECHANGED))
@@ -1807,11 +1974,11 @@ struct SystemPanel::Impl
                 self->ClearPointerHover();
                 self->Paint();
             }
-            if(self->slide.IsAnimating()&&((m>=WM_MOUSEFIRST&&m<=WM_MOUSELAST)||m==WM_KEYDOWN))return 0;
+            if(self->popupMotion.IsAnimating()&&((m>=WM_MOUSEFIRST&&m<=WM_MOUSELAST)||m==WM_KEYDOWN))return 0;
             // A press must begin on the committed layout. Keep keyboard input
             // available so Escape, quick navigation and native editing can retarget it.
             if (self->resize && ((m >= WM_MOUSEFIRST && m <= WM_MOUSELAST) || touch_input::IsPointerMessage(m))) return 0;
-            if (touch_input::IsPointerMessage(m) && !self->slide.IsAnimating())
+            if (touch_input::IsPointerMessage(m) && !self->popupMotion.IsAnimating())
             {
                 using TouchAction = touch_input::GestureAction;
                 const POINT screen = touch_input::ScreenPoint(lp);
@@ -1915,6 +2082,7 @@ struct SystemPanel::Impl
             {self->Paint();return 0;}
             if(m==WM_MBUTTONDOWN||m==WM_MBUTTONUP||m==WM_MBUTTONDBLCLK)
             {
+                if (private_pointer::IsDispatchingVirtualInput()) return 0;
                 if (m != WM_MBUTTONUP)
                 {
                     self->lastLeftTray.clear();
@@ -1924,6 +2092,8 @@ struct SystemPanel::Impl
             }
             if(m==WM_LBUTTONDOWN||m==WM_RBUTTONDOWN||m==WM_LBUTTONDBLCLK)
             {
+                if (private_pointer::IsDispatchingVirtualInput() &&
+                    (m != WM_LBUTTONDOWN || !self->IsProfilePoint({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}))) return 0;
                 if (!touch_input::routingTouch) self->trayTaps.Reset();
                 self->trayPanelPress.reset();
                 if(std::exchange(self->middleTrayPress,{})&&GetCapture()==w)ReleaseCapture();
@@ -1954,7 +2124,9 @@ struct SystemPanel::Impl
                 {
                     self->trayDoublePress = m == WM_LBUTTONDBLCLK && !previousTray.empty() &&
                         self->input.Pressed() == previousTray;
-                    SetCapture(w);SetFocus(w);self->Paint();
+                    private_pointer::SetPointerCapture(w);
+                    if (!private_pointer::Active()) SetFocus(w);
+                    self->Paint();
                 }
                 else
                 {
@@ -1983,7 +2155,7 @@ struct SystemPanel::Impl
                     else if (life->alive) self->RefreshPointer();
                     return 0;
                 }
-                self->RefreshPointer();TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);return 0;
+                self->RefreshPointer();TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};private_pointer::TrackLeave(&t);return 0;
             }
             if(m==WM_MOUSELEAVE){self->QueuePointerRefresh();return 0;}
             if(m==WM_LBUTTONUP||m==WM_RBUTTONUP)
@@ -2016,10 +2188,10 @@ struct SystemPanel::Impl
                     self->committingTrayDrop = false;
                 }
                 self->EndDragFeedback();
-                if (GetCapture() == w)
+                if (private_pointer::Capture() == w)
                 {
                     self->releasingClickCapture = !dragging;
-                    ReleaseCapture();
+                    private_pointer::ReleasePointerCapture();
                     self->releasingClickCapture = false;
                 }
                 if (!life->alive) return 0;
@@ -2037,7 +2209,7 @@ struct SystemPanel::Impl
                 self->trayPanelPress.reset();
                 const bool wasPressed=!self->input.Pressed().empty();
                 self->EndDragFeedback();self->input.Cancel();self->scrollbarDragging=false;
-                if(m==WM_CANCELMODE&&GetCapture()==w)ReleaseCapture();
+                if(m==WM_CANCELMODE&&private_pointer::Capture()==w)private_pointer::ReleasePointerCapture();
                 if(life->alive&&wasPressed)self->Paint();return 0;
             }
             if (m == WM_MOUSEWHEEL || (m == WM_MOUSEHWHEEL && self->current->action == StatusBarAction::Tray))
@@ -2133,6 +2305,35 @@ void SystemPanel::CloseThen(std::function<void()> next, HWND destinationOwner)
 bool SystemPanel::IsOpen()const{return impl_->showing||impl_->modal||impl_->transition.Releasing()||impl_->transition.Pending()||impl_->afterClose;}
 bool SystemPanel::IsInputMethodOpen()const
 {return impl_->showing&&impl_->current&&impl_->current->action==StatusBarAction::InputMethodPanel;}
+std::optional<SystemPanel::InputMethodPresentation> SystemPanel::InputMethodScene() const
+{
+    if (!IsInputMethodOpen() || impl_->closing || !IsWindowVisible(impl_->window)) return {};
+    auto scene = impl_->inputMethodScene;
+    if (scene) scene->opening = impl_->popupMotion.IsAnimating();
+    return scene;
+}
+HWND SystemPanel::InputMethodWindow() const
+{
+    return impl_->InputMethodReady() ? impl_->window : nullptr;
+}
+HWND SystemPanel::InputMethodRowAt(POINT screen) const
+{
+    const auto window = InputMethodWindow();
+    return window && ScreenToClient(window, &screen) && impl_->IsProfilePoint(screen) ? window : nullptr;
+}
+std::vector<SystemPanel::InputMethodRow> SystemPanel::InputMethodRows() const
+{
+    std::vector<InputMethodRow> rows;
+    if (!InputMethodWindow()) return rows;
+    for (const auto& node : impl_->model->View().nodes)
+    {
+        if (!node.id.starts_with("input.profile:")) continue;
+        const auto bounds = impl_->ScreenBounds(node);
+        if (!IsRectEmpty(&bounds))
+            rows.push_back({node.id, node.text, node.detail, bounds, node.selected, node.enabled});
+    }
+    return rows;
+}
 bool SystemPanel::RetainsExternalTouch(HWND target, POINT screen) const
 {
     return impl_->modal || impl_->context.ContainsPoint(screen) || impl_->IsTrayPreviewWindow(target);
@@ -2162,10 +2363,10 @@ bool SystemPanel::ContainsPoint(POINT screen)const
     POINT client=screen;if(!ScreenToClient(impl_->window,&client))return false;
     return impl_->ContainsClientPoint(client);
 }
-std::optional<RECT> SystemPanel::TrayRowAtPoint(POINT screen) const
+std::optional<SystemPanel::TrayMenuAnchor> SystemPanel::TrayRowAtPoint(POINT screen) const
 {
     const auto& panel = *impl_;
-    if (!panel.showing || panel.closing || panel.modal || panel.slide.IsAnimating() || panel.resize ||
+    if (!panel.showing || panel.closing || panel.modal || panel.popupMotion.IsAnimating() || panel.resize ||
         !panel.current || panel.current->action != StatusBarAction::Tray ||
         !panel.model || !panel.window ||
         GetAncestor(WindowFromPoint(screen), GA_ROOT) != panel.window)
@@ -2177,7 +2378,7 @@ std::optional<RECT> SystemPanel::TrayRowAtPoint(POINT screen) const
 
     const RECT row = panel.TrayRowBounds(*node, panel.ScreenBounds(*node));
     if (IsRectEmpty(&row)) return std::nullopt;
-    return row;
+    return TrayMenuAnchor{panel.window, row};
 }
 void SystemPanel::UpdateSettings(const StatusBarSettings& settings)
 {
@@ -2234,7 +2435,7 @@ bool SystemPanel::PreTranslateMessage(MSG* message)
 bool SystemPanel::DropTrayIcon(std::string_view key, POINT p)
 {
     auto& panel = *impl_;
-    if (!panel.showing || panel.closing || panel.modal || panel.slide.IsAnimating() || !panel.model) return false;
+    if (!panel.showing || panel.closing || panel.modal || panel.popupMotion.IsAnimating() || !panel.model) return false;
     const auto life = panel.lifetime;
     const auto model = panel.model;
     if (panel.current && panel.current->action == StatusBarAction::Tray) panel.FinishResize();
@@ -2250,7 +2451,7 @@ bool SystemPanel::PreviewTrayDrop(std::string_view key,POINT p)
 {
     auto& panel = *impl_;
     if (!panel.showing || panel.closing || panel.modal || panel.destroying ||
-        panel.slide.IsAnimating() || !panel.model || !panel.current) return false;
+        panel.popupMotion.IsAnimating() || !panel.model || !panel.current) return false;
     if (key.empty() && panel.current->trayDragCapture)
     {
         panel.Animate(false);

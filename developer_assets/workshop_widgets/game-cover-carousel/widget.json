@@ -23,7 +23,7 @@
   "license": "GPL-3.0-only",
   "name": "Game Cover Carousel",
   "nameKey": "lua_widget.game_cover_carousel.name",
-  "version": "1.0.21",
+  "version": "1.0.22",
   "description": "Scroll through one collection of overlapping game covers, and double-click to launch a game.",
   "descriptionKey": "lua_widget.game_cover_carousel.description",
   "preview": "workshop-preview.png",
@@ -795,9 +795,7 @@
     "task.filesystem.picker",
     "task.shell.item",
     "time.basic",
-    "widget.size.aspectRatio"
-  ],
-  "optionalFeatures": [
+    "widget.size.aspectRatio",
     "agent.settingDescriptions",
     "collection.renderer.autoCreateOnDrop",
     "collection.renderer.menuVisibility",
@@ -832,6 +830,7 @@
     "widget.appearance.lock",
     "widget.panel"
   ],
+  "optionalFeatures": [],
   "permissions": [
     "desktop.read",
     "desktop.action"

@@ -27,18 +27,9 @@ struct DenseLayout
     int minimumIconSize = 1;
 };
 
-inline bool IsLargeFolderMode(
-    bool scrollContainerMode, int columns, int rows)
+inline bool IsActive(bool enabled, int columns, int rows)
 {
-    return !scrollContainerMode &&
-        !(columns <= 1 && rows <= 1);
-}
-
-inline bool IsActive(bool enabled,
-    bool scrollContainerMode, int columns, int rows)
-{
-    return enabled && IsLargeFolderMode(
-        scrollContainerMode, columns, rows);
+    return enabled && !widget_item_layout::IsCompactCollectionSpan(columns, rows);
 }
 
 inline bool ResolveStoredMode(

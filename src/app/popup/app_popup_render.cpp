@@ -126,6 +126,7 @@ void DesktopApp::DrawCollectionPopup(
     const DesktopWidget& widget = *openWidget;
     const bool fan = UsesCollectionPopupFan(widget);
     const bool inlinePreview = folderPreview_ && folderPreview_->inlineBounds;
+    const snowdesktop::ItemTitleRenderer::PopupScope titleScope(itemTitleRenderer_, !inlinePreview);
     std::optional<snowdesktop::CollectionPopupIconMaterials::DrawScope> popupIconScope;
     if (!applyAnimation || renderingFloatingPopup_)
     {
@@ -403,10 +404,9 @@ void DesktopApp::DrawCollectionPopup(
 
             std::wstring sortLabel =
                 _LW("app.menu.sort_by");
-            switch (
-                snowdesktop::folder_sort_rules::
-                    NormalizeMode(
-                        widget.folderSortMode))
+            const int sortMode = widget.dateHeaders ? snowdesktop::folder_sort_rules::kModified
+                : snowdesktop::folder_sort_rules::NormalizeMode(widget.folderSortMode);
+            switch (sortMode)
             {
             case snowdesktop::folder_sort_rules::kName:
                 sortLabel =
@@ -426,11 +426,11 @@ void DesktopApp::DrawCollectionPopup(
             default:
                 break;
             }
-            if (widget.folderSortMode !=
+            if (sortMode !=
                 snowdesktop::folder_sort_rules::kManual)
             {
                 sortLabel +=
-                    widget.folderSortAscending
+                    (widget.dateHeaders ? widget.dateSortAscending : widget.folderSortAscending)
                         ? L" ↑" : L" ↓";
             }
             DrawD2DTextEllipsis(
@@ -456,7 +456,8 @@ void DesktopApp::DrawCollectionPopup(
         ctx->PushAxisAlignedClip(ToD2DRect(frame), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         view->DrawContent(ctx, frame);
         DrawFileDropPlaceholders(ctx, &widget, view);
-        if (dragSession_.TargetContainer() == view)
+        if (dragSession_.TargetContainer() == view &&
+            !view->DrawDateGroupDropPreview(ctx, dragSession_.TargetSlot(), dragSession_.TargetRegion()))
         {
             auto* slot = dragSession_.TargetSlot();
             const auto region = dragSession_.TargetRegion();
@@ -490,7 +491,8 @@ void DesktopApp::DrawCollectionPopup(
         ctx->PushAxisAlignedClip(ToD2DRect(frame), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         group->DrawContent(ctx, frame);
         DrawFileDropPlaceholders(ctx, &widget, group);
-        if (dragSession_.TargetContainer() == group)
+        if (dragSession_.TargetContainer() == group &&
+            !group->DrawDateGroupDropPreview(ctx, dragSession_.TargetSlot(), dragSession_.TargetRegion()))
         {
             if (insertion)
             {
@@ -558,6 +560,8 @@ void DesktopApp::DrawCollectionPopup(
         widget.detailTypePosition;
     popupListStyle.detailSizePosition =
         widget.detailSizePosition;
+    popupListStyle.dateHeaders = widget.dateHeaders;
+    popupListStyle.dateSortAscending = widget.dateSortAscending;
     popupListStyle.contentSortColumn =
         widget.contentSortColumn;
     popupListStyle.contentSortAscending =
@@ -572,9 +576,11 @@ void DesktopApp::DrawCollectionPopup(
     }
     std::optional<snowdesktop::ScrollContentClip> scrollClip;
     const float scrollFadeLength = static_cast<float>(ScaleWidgetCu(16.0f, popupMetrics.scale));
+    const int scrollContentHeight = fan ? content.bottom - content.top
+        : GetCollectionPopupContentHeight(widget, popupRect_, targetContent);
     if (fan) ctx->PushAxisAlignedClip(ToD2DRect(content), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     else scrollClip.emplace(ctx, collectionPopupScrollFadeCache_, content, popupScrollOffset_,
-        GetCollectionPopupContentHeight(widget, popupRect_, targetContent), scrollFadeLength);
+        scrollContentHeight, scrollFadeLength);
     const size_t popupItemCount = GetPopupItemCount(widget);
     const auto& pending = FileDropMemberLayout(widget, nullptr);
     const bool draggingMember = fileDropDrag_.InMemberView(&widget);
@@ -663,17 +669,24 @@ void DesktopApp::DrawCollectionPopup(
         if (visibility <= 0.001f) return;
         const bool hovered = popupItemCount > 0 && popupAnimation_.IsInteractive() &&
             layout::FanItemContains(pose, lastMousePoint_);
+        const float distance = static_cast<float>(slot / static_cast<double>(std::max<size_t>(1, fanCapacity)));
         float progress = 1.0f;
         if (applyAnimation && animation.progress < 1.0f &&
             snowdesktop::animation::RuntimePopupEffect() != snowdesktop::animation::Fade)
-            progress = layout::FanRevealProgress(animation.progress,
-                static_cast<float>(slot / static_cast<double>(std::max<size_t>(1, fanCapacity))));
+            progress = layout::FanRevealProgress(animation.progress, distance);
+        const float fold = applyAnimation ? popupFanFoldProgress_ : 0.0f;
+        const float travel = layout::FanRevealProgress(fold, distance);
+        progress *= 1.0f - travel;
+        const bool showLabel = fold < 0.45f;
+        const float labelOpacity = 1.0f - layout::FanRevealProgress(fold / 0.45f, 0.0f);
         const D2D1_POINT_2F center = D2D1::Point2F(pose.center.x, pose.center.y);
         const float originX = popupHasAnchor_ ? static_cast<float>(popupAnchorPoint_.x) : center.x;
         const float originY = popupHasAnchor_ ? static_cast<float>(popupAnchorPoint_.y) :
             static_cast<float>(CollectionPopupFanRootAbove() ? popupRect_.top : popupRect_.bottom);
         const auto unfolding = layout::FanUnfoldCenter({originX, originY}, pose.center, progress);
-        const auto iconPose = D2D1::Matrix3x2F::Rotation(pose.angle * progress, center) *
+        const float size = 1.0f - 0.55f * travel;
+        const auto iconPose = D2D1::Matrix3x2F::Scale(size, size, center) *
+            D2D1::Matrix3x2F::Rotation(pose.angle * progress, center) *
             D2D1::Matrix3x2F::Translation(unfolding.x - center.x, unfolding.y - center.y);
         const float iconOpacity = progress * visibility * (cut ? 0.5f : 1.0f);
         D2D1_MATRIX_3X2_F transform{};
@@ -683,15 +696,19 @@ void DesktopApp::DrawCollectionPopup(
         collectFanBackdrop(glassBitmap, pose.icon, iconPose, animation.opacity * iconOpacity);
 
         // Only the filename has a small backing. The arc and its gaps stay transparent.
-        RECT shadow = pose.label;
-        OffsetRect(&shadow, 0, layout::ScaleDimension(2, popupMetrics.scale));
-        DrawD2DRoundedRectangle(ctx, shadow, 5.0f * popupMetrics.scale,
-            D2D1::ColorF(0, 0, 0, 0.16f), D2D1::ColorF(0, 0, 0, 0), 0);
-        const auto labelFill = selected ? D2D1::ColorF(0.16f, 0.43f, 0.82f, 0.95f) :
-            (collectionPopupLightTheme_ ? D2D1::ColorF(0.96f, 0.96f, 0.96f, hovered ? 0.96f : 0.86f) :
-                D2D1::ColorF(0.12f, 0.12f, 0.14f, hovered ? 0.88f : 0.72f));
-        DrawD2DRoundedRectangle(ctx, pose.label, 5.0f * popupMetrics.scale,
-            labelFill, D2D1::ColorF(0, 0, 0, 0), 0);
+        if (showLabel)
+        {
+            PopupOpacityScope labelBackground(ctx, true, labelOpacity);
+            RECT shadow = pose.label;
+            OffsetRect(&shadow, 0, layout::ScaleDimension(2, popupMetrics.scale));
+            DrawD2DRoundedRectangle(ctx, shadow, 5.0f * popupMetrics.scale,
+                D2D1::ColorF(0, 0, 0, 0.16f), D2D1::ColorF(0, 0, 0, 0), 0);
+            const auto labelFill = selected ? D2D1::ColorF(0.16f, 0.43f, 0.82f, 0.95f) :
+                (collectionPopupLightTheme_ ? D2D1::ColorF(0.96f, 0.96f, 0.96f, hovered ? 0.96f : 0.86f) :
+                    D2D1::ColorF(0.12f, 0.12f, 0.14f, hovered ? 0.88f : 0.72f));
+            DrawD2DRoundedRectangle(ctx, pose.label, 5.0f * popupMetrics.scale,
+                labelFill, D2D1::ColorF(0, 0, 0, 0), 0);
+        }
         if (hovered || selected)
             DrawD2DRoundedRectangle(ctx, pose.icon, 7.0f * popupMetrics.scale,
                 D2D1::ColorF(1, 1, 1, selected ? 0.18f : 0.10f),
@@ -738,14 +755,18 @@ void DesktopApp::DrawCollectionPopup(
             DrawIconWithShadows(ctx, pose.icon, popupMetrics.scale, fanStrength,
                 [&](auto* drawing) { drawIcon(drawing, pose.icon); });
         }
-        const RECT textRect = layout::FanLabelTextRect(pose.label, popupMetrics.scale);
-        const auto text = pendingFile ? pendingFile->DisplayName() : GetCollectionPopupFanLabel(index);
-        auto* labelLayout = GetCollectionPopupFanTextLayout(text,
-            static_cast<float>(std::max<LONG>(1, textRect.right - textRect.left)),
-            static_cast<float>(std::max<LONG>(1, textRect.bottom - textRect.top)), true);
-        DrawD2DTextEllipsis(ctx, text, textRect,
-            fanTitleTextFormat_.Get(), selected ? D2D1::ColorF(D2D1::ColorF::White) : popupTextColor(1.0f),
-            DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true, labelLayout);
+        if (showLabel)
+        {
+            PopupOpacityScope labelText(ctx, true, labelOpacity);
+            const RECT textRect = layout::FanLabelTextRect(pose.label, popupMetrics.scale);
+            const auto text = pendingFile ? pendingFile->DisplayName() : GetCollectionPopupFanLabel(index);
+            auto* labelLayout = GetCollectionPopupFanTextLayout(text,
+                static_cast<float>(std::max<LONG>(1, textRect.right - textRect.left)),
+                static_cast<float>(std::max<LONG>(1, textRect.bottom - textRect.top)), true);
+            DrawD2DTextEllipsis(ctx, text, textRect,
+                fanTitleTextFormat_.Get(), selected ? D2D1::ColorF(D2D1::ColorF::White) : popupTextColor(1.0f),
+                DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true, labelLayout);
+        }
         ctx->SetTransform(transform);
     };
     const auto drawFanItem = [&](size_t index, const auto& item, const DesktopItem* desktopItem, const FolderEntry* pendingFile = nullptr) {
@@ -782,7 +803,7 @@ void DesktopApp::DrawCollectionPopup(
     for (size_t i = firstItem; i < endItem; ++i)
     {
         RECT itemRect = GetCollectionPopupItemRect(popupRect_, i);
-        if (itemRect.bottom <= content.top || itemRect.top >= content.bottom) continue;
+        if (IsRectEmpty(&itemRect) || itemRect.bottom <= content.top || itemRect.top >= content.bottom) continue;
 
         if (widget.type == DesktopWidgetType::FolderMapping)
         {
@@ -961,7 +982,7 @@ void DesktopApp::DrawCollectionPopup(
     {
         const auto titleClip = snowdesktop::ScrollContentClip::ForExpandedTitles(
             ctx, collectionPopupScrollFadeCache_, content, presentedPanel.bottom,
-            popupScrollOffset_, scrollFadeLength);
+            popupScrollOffset_, scrollContentHeight, scrollFadeLength);
         for (const auto& [index, bounds] : foregroundTitles)
         {
             if (widget.type == DesktopWidgetType::FolderMapping)
@@ -995,6 +1016,11 @@ void DesktopApp::DrawCollectionPopup(
             DWRITE_TEXT_ALIGNMENT_CENTER,
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
     }
+
+    // During initial loading the hosted view has no rows to paint, but the
+    // popup still owns feedback for the receiving folder.
+    if (hostedFolderView && dockFolderPopupLoading_ && dragSession_.TargetContainer() == hostedFolderView)
+        hostedFolderView->DrawDateGroupDropPreview(ctx, dragSession_.TargetSlot(), dragSession_.TargetRegion(), &content);
 
     // Scrollbar — same style as widget content areas
     int visibleHeight = std::max(1, (int)(content.bottom - content.top));

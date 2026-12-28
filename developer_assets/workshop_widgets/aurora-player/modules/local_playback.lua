@@ -2,7 +2,6 @@ local player = module.require("modules/local_queue.lua")
 local panel=module.require("modules/panel_ui.lua")
 local playbackOptions=module.require("modules/playback_options.lua")
 local M = {}
-local CENTER_GLYPH = widget and widget.hasFeature and widget.hasFeature("view.icon.glyphInk")
 -- Fluent System Icons Regular, matching the host's embedded font.
 local fluent = {
     play = utf8.char(0xF605), -- play_20_regular
@@ -55,9 +54,9 @@ function M.setup(context)
         cancel=function(id) return task.cancel(id) end,save=savePlaylist,preferences=preferences})
     p.volume=math.max(0,math.min(1,tonumber(storage.get("volume")) or 1))
     p.playbackRate=math.max(0.25,math.min(4,tonumber(storage.get("playbackRate")) or 1))
-    if M.available() then p:setMode(storage.get("shuffle")==true,storage.get("repeatMode")) end
+    p:setMode(storage.get("shuffle")==true,storage.get("repeatMode"))
     local model={player=p,preview=context.preview==true,panelKind="playlist",source="system"}
-    if M.available() and storage.get("playbackSource")=="local" then model.source="local" end
+    if storage.get("playbackSource")=="local" then model.source="local" end
     if model.preview then
         for _, key in ipairs({"music.preview_track","music.preview_second","music.preview_third"}) do
             p:append("preview."..key,l10n.tr(key))
@@ -65,7 +64,7 @@ function M.setup(context)
         p.index=1;p.status="paused";p.position=42000;p.duration=214000
         p.title=p.tracks[1].name;p.artist=l10n.tr("music.preview_artist");p.album=l10n.tr("music.preview_album")
         if storage.get("previewEmpty")=="1" then p.tracks={};p.index=0;p.title=nil;p.artist=nil;p.album=nil;p.position=0;p.duration=0 end
-    elseif M.available() then
+    else
         local sources=readChunks("source") or storage.get("sources")
         local tracks=readChunks("playlist")
         if type(sources)=="table" then
@@ -149,7 +148,7 @@ end
 
 function M.panel(_context,model,systemSession,systemPermission)
     local p=model.player
-    if model.drag and not model.preview and widget.hasFeature("interaction.pointerActions") then
+    if (model.drag and not model.preview) then
         if not dragValid(model) or not interaction.isPressed(model.drag.key) then model.drag=nil end
     end
     local row=ui.metrics().layoutRowHeight
@@ -162,7 +161,7 @@ function M.panel(_context,model,systemSession,systemPermission)
         children[#children+1]=label("source.label",l10n.tr("workshop.aurora_player.source"))
         children[#children+1]=view.row({key="source.selector",width="fill",height=row*1.12,gap=row*0.2,children={
             panel.choice("source.system",l10n.tr("workshop.aurora_player.source_system"),row,"local.source.system",model.source=="system"),
-            panel.choice("source.local",l10n.tr("workshop.aurora_player.source_local"),row,"local.source.local",model.source=="local",M.available()),
+            panel.choice("source.local",l10n.tr("workshop.aurora_player.source_local"),row,"local.source.local",model.source=="local",true),
         }})
         if model.source=="local" then
         local modes={}
@@ -170,7 +169,7 @@ function M.panel(_context,model,systemSession,systemPermission)
         for _, keys in ipairs({{"sequential","repeat"},{"loop","shuffle"}}) do
             local choices={}
             for _,key in ipairs(keys) do choices[#choices+1]=panel.choice("mode."..key,l10n.tr(labels[key]),row,
-                "local.mode."..key,modeKey(p)==key,M.available()) end
+                "local.mode."..key,modeKey(p)==key,true) end
             modes[#modes+1]=view.row({key="mode.row."..keys[1],width="fill",height=row*1.12,gap=row*0.2,children=choices})
         end
         children[#children+1]=view.spacer({key="options.section.gap",width="fill",height=row*0.16})
@@ -178,12 +177,12 @@ function M.panel(_context,model,systemSession,systemPermission)
         local localSettings={label("mode.label",l10n.tr("music.mode")),modes[1],modes[2],
             view.row({key="rate.row",width="fill",height=row*1.2,gap=row*0.25,alignItems="center",children={
                 panel.text("rate.label",l10n.tr("music.rate"),row),
-                panel.iconButton("rate.down",0xF068,l10n.tr("music.slower"),row,"local.rate.down",M.available() and p.playbackRate>rates[1]),
+                panel.iconButton("rate.down",0xF068,l10n.tr("music.slower"),row,"local.rate.down",p.playbackRate>rates[1]),
                 panel.text("rate.value",p.playbackRate.."×",row,{width=row*1.5,textAlign="center",fontWeight=600}),
-                panel.iconButton("rate.up",0xF067,l10n.tr("music.faster"),row,"local.rate.up",M.available() and p.playbackRate<rates[#rates]),
+                panel.iconButton("rate.up",0xF067,l10n.tr("music.faster"),row,"local.rate.up",p.playbackRate<rates[#rates]),
             }})}
         children[#children+1]=panel.well("local.preferences.card",row,localSettings)
-        children[#children+1]=command("playlist","music.playlist",M.available())
+        children[#children+1]=command("playlist","music.playlist",true)
         else
             for _,child in ipairs(playbackOptions.view(systemSession,systemPermission,row)) do
                 children[#children+1]=child
@@ -191,18 +190,17 @@ function M.panel(_context,model,systemSession,systemPermission)
         end
     else
         local indices,searching=M.filtered(model)
-        local searchSupported=widget.hasFeature("view.inputControls")
         local count=searching and tostring(#indices).." / "..#p.tracks or tostring(#p.tracks)
         children[#children+1]=view.row({key="playlist.toolbar",width="fill",height=row*1.12,padding={horizontal=row*0.3},gap=row*0.2,alignItems="center",children={
             panel.text("playlist.subtitle",count.."  "..l10n.tr("music.tracks"),row,{style={foreground=c.secondary}}),
-            panel.iconButton("playlist.add.files",0xF067,l10n.tr("music.files"),row*1.1,"local.files",M.available()),
-            panel.iconButton("playlist.add.folder",0xF07B,l10n.tr("music.folder"),row*1.1,"local.folder",M.available()),
+            panel.iconButton("playlist.add.files",0xF067,l10n.tr("music.files"),row*1.1,"local.files",true),
+            panel.iconButton("playlist.add.folder",0xF07B,l10n.tr("music.folder"),row*1.1,"local.folder",true),
             view.button({key="music.clear",label=l10n.tr("music.clear"),width="auto",height=row,
                 fontSize=row*0.41,padding={horizontal=row*0.4},textAlign="center",enabled=#p.sources>0,
                 style={foreground=c.secondary,background=c.surface,borderWidth=0,cornerRadius=row*0.3},
                 events={click={id="local.clear"}}}),
         }})
-        if searchSupported then
+        do
             local searchChildren={view.searchBox({key="playlist.search",width="fill",height=row,value=model.searchText or "",
                 placeholder=l10n.tr("music.search"),maxBytes=256,fontSize=row*0.43,padding={horizontal=row*0.4},
                 style={foreground=c.primary,background=c.surface,borderWidth=0,cornerRadius=row*0.3},
@@ -215,11 +213,11 @@ function M.panel(_context,model,systemSession,systemPermission)
                 padding={horizontal=row*0.3},gap=row*0.2,children=searchChildren})
         end
         local extent=row*1.25
-        local viewport=math.max(row,layout.contentHeight()-row*(searchSupported and 3.28 or 2))
+        local viewport=math.max(row,layout.contentHeight()-row*(3.28))
         local listKey=model.listKey or "playlist.list"
         local range=view.virtualRange({key=listKey,itemCount=#indices,itemExtent=extent,viewportExtent=viewport,overscan=1})
         model.listOffset=range.offset;model.itemExtent=extent
-        model.listTop=row*(searchSupported and 2.98 or 1.7);model.listViewport=viewport
+        model.listTop=row*(2.98);model.listViewport=viewport
         local items={}
         local indexWidth=row*math.max(0.5,#tostring(math.max(1,#p.tracks))*0.25)
         for visible=math.max(1,range.firstIndex),range.lastIndex do
@@ -235,7 +233,7 @@ function M.panel(_context,model,systemSession,systemPermission)
                         text(track.key..".index",tostring(i),row*0.4,color,{width=indexWidth,minWidth=indexWidth,flexShrink=0,textAlign="start"}),
                         text(track.key..".title",track.name,row*0.43,color,{minWidth=0,textAlign="start"}),
                         view.icon({key=track.key..".grip",glyph=utf8.char(0xF0C9),iconFont="fa",width=row*0.5,height=row*0.6,flexShrink=0,
-                            glyphInkCentered=CENTER_GLYPH or nil,
+                            glyphInkCentered=true,
                             fontSize=row*0.35,style={foreground=secondary}}),
                     }})}})
             }
@@ -291,8 +289,7 @@ function M.event(_context,model,e)
         local id=e.id:sub(7)
         if id=="search" or id=="search.clear" then
             if M.search(model,id=="search.clear" and "" or e.text) then
-                if widget.hasFeature("view.scroll.programmatic") then view.scrollTo(model.listKey or "playlist.list",0)
-                else model.listKey="playlist.list."..model.searchRevision end
+                view.scrollTo(model.listKey or "playlist.list",0)
                 widget.invalidate()
             end
             return true
@@ -301,13 +298,12 @@ function M.event(_context,model,e)
             M.select(model,id=="source.local" and "local" or "system")
             widget.invalidate();return true
         end
-        if id=="options" and widget.hasFeature("widget.panel") then
+        if id=="options" then
             model.panelKind=id;model.drag=nil
             local row=ui.metrics().layoutRowHeight
             widget.openPanel({title=l10n.tr("music.options"),width=math.floor(row*12.3+36),height=math.floor(row*11.8+74)})
             return true
         end
-        if not M.available() then return true end
         if model.source~="local" and (id:sub(1,5)=="mode." or id:sub(1,5)=="rate.") then return true end
         if id=="files" or id=="folder" or id=="import" then
             if not M.allowed() then widget.openSettings();return true end
@@ -367,31 +363,17 @@ function M.event(_context,model,e)
     return true
 end
 
-function M.available()
-    for _, feature in ipairs({"task.audio.playback", "audio.playback.events",
-        "audio.playback.metadata", "audio.playback.systemMediaControls",
-        "audio.playback.rate", "audio.playback.mode", "audio.playback.formats.extended",
-        "task.filesystem.access", "task.filesystem.list.names", "task.filesystem.picker",
-        "task.filesystem.picker.multiple", "interaction.fileDrop.async", "storage.transaction",
-        "widget.panel", "view.collection.virtual", "view.pointer.events", "interaction.pointerCapture"}) do
-        if not widget.hasFeature(feature) then return false end
-    end
-    return true
-end
-
 function M.allowed()
-    return M.available() and widget.hasPermission("audio.playback") and
+    return widget.hasPermission("audio.playback") and
         widget.hasPermission("filesystem.userSelected.read")
 end
 
 function M.isLocal(model)
-    return model and model.source=="local" and M.available()
+    return (model and model.source=="local")
 end
 
 function M.select(model, source, host)
     source=source=="local" and "local" or "system"
-    local available=host and host.available or M.available
-    if source=="local" and not available() then return false end
     if model.source==source then return true end
     if source=="local" and model.beforeLocal then pcall(model.beforeLocal) end
     -- Remove our SMTC session before returning to system media control.
@@ -452,12 +434,12 @@ end
 function M.menuItems(model)
     return {{label=l10n.tr("workshop.aurora_player.source"),icon=fluent.source,iconFont="fluent",children={
         {id="local.source.system",label=l10n.tr("workshop.aurora_player.source_system"),checked=model.source=="system"},
-        {id="local.source.local",label=l10n.tr("workshop.aurora_player.source_local"),checked=model.source=="local",enabled=M.available()},
-    }},{id="local.files",label=l10n.tr("music.files"),icon=fluent.files,iconFont="fluent",enabled=M.available()},
-        {id="local.folder",label=l10n.tr("music.folder"),icon=fluent.folder,iconFont="fluent",enabled=M.available()},
-        {id="local.playlist",label=l10n.tr("music.playlist"),icon=fluent.playlist,iconFont="fluent",enabled=M.available()},
-        {id="system.audio.menu",label=l10n.tr("shared.audio"),icon=fluent.audio,iconFont="fluent",enabled=widget.hasFeature("widget.panel")},
-        {id="local.options",label=l10n.tr("music.options"),icon=fluent.options,iconFont="fluent",enabled=widget.hasFeature("widget.panel")}}
+        {id="local.source.local",label=l10n.tr("workshop.aurora_player.source_local"),checked=model.source=="local",enabled=true},
+    }},{id="local.files",label=l10n.tr("music.files"),icon=fluent.files,iconFont="fluent",enabled=true},
+        {id="local.folder",label=l10n.tr("music.folder"),icon=fluent.folder,iconFont="fluent",enabled=true},
+        {id="local.playlist",label=l10n.tr("music.playlist"),icon=fluent.playlist,iconFont="fluent",enabled=true},
+        {id="system.audio.menu",label=l10n.tr("shared.audio"),icon=fluent.audio,iconFont="fluent",enabled=true},
+        {id="local.options",label=l10n.tr("music.options"),icon=fluent.options,iconFont="fluent",enabled=true}}
 end
 
 return M

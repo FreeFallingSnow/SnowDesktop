@@ -37,6 +37,8 @@ struct SymbolExchange
     volatile LONG phase = static_cast<LONG>(SymbolPhase::Checking);
     volatile LONG received = 0;
     volatile LONG total = 0;
+    // Written by the helper and inspected only after the process exits.
+    SymbolStep step = SymbolStep::HelperStart;
 };
 
 struct SymbolTransfer
@@ -110,33 +112,43 @@ struct WindowsSymbolImage
     std::span<const BYTE> bytes;
     std::optional<AutoHideImageIdentity> identity;
 
-    DWORD Open(SymbolFile symbol)
+    DWORD Open(SymbolFile symbol, SymbolStep& step)
     {
+        step = SymbolStep::SystemPath;
         wchar_t directory[MAX_PATH]{};
         const bool explorer = symbol == SymbolFile::Explorer;
         const UINT length = explorer ? GetWindowsDirectoryW(directory, MAX_PATH) :
             GetSystemDirectoryW(directory, MAX_PATH);
         if (!length || length >= MAX_PATH) return ERROR_BAD_PATHNAME;
         path = std::filesystem::path(directory) / (explorer ? L"explorer.exe" : L"Taskbar.dll");
+        step = SymbolStep::OpenFile;
         file.value = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
             nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file.value == INVALID_HANDLE_VALUE) return GetLastError();
+        step = SymbolStep::CreateMapping;
         mapping.value = CreateFileMappingW(file.value, nullptr, PAGE_READONLY | SEC_IMAGE_NO_EXECUTE, 0, 0, nullptr);
         if (!mapping.value) return GetLastError();
+        step = SymbolStep::MapView;
         view.value = MapViewOfFile(mapping.value, FILE_MAP_READ, 0, 0, 0);
         if (!view.value) return GetLastError();
         const auto* base = static_cast<const BYTE*>(view.value);
         MEMORY_BASIC_INFORMATION region{};
-        if (!VirtualQuery(base, &region, sizeof(region)) || region.RegionSize < 4096) return ERROR_BAD_EXE_FORMAT;
+        step = SymbolStep::QueryRegion;
+        if (!VirtualQuery(base, &region, sizeof(region))) return ERROR_BAD_EXE_FORMAT;
+        step = SymbolStep::ShortRegion;
+        if (region.RegionSize < 4096) return ERROR_BAD_EXE_FORMAT;
         const AutoHideImageView header({base, 4096});
         IMAGE_DOS_HEADER dos{};
         IMAGE_NT_HEADERS64 nt{};
-        if (!header.Read(0, dos) || dos.e_lfanew <= 0 ||
-            !header.Read(static_cast<std::size_t>(dos.e_lfanew), nt) ||
-            !nt.OptionalHeader.SizeOfImage || nt.OptionalHeader.SizeOfImage > 64 * 1024 * 1024)
+        step = SymbolStep::DosHeader;
+        if (!header.Read(0, dos) || dos.e_lfanew <= 0) return ERROR_BAD_EXE_FORMAT;
+        step = SymbolStep::NtHeader;
+        if (!header.Read(static_cast<std::size_t>(dos.e_lfanew), nt)) return ERROR_BAD_EXE_FORMAT;
+        step = SymbolStep::ImageSize;
+        if (!nt.OptionalHeader.SizeOfImage || nt.OptionalHeader.SizeOfImage > 64 * 1024 * 1024)
             return ERROR_BAD_EXE_FORMAT;
         bytes = {base, nt.OptionalHeader.SizeOfImage};
-        identity = AutoHideImageView(bytes).Identity();
+        identity = AutoHideImageView(bytes).Identity(&step);
         return identity ? ERROR_SUCCESS : ERROR_BAD_EXE_FORMAT;
     }
 };
@@ -144,22 +156,27 @@ struct WindowsSymbolImage
 DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& key, SymbolExchange& exchange)
 {
     SetPhase(exchange, SymbolPhase::Downloading);
+    exchange.step = SymbolStep::Session;
     Internet session{WinHttpOpen(L"SnowDesktop taskbar symbols", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!session.value) return GetLastError();
     if (!WinHttpSetTimeouts(session.value, 5000, 5000, 5000, 5000)) return GetLastError();
+    exchange.step = SymbolStep::Connect;
     Internet connection{WinHttpConnect(session.value, L"msdl.microsoft.com", INTERNET_DEFAULT_HTTPS_PORT, 0)};
     if (!connection.value) return GetLastError();
     const auto filename = destination.filename().wstring();
     const std::wstring url = L"/download/symbols/" + filename + L"/" + key + L"/" + filename;
+    exchange.step = SymbolStep::Request;
     Internet request{WinHttpOpenRequest(connection.value, L"GET", url.c_str(), nullptr,
         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
     if (!request.value) return GetLastError();
     DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     if (!WinHttpSetOption(request.value, WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof(redirects)))
         return GetLastError();
+    exchange.step = SymbolStep::Send;
     if (!WinHttpSendRequest(request.value, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
         WINHTTP_NO_REQUEST_DATA, 0, 0, 0) || !WinHttpReceiveResponse(request.value, nullptr)) return GetLastError();
+    exchange.step = SymbolStep::Response;
     DWORD status = 0, length = sizeof(status);
     if (!WinHttpQueryHeaders(request.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
         WINHTTP_HEADER_NAME_BY_INDEX, &status, &length, WINHTTP_NO_HEADER_INDEX)) return GetLastError();
@@ -169,6 +186,7 @@ DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& 
         return ERROR_FILE_NOT_FOUND;
     }
     if (status != 200) return ERROR_WINHTTP_INVALID_SERVER_RESPONSE;
+    exchange.step = SymbolStep::ContentLength;
     DWORD expected = 0;
     length = sizeof(expected);
     if (WinHttpQueryHeaders(request.value, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
@@ -178,6 +196,7 @@ DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& 
         InterlockedExchange(&exchange.total, static_cast<LONG>(expected));
     }
     else expected = 0;
+    exchange.step = SymbolStep::CreatePartial;
     const auto partial = destination.wstring() + L".partial-" + std::to_wstring(GetCurrentProcessId());
     struct RemovePartial
     {
@@ -190,6 +209,7 @@ DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& 
     DWORD total = 0;
     for (;;)
     {
+        exchange.step = SymbolStep::Receive;
         DWORD available = 0;
         if (!WinHttpQueryDataAvailable(request.value, &available)) return GetLastError();
         // Do not wait to fill a large read buffer on a slow connection.
@@ -199,12 +219,17 @@ DWORD DownloadPdb(const std::filesystem::path& destination, const std::wstring& 
         if (!read) break;
         total += read;
         if (total > kMaximumPdbBytes) return ERROR_FILE_TOO_LARGE;
+        exchange.step = SymbolStep::WritePartial;
         file.write(buffer.data(), read);
         if (!file) return ERROR_WRITE_FAULT;
         InterlockedExchange(&exchange.received, static_cast<LONG>(total));
     }
+    exchange.step = SymbolStep::ClosePartial;
     file.close();
-    if (!total || (expected && expected != total) || !file) return ERROR_INVALID_DATA;
+    if (!file) return ERROR_INVALID_DATA;
+    exchange.step = SymbolStep::DownloadSize;
+    if (!total || (expected && expected != total)) return ERROR_INVALID_DATA;
+    exchange.step = SymbolStep::ReplaceCache;
     if (!MoveFileExW(partial.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         return GetLastError();
     SetPhase(exchange, SymbolPhase::Checking);
@@ -264,22 +289,27 @@ void ReadThumbnailSymbols(std::span<const BYTE> bytes, const AutoHideImageIdenti
 }
 
 DWORD ReadSymbols(const std::filesystem::path& dll, const std::filesystem::path& directory,
-    const AutoHideImageView& image, std::span<const BYTE> bytes, AutoHideResolution& resolution, bool& matched)
+    const AutoHideImageView& image, std::span<const BYTE> bytes, AutoHideResolution& resolution,
+    SymbolExchange& exchange, bool cached, bool& matched)
 {
     matched = false;
     auto& adapter = resolution.adapter;
     const HANDLE process = GetCurrentProcess();
     SymSetOptions(SYMOPT_EXACT_SYMBOLS | SYMOPT_NO_PROMPTS | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_IGNORE_NT_SYMPATH);
+    exchange.step = SymbolStep::Initialize;
     if (!SymInitializeW(process, directory.c_str(), FALSE)) return GetLastError();
     struct Cleanup { HANDLE process; ~Cleanup() { SymCleanup(process); } } cleanup{process};
     constexpr DWORD64 kBase = 0x1000000;
+    exchange.step = cached ? SymbolStep::LoadCached : SymbolStep::LoadDownloaded;
     if (!SymLoadModuleExW(process, nullptr, dll.c_str(), L"SnowTaskbar", kBase, adapter.image.imageSize, nullptr, 0))
         return GetLastError();
+    exchange.step = cached ? SymbolStep::VerifyCached : SymbolStep::VerifyDownloaded;
     IMAGEHLP_MODULEW64 info{};
     info.SizeOfStruct = sizeof(info);
     if (!SymGetModuleInfoW64(process, kBase, &info) || info.SymType != SymPdb || info.PdbUnmatched ||
         info.PdbAge != adapter.image.age || std::memcmp(&info.PdbSig70, &adapter.image.pdb, sizeof(GUID)))
         return ERROR_REVISION_MISMATCH;
+    exchange.step = SymbolStep::LookupFunction;
     matched = true;
     // Resolve independently: a missing auto-hide method must not disable an
     // otherwise compatible tray snapshot, or vice versa.
@@ -356,31 +386,38 @@ DWORD ReadSymbols(const std::filesystem::path& dll, const std::filesystem::path&
 static DWORD ResolveShowDesktopSymbol(const std::filesystem::path& cacheRoot, SymbolExchange& exchange)
 {
     WindowsSymbolImage systemImage;
-    if (const auto error = systemImage.Open(SymbolFile::Explorer)) return error;
+    if (const auto error = systemImage.Open(SymbolFile::Explorer, exchange.step)) return error;
     const auto& executable = systemImage.path;
     const auto& identity = systemImage.identity;
     const AutoHideImageView image(systemImage.bytes);
+    exchange.step = SymbolStep::CacheDirectory;
     const auto key = SymbolKey(*identity);
     const auto directory = cacheRoot / key;
     const auto pdb = directory / L"explorer.pdb";
     std::filesystem::create_directories(directory);
-    if (!std::filesystem::is_regular_file(pdb))
+    exchange.step = SymbolStep::CacheLookup;
+    const bool cached = std::filesystem::is_regular_file(pdb);
+    if (!cached)
         if (const auto error = DownloadPdb(pdb, key, exchange)) return error;
     std::error_code touchError;
     std::filesystem::last_write_time(pdb, std::filesystem::file_time_type::clock::now(), touchError);
 
     const HANDLE process = GetCurrentProcess();
     SymSetOptions(SYMOPT_EXACT_SYMBOLS | SYMOPT_NO_PROMPTS | SYMOPT_FAIL_CRITICAL_ERRORS | SYMOPT_IGNORE_NT_SYMPATH);
+    exchange.step = SymbolStep::Initialize;
     if (!SymInitializeW(process, directory.c_str(), FALSE)) return GetLastError();
     struct Cleanup { HANDLE process; ~Cleanup() { SymCleanup(process); } } cleanup{process};
     constexpr DWORD64 base = 0x1000000;
+    exchange.step = cached ? SymbolStep::LoadCached : SymbolStep::LoadDownloaded;
     if (!SymLoadModuleExW(process, nullptr, executable.c_str(), L"SnowExplorer", base,
             identity->imageSize, nullptr, 0)) return GetLastError();
+    exchange.step = cached ? SymbolStep::VerifyCached : SymbolStep::VerifyDownloaded;
     IMAGEHLP_MODULEW64 info{};
     info.SizeOfStruct = sizeof(info);
     if (!SymGetModuleInfoW64(process, base, &info) || info.SymType != SymPdb || info.PdbUnmatched ||
         info.PdbAge != identity->age || std::memcmp(&info.PdbSig70, &identity->pdb, sizeof(GUID)))
         return ERROR_REVISION_MISMATCH;
+    exchange.step = SymbolStep::LookupFunction;
     const auto resolve = [&](const char* decorated) {
         return ResolveImageSymbol(process, base, identity->imageSize, "SnowExplorer", decorated);
     };
@@ -388,6 +425,7 @@ static DWORD ResolveShowDesktopSymbol(const std::filesystem::path& cacheRoot, Sy
     // Exact Explorer ABI, as observed in Windhawk Windows Animations.
     const auto symbol = resolve("?_RaiseDesktop@CTray@@IEAAXW4RAISEDESKTOPFLAGS@@@Z");
     if (!symbol) return ERROR_PROC_NOT_FOUND;
+    exchange.step = SymbolStep::ValidateFunction;
     const auto target = image.Function(*symbol);
     if (!target) return ERROR_BAD_EXE_FORMAT;
     exchange.result.showDesktop = {*identity, *target};
@@ -401,7 +439,7 @@ static AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cac
     try
     {
         WindowsSymbolImage systemImage;
-        result.error = systemImage.Open(SymbolFile::Taskbar);
+        result.error = systemImage.Open(SymbolFile::Taskbar, exchange.step);
         if (result.error != ERROR_SUCCESS)
         {
             if (result.error == ERROR_FILE_NOT_FOUND || result.error == ERROR_PATH_NOT_FOUND)
@@ -412,17 +450,19 @@ static AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cac
         const auto& identity = systemImage.identity;
         const AutoHideImageView image(systemImage.bytes);
         result.adapter.image = *identity;
+        exchange.step = SymbolStep::CacheDirectory;
         const auto key = SymbolKey(*identity);
         const auto directory = cacheRoot / key;
         const auto pdb = directory / L"Taskbar.pdb";
         std::filesystem::create_directories(directory);
         bool matched = false;
+        exchange.step = SymbolStep::CacheLookup;
         const bool cached = std::filesystem::is_regular_file(pdb);
         if (cached)
         {
             std::error_code touchError;
             std::filesystem::last_write_time(pdb, std::filesystem::file_time_type::clock::now(), touchError);
-            result.error = ReadSymbols(dll, directory, image, systemImage.bytes, result, matched);
+            result.error = ReadSymbols(dll, directory, image, systemImage.bytes, result, exchange, true, matched);
             if (result.error != ERROR_REVISION_MISMATCH)
             {
                 if (matched) SetPhase(exchange, SymbolPhase::Ready);
@@ -432,7 +472,7 @@ static AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cac
         result.error = DownloadPdb(pdb, key, exchange);
         if (result.error == ERROR_SUCCESS)
         {
-            result.error = ReadSymbols(dll, directory, image, systemImage.bytes, result, matched);
+            result.error = ReadSymbols(dll, directory, image, systemImage.bytes, result, exchange, false, matched);
             if (matched) SetPhase(exchange, SymbolPhase::Ready);
         }
     }
@@ -443,7 +483,8 @@ static AutoHideResolution ResolveTaskbarSymbols(const std::filesystem::path& cac
 std::optional<std::wstring> CurrentSymbolCacheKey(SymbolFile file)
 {
     WindowsSymbolImage systemImage;
-    if (systemImage.Open(file) != ERROR_SUCCESS) return std::nullopt;
+    SymbolStep step{};
+    if (systemImage.Open(file, step) != ERROR_SUCCESS) return std::nullopt;
     return SymbolKey(*systemImage.identity);
 }
 
@@ -483,7 +524,7 @@ SymbolStatus InspectSymbolStatus(SymbolFile file)
 
 static AutoHideResolution RunSymbolProcess(const std::filesystem::path& executable,
     const std::filesystem::path& cacheRoot, HANDLE cancel, SymbolFile file,
-    const std::function<bool()>& cancelled, SymbolTransfer& transfer)
+    const std::function<bool()>& cancelled, SymbolTransfer& transfer, SymbolStep& step)
 {
     AutoHideResolution result;
     SECURITY_ATTRIBUTES security{sizeof(security), nullptr, TRUE};
@@ -494,6 +535,7 @@ static AutoHideResolution RunSymbolProcess(const std::filesystem::path& executab
     if (!view.value) { result.error = GetLastError(); return result; }
     auto& exchange = *static_cast<SymbolExchange*>(view.value);
     exchange.result = result;
+    exchange.step = SymbolStep::HelperStart;
     SetPhase(exchange, SymbolPhase::Checking);
     Handle job{CreateJobObjectW(nullptr, nullptr)};
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
@@ -537,6 +579,7 @@ static AutoHideResolution RunSymbolProcess(const std::filesystem::path& executab
     }
     if (ResumeThread(thread.value) == static_cast<DWORD>(-1)) { result.error = GetLastError(); return result; }
     HANDLE handles[] = {process.value, cancel};
+    step = SymbolStep::HelperWait;
     auto status = ReadStatus(exchange);
     auto lastProgress = GetTickCount64();
     for (;;)
@@ -562,14 +605,17 @@ static AutoHideResolution RunSymbolProcess(const std::filesystem::path& executab
         }
         else result.error = ERROR_GEN_FAILURE;
         TerminateJobObject(job.value, result.error);
-        WaitForSingleObject(process.value, 1000);
+        if (WaitForSingleObject(process.value, 1000) == WAIT_OBJECT_0 && result.error == ERROR_TIMEOUT)
+            step = exchange.step;
         return result;
     }
+    step = SymbolStep::HelperResult;
     DWORD exitCode = ERROR_GEN_FAILURE;
     GetExitCodeProcess(process.value, &exitCode);
     result = exchange.result;
     if (result.magic != AutoHideResolution{}.magic || result.version != AutoHideResolution{}.version || exitCode != result.error)
         return AutoHideResolution{.error = ERROR_INVALID_DATA};
+    step = exchange.step;
     transfer.Publish(ReadStatus(exchange));
     return result;
 }
@@ -593,7 +639,8 @@ AutoHideResolution RunTaskbarSymbolHelper(const std::filesystem::path& executabl
 
     transfer.Publish({SymbolPhase::Checking});
     AutoHideResolution result;
-    try { result = RunSymbolProcess(executable, cacheRoot, cancel, file, cancelled, transfer); }
+    SymbolStep step = SymbolStep::HelperStart;
+    try { result = RunSymbolProcess(executable, cacheRoot, cancel, file, cancelled, transfer, step); }
     catch (...) { result.error = ERROR_NOT_ENOUGH_MEMORY; }
     auto status = InspectSymbolStatus(file);
     if (result.error == ERROR_CANCELLED) status = {};
@@ -601,6 +648,7 @@ AutoHideResolution RunTaskbarSymbolHelper(const std::filesystem::path& executabl
     {
         if (status.phase != SymbolPhase::Missing) status.phase = SymbolPhase::Failed;
         status.error = result.error;
+        status.step = step;
     }
     transfer.Publish(status);
     return result;

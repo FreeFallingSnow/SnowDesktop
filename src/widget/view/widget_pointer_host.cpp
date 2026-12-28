@@ -43,6 +43,158 @@ void WidgetEngine::InvokeClick(const std::wstring& widgetId, int x, int y)
     InvokeMouseEvent(widgetId, "onClick", x, y, 1, 0);
 }
 
+bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
+    std::string_view keepSurface, std::string_view keepTargetKey,
+    int x, int y, int button,
+    std::optional<std::chrono::steady_clock::time_point> openedBefore,
+    HMONITOR keepMonitor)
+{
+    struct PendingSelect
+    {
+        std::wstring widgetId;
+        std::uint64_t runtimeToken = 0;
+        std::uint64_t generation = 0;
+        std::string key;
+        std::string surface;
+        HMONITOR monitor = nullptr;
+    };
+    std::vector<PendingSelect> pending;
+    const std::string keepSurfaceName = NormalizeWidgetSurface(keepSurface);
+    const auto collect = [&](LuaWidget& widget,
+        snowdesktop::widget_runtime::WidgetInteractionRegions& regions,
+        std::string_view surface, HMONITOR monitor = nullptr) {
+        const bool sameWidget = !keepWidgetId.empty() &&
+            widget.widgetId == keepWidgetId;
+        if (sameWidget && keepSurface.empty()) return;
+        const bool sameSurface = sameWidget &&
+            NormalizeWidgetSurface(surface) == keepSurfaceName &&
+            (!keepMonitor || monitor == keepMonitor);
+        const auto keys = regions.ExpandedSelectKeysOutside(
+            sameSurface ? keepTargetKey : std::string_view{}, openedBefore);
+        for (const auto& key : keys)
+            pending.push_back({ widget.widgetId, widget.runtimeToken,
+                regions.Generation(), key, std::string(surface), monitor });
+    };
+    for (auto& widget : widgets_)
+    {
+        if (!widget.valid || !widget.state) continue;
+        collect(widget, widget.interactionRegions, "desktop");
+        for (auto& [monitor, frame] : widget.dockFrames)
+            collect(widget, frame.regions, "dock", monitor);
+        for (auto& [monitor, frame] : widget.statusBarFrames)
+            collect(widget, frame.regions, "statusBar", monitor);
+        if (widget.panelActive)
+            collect(widget, widget.panelInteractionRegions,
+                widget.panelSurface.empty() ? "panel" : widget.panelSurface);
+        for (auto& entry : widget.floating)
+        {
+            auto& panel = entry.second;
+            if (panel.panelActive && panel.window.visible && !panel.window.closing)
+                collect(widget, panel.panelInteractionRegions, entry.first);
+        }
+    }
+    bool changed = false;
+    snowdesktop::widget_runtime::WidgetTrustedGestureScope dismissGesture(
+        trustedGestureState_, false);
+    for (const auto& select : pending)
+    {
+        const int index = FindWidget(select.widgetId);
+        if (index < 0) continue;
+        auto& widget = widgets_[index];
+        if (!widget.valid || !widget.state ||
+            widget.runtimeToken != select.runtimeToken) continue;
+        const snowdesktop::widget_runtime::WidgetInteractionRegions* regions = nullptr;
+        if (select.monitor)
+        {
+            auto& frames = select.surface == "dock"
+                ? widget.dockFrames : widget.statusBarFrames;
+            const auto frame = frames.find(select.monitor);
+            if (frame == frames.end()) continue;
+            regions = &frame->second.regions;
+        }
+        else
+            regions = &InteractionRegionsForSurface(widget, select.surface);
+        if (regions->Generation() != select.generation) continue;
+        const auto* region = regions->Find(select.key);
+        if (!region || !region->enabled || !region->hasExpandedProposal ||
+            !region->expanded) continue;
+        if (select.monitor)
+        {
+            auto& frames = select.surface == "dock"
+                ? widget.dockFrames : widget.statusBarFrames;
+            const auto frame = frames.find(select.monitor);
+            if (frame == frames.end()) continue;
+            auto& barFrame = frame->second;
+            WidgetBarSurfaceContext barContext{};
+            barContext.monitor = select.monitor;
+            barContext.dpi = barFrame.dpi;
+            barContext.vertical = barFrame.vertical;
+            barContext.regions = &barFrame.regions;
+            barContext.contentTheme = barFrame.contentTheme;
+            WidgetSurfaceScope surfaceScope(d2dState_,
+                select.surface == "dock" ? "dock" : "statusBar",
+                false, {}, &barContext);
+            DispatchInteractionAction(widget, select.key, "click", x, y, button,
+                0, 1, false, "pointer", 0, std::nullopt, std::nullopt,
+                select.surface);
+        }
+        else
+            DispatchInteractionAction(widget, select.key, "click", x, y, button,
+                0, 1, false, "pointer", 0, std::nullopt, std::nullopt,
+                select.surface);
+        RuntimeInvalidateHost(widget.widgetId, std::nullopt, select.surface);
+        changed = true;
+    }
+    return changed;
+}
+
+bool WidgetEngine::DismissExpandedSelectsAt(const std::wstring& widgetId,
+    std::string_view surface, int x, int y, int button, HMONITOR monitor,
+    std::optional<std::chrono::steady_clock::time_point> openedBefore)
+{
+    const std::string normalized = NormalizeWidgetSurface(surface);
+    std::string targetKey;
+    const int index = widgetId.empty() ? -1 : FindWidget(widgetId);
+    if (index >= 0)
+    {
+        auto& widget = widgets_[index];
+        if (widget.valid && widget.state)
+        {
+            if (normalized == "dock" || normalized == "statusBar")
+            {
+                auto& frames = normalized == "dock"
+                    ? widget.dockFrames : widget.statusBarFrames;
+                if (monitor)
+                {
+                    const auto frame = frames.find(monitor);
+                    if (frame != frames.end())
+                        targetKey = frame->second.regions.TargetAt(
+                            static_cast<float>(x), static_cast<float>(y));
+                }
+                else
+                {
+                    std::string candidate;
+                    bool conflict = false;
+                    for (auto& entry : frames)
+                    {
+                        const auto key = entry.second.regions.TargetAt(
+                            static_cast<float>(x), static_cast<float>(y));
+                        if (key.empty()) continue;
+                        if (candidate.empty()) candidate = key;
+                        else if (candidate != key) { conflict = true; break; }
+                    }
+                    if (!conflict) targetKey = std::move(candidate);
+                }
+            }
+            else
+                targetKey = InteractionRegionsForSurface(widget, normalized).TargetAt(
+                    static_cast<float>(x), static_cast<float>(y));
+        }
+    }
+    return DismissExpandedSelects(widgetId, normalized, targetKey,
+        x, y, button, openedBefore, monitor);
+}
+
 bool WidgetEngine::HasFileDropTarget(const std::wstring& widgetId, int x, int y) const
 {
     const int index = FindWidget(widgetId);
@@ -95,7 +247,7 @@ bool WidgetEngine::InvokeFileDrop(const FileDropTarget& target,
 }
 
 void WidgetEngine::InvokeMouseEvent(const std::wstring& widgetId, const char* callbackName, int x, int y,
-    int button, int delta)
+    int button, int delta, std::string_view explicitSurface)
 {
     if (!callbackName || !*callbackName) return;
     int idx = FindWidget(widgetId);
@@ -107,7 +259,7 @@ void WidgetEngine::InvokeMouseEvent(const std::wstring& widgetId, const char* ca
         IsTrustedWidgetGestureCallback(callbackName);
     snowdesktop::widget_runtime::WidgetTrustedGestureScope gestureScope(
         trustedGestureState_, trustedGesture);
-    const std::string eventSurface =
+    const std::string eventSurface = !explicitSurface.empty() ? std::string(explicitSurface) :
             std::strstr(callbackName, "Dialog") != nullptr
                 ? "dialog"
                 : (std::strstr(callbackName, "Popover") != nullptr
@@ -151,6 +303,15 @@ void WidgetEngine::InvokeMouseEvent(const std::wstring& widgetId, const char* ca
             std::strcmp(callbackName, "onDialogWheel") == 0 ||
             std::strcmp(callbackName, "onPopoverWheel") == 0)
             action = "wheel";
+        else if (std::strcmp(callbackName, "onPanelBackgroundPress") == 0 ||
+            std::strcmp(callbackName, "onDialogBackgroundPress") == 0 ||
+            std::strcmp(callbackName, "onPopoverBackgroundPress") == 0)
+        {
+            if (!WidgetDeclaresFeature(w, "widget.panel.backgroundPress"))
+                return;
+            kind = eventSurface.c_str();
+            action = "backgroundPress";
+        }
         else if (std::strcmp(callbackName, "onPanelOpened") == 0)
         {
             kind = "panel";
@@ -234,6 +395,12 @@ void WidgetEngine::InvokeMouseEvent(const std::wstring& widgetId, const char* ca
             {
                 targetKey = interactionRegions.ConsumeClickTarget(
                     static_cast<float>(x), static_cast<float>(y));
+                const auto* barSurface = d2dState_ &&
+                    CurrentWidgetSurface(d2dState_) == eventSurface
+                    ? d2dState_->barSurface : nullptr;
+                DismissExpandedSelects(w.widgetId, eventSurface, targetKey,
+                    x, y, button, std::nullopt,
+                    barSurface && barSurface->regions ? barSurface->monitor : nullptr);
             }
             else if (std::strcmp(action, "pointerMove") == 0)
             {

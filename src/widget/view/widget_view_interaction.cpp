@@ -280,7 +280,7 @@ bool CollectRegions(const ViewNode& node,
             return !IsCollectionContainer(node.type) ||
                 entry.first != "change";
         });
-    if ((hasDirectRegionEvent || !node.tooltip.empty() ||
+    if ((node.dragWindow.has_value() || hasDirectRegionEvent || !node.tooltip.empty() ||
             IsNodeKeyboardFocusable(node) ||
             IsButtonNode(node.type) ||
             node.type == ViewNodeType::ListItem ||
@@ -384,6 +384,7 @@ bool CollectRegions(const ViewNode& node,
             : node.accessibilityRole;
         region.accessibilityLabel = node.accessibilityLabel.empty()
             ? node.text : node.accessibilityLabel;
+        region.dragWindow = node.dragWindow.value_or(false);
         region.capturePointer = node.capturePointer;
         region.enabled = node.enabled;
         ApplyNodeFocusPolicy(node, region);

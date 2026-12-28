@@ -5,8 +5,8 @@
 
 namespace snowdesktop::status_bar_input_method::detail
 {
-// Owned by one sampler thread, inside its COM apartment. Retain interfaces,
-// never the active profile: different input programs can share the same HKL.
+// Keep the interfaces within one observation. A long-lived reader can keep
+// returning the previous profile after Win+Space switches TIPs on the same HKL.
 class ProfileReader
 {
 public:

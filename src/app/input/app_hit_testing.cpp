@@ -1,10 +1,13 @@
+#include "app/widgets/native_widget_layer.h"
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
+#include "diagnostics/performance_trace.h"
 #include "settings/animation_settings.h"
 #include "widget/view/widget_composition_layer_rules.h"
 #include "widgets/widget_chrome_rules.h"
+#include "widgets/lua_stack.h"
 #include "widgets/storage_title_bar_layout.h"
 #include "widgets/single_cell_widget_rules.h"
 
@@ -27,7 +30,9 @@ bool DesktopApp::UpdateWidgetHandleCursor(POINT point)
         (PtInRect(&folderPreview_->inlineResizeHandle, point) ||
             PtInRect(&folderPreview_->inlineCollapseButton, point)))
     {
-        cursor = PtInRect(&folderPreview_->inlineResizeHandle, point) ? resizeCursor : IDC_HAND;
+        const auto* host = GetFolderPreviewComponent();
+        cursor = !PtInRect(&folderPreview_->inlineResizeHandle, point) ? IDC_HAND :
+            host && snowdesktop::lua_stack::PositionLocked(widgets_, *host) ? IDC_ARROW : resizeCursor;
     }
     else if (folderPreview_ && folderPreview_->inlineBounds && IsCollectionPopupInteractive() &&
         !dragSession_.HasContext() && !HasActiveContextMenuSession())
@@ -49,7 +54,12 @@ bool DesktopApp::UpdateWidgetHandleCursor(POINT point)
         }
         WidgetHit hit = WidgetHit::None;
         const auto standalone = HitTestStandaloneWidgetIndex(point);
-        if (standalone < widgets_.size()) hit = HitTestStandaloneWidget(standalone, point);
+        const DesktopWidget* frameOwner = nullptr;
+        if (standalone < widgets_.size())
+        {
+            hit = HitTestStandaloneWidget(standalone, point);
+            frameOwner = &widgets_[standalone];
+        }
         if (hit == WidgetHit::None)
             for (auto it = containers_.rbegin(); it != containers_.rend(); ++it)
             {
@@ -57,10 +67,15 @@ bool DesktopApp::UpdateWidgetHandleCursor(POINT point)
                 const auto* widget = dynamic_cast<WidgetContainer*>(it->get());
                 if (!widget) continue;
                 hit = widget->HitTestWidget(point);
-                if (hit != WidgetHit::None) break;
+                if (hit != WidgetHit::None)
+                {
+                    frameOwner = widget->GetWidgetData();
+                    break;
+                }
             }
         if (hit == WidgetHit::ResizeHandle) cursor = resizeCursor;
-        else if (hit == WidgetHit::MoveHandle) cursor = moveCursor;
+        else if (hit == WidgetHit::MoveHandle)
+            cursor = frameOwner && snowdesktop::lua_stack::PositionLocked(widgets_, *frameOwner) ? IDC_ARROW : moveCursor;
         else if (hit == WidgetHit::CollapseToggleBtn) cursor = IDC_HAND;
     }
     if (!cursor) return false;
@@ -86,6 +101,7 @@ int DesktopApp::HitTestItem(POINT pt) const
  */
 DesktopIcon* DesktopApp::HitTestIcon(POINT pt) const
 {
+    if (NativeStorageActive()) return nullptr;
     for (int i = static_cast<int>(items_oo_.size()) - 1; i >= 0; --i)
     {
         auto* icon = dynamic_cast<DesktopIcon*>(items_oo_[i].get());
@@ -125,6 +141,8 @@ bool DesktopApp::IsItemInAnyWidget(const DesktopItem& item) const
  */
 float DesktopApp::GetWidgetCellScale(const DesktopWidget& widget) const
 {
+    if (!customDesktopVisible_ && nativeWidgets_)
+        if (auto scale = nativeWidgets_->ScaleFor(widget.id)) return *scale;
     return ResolveLuaWidgetFrameOwner(widget).cellScale;
 }
 
@@ -141,10 +159,17 @@ int DesktopApp::GetComponentEdgeMargin(
 
 RECT DesktopApp::GetStandaloneWidgetFrameRect(const DesktopWidget& widget) const
 {
+    if (!customDesktopVisible_ && nativeWidgets_ && !widget.IsProjectedStorage())
+        if (auto bounds = nativeWidgets_->Bounds(widget.id))
+        {
+            OffsetRect(&*bounds, -virtualLeft_, -virtualTop_);
+            return *bounds;
+        }
+    if (NativeStorageActive() && !widget.IsProjectedStorage() && !widget.barPlacement.Native()) return {};
     const auto& owner = ResolveLuaWidgetFrameOwner(widget);
     if (&owner != &widget)
         return ResolveLuaWidgetContent(&owner) == &widget ? GetStandaloneWidgetFrameRect(owner) : RECT{};
-    if (snowdesktop::single_cell_widget::IsDesktopSingleCell(widget) && widget.singleCellIconMode)
+    if (snowdesktop::single_cell_widget::IsIconMode(widget))
     {
         if (IsRectEmpty(&widget.bounds)) return widget.bounds;
         const RECT title = GetItemTextRect(widget.bounds, widget.selected);
@@ -175,7 +200,7 @@ RECT DesktopApp::GetDesktopWidgetHoverFrameRect(const DesktopWidget& widget, con
 {
     // A manually folded strip can appear from anywhere in the layout slot.
     // The visible frame still defines the pixels and interactive controls.
-    if (widget.showOnHoverOnly && !widget.titleBarExpandOnHover &&
+    if (widget.ViewHoverOnly() && !widget.ViewExpandOnHover() &&
         !IsRectEmpty(&widget.bounds) && CanFoldWidget(widget))
         return GetExpandedWidgetFrameRect(widget);
     return visibleFrame;
@@ -192,13 +217,13 @@ bool DesktopApp::CanFoldWidget(const DesktopWidget& widget) const
         CurrentPersonalization().scrollableTitleBarOnTop,
         // Keep the target expanded through synchronous drop submission too.
         dragSession_.HasContext(), dragDropController_.IsExternalDragActive(),
-        widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging);
+        WidgetPlacementDragActive());
 }
 
 float DesktopApp::GetWidgetExpansionProgress(const DesktopWidget& widget) const
 {
     if (!CanFoldWidget(widget)) return 1.0f;
-    if (!widget.titleBarExpandOnHover) return 0.0f;
+    if (!widget.ViewExpandOnHover()) return 0.0f;
     const auto expansion = widgetHoverExpansion_.find(widget.id);
     if (expansion == widgetHoverExpansion_.end()) return 0.0f;
     if (generalSettings_.widgetHoverExpandEffect != snowdesktop::animation::Roll)
@@ -209,7 +234,7 @@ float DesktopApp::GetWidgetExpansionProgress(const DesktopWidget& widget) const
 bool DesktopApp::IsWidgetHoverExpansionAnimating(const DesktopWidget& widget) const
 {
     if (generalSettings_.widgetHoverExpandEffect != snowdesktop::animation::Roll ||
-        !widget.titleBarExpandOnHover || !CanFoldWidget(widget))
+        !widget.ViewExpandOnHover() || !CanFoldWidget(widget))
         return false;
     const auto expansion = widgetHoverExpansion_.find(widget.id);
     return expansion != widgetHoverExpansion_.end() && expansion->second.IsAnimating();
@@ -241,21 +266,34 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
         const bool stackStorage = IsPresentedStackStorage(widget);
         const auto& visibilityOwner = stackStorage
             ? widgets_[snowdesktop::lua_stack::Owner(widgets_, widget.id)] : widget;
-        const bool eligible = widget.titleBarCollapsed && widget.titleBarExpandOnHover &&
+        const bool eligible = widget.ViewCollapsed() && widget.ViewExpandOnHover() &&
             snowdesktop::storage_title_bar::UsesTop(widget, scrollableTitleBarOnTop) &&
-            customDesktopVisible_ && !desktopPassthroughActive_ &&
-            (!desktopIconsHidden_ || visibilityOwner.keepWhenDesktopHidden) &&
+            (customDesktopVisible_ || widget.IsProjectedStorage()) && !desktopPassthroughActive_ &&
+            (widget.IsProjectedStorage() || !desktopIconsHidden_ || visibilityOwner.keepWhenDesktopHidden) &&
             !IsRectEmptyRect(widget.bounds) && (!IsGroupedWidget(widget) || stackStorage);
         if (!eligible)
         {
             if (widgetHoverExpansion_.erase(widget.id) != 0)
+            {
+                if (widget.IsProjectedStorage() && nativeWidgets_) nativeWidgets_->Invalidate(widget.id, std::nullopt);
                 markWidgetDamage(GetExpandedWidgetFrameRect(widget));
+            }
             continue;
         }
 
         const RECT frame = GetExpandedWidgetFrameRect(widget);
-        const bool inFrame = PtInRect(&frame, point) != FALSE;
-        const bool suppressed = hoverExpansionSuppressedWidgetId_ == widget.id && inFrame;
+        const bool inFrame = PtInRect(&frame, point) != FALSE &&
+            (!widget.IsProjectedStorage() || (nativeWidgets_ && nativeWidgets_->Hovered(visibilityOwner.id)));
+        bool suppressed = hoverExpansionSuppressedWidgetId_ == widget.id;
+        if (suppressed && !inFrame)
+        {
+            // Leaving the folded HWND can hand the pointer to the observer
+            // inside the same slot. Only leaving the full slot ends suppression.
+            POINT screen{};
+            suppressed = widget.IsProjectedStorage() &&
+                snowdesktop::private_pointer::CursorPosition(&screen) &&
+                PtInRect(&frame, POINT{screen.x - virtualLeft_, screen.y - virtualTop_});
+        }
         suppressionStillInside |= suppressed;
         const auto existing = widgetHoverExpansion_.find(widget.id);
         const bool wasExpanded = existing != widgetHoverExpansion_.end() &&
@@ -290,7 +328,10 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
         const bool expand = snowdesktop::storage_title_bar::ExpandOnHover(eligible, wasExpanded,
             suppressed, pointerInFrame, widget.selected, selectedFilesRetain, retained);
         if (expand == wasExpanded) continue;
+        snowdesktop::performance::Scope transition("input",
+            expand ? "hover.widget.expand" : "hover.widget.collapse", widget.id);
         markWidgetDamage(frame);
+        if (widget.IsProjectedStorage() && nativeWidgets_) nativeWidgets_->Invalidate(widget.id, std::nullopt);
 
         auto& expansion = widgetHoverExpansion_[widget.id];
         if (hwnd_ && generalSettings_.widgetHoverExpandEffect == motion::Roll &&
@@ -329,7 +370,7 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
             AdvanceWidgetHoverExpansion(0.0, true);
     }
     InvalidateDragStaticScene(needsFullPaint);
-    if (hwnd_) InvalidateRect(hwnd_, needsFullPaint ? nullptr : &dirty, FALSE);
+    if (hwnd_ && !NativeStorageActive()) InvalidateRect(hwnd_, needsFullPaint ? nullptr : &dirty, FALSE);
 }
 
 bool DesktopApp::AdvanceWidgetHoverExpansion(double nowMilliseconds, bool finish)
@@ -357,10 +398,15 @@ bool DesktopApp::AdvanceWidgetHoverExpansion(double nowMilliseconds, bool finish
         }
 
         const auto& widget = widgets_[index];
-        if (animate && widget.titleBarExpandOnHover && CanFoldWidget(widget)) expansion.Advance(tick);
+        if (animate && widget.ViewExpandOnHover() && CanFoldWidget(widget)) expansion.Advance(tick);
         else if (expansion.IsInteractive()) expansion.ShowImmediately();
         else expansion.ResetHidden();
         active |= expansion.IsAnimating();
+        if (widget.IsProjectedStorage() && nativeWidgets_)
+        {
+            nativeWidgets_->Invalidate(widget.id, std::nullopt);
+            continue;
+        }
 
         // The compositor advances both clips. The scheduler still tracks the
         // visible hit area and repaints the resting frame at the endpoint.
@@ -405,6 +451,7 @@ bool DesktopApp::AdvanceWidgetHoverExpansion(double nowMilliseconds, bool finish
 RECT DesktopApp::GetExpandedWidgetFrameRect(const DesktopWidget& widget) const
 {
     RECT frame = widget.bounds;
+    if (widget.IsProjectedStorage() || IsRectEmpty(&frame)) return frame;
     for (const auto& page : gridPages_)
     {
         if (page.id != widget.gridCell.pageId) continue;
@@ -531,6 +578,8 @@ WidgetHit DesktopApp::HitTestStandaloneWidget(size_t widgetIndex, POINT pt) cons
 {
     if (gameMode_.active || widgetIndex >= widgets_.size()) return WidgetHit::None;
     const DesktopWidget& widget = widgets_[widgetIndex];
+    if (NativeStorageActive() && !widget.IsProjectedStorage() && !widget.barPlacement.Native())
+        return WidgetHit::None;
     const auto stackOwner = snowdesktop::lua_stack::Owner(widgets_, widget.id);
     const auto& visibilityOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widget;
     if (desktopIconsHidden_ && !visibilityOwner.keepWhenDesktopHidden)
@@ -543,7 +592,7 @@ WidgetHit DesktopApp::HitTestStandaloneWidget(size_t widgetIndex, POINT pt) cons
     RECT frame = GetStandaloneWidgetFrameRect(widget);
     if (!PtInRect(&frame, pt)) return WidgetHit::None;
     RECT resize = GetStandaloneWidgetResizeHandleRect(widget);
-    if (PtInRect(&resize, pt) && (widget.type != DesktopWidgetType::LuaStack ||
+    if (!snowdesktop::lua_stack::PositionLocked(widgets_, visibilityOwner) && PtInRect(&resize, pt) && (widget.type != DesktopWidgetType::LuaStack ||
         widget.minGridSpan.columns != widget.maxGridSpan.columns || widget.minGridSpan.rows != widget.maxGridSpan.rows))
         return WidgetHit::ResizeHandle;
     const auto* content = ResolveLuaWidgetContent(&widget);
@@ -552,7 +601,12 @@ WidgetHit DesktopApp::HitTestStandaloneWidget(size_t widgetIndex, POINT pt) cons
             widgetEngine_->WidgetOutlineContains(content->id, GetD2DFactory(), frame, pt)
             ? WidgetHit::Content : WidgetHit::None;
     };
-    if (!snowdesktop::widget_chrome_rules::HasBottomBar(content ? content->showTitle : widget.showTitle))
+    // Only a persistent title bar still owns the move gesture when locked.
+    const auto& chrome = content ? *content : widget;
+    if (snowdesktop::lua_stack::PositionLocked(widgets_, visibilityOwner) && !snowdesktop::widget_chrome_rules::ReservesContentForBottomBar(
+            chrome.showTitle, chrome.bottomBarHover))
+        return hitBody();
+    if (!snowdesktop::widget_chrome_rules::HasBottomBar(chrome.showTitle))
     {
         RECT move = GetStandaloneWidgetCompactMoveHandleRect(widget);
         if (PtInRect(&move, pt)) return WidgetHit::MoveHandle;

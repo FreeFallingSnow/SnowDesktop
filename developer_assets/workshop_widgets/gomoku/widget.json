@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.14.0",
+  "minHostVersion": "1.0.17.0",
   "author": "SnowDesktop Workshop Lab",
   "license": "MIT",
   "name": "Gomoku",
   "nameKey": "lua_widget.gomoku.name",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "preview": "workshop-preview.png",
   "previewGallery": [
     "previews/zh-CN.png"
@@ -767,15 +767,14 @@
     "widget.backgroundLayer",
     "schedule.basic",
     "schedule.visibility",
-    "time.basic"
-  ],
-  "optionalFeatures": [
+    "time.basic",
     "draw.text.inkAlignment",
     "animation.frame",
     "draw.textInkMetrics",
     "multiplayer.room.settings",
     "multiplayer.room.participation"
   ],
+  "optionalFeatures": [],
   "optionalPermissions": [
     "multiplayer.steam"
   ]

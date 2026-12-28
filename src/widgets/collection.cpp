@@ -35,8 +35,6 @@
 #include "common/l10n.h"
 
 
-static RECT CollectionItemRect(Collection* widget, size_t linearIndex);
-
 static size_t CollectionItemCount(Collection* widget)
 {
     DesktopWidget* data = widget ? widget->GetWidgetData() : nullptr;
@@ -62,6 +60,9 @@ static bool CollectionItemIsDirectory(Item* item)
 static RECT CollectionScrollContentRect(Collection* widget)
 {
     if (!widget) return {};
+    if (!widget->IsPopupHosted() && widget->GetWidgetData() &&
+        snowdesktop::storage_title_bar::IsTitlelessScroll(*widget->GetWidgetData()))
+        return widget->GetFrameRect();
     RECT body = snowdesktop::storage_title_bar::InsetContent(
         widget->GetBodyRect(), widget->UsesTopTitleBar(),
         widget->Cu(4.0f), widget->Cu(8.0f), widget->Cu(4.0f));
@@ -85,12 +86,11 @@ static bool CollectionTitlelessActive(const Collection* widget)
 {
     const DesktopWidget* data = widget
         ? widget->GetWidgetData() : nullptr;
-    return data &&
+    return data && !widget->IsPopupHosted() &&
         snowdesktop::collection_titleless_rules::IsActive(
             data->largeFolderTitleless,
-            data->scrollContainerMode,
-            data->gridSpan.columns,
-            data->gridSpan.rows);
+            data->ViewSpan().columns,
+            data->ViewSpan().rows);
 }
 
 static snowdesktop::collection_titleless_rules::DenseLayout
@@ -99,11 +99,13 @@ CollectionDenseLayout(Collection* widget)
     if (!widget || !widget->GetWidgetData()) return {};
     DesktopWidget* data = widget->GetWidgetData();
     const auto metrics = CollectionVisualMetrics(widget);
-    return snowdesktop::collection_titleless_rules::ResolveDenseLayout(
+    auto dense = snowdesktop::collection_titleless_rules::ResolveDenseLayout(
         widget->GetFrameRect(),
-        data->gridSpan.columns, data->gridSpan.rows,
+        data->ViewSpan().columns, data->ViewSpan().rows,
         metrics.iconSize, metrics.sideInset, metrics.topInset,
         widget->GetLayoutSpacingScale());
+    dense.geometry.scrolling = data->scrollContainerMode;
+    return dense;
 }
 
 static snowdesktop::widget_item_layout::Layout CollectionLocalLayout(
@@ -111,12 +113,14 @@ static snowdesktop::widget_item_layout::Layout CollectionLocalLayout(
 {
     if (!widget || !widget->GetWidgetData()) return {};
     DesktopWidget* data = widget->GetWidgetData();
+    if (CollectionTitlelessActive(widget))
+        return CollectionDenseLayout(widget).geometry;
     RECT content{};
     if (data->scrollContainerMode)
         content = CollectionScrollContentRect(widget);
     else if (snowdesktop::widget_item_layout::CollectionUsesFullFrame(
             data->scrollContainerMode,
-            data->gridSpan.columns, data->gridSpan.rows))
+            data->ViewSpan().columns, data->ViewSpan().rows))
         // Large folders have no title bar; fixed rows use the complete frame.
         content = widget->GetFrameRect();
     else
@@ -133,10 +137,8 @@ static snowdesktop::widget_item_layout::Layout CollectionLocalLayout(
                 metrics.minimumListHeight),
             widget->GetListSpacing(), snowdesktop::list_detail_rules::ListColumns(*data));
     }
-    if (CollectionTitlelessActive(widget))
-        return CollectionDenseLayout(widget).geometry;
     auto layout = snowdesktop::widget_item_layout::ResolveGrid(
-        content, std::max(1, data->gridSpan.columns), fixedRows,
+        content, std::max(1, data->ViewSpan().columns), fixedRows,
         metrics.minimumGridWidth, metrics.minimumGridHeight,
         spacing);
     const int savedTitleHeight = std::max(0,
@@ -145,7 +147,7 @@ static snowdesktop::widget_item_layout::Layout CollectionLocalLayout(
     if (!data->scrollContainerMode && savedTitleHeight > 0)
     {
         layout = snowdesktop::widget_item_layout::ResolveGrid(
-            content, std::max(1, data->gridSpan.columns), fixedRows,
+            content, std::max(1, data->ViewSpan().columns), fixedRows,
             metrics.minimumGridWidth, metrics.minimumGridHeight + savedTitleHeight, spacing);
         layout = snowdesktop::widget_item_layout::CompressFixedGridRows(
             layout, savedTitleHeight);
@@ -170,7 +172,7 @@ static int CollectionScrollContentHeight(Collection* widget, size_t itemCount)
 static int CollectionScrollMaxOffset(Collection* widget)
 {
     DesktopWidget* data = widget ? widget->GetWidgetData() : nullptr;
-    if (!data || !data->scrollContainerMode) return 0;
+    if (!data || !data->scrollContainerMode || widget->IsSingleCellPresentation()) return 0;
     RECT content = CollectionScrollContentRect(widget);
     int visibleHeight = std::max<int>(1, content.bottom - content.top);
     return std::max(0, CollectionScrollContentHeight(widget,
@@ -185,30 +187,8 @@ static RECT CollectionItemRect(Collection* widget, size_t linearIndex)
 {
     DesktopWidget* data = widget ? widget->GetWidgetData() : nullptr;
     if (!data || !data->scrollContainerMode) return {};
-    RECT content = CollectionScrollContentRect(widget);
-    int scroll = std::clamp(data->scrollOffset, 0, CollectionScrollMaxOffset(widget));
-    (void)content;
     return snowdesktop::widget_item_layout::ItemRect(
-        CollectionLocalLayout(widget), linearIndex, scroll);
-}
-
-static std::pair<size_t, size_t> CollectionVisibleIndexRange(
-    Collection* widget, size_t itemCount)
-{
-    DesktopWidget* data = widget ? widget->GetWidgetData() : nullptr;
-    if (!data || !data->scrollContainerMode || itemCount == 0)
-        return { 0, 0 };
-
-    const RECT content = CollectionScrollContentRect(widget);
-    const int visibleHeight = std::max<int>(
-        1, content.bottom - content.top);
-    const int scroll = std::clamp(
-        data->scrollOffset, 0, CollectionScrollMaxOffset(widget));
-
-    const auto& pending = widget->PendingFileLayout();
-    return pending.ModelRange(snowdesktop::widget_item_layout::VisibleRange(
-        CollectionLocalLayout(widget), pending.Count(itemCount),
-        scroll, visibleHeight), itemCount);
+        CollectionLocalLayout(widget), linearIndex, widget->GetScrollOffset());
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -233,9 +213,9 @@ static size_t GetCollectionPhysicalCapacity(
         ? collection->GetWidgetData() : nullptr;
     if (!widget) return 0;
     if (snowdesktop::widget_item_layout::IsCompactCollectionSpan(
-            widget->gridSpan.columns, widget->gridSpan.rows)) return 4;
-    int columns = std::max(1, widget->gridSpan.columns);
-    int rows = std::max(1, widget->gridSpan.rows);
+            widget->ViewSpan().columns, widget->ViewSpan().rows)) return 4;
+    int columns = std::max(1, widget->ViewSpan().columns);
+    int rows = std::max(1, widget->ViewSpan().rows);
     if (CollectionTitlelessActive(collection))
     {
         const auto dense = CollectionDenseLayout(
@@ -262,8 +242,8 @@ GetCollectionPresentation(
             GetCollectionPhysicalCapacity(collection),
             snowdesktop::widget_item_layout::
                 IsCompactCollectionSpan(
-                    widget->gridSpan.columns,
-                    widget->gridSpan.rows),
+                    widget->ViewSpan().columns,
+                    widget->ViewSpan().rows),
             compatibleItemDrag);
 }
 
@@ -318,12 +298,12 @@ static RECT GetCollectionSlotRect(const Collection* collection, size_t slot, REC
     if (!data || !app) return {};
 
     bool compact = snowdesktop::widget_item_layout::IsCompactCollectionSpan(
-        data->gridSpan.columns, data->gridSpan.rows);
+        data->ViewSpan().columns, data->ViewSpan().rows);
     if (compact)
         return GetCollectionCompactSlotRect(collection, slot, body,
             collection->Cu(6.0f));
 
-    int rows = std::max(1, data->gridSpan.rows);
+    int rows = std::max(1, data->ViewSpan().rows);
     (void)body;
     return snowdesktop::widget_item_layout::ItemRect(
         CollectionLocalLayout(const_cast<Collection*>(collection), rows),
@@ -364,15 +344,16 @@ void Collection::DrawThumbnail(ID2D1DeviceContext* context,
         ? std::wstring_view(item.parsingName)
         : std::wstring_view(item.layoutKey);
 
+    const float iconOpacity = MemberIconOpacity();
     const auto drawIcon = [&](ID2D1DeviceContext* drawing) {
         if (useDemoIdentity)
         {
             app_->DrawDemoCollectionIdentityIcon(
-                drawing, *data_, demoIdentity, iconRect, 1.0f);
+                drawing, *data_, demoIdentity, iconRect, iconOpacity);
         }
         else if (!item.iconBitmap)
         {
-            app_->DrawPlaceholderIcon(drawing, item.sysIconIndex, iconRect, 1.0f);
+            app_->DrawPlaceholderIcon(drawing, item.sysIconIndex, iconRect, iconOpacity);
         }
         else
         {
@@ -380,12 +361,12 @@ void Collection::DrawThumbnail(ID2D1DeviceContext* context,
                 item.layoutKey, item.iconIsMediaThumbnail);
             if (bmp)
             {
-                app_->DrawIconBitmap(drawing, bmp, iconRect, 1.0f,
+                app_->DrawIconBitmap(drawing, bmp, iconRect, iconOpacity,
                     reinterpret_cast<std::uintptr_t>(&item));
             }
             else
             {
-                app_->DrawPlaceholderIcon(drawing, item.sysIconIndex, iconRect, 1.0f);
+                app_->DrawPlaceholderIcon(drawing, item.sysIconIndex, iconRect, iconOpacity);
             }
         }
 
@@ -393,7 +374,7 @@ void Collection::DrawThumbnail(ID2D1DeviceContext* context,
             app_->ShouldDrawShortcutArrow(item.isShortcut, item.isApplicationShortcut) &&
             (item.iconBitmap || item.iconState != IconState::Loading))
         {
-            app_->DrawShortcutArrowOverlay(drawing, iconRect, 1.0f);
+            app_->DrawShortcutArrowOverlay(drawing, iconRect, iconOpacity);
         }
     };
     app_->DrawIconWithShadows(context, iconRect, app_->GetItemLayoutScale(rect),
@@ -436,7 +417,8 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
     const bool privacyActive = IsPrivacyActive();
 
     // ── Scroll container mode (like FolderMapping) ───────────
-    if (data_->scrollContainerMode)
+    const bool titleless = CollectionTitlelessActive(this);
+    if (data_->scrollContainerMode && !titleless)
     {
         RECT content = GetContentViewportRect();
         DrawDetailsHeader(context, content);
@@ -445,30 +427,34 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
         return;
     }
 
-    // ── Original: large folder / compact grid mode ────────────
+    // Scrolling icon-only views share centered icons and hover labels with
+    // large folders, but have no fixed capacity or final Show all cell.
+    const bool scrolling = data_->scrollContainerMode;
+    const RECT viewport = scrolling ? GetContentViewportRect() : GetFrameRect();
     bool compact = snowdesktop::widget_item_layout::IsCompactCollectionSpan(
-        data_->gridSpan.columns, data_->gridSpan.rows);
-    const bool titlelessLargeFolder =
-        CollectionTitlelessActive(this);
-    const int titlelessIconSize = titlelessLargeFolder
+        data_->ViewSpan().columns, data_->ViewSpan().rows);
+    const int titlelessIconSize = titleless
         ? CollectionDenseLayout(this).iconSize : 0;
     auto& slots = GetSlots();
     const snowdesktop::file_drop_presentation::Layout emptyLayout;
-    const auto& pending = fixedLargeFolder ? PendingFileLayout() : emptyLayout;
+    const auto& pending = (fixedLargeFolder || scrolling) ? PendingFileLayout() : emptyLayout;
     const auto& drag = app_->fileDropDrag_;
     const bool draggingMember = !preview && drag.InMemberView(data_);
     const size_t modelCount = data_->itemKeys.size();
     const size_t displayItemCount = pending.Count(modelCount);
-    const auto presentation = GetCollectionPresentation(
-        this, app_->CanCurrentDragUseCollectionPopup());
-    const size_t inlineCapacity =
-        presentation.visibleItemCount;
+    const auto presentation = scrolling
+        ? snowdesktop::widget_item_layout::CollectionPresentation{}
+        : GetCollectionPresentation(this, app_->CanCurrentDragUseCollectionPopup());
+    const size_t inlineCapacity = scrolling ? displayItemCount : presentation.visibleItemCount;
+    const auto pointer = GetRenderPointer();
+    const auto hit = !preview && PtInRect(&viewport, pointer) ? HitTestWidget(pointer) : WidgetHit::None;
+    const bool memberHover = hit == WidgetHit::Content || hit == WidgetHit::CollectionOpenBtn;
     std::vector<std::pair<Item*, RECT>>
         foregroundTitles;
     std::wstring hoveredTooltipTitle;
     RECT hoveredTooltipAnchor{};
     const bool canShowTitlelessTooltip =
-        titlelessLargeFolder && !preview && !privacyActive &&
+        titleless && !preview && !privacyActive &&
         !app_->dragSession_.IsActive() &&
         !app_->dragDropController_.IsExternalDragActive();
     const auto finishTitleLayers = [&]() {
@@ -490,14 +476,16 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
         DesktopItem* item = icon ? icon->GetDesktopItem() : nullptr;
         RECT slotRect = slot->GetBounds();
         if (IsRectEmptyRect(slotRect)) continue;
+        RECT visible{};
+        if (scrolling && !IntersectRect(&visible, &slotRect, &viewport)) continue;
         if (!item)
         {
             if (!preview && app_->initialShellReadPending_)
             {
-                const RECT iconRect = compact ? GetThumbnailIconRect(slotRect) : titlelessLargeFolder
+                const RECT iconRect = compact ? GetThumbnailIconRect(slotRect) : titleless
                     ? snowdesktop::ResolveCenteredIconRect(slotRect, titlelessIconSize)
                     : app_->GetItemIconRect(slotRect, app_->ResolveItemTitleLines(data_, IsPopupHosted()));
-                app_->DrawPlaceholderIcon(context, -1, iconRect, 1.0f);
+                app_->DrawPlaceholderIcon(context, -1, iconRect, MemberIconOpacity());
             }
             continue;
         }
@@ -515,19 +503,11 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
         {
             if (privacyActive)
                 DrawPrivacyPlaceholder(context, slotRect,
-                    di.name, false, !titlelessLargeFolder,
-                    titlelessLargeFolder, titlelessIconSize);
+                    di.name, false, !titleless, titleless, titlelessIconSize);
             else
             {
-                // Fixed large-folder tracks occupy the complete frame; the
-                // action bar floats above them and must not shorten hover.
-                RECT bodyRect = GetFrameRect();
-                const bool pointerOver = !preview &&
-                    PtInRect(&slotRect,
-                        GetRenderPointer()) != FALSE &&
-                    PtInRect(&bodyRect,
-                        GetRenderPointer()) != FALSE;
-                if (titlelessLargeFolder)
+                const bool pointerOver = memberHover && PtInRect(&slotRect, pointer);
+                if (titleless)
                 {
                     icon->Draw(context, slotRect,
                         di.selected ? 2 : (pointerOver ? 1 : 0),
@@ -603,7 +583,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
             }
 
             RECT mosaicRect = app_->GetItemIconRect(allRect, app_->ResolveItemTitleLines(data_, IsPopupHosted()));
-            if (titlelessLargeFolder)
+            if (titleless)
                 mosaicRect =
                     snowdesktop::ResolveCenteredIconRect(
                         allRect, titlelessIconSize);
@@ -620,9 +600,9 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                         ? app_->GetTargetIconBitmap(context, file->iconBitmap, file->fullPath,
                             file->iconIsMediaThumbnail) : nullptr;
                     if (bitmap)
-                        app_->DrawIconBitmap(context, bitmap, iconRect, 0.7f);
+                        app_->DrawIconBitmap(context, bitmap, iconRect, 0.7f * MemberIconOpacity());
                     else
-                        app_->DrawPlaceholderIcon(context, file ? file->sysIconIndex : -1, iconRect, 0.4f, false);
+                        app_->DrawPlaceholderIcon(context, file ? file->sysIconIndex : -1, iconRect, 0.4f * MemberIconOpacity(), false);
                 }
                 else if (const auto* item = icons[j])
                 {
@@ -637,7 +617,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                                             : app_->iconShadows_.WidgetStrength(),
                             [&](auto* drawing) {
                                 app_->DrawPrivacyFaIcon(drawing, iconRect,
-                                    /*directory=*/false, /*useBitmap=*/false);
+                                    /*directory=*/false, /*useBitmap=*/false, MemberIconOpacity());
                             });
                         context->PopAxisAlignedClip();
                     }
@@ -647,7 +627,7 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                 else if (inlineCapacity + j < displayItemCount)
                 {
                     if (!preview && app_->initialShellReadPending_)
-                        app_->DrawPlaceholderIcon(context, -1, GetThumbnailIconRect(tile), 1.0f);
+                        app_->DrawPlaceholderIcon(context, -1, GetThumbnailIconRect(tile), MemberIconOpacity());
                 }
                 else if (!hasRemainingIcon)
                 {
@@ -663,15 +643,13 @@ void Collection::DrawContent(ID2D1DeviceContext* context, RECT body)
                 ? app_->GetDemoCollectionCategoryTitle(*data_)
                 : (data_->title.empty()
                     ? _LW("widget.collection") : data_->title);
-            if (!titlelessLargeFolder)
+            if (!titleless)
             {
                 app_->DrawItemText(context, allRect,
                     collectionTitle, false, 1.0f,
                     app_->IsLightContentTheme(), true, app_->ResolveItemTitleLines(data_, IsPopupHosted()));
             }
-            else if (canShowTitlelessTooltip &&
-                PtInRect(&allRect,
-                    GetRenderPointer()) != FALSE)
+            else if (canShowTitlelessTooltip && memberHover && PtInRect(&allRect, pointer))
             {
                 hoveredTooltipTitle = collectionTitle;
                 hoveredTooltipAnchor = mosaicRect;
@@ -707,13 +685,17 @@ std::vector<std::unique_ptr<Slot>> Collection::BuildSlots()
     // ── Scroll container mode: only materialize the visible rows ──
     if (data_->scrollContainerMode)
     {
-        const auto [firstIndex, lastIndex] =
-            CollectionVisibleIndexRange(
-                this, CollectionItemCount(this));
+        const auto layout = CollectionLocalLayout(this);
+        const int scroll = GetScrollOffset();
+        const auto& pending = PendingFileLayout();
+        const size_t count = CollectionItemCount(this);
+        const auto [firstIndex, lastIndex] = pending.ModelRange(
+            snowdesktop::widget_item_layout::VisibleRange(layout, pending.Count(count),
+                scroll, layout.viewport.bottom - layout.viewport.top), count);
         slots.reserve(lastIndex - firstIndex);
         for (size_t idx = firstIndex; idx < lastIndex; ++idx)
         {
-            RECT cell = CollectionItemRect(this, idx);
+            RECT cell = snowdesktop::widget_item_layout::ItemRect(layout, idx, scroll);
             if (IsRectEmptyRect(cell)) continue;
             auto slot = std::make_unique<Slot>(this, cell, idx);
             Item* item = GetSlotItem(idx);
@@ -752,7 +734,9 @@ size_t Collection::GetSlotCount() const
     if (!data_) return 0;
     if (data_->itemKeys.empty()) return 0;
 
-    if (data_->scrollContainerMode)
+    // A single cell remembers the scrolling preference for expansion, but
+    // only its four thumbnails can be revealed without opening the popup.
+    if (data_->scrollContainerMode && !IsSingleCellPresentation())
         return CollectionItemCount(
             const_cast<Collection*>(this));
 
@@ -775,7 +759,7 @@ Item* Collection::GetSlotItem(size_t idx) const
     if (!data_ || !app_ ||
         idx >= CollectionItemCount(const_cast<Collection*>(this)))
         return nullptr;
-    if (!data_->scrollContainerMode && idx >= GetSlotCount())
+    if ((!data_->scrollContainerMode || IsSingleCellPresentation()) && idx >= GetSlotCount())
         return nullptr;
     if (auto* scene = GetPreviewScene())
     {
@@ -914,7 +898,7 @@ RECT Collection::GetAllButtonRect() const
     if (!data_ || !app_) return {};
     if (data_->scrollContainerMode) return {};
     RECT body = GetBodyRect();
-    bool compact = data_->gridSpan.columns <= 1 && data_->gridSpan.rows <= 1;
+    bool compact = data_->ViewSpan().columns <= 1 && data_->ViewSpan().rows <= 1;
     if (compact)
     {
         InflateRect(&body, -Cu(6.0f), -Cu(6.0f));
@@ -929,7 +913,7 @@ RECT Collection::GetAllButtonRect() const
 
 RECT Collection::GetTitleCellRect() const
 {
-    if (!app_ || !IsLargeFolderMode()) return {};
+    if (!app_ || (!IsLargeFolderMode() && !CollectionTitlelessActive(this))) return {};
     // The Show all mosaic and dense titleless grids carry the collection's
     // title in the final resolved cell; ordinary final cells keep the bottom
     // title and rename there instead.
@@ -939,6 +923,7 @@ RECT Collection::GetTitleCellRect() const
 
 bool Collection::HidesBottomBarTitle() const
 {
+    if (data_ && data_->scrollContainerMode) return CollectionTitlelessActive(this);
     if (!IsLargeFolderMode() || !data_ || !app_) return false;
     // Match the drawn presentation: a compatible drag temporarily turns the
     // final cell of an exactly filled grid into the Show all mosaic, which
@@ -970,6 +955,7 @@ void Collection::CollectControlRegions(std::vector<WidgetControlRegion>& regions
 {
     ScrollingItemWidget::CollectControlRegions(regions);
     if (!data_) return;
+    if (data_->scrollContainerMode && CollectionTitlelessActive(this)) return;
     if (data_->scrollContainerMode)
         AddControlRegion(regions, L"view", L"List view", CollectionViewToggleRect(this, GetMoveHandleRect()), WidgetHit::ListToggleBtn, "button", data_->listMode);
     else AddControlRegion(regions, L"open", L"Show all", GetAllButtonRect(), WidgetHit::CollectionOpenBtn);
@@ -987,6 +973,21 @@ WidgetHit Collection::HitTestWidget(POINT pt) const
 
     if (data_->scrollContainerMode)
     {
+        if (CollectionTitlelessActive(this))
+        {
+            // The bottom edge remains draggable in gaps. Scrolled icons take
+            // precedence over the invisible move handle.
+            if (base == WidgetHit::MoveHandle)
+            {
+                for (const auto& slot : const_cast<Collection*>(this)->GetSlots())
+                {
+                    if (!slot) continue;
+                    const RECT bounds = slot->GetBounds();
+                    if (PtInRect(&bounds, pt)) return WidgetHit::Content;
+                }
+            }
+            return base;
+        }
         const WidgetHit details = HitTestDetailsHeader(
             pt, GetContentViewportRect());
         if (details != WidgetHit::None) return details;
@@ -1000,7 +1001,7 @@ WidgetHit Collection::HitTestWidget(POINT pt) const
 
     if (base == WidgetHit::MoveHandle) return base;
 
-    const bool compact = data_->gridSpan.columns <= 1 && data_->gridSpan.rows <= 1;
+    const bool compact = data_->ViewSpan().columns <= 1 && data_->ViewSpan().rows <= 1;
     if (compact)
         return base == WidgetHit::Content ? WidgetHit::CollectionOpenBtn : base;
 
@@ -1029,9 +1030,12 @@ HitRegion Collection::HitTestDrag(POINT pt, Slot*& outSlot)
         return PtInRect(&frame, pt) ? HitRegion::SortAfter : HitRegion::None;
     }
 
-    const auto insertionRegion = [pt](Slot* slot) {
+    const auto insertionRegion = [this, pt](Slot* slot) {
         if (!slot) return HitRegion::SortAfter;
         const RECT bounds = slot->GetBounds();
+        if (data_->scrollContainerMode)
+            return pt.x < bounds.left + (bounds.right - bounds.left) / 2
+                ? HitRegion::SortBefore : HitRegion::SortAfter;
         return pt.y < bounds.top +
                 (bounds.bottom - bounds.top) / 2
             ? HitRegion::SortBefore
@@ -1040,7 +1044,7 @@ HitRegion Collection::HitTestDrag(POINT pt, Slot*& outSlot)
 
     if (data_ && !data_->scrollContainerMode &&
         !snowdesktop::widget_item_layout::IsCompactCollectionSpan(
-            data_->gridSpan.columns, data_->gridSpan.rows))
+            data_->ViewSpan().columns, data_->ViewSpan().rows))
     {
         const RECT allButton = GetAllButtonRect();
         if (!IsRectEmptyRect(allButton) &&
@@ -1059,7 +1063,15 @@ HitRegion Collection::HitTestDrag(POINT pt, Slot*& outSlot)
     // redirect the dwell to the following slot before the icon is tested.
     if (data_ && app_ && CollectionTitlelessActive(this))
     {
-        const int iconSize = CollectionDenseLayout(this).iconSize;
+        const auto dense = CollectionDenseLayout(this);
+        if (data_->scrollContainerMode && !PtInRect(&dense.geometry.viewport, pt))
+        {
+            outSlot = nullptr;
+            app_->ResetCompactCollectionHandoffDwell();
+            const RECT frame = GetFrameRect();
+            return PtInRect(&frame, pt) ? HitRegion::SortAfter : HitRegion::None;
+        }
+        const int iconSize = dense.iconSize;
         for (const auto& candidate : GetSlots())
         {
             if (!candidate) continue;
@@ -1158,6 +1170,31 @@ std::wstring Collection::GetDragHint(Slot* slot, HitRegion region,
 /// @{
 // ═══════════════════════════════════════════════════════════════
 
+int Collection::GetScrollOffset() const
+{
+    if (!CollectionTitlelessActive(this) || !data_->scrollContainerMode)
+        return ScrollingItemWidget::GetScrollOffset();
+    using namespace snowdesktop::widget_item_layout;
+    const auto layout = CollectionDenseLayout(const_cast<Collection*>(this)).geometry;
+    const int maximum = ContentHeight(layout, PendingFileLayout().Count(data_->itemKeys.size())) -
+        layout.vertical.extent;
+    const int offset = std::clamp(data_->scrollOffset, 0, std::max(0, maximum));
+    return NearestRow(layout.vertical, offset) * RowPitch(layout.vertical);
+}
+
+int Collection::WheelScrollDistance(int delta)
+{
+    if (!CollectionTitlelessActive(this) || !data_->scrollContainerMode)
+        return delta / 2;
+    // High-resolution wheels and touch pans can send fractions of a notch.
+    if ((wheelRemainder_ < 0 && delta > 0) || (wheelRemainder_ > 0 && delta < 0))
+        wheelRemainder_ = 0;
+    wheelRemainder_ += delta;
+    const int rows = wheelRemainder_ / WHEEL_DELTA;
+    wheelRemainder_ %= WHEEL_DELTA;
+    return rows * snowdesktop::widget_item_layout::RowPitch(CollectionDenseLayout(this).geometry.vertical);
+}
+
 int Collection::GetMaxScrollOffset() const
 {
     return CollectionScrollMaxOffset(const_cast<Collection*>(this));
@@ -1179,13 +1216,13 @@ int Collection::GetVisibleContentHeight() const
 bool Collection::SingleColumn() const
 {
     if (!data_ || !data_->scrollContainerMode) return false;
-    return data_->listMode;
+    return data_->listMode && !CollectionTitlelessActive(this);
 }
 
 BarStyle Collection::GetInsertionStyle() const
 {
     if (!data_ || !data_->scrollContainerMode) return BarStyle::VBar;
-    return data_->listMode && snowdesktop::list_detail_rules::ListColumns(*data_) == 1
+    return SingleColumn() && snowdesktop::list_detail_rules::ListColumns(*data_) == 1
         ? BarStyle::HBar : BarStyle::VBar;
 }
 
@@ -1197,7 +1234,7 @@ int Collection::GetItemHeight() const
 
 RECT Collection::GetMemberLayoutRect(size_t index) const
 {
-    if (data_ && !data_->scrollContainerMode)
+    if (data_ && (!data_->scrollContainerMode || IsSingleCellPresentation()))
     {
         if (app_ && IsLargeFolderMode())
         {
@@ -1234,20 +1271,21 @@ int Collection::GetItemWidth() const
 
 int Collection::GetMemberColumnCount() const
 {
-    if (!data_ || !data_->scrollContainerMode)
-        return data_ ? std::max(1, data_->gridSpan.columns) : 1;
+    if (!data_ || IsSingleCellPresentation() ||
+        (!data_->scrollContainerMode && !CollectionTitlelessActive(this)))
+        return data_ ? std::max(1, data_->ViewSpan().columns) : 1;
     return CollectionLocalLayout(
         const_cast<Collection*>(this)).horizontal.count;
 }
 
 int Collection::GetBottomBarButtonCount() const
 {
-    return data_ && data_->scrollContainerMode ? 1 : 0;
+    return data_ && data_->scrollContainerMode && !CollectionTitlelessActive(this) ? 1 : 0;
 }
 
 void Collection::DrawButtons(ID2D1DeviceContext* context, RECT handleRect, bool hovered)
 {
-    if (!data_ || !app_ || !data_->scrollContainerMode) return;
+    if (!data_ || !app_ || !data_->scrollContainerMode || CollectionTitlelessActive(this)) return;
 
     const float bs = GetBarScale();
     const auto toggleBtn = CollectionViewToggleRect(this, handleRect);
@@ -1282,19 +1320,34 @@ void Collection::ApplyMarqueeSelection(const RECT& contentRect)
     const size_t interactiveCount = scrolling ? data_->itemKeys.size()
         : GetCollectionPresentation(this, false).interactiveItemCount;
     const auto& pending = PendingFileLayout();
+    // Marquee coordinates already include the scroll offset.
+    const auto layout = scrolling ? CollectionLocalLayout(this)
+        : snowdesktop::widget_item_layout::Layout{};
     const int scroll = scrolling ? GetScrollOffset() : 0;
+    const int anchorScroll = app_->marqueeInitialScrollOffset_;
+    const bool crossedRows = scrolling && CollectionTitlelessActive(this) && anchorScroll != scroll;
+    const bool anchorAtTop = app_->marqueeAnchorPoint_.y + anchorScroll == contentRect.top;
     for (size_t i = 0; i < data_->itemKeys.size(); ++i)
     {
         RECT itemRect{};
-        const auto position = IsLargeFolderMode() ? pending.Member(i) : i;
+        const auto position = pending.Member(i);
         if (position && *position < interactiveCount)
-            itemRect = scrolling ? CollectionItemRect(this, *position)
+        {
+            itemRect = scrolling ? snowdesktop::widget_item_layout::ItemRect(layout, *position, scroll)
                 : GetCollectionSlotRect(this, *position, GetBodyRect());
-        OffsetRect(&itemRect, 0, scroll);
+            OffsetRect(&itemRect, 0, scroll);
+            if (crossedRows)
+            {
+                // Test each endpoint in the grid where it was hit. Rows outside
+                // the current viewport use synthetic positions for key navigation.
+                const auto initial = snowdesktop::widget_item_layout::ItemRect(layout, *position, anchorScroll);
+                if (anchorAtTop) itemRect.bottom = initial.bottom + anchorScroll;
+                else itemRect.top = initial.top + anchorScroll;
+            }
+        }
         size_t itemIdx = app_->FindItemIndexByKey(data_->itemKeys[i]);
         if (itemIdx != static_cast<size_t>(-1))
-            app_->GetDesktopItems()[itemIdx].selected =
-                !IsRectEmptyRect(itemRect) && RectsIntersect(itemRect, contentRect);
+            app_->GetDesktopItems()[itemIdx].selected = RectsIntersect(itemRect, contentRect);
     }
 }
 

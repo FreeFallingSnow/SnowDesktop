@@ -173,12 +173,12 @@ local function label(key,value,x,y,width,height,font,foreground,alpha)
         style={foreground=foreground,opacity=alpha}}
 end
 local directions={{1,0},{-1,0},{0,1},{0,-1},{0.707,0.707},{-0.707,0.707},{0.707,-0.707},{-0.707,-0.707}}
-local function glowLabels(cache,piece,glyph,index,font,accent,native)
+local function glowLabels(cache,piece,glyph,index,font,accent)
     local labels=cache[glyph]
     if labels then return labels end
     labels={}
     local radius=font*0.13
-    if native and radius<=128 then
+    if radius<=128 then
         local glow=label(piece.key..".glow."..index,glyph.text,glyph.x,0,glyph.width,piece.height,font,accent,0)
         glow.accessibility={hidden=true}
         glow.glowRadius=radius
@@ -256,7 +256,7 @@ function M.scene(m,g,line,media,width,height,p,primary,accent)
     -- consumes each frame into its own view tree before the next update.
     local glowCache=m.glowCache
     if not glowCache or glowCache.page~=page or glowCache.accent~=accent then
-        glowCache={page=page,accent=accent,labels={},bodies={},native=widget.hasFeature("view.textGlow")}
+        glowCache={page=page,accent=accent,labels={},bodies={}}
         m.glowCache=glowCache
     end
     local reduced=m.reducedMotion==true
@@ -285,7 +285,7 @@ function M.scene(m,g,line,media,width,height,p,primary,accent)
                         end
                         if strength>0.025 and glowBudget>=8 then
                             local alpha=0.075*strength
-                            for _,glow in ipairs(glowLabels(glowCache.labels,piece,glyph,i,p.font,accent,glowCache.native)) do
+                            for _,glow in ipairs(glowLabels(glowCache.labels,piece,glyph,i,p.font,accent)) do
                                 glow.style.opacity=alpha
                                 items[#items+1]=glow
                             end

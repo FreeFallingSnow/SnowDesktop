@@ -1,9 +1,12 @@
 #include "app/app.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/view/widget_clip_geometry.h"
+#include "layout/popup_round_geometry.h"
 #include "common/utils.h"
 #include "app/navigation/quick_navigation_theme.h"
 #include "app/popup/popup_opacity_scope.h"
 #include "app/popup/popup_resize_transition.h"
+#include "settings/animation_settings.h"
 #include "system/panel/system_panel_placement.h"
 
 // Lua-widget panel layout and rendering.
@@ -191,13 +194,22 @@ RECT DesktopApp::GetLuaWidgetPanelRect() const
     return luaWidgetPanelResize_ ? luaWidgetPanelResize_->Panel(layout) : layout;
 }
 
+bool DesktopApp::LuaWidgetPanelContains(const RECT& panel, POINT point) const
+{
+    if (!PtInRect(&panel, point)) return false;
+    const auto radius = static_cast<float>(luaWidgetPanelRequest_.CornerRadius(panel));
+    return snowdesktop::popup_round_geometry::Contains(
+        snowdesktop::popup_round_geometry::Resolve(panel, radius),
+        D2D1::Point2F(static_cast<float>(point.x) + .5f, static_cast<float>(point.y) + .5f));
+}
+
 bool DesktopApp::IsPointOccludedByLuaWidgetPanel(POINT point) const
 {
     if (luaWidgetPanelRequest_.widgetId.empty() || luaWidgetPanelAnimation_.IsHidden())
         return false;
     if (luaWidgetPanelRequest_.modal) return true;
     const RECT panel = GetLuaWidgetPanelVisualRect();
-    return PtInRect(&panel, point) != FALSE;
+    return LuaWidgetPanelContains(panel, point);
 }
 
 RECT DesktopApp::GetLuaWidgetPanelReservedRect() const
@@ -229,25 +241,32 @@ RECT DesktopApp::GetLuaWidgetPanelSlideViewport(RECT panel) const
     return panel;
 }
 
-POINT DesktopApp::GetLuaWidgetPanelSlideOffset(const RECT& panel) const
+POINT DesktopApp::GetLuaWidgetPanelSlideTravel(const RECT& panel) const
 {
-    if (!luaWidgetPanelRequest_.barPopupEdge || !luaWidgetPanelAnimation_.IsAnimating())
-        return {};
-    // The spring unit position drives distance for bar panels and scale for
-    // ordinary panels. Use the same timeline as the native bar panel.
-    const auto animation = luaWidgetPanelAnimation_.GetVisual();
-    const float remaining = 1.0f - std::clamp(animation.scale, 0.0f, 1.0f);
+    if (!luaWidgetPanelRequest_.barPopupEdge) return {};
     const RECT viewport = GetLuaWidgetPanelSlideViewport(panel);
-    const auto travel = [remaining](LONG depth) {
-        return std::lround(remaining * static_cast<float>(depth));
-    };
     switch (*luaWidgetPanelRequest_.barPopupEdge)
     {
-    case DockPosition::Bottom: return {0, travel(viewport.bottom - panel.top)};
-    case DockPosition::Left: return {-travel(panel.right - viewport.left), 0};
-    case DockPosition::Right: return {travel(viewport.right - panel.left), 0};
-    default: return {0, -travel(panel.bottom - viewport.top)};
+    case DockPosition::Bottom: return {0, viewport.bottom - panel.top};
+    case DockPosition::Left: return {viewport.left - panel.right, 0};
+    case DockPosition::Right: return {viewport.right - panel.left, 0};
+    default: return {0, viewport.top - panel.bottom};
     }
+}
+
+POINT DesktopApp::GetLuaWidgetPanelSlideOffset(const RECT& panel) const
+{
+    if (!luaWidgetPanelRequest_.barPopupEdge || !luaWidgetPanelAnimation_.IsAnimating() ||
+        snowdesktop::animation::RuntimeBarPopupEffect() != snowdesktop::animation::BarSlide)
+        return {};
+    const float progress = luaWidgetPanelAnimationCompositorDriven_
+        ? luaWidgetPanelAnimation_.SpringPositionAt(static_cast<std::uint64_t>(
+            snowdesktop::UiAnimationScheduler::MonotonicMilliseconds()))
+        : luaWidgetPanelAnimation_.GetVisual().scale;
+    const float remaining = 1.f - std::clamp(progress, 0.f, 1.f);
+    const auto travel = GetLuaWidgetPanelSlideTravel(panel);
+    return {std::lround(remaining * static_cast<float>(travel.x)),
+        std::lround(remaining * static_cast<float>(travel.y))};
 }
 
 RECT DesktopApp::GetLuaWidgetPanelVisualRect() const
@@ -292,8 +311,13 @@ RECT DesktopApp::GetLuaWidgetPanelCloseRect() const
     if (!luaWidgetPanelRequest_.showHeader)
         return {};
     const auto pixels = [this](int value) { return luaWidgetPanelRequest_.LayoutPixels(value); };
-    return MakeRect(panel.right - pixels(50), panel.top + pixels(12),
-        panel.right - pixels(14), panel.top + pixels(48));
+    const auto radius = static_cast<float>(luaWidgetPanelRequest_.CornerRadius(panel));
+    const snowdesktop::smooth_corners::Corner corner(radius,
+        static_cast<float>(std::min(panel.right - panel.left, panel.bottom - panel.top)) * .5f);
+    const LONG inset = std::max<LONG>(pixels(14),
+        static_cast<LONG>(std::ceil(corner.Inset(static_cast<float>(pixels(12))))));
+    return MakeRect(panel.right - inset - pixels(36), panel.top + pixels(12),
+        panel.right - inset, panel.top + pixels(48));
 }
 
 void DesktopApp::ResetLuaWidgetPanelAnimationCache()
@@ -305,6 +329,10 @@ void DesktopApp::ResetLuaWidgetPanelAnimationCache()
     }
     luaWidgetPanelAnimationCompletionToken_ = 0;
     luaWidgetPanelAnimationCompositorDriven_ = false;
+    if (luaWidgetPanelRequest_.barPopupEdge)
+        collectionPopupBackdropCompositor_.StopPopupSlide(
+            reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimationOverlay_),
+            reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_));
     ResetCompositionAnimationOverlay(
         luaWidgetPanelAnimationOverlay_);
     luaWidgetPanelAnimationRenderCache_.Invalidate();
@@ -344,7 +372,7 @@ void DesktopApp::PrepareLuaWidgetPanelAnimationCache()
             });
     if (!ready)
         luaWidgetPanelAnimationCacheRect_ = {};
-    else if (!luaWidgetPanelRequest_.barPopupEdge)
+    else
     {
         (void)PrepareCompositionAnimationOverlay(
             luaWidgetPanelAnimationOverlay_,
@@ -380,7 +408,8 @@ void DesktopApp::DrawLuaWidgetPanel(
     PopupOpacityScope opacity(ctx, applyAnimation, animation.opacity);
     const bool animationApplied = applyAnimation && (luaWidgetPanelRequest_.barPopupEdge
         ? luaWidgetPanelAnimation_.IsAnimating() : animation.progress < 1.0f);
-    const bool animatedSlide = animationApplied && luaWidgetPanelRequest_.barPopupEdge.has_value();
+    const bool animatedSlide = animationApplied && luaWidgetPanelRequest_.barPopupEdge &&
+        snowdesktop::animation::RuntimeBarPopupEffect() == snowdesktop::animation::BarSlide;
     if (animationApplied)
     {
         ctx->GetTransform(&previousTransform);
@@ -421,7 +450,8 @@ void DesktopApp::DrawLuaWidgetPanel(
     const auto foreground = (appearance.contentTheme == 1 ? kQuickNavLight : kQuickNavDark).popupTitle;
     const float scale = luaWidgetPanelRequest_.LayoutScale();
     const auto pixels = [this](int value) { return luaWidgetPanelRequest_.LayoutPixels(value); };
-    DrawWidgetPanelBackground(ctx, luaWidgetPanelRect_, kLuaWidgetPanelCornerRadius,
+    const auto radius = static_cast<float>(luaWidgetPanelRequest_.CornerRadius(luaWidgetPanelRect_));
+    DrawWidgetPanelBackground(ctx, luaWidgetPanelRect_, radius,
         D2D1::ColorF(appearance.widgetBgR, appearance.widgetBgG, appearance.widgetBgB,
             std::clamp(appearance.widgetAlpha, 0.0f, 1.0f)),
         D2D1::ColorF(appearance.widgetBorderR, appearance.widgetBorderG, appearance.widgetBorderB,
@@ -432,22 +462,25 @@ void DesktopApp::DrawLuaWidgetPanel(
 
     if (luaWidgetPanelRequest_.showHeader)
     {
+        const RECT closeRect = GetLuaWidgetPanelCloseRect();
+        const LONG inset = luaWidgetPanelRect_.right - closeRect.right;
         RECT titleRect = MakeRect(
-            luaWidgetPanelRect_.left + pixels(22),
+            luaWidgetPanelRect_.left + inset + pixels(8),
             luaWidgetPanelRect_.top + pixels(13),
-            luaWidgetPanelRect_.right - pixels(58),
+            closeRect.left - pixels(8),
             luaWidgetPanelRect_.top + pixels(49));
         auto* titleFormat = luaWidgetPanelRequest_.barPopupEdge
             ? GetCollectionPopupTextFormat(scale, true) : itemTitleRenderer_.GridFormat();
-        DrawD2DTextEllipsis(
-            ctx, luaWidgetPanelRequest_.title,
-            titleRect, titleFormat,
-            foreground,
-            DWRITE_TEXT_ALIGNMENT_LEADING,
-            DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        if (!IsRectEmpty(&titleRect))
+        {
+            DrawD2DTextEllipsis(
+                ctx, luaWidgetPanelRequest_.title,
+                titleRect, titleFormat,
+                foreground,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        }
 
-        const RECT closeRect =
-            GetLuaWidgetPanelCloseRect();
         const bool closeHovered =
             PtInRect(&closeRect, lastMousePoint_) != FALSE;
         if (closeHovered)
@@ -498,12 +531,15 @@ void DesktopApp::DrawLuaWidgetPanel(
     ctx->PushAxisAlignedClip(
         ToD2DRect(clipBounds),
         D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-    widgetEngine_->RenderWidgetPanel(
-        source->id, ctx, content,
-        luaWidgetPanelRequest_.surface, &scrollbarBounds,
-        luaWidgetPanelRequest_.statusBarPanel,
-        luaWidgetPanelRequest_.statusBarMonitor, luaWidgetPanelRequest_.statusBarDpi,
-        luaWidgetPanelRequest_.LayoutDpi());
+    {
+        snowdesktop::WidgetPanelCornerClip clip(ctx, luaWidgetPanelRect_, clipBounds, radius);
+        widgetEngine_->RenderWidgetPanel(
+            source->id, ctx, content,
+            luaWidgetPanelRequest_.surface, &scrollbarBounds,
+            luaWidgetPanelRequest_.statusBarPanel,
+            luaWidgetPanelRequest_.statusBarMonitor, luaWidgetPanelRequest_.statusBarDpi,
+            luaWidgetPanelRequest_.LayoutDpi());
+    }
     ctx->PopAxisAlignedClip();
     if (animationApplied)
         ctx->SetTransform(previousTransform);

@@ -17,11 +17,12 @@ inline constexpr std::size_t kChannelLimit = 192;
 inline constexpr std::uint32_t kRoomProtocolVersion = 2;
 inline constexpr std::size_t kFriendLimit = 24;
 inline constexpr unsigned kMessagesPerSecond = 8;
+inline constexpr std::uint32_t kExplicitInvitation = 1;
 
 enum class Kind : std::uint32_t
 {
     Create = 1, Join, Friends, Invite, Send, Leave, OpenInvitation,
-    Ready, Result, Friend, Invitation, Room, Message, Disconnected,
+    Ready, Result, Friend, Invitation, Room, Message, Disconnected, Diagnostic,
 };
 
 // Private protocol between matching x64 executables. The pipe endpoints are

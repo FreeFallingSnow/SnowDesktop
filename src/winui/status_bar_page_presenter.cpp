@@ -1,4 +1,6 @@
 #include "pch.h"
+#include "application_rules_editor.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include "theme/surface_theme.h"
@@ -26,6 +28,8 @@ struct StatusBarPagePresenter::Impl
     DockPageActions actions;
     std::function<void(SettingsRoute)> navigate;
     std::unique_ptr<MergedBarSettingsEditor> mergedSettings;
+    std::unique_ptr<ApplicationRulesEditor> maximizedApps;
+    muxc::Expander maximizedAppsSection{nullptr};
     std::unique_ptr<BarMonitorOverridesEditor<StatusBarMonitorOverride, StatusBarMonitorLayout>> monitorOverrides;
     std::unique_ptr<BarMonitorThemeEditor> monitorThemes;
     BarSettingsAvailability availability;
@@ -254,7 +258,10 @@ struct StatusBarPagePresenter::Impl
         });
         basic.Children().Append(monitors.row.root);
         Title(layoutTitle);
-        auto layout = Card(style, layoutTitle);
+        muxc::StackPanel layoutCards;
+        layoutCards.Spacing(presenter_controls::kSettingsHeadingGap);
+        root.Children().Append(layoutCards);
+        auto layout = Card(style, layoutTitle, layoutCards);
         edgeRow.Initialize(edge);
         edge.Width(200);
         edgeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
@@ -288,6 +295,7 @@ struct StatusBarPagePresenter::Impl
         monitorOverrides->AddChoice<DockPosition>("statusBar.position", &Override::position, &Layout::position,
             {{DockPosition::Top, "app.dock.top"}, {DockPosition::Bottom, "app.dock.bottom"}});
         monitorOverrides->AddPercentage("statusBar.scale", &Override::scale, &Layout::scale, 75, 300, 5, 100);
+        monitorOverrides->AddToggle("statusBar.reserveScreenSpace", &Override::reserveScreenSpace, &Layout::reserveScreenSpace);
         monitorOverrides->AddToggle("settings.dock.showOnlyWhenSummoned", &Override::showOnlyWhenSummoned, &Layout::showOnlyWhenSummoned);
         monitorOverrides->AddChoice<int>("settings.dock.edgeRevealGesture", &Override::edgeRevealGesture, &Layout::edgeRevealGesture,
             {{0, "settings.dock.gestureSwipe"}, {1, "settings.dock.gestureHover"}});
@@ -313,7 +321,7 @@ struct StatusBarPagePresenter::Impl
         mergedSection.Header(mergedTitle);
         mergedSection.Content(mergedContent);
         mergedSection.Visibility(mux::Visibility::Collapsed);
-        root.Children().Append(mergedSection);
+        layoutCards.Children().Append(mergedSection);
         Title(visibilityTitle);
         muxc::StackPanel visibilitySection;
         visibilitySection.Spacing(presenter_controls::kSettingsHeadingGap);
@@ -321,6 +329,24 @@ struct StatusBarPagePresenter::Impl
         auto visibility = Card(style, visibilityTitle, visibilitySection);
         ToggleRow(visibility, "settings.dock.showOnlyWhenSummoned", "statusBar.showOnlyWhenSummoned",
             &StatusBarSettings::showOnlyWhenSummoned);
+        ToggleRow(visibility, "statusBar.reserveScreenSpace", "statusBar.reserveScreenSpace",
+            &StatusBarSettings::reserveScreenSpace);
+        maximizedApps = std::make_unique<ApplicationRulesEditor>(
+            ApplicationRulesEditor::Kind::StatusBarMaximized, localize,
+            [this] {
+                // Enumerate task windows even when the Dock is disabled.
+                if (!actions.invokeHost) return std::vector<DockFullscreenApplication>{};
+                SettingsHostActions::Request request;
+                request.action = SettingsHostActions::Action::GetGameModeRunningApplications;
+                auto result = actions.invokeHost(generation, request);
+                return result.Succeeded() ? std::move(result.dockApplications) : std::vector<DockFullscreenApplication>{};
+            },
+            [this](const std::wstring& path, std::optional<DockFullscreenPolicy> policy) {
+                Emit([path, adding = policy.has_value()](StatusBarSettings& settings) {
+                    ApplicationRulesEditor::SetPath(settings.summonOnlyWhenMaximizedApps, path, adding);
+                });
+            });
+        maximizedAppsSection = maximizedApps->AppendTo(visibility);
         edgeRevealGesture.Width(200);
         edgeRevealGestureRow.Initialize(edgeRevealGesture);
         edgeRevealGestureRow.SetControlAlignment(mux::HorizontalAlignment::Right);
@@ -577,6 +603,12 @@ struct StatusBarPagePresenter::Impl
             ? L("statusBar.theme.mergedHint") : L"");
         mux::Automation::AutomationProperties::SetHelpText(defaultTheme.combo, defaultTheme.row.help.Text());
     }
+    void SyncMaximizedApps()
+    {
+        const bool show = availability.statusExceptions == BarExceptionAccess::Available;
+        maximizedAppsSection.Visibility(show ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        maximizedApps->SetAvailability(active && !closed, value.enabled && show);
+    }
     void Sync(bool force = false)
     {
         syncing = true;
@@ -591,6 +623,8 @@ struct StatusBarPagePresenter::Impl
             editor.SetSelection(value.itemMonitorVisibility.*(kStatusBarItemMonitorVisibilityFields[index].member));
             editor.row.SetEnabled(value.enabled);
         }
+        maximizedApps->Apply(value.summonOnlyWhenMaximizedApps);
+        SyncMaximizedApps();
         edgeRevealGesture.SelectedIndex(value.edgeRevealGesture);
         clockPanel.SelectedIndex(value.clockSystemPanel ? 1 : 0);
         controlPanel.SelectedIndex(systemQuickSettings && value.controlCenterSystemPanel ? 1 : 0);
@@ -620,7 +654,9 @@ struct StatusBarPagePresenter::Impl
         timeNotificationPositionRow.SetEnabled(value.enabled && !centeredAppName);
         controlDisplayRow.SetEnabled(value.enabled);
         for (auto& toggle : toggles)
-            toggle->row.SetEnabled(toggle->member == &StatusBarSettings::enabled || value.enabled);
+            toggle->row.SetEnabled(toggle->member == &StatusBarSettings::enabled || (value.enabled &&
+                (toggle->member != &StatusBarSettings::reserveScreenSpace ||
+                    (!value.showOnlyWhenSummoned && !availability.allStatusMerged))));
         independentHost.IsEnabled(value.enabled);
         independentHost.Opacity(value.enabled ? 1.0 : .62);
         SyncAppearanceContext();
@@ -646,7 +682,8 @@ struct StatusBarPagePresenter::Impl
         for (auto& toggle : toggles)
         {
             toggle->row.SetText(L(toggle->key), toggle->member == &StatusBarSettings::showOnlyWhenSummoned
-                ? L("statusBar.showOnlyWhenSummoned.description") : L"");
+                ? L("statusBar.showOnlyWhenSummoned.description") : toggle->member == &StatusBarSettings::reserveScreenSpace
+                ? L("statusBar.reserveScreenSpace.description") : L"");
             if (toggle->showStateText)
             {
                 toggle->control.OnContent(on);
@@ -665,6 +702,7 @@ struct StatusBarPagePresenter::Impl
         }
         basicTitle.Text(L("settings.common.enableAndDisplays"));
         layoutTitle.Text(L("statusBar.layout"));
+        maximizedApps->RefreshText();
         mergedTitle.Text(L("settings.bars.mergedSettings"));
         mux::Automation::AutomationProperties::SetName(mergedSection, mergedTitle.Text());
         visibilityTitle.Text(L("settings.dock.visibilityAndSummon"));
@@ -749,6 +787,7 @@ struct StatusBarPagePresenter::Impl
         if (closed) return;
         mergedSettings->Flush(); mergedSettings->Close();
         Flush(); closed = true;
+        SyncMaximizedApps();
         monitorThemes.reset();
         monitors.Close();
         for (auto& editor : itemMonitors) editor.Close();
@@ -857,6 +896,7 @@ void StatusBarPagePresenter::RefreshLocalizedText()
 void StatusBarPagePresenter::Activate(std::string_view focusId)
 {
     impl_->active = true;
+    impl_->SyncMaximizedApps();
     impl_->monitorThemes->Refresh();
     impl_->monitorOverrides->Refresh();
     impl_->defaultTheme.themes->Refresh();
@@ -868,7 +908,11 @@ void StatusBarPagePresenter::Activate(std::string_view focusId)
     for (const auto& mode : impl_->readoutModes)
         if (mode.field.label == focusId) impl_->infoSection.IsExpanded(true);
 }
-void StatusBarPagePresenter::Deactivate() { impl_->mergedSettings->Flush(); impl_->Flush(); impl_->active = false; }
+void StatusBarPagePresenter::Deactivate()
+{
+    impl_->mergedSettings->Flush(); impl_->Flush(); impl_->active = false;
+    impl_->SyncMaximizedApps();
+}
 void StatusBarPagePresenter::Close() { impl_->Close(); }
 mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
     std::string_view focusId, SettingsFocusPrerequisite* prerequisite) const
@@ -899,6 +943,40 @@ mux::FrameworkElement StatusBarPagePresenter::FocusTarget(
     // same model prerequisites, rather than IsEnabled on the non-Control row.
     if (focusId != "statusBar.enable" && focusId != "statusBar.monitor" && !impl_->value.enabled)
         return enablingTarget(&StatusBarSettings::enabled);
+    if (focusId == "statusBar.summonOnlyWhenMaximizedApps" || focusId == "statusBar.reserveScreenSpace")
+    {
+        if (focusId == "statusBar.summonOnlyWhenMaximizedApps")
+        {
+            if (impl_->availability.statusExceptions == BarExceptionAccess::Available)
+                return impl_->maximizedApps->FocusTarget(false);
+            if (impl_->availability.statusExceptions == BarExceptionAccess::MonitorOverride)
+            {
+                if (prerequisite)
+                {
+                    prerequisite->messageKey = "settings.search.prerequisite.dependency";
+                    prerequisite->controlName = impl_->L("settings.bar.monitorOverrides");
+                }
+                return impl_->monitorOverrides->Content();
+            }
+        }
+        if (impl_->value.showOnlyWhenSummoned)
+        {
+            auto toggle = enablingTarget(&StatusBarSettings::showOnlyWhenSummoned);
+            if (prerequisite) prerequisite->messageKey = "settings.search.prerequisite.disable";
+            return toggle;
+        }
+        if (impl_->availability.allStatusMerged)
+        {
+            if (prerequisite)
+            {
+                prerequisite->messageKey = "settings.search.prerequisite.dependency";
+                prerequisite->controlName = impl_->edgeRow.label.Text().c_str();
+            }
+            return impl_->edge;
+        }
+        if (focusId == "statusBar.summonOnlyWhenMaximizedApps")
+            return enablingTarget(&StatusBarSettings::reserveScreenSpace);
+    }
     if (focusId == "statusBar.inputMethodPanel" && !impl_->value.inputMethod)
         return enablingTarget(&StatusBarSettings::inputMethod);
     if (focusId == "statusBar.foregroundAppNamePosition" && !impl_->value.foregroundAppName)
@@ -918,6 +996,7 @@ void StatusBarPagePresenter::RegisterFocusTargets(const std::function<void(std::
 {
     target("statusBar.position", impl_->edgeRow.root); target("statusBar.monitor", impl_->monitors.FocusTarget());
     target("statusBar.scale", impl_->scaleRow.root);
+    target("statusBar.summonOnlyWhenMaximizedApps", impl_->maximizedAppsSection);
     target("statusBar.edgeRevealGesture", impl_->edgeRevealGestureRow.root);
     target("statusBar.mergedBarHeight", impl_->availability.anyMerged
         ? impl_->mergedSettings->HeightFocusTarget().as<mux::FrameworkElement>() : impl_->edgeRow.root);

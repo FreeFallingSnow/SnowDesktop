@@ -1,8 +1,11 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/drag_drop/outbound_drag.h"
+#include "app/widgets/native_widget_layer.h"
 #include "system/status_bar/status_bar.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
+#include "app/drag_drop/file_drag_data.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "layout/collection_popup_layout.h"
@@ -27,8 +30,11 @@
 #include "app/popup/categorized_popup_scope.h"
 #include "native_item_drag_source.h"
 #include "widgets/group_tab_drag_preview.h"
+#include "widgets/lua_stack.h"
 
 #include <algorithm>
+#include <filesystem>
+#include <utility>
 
 // Middle-button behavior and pointer-move drag updates.
 
@@ -90,6 +96,9 @@ void DesktopApp::ShowBarWidgetDropHint(POINT point)
 
 void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
 {
+    const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+    auto* dock = GetDockContainerAtPoint(pt);
+    DismissExpandedSelectsForPointer(pt);
     ClearDesktopSurfaceKeyboardFocus();
     typeToSelectSession_.Reset();
     if (rightButtonItemDrag_ ||
@@ -105,8 +114,6 @@ void DesktopApp::OnMiddleButtonDown(WPARAM wp, LPARAM lp)
         widgetAction_ != WidgetAction::None || largeIconGesture_)
         return;
 
-    POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
-    auto* dock = GetDockContainerAtPoint(pt);
     if (quickNavigation_->open && !dock) return;
     if (RouteDockBarWidgetPointer(hwnd_, WM_MBUTTONDOWN, wp, pt)) return;
     if (dock)
@@ -250,7 +257,7 @@ void DesktopApp::OnMiddleButtonUpAt(WPARAM wp, POINT point)
         OpenCollectionPopupAt(FindWidgetIndexById(popupSourceId), point);
 }
 
-void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
+void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint, bool dwell)
 {
     lastMousePoint_ = clientPoint;
     int navSide = 0;
@@ -289,9 +296,8 @@ void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
         navAutoFlipTick_ = now;
         return;
     }
-    if (now - navAutoFlipTick_ <=
-        snowdesktop::page_navigation_rules::
-            kHotEdgeHintDelayMs)
+    if (!dwell && (navHotEdgeHintToken_ ||
+        now - navAutoFlipTick_ < snowdesktop::page_navigation_rules::kHotEdgeHintDelayMs))
         return;
 
     const int newOffset =
@@ -303,6 +309,7 @@ void DesktopApp::UpdateWidgetDragPageNavigation(POINT clientPoint)
     pageOffset_ = newOffset;
     ApplyPageMapping();
     LayoutItems();
+    SetPageNavHotEdgeHover(0);
     RefreshPageNavHotEdgeHoverAt(clientPoint);
     // The source page may now be hidden. Keep the original grab offset;
     // empty/rebuilt model bounds are not a new pointer coordinate system.
@@ -440,8 +447,11 @@ void DesktopApp::OnMouseMoveAt(
     RecordShellHoverTrace(
         ShellHoverTraceEvent::MouseMoveBegin,
         tracePoint);
+    // The native card already tracks its own client area. Asking for a
+    // leave on the hidden desktop here posts WM_MOUSELEAVE immediately and
+    // clears the hover that this very move is about to establish.
     if (!handlingFloatingDockInput_ &&
-        !handlingFloatingPopupInput_)
+        !handlingFloatingPopupInput_ && !nativeStorageInput_)
     {
         TRACKMOUSEEVENT mouseTrack{};
         mouseTrack.cbSize = sizeof(mouseTrack);
@@ -477,6 +487,15 @@ void DesktopApp::OnMouseMoveAt(
         !dragSession_.HasContext() && !dragDropController_.IsTransportActive()) return;
     if (HandleLargeIconPointerMove(current)) return;
     if (canHover) UpdateLargeIconHover();
+    const auto rejectLockedDrag = [&] {
+        POINT screen = mouseDownPoint_;
+        ClientToScreen(hwnd_, &screen);
+        if (rightButtonItemDrag_) suppressRightButtonUp_ = true;
+        CancelPointerPressWithoutCaptureRelease();
+        snowdesktop::private_pointer::ReleasePointerCapture();
+        ShowOperationHint(OperationHint::ActionResult, _LW("app.overlay.widget_locked"), screen);
+    };
+
     const bool activeWidgetGesture =
         (widgetAction_ == WidgetAction::Move ||
          widgetAction_ == WidgetAction::Resize) &&
@@ -512,7 +531,7 @@ void DesktopApp::OnMouseMoveAt(
                 const RECT content = GetLuaWidgetPanelContentRect();
                 const std::string& surface =
                     luaWidgetPanelRequest_.surface;
-                if (PtInRect(&content, current))
+                if (PtInRect(&content, current) && LuaWidgetPanelContains(GetLuaWidgetPanelRect(), current))
                 {
                     widgetEngine_->UpdateInteractionHover(
                         luaWidgetPanelRequest_.widgetId,
@@ -572,7 +591,7 @@ void DesktopApp::OnMouseMoveAt(
                 widgetEngine_->HasInteractionPointerCapture(
                     luaWidgetPanelRequest_.widgetId, surface);
             if (!handled &&
-                (PtInRect(&content, current) || pointerCaptured))
+                (pointerCaptured || (PtInRect(&content, current) && LuaWidgetPanelContains(GetLuaWidgetPanelRect(), current))))
             {
                 const char* eventName = surface == "dialog"
                     ? "onDialogMouseMove"
@@ -811,6 +830,16 @@ void DesktopApp::OnMouseMoveAt(
                 });
             Container* source = capturedSource.source;
             auto sourceItems = std::move(capturedSource.items);
+            // One-cell widgets are desktop items here. Keep the selection together.
+            if (source == GetDesktopGrid() && std::ranges::any_of(sourceItems, [this](const Item* item) {
+                const auto* widget = dynamic_cast<const WidgetContainer*>(item);
+                return widget && widget->GetWidgetData() &&
+                    snowdesktop::lua_stack::PositionLocked(widgets_, *widget->GetWidgetData());
+            }))
+            {
+                rejectLockedDrag();
+                return;
+            }
             DragSourceList sourceList = BuildDragSourceList(sourceItems, source);
             if (sourceItems.empty())
             {
@@ -991,6 +1020,11 @@ void DesktopApp::OnMouseMoveAt(
         && (std::abs(current.x - mouseDownPoint_.x) > kWidgetDragThreshold ||
             std::abs(current.y - mouseDownPoint_.y) > kWidgetDragThreshold))
     {
+        if (snowdesktop::lua_stack::PositionLocked(widgets_, widgets_[mouseDownWidgetIndex_]))
+        {
+            rejectLockedDrag();
+            return;
+        }
         if (widgetAction_ == WidgetAction::PendingMove)
         {
             widgetAction_ = WidgetAction::Move;
@@ -1151,49 +1185,16 @@ void DesktopApp::OnMouseMoveAt(
                 ? HitTestFileGroupIndex(
                     current, mouseDownWidgetIndex_)
                 : static_cast<size_t>(-1));
+        UpdateWidgetGroupPlacement(groupTarget, current);
         if (groupTarget < widgets_.size())
         {
-            if (auto* dock = GetDockContainerAtPoint(current))
-                if (auto* entry = dock->EntryAtPoint(current); entry && IsGroupDockEntryType(entry->GetEntryType()) &&
-                    dockHandoffDwellIndex_ != entry->GetEntryIndex())
-                {
-                    dockHandoffDwellIndex_ = entry->GetEntryIndex();
-                    dockHandoffDwellStartTick_ = GetTickCount();
-                    SetTimer(hwnd_, kDockHandoffDwellTimerId, kDockHandoffDwellIntervalMs, nullptr);
-                }
-            widgetCollectionGroupTargetIndex_ = groupTarget;
-            widgetCollectionGroupInsertIndex_ =
-                static_cast<size_t>(-1);
-            // The renderer's canvas replaces the group's desktop tabs.
-            if (!widgets_[groupTarget].HasCollectionRenderer() || GetOpenPopupWidget() == &widgets_[groupTarget])
-            {
-                for (auto& container : containers_)
-                {
-                    auto* group = dynamic_cast<WidgetContainer*>(container.get());
-                    if (!group || group->GetWidgetData() != &widgets_[groupTarget]) continue;
-                    Slot* slot = nullptr;
-                    const HitRegion region = group->HitTestDrag(current, slot);
-                    if (snowdesktop::group_tab_drag_preview::IsTabInsertion(slot, region))
-                        widgetCollectionGroupInsertIndex_ =
-                            std::min(group->GetDropInsertIndex(slot, region),
-                                widgets_[groupTarget].childWidgetIds.size());
-                    break;
-                }
-            }
-            widgetDockTarget_ = false;
-            widgetDockTargetContainer_ = nullptr;
+            SetWidgetDockPlacement(nullptr);
             if (widgetCollectionGroupInsertIndex_ == static_cast<size_t>(-1))
                 ShowDragHintWindow(current, _LW(movingCollection
                     ? "core.drag.move_collection_group" : "core.drag.move_file_group"));
             else HideDragHintWindow();
             return;
         }
-        widgetCollectionGroupTargetIndex_ =
-            static_cast<size_t>(-1);
-        ResetDockHandoffDwell();
-        widgetCollectionGroupInsertIndex_ =
-            static_cast<size_t>(-1);
-
         if (IsPointOccludedByOpenPopup(current))
         {
             widgetDockTarget_ = false;
@@ -1208,17 +1209,12 @@ void DesktopApp::OnMouseMoveAt(
         std::wstring pairHint;
         if (widgetPairTargetIndex_ < widgets_.size())
         {
-            const auto options = pair::GetOptions(widgets_, mouseDownWidgetIndex_, widgetPairTargetIndex_);
-            widgetPairAction_ = rightButtonItemDrag_ ? pair::Action::None : pair::ResolveAction(options,
-                (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) != 0,
-                (snowdesktop::private_pointer::AsyncKeyState(VK_SHIFT) & 0x8000) != 0,
-                (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) & 0x8000) != 0);
-            if ((widgetPairAction_ == pair::Action::CreateCollectionGroup ||
-                 widgetPairAction_ == pair::Action::CreateFileGroup ||
-                 widgetPairAction_ == pair::Action::CreateLuaStack ||
-                 widgetPairAction_ == pair::Action::BindCollection) &&
-                !GetWidgetPairGroupSpan(mouseDownWidgetIndex_, widgetPairTargetIndex_))
-                widgetPairAction_ = pair::Action::None;
+            const int pairMods = rightButtonItemDrag_ ? MK_ALT :
+                (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) < 0 ? MK_CONTROL : 0) |
+                (snowdesktop::private_pointer::AsyncKeyState(VK_SHIFT) < 0 ? MK_SHIFT : 0) |
+                (snowdesktop::private_pointer::AsyncKeyState(VK_MENU) < 0 ? MK_ALT : 0);
+            widgetPairAction_ = ResolveWidgetPairAction(
+                {mouseDownWidgetIndex_, {}}, widgetPairTargetIndex_, pairMods, pairHint);
             if (widgetPairAction_ != pair::Action::None)
             {
                 widgetDockTarget_ = false;
@@ -1229,26 +1225,9 @@ void DesktopApp::OnMouseMoveAt(
                     navAutoFlipDir_ = 0;
                     navAutoFlipTick_ = 0;
                 }
-                const char* key = widgetPairAction_ == pair::Action::BindCollection ? (movingType == DesktopWidgetType::Collection ? "app.collection_renderer.bind" : "app.storage_renderer.bind") :
-                    widgetPairAction_ == pair::Action::Merge
-                    ? (movingType == DesktopWidgetType::Collection
-                        ? "core.drag.merge_collections" : "core.drag.merge_desktop_files")
-                    : (widgetPairAction_ == pair::Action::CreateCollectionGroup
-                        ? "core.drag.create_collection_group" : "core.drag.create_file_group");
-                if (widgetPairAction_ == pair::Action::CreateLuaStack)
-                {
-                    key = "core.drag.create_lua_stack";
-                    widgetPreviewCell_ = ResolveGridSpanDragCell(gridPages_, current,
-                        widgetDragAnchor_, widgetDragOriginalSpan_, GetFirstPageGridPage());
-                }
-                ShowDragHintWindow(current, _LW(key), true);
+                ShowDragHintWindow(current, pairHint, true);
                 return;
             }
-            pairHint = options.group == pair::Action::BindCollection ? (movingType == DesktopWidgetType::Collection ? _LW("app.collection_renderer.bind") : _LW("app.storage_renderer.bind")) :
-                options.group == pair::Action::CreateLuaStack ? _LW("core.drag.lua_stack_hint") : _LW(options.merge
-                ? (movingType == DesktopWidgetType::Collection
-                    ? "core.drag.collection_pair_hint" : "core.drag.desktop_files_pair_hint")
-                : "core.drag.file_source_pair_hint");
         }
 
         DockContainer* dock = GetDockContainerAtPoint(current);
@@ -1263,9 +1242,7 @@ void DesktopApp::OnMouseMoveAt(
                     DragRelation::CrossSurface);
         if (canDock)
         {
-            widgetDockTarget_ = true;
-            widgetDockTargetContainer_ = dock;
-            widgetDockInsertIndex_ = dock->GetInsertIndexAtPoint(current);
+            SetWidgetDockPlacement(dock, dock->GetInsertIndexAtPoint(current));
             ShowDragHintWindow(current, _LW("core.drag.move_widget_dock"));
             return;
         }
@@ -1299,6 +1276,7 @@ void DesktopApp::OnMouseMoveAt(
 
     if (dragSession_.IsActive() && !dragSession_.Items().empty())
     {
+        snowdesktop::outbound_drag::gesture.lastMove = GetTickCount64();
         dragSession_.UpdatePoint(current);
         int currentMods = 0;
         if (snowdesktop::private_pointer::AsyncKeyState(VK_CONTROL) & 0x8000) currentMods |= MK_CONTROL;
@@ -1337,19 +1315,52 @@ void DesktopApp::OnMouseMoveAt(
 
         if (overExternal)
         {
+            if (snowdesktop::outbound_drag::entering) return;
+            snowdesktop::outbound_drag::EntryScope entryScope;
+            auto& outbound = snowdesktop::outbound_drag::gesture;
             DropPayload payload = DropPayload::From(dragSession_.Items());
             ComPtr<IDataObject> dataObj = CreateDataObjectForItems(dragSession_.Items());
+            if (!dataObj && !outbound.dataFailed)
+            {
+                outbound.dataFailed = true;
+                outbound.Log(L"data-unavailable", static_cast<DWORD>(payload.filePaths.size()));
+            }
             if (dataObj)
             {
-                const auto dockFiles = dragSession_.SourceList();
-                const bool storedDockDrag = IsDockFileDrag(dockFiles) &&
-                    std::ranges::any_of(dockFiles.entries, [&](const auto& entry) {
+                const auto& sources = dragSession_.SourceList();
+                const bool storedDockDrag = IsDockFileDrag(sources) &&
+                    std::ranges::any_of(sources.entries, [&](const auto& entry) {
                         return IsStoredDesktopContentPath(entry.filePath);
                     });
-                auto* sourceWidget = dynamic_cast<WidgetContainer*>(dragSession_.Source());
-                DesktopWidget* sourceWidgetData = sourceWidget ? sourceWidget->GetWidgetData() : nullptr;
-                const std::wstring sourceWidgetId =
-                    sourceWidgetData ? sourceWidgetData->id : L"";
+                // Only actual files can outlive this gesture. Namespace items
+                // retain their Shell-specific interfaces and synchronous rules.
+                const bool filesOnly = !payload.filePaths.empty() && payload.filePaths.size() == payload.items.size() &&
+                    std::ranges::all_of(payload.filePaths, [](const auto& path) {
+                        return std::filesystem::path(path).is_absolute();
+                    });
+                const auto transfer = filesOnly ? snowdesktop::file_drag::OfferAsync(dataObj) : nullptr;
+                DragSourceList dockFiles;
+                std::vector<std::wstring> desktopFiles;
+                if (storedDockDrag)
+                {
+                    // Only stable keys and paths are used by CompleteDockFileMove.
+                    for (const auto& entry : sources.entries)
+                        dockFiles.entries.push_back({.desktopKey = entry.desktopKey, .filePath = entry.filePath,
+                            .dockReference = entry.dockReference, .fromDock = entry.fromDock});
+                }
+                else if (payload.hasDesktopIcons)
+                {
+                    for (const auto* source : payload.items)
+                    {
+                        const auto* icon = dynamic_cast<const DesktopIcon*>(source);
+                        const auto* item = icon ? icon->GetDesktopItem() : nullptr;
+                        if (item && item->selected && item->desktopIconClsid.empty() &&
+                            std::filesystem::path(item->parsingName).is_absolute())
+                            desktopFiles.push_back(item->parsingName);
+                    }
+                }
+                auto removal = snowdesktop::CaptureDragSourceRemoval(
+                    storedDockDrag ? dockFiles.FilePaths() : std::move(desktopFiles));
                 const HWND nativeCaptureHwnd = snowdesktop::private_pointer::Capture();
 
                 HideDragHintWindow();
@@ -1401,6 +1412,10 @@ void DesktopApp::OnMouseMoveAt(
                     dragDropController_.BeginSelfDrag();
                     oleEffect = DROPEFFECT_COPY |
                         DROPEFFECT_MOVE | DROPEFFECT_LINK;
+                    ++outbound.calls;
+                    outbound.feedback = MAXDWORD;
+                    const auto call = outbound;
+                    call.Log(L"ole-enter", oleEffect);
                     hr = oleAdapter
                         ? DoDragDrop(dataObj.Get(),
                             static_cast<IDropSource*>(oleAdapter),
@@ -1409,6 +1424,8 @@ void DesktopApp::OnMouseMoveAt(
                     const bool nativeResumeRequested =
                         dragDropController_.
                             SelfDragNativeResumeRequested();
+                    call.Log(nativeResumeRequested ? L"ole-return-desktop" : L"ole-exit", oleEffect, hr);
+                    if (nativeResumeRequested) outbound.attempted = false;
                     dragDropController_.EndSelfDrag();
                     POINT resumePoint{};
                     const bool overDesktopSurface =
@@ -1467,9 +1484,13 @@ void DesktopApp::OnMouseMoveAt(
                                 floatingPopupHwnd_ &&
                             IsWindow(nativeCaptureHwnd) &&
                             IsWindowVisible(nativeCaptureHwnd);
+                        const bool restoreNativeWidgetCapture =
+                            NativeStorageActive() && nativeWidgets_ &&
+                            nativeWidgets_->Owns(nativeCaptureHwnd) &&
+                            IsWindowVisible(nativeCaptureHwnd);
                         HWND restoreCapture =
                             restoreFloatingDockCapture ||
-                                restoreFloatingPopupCapture
+                                restoreFloatingPopupCapture || restoreNativeWidgetCapture
                             ? nativeCaptureHwnd : hwnd_;
                         snowdesktop::private_pointer::SetPointerCapture(restoreCapture);
                         if (snowdesktop::private_pointer::Capture() != restoreCapture &&
@@ -1484,6 +1505,9 @@ void DesktopApp::OnMouseMoveAt(
                             mouseDownHit_ = nullptr;
                             dragSession_.SetVisualVisible(true);
                             OnMouseMoveAt(0, resumePoint);
+                            if (NativeStorageActive() && dragSession_.IsActive() &&
+                                !IsWindowVisible(dragPreviewHwnd_))
+                                SyncDragPreviewWindow();
                         }
                         else
                         {
@@ -1514,27 +1538,50 @@ void DesktopApp::OnMouseMoveAt(
                 // the custom ghost, but they must still release objects that
                 // can retain Shell drag UI before any reload or layout work.
                 const bool confirmedExternalDrop = hr == DRAGDROP_S_DROP && !dragDropController_.SelfDragReturned();
-                const bool deleteStoredSources = storedDockDrag && confirmedExternalDrop && oleEffect == DROPEFFECT_MOVE &&
-                    ShellRequestsSourceRemoval(dataObj.Get());
+                const bool move = confirmedExternalDrop && oleEffect == DROPEFFECT_MOVE;
+                const auto settle = [this, storedDockDrag, dockFiles = std::move(dockFiles),
+                    removal = std::move(removal)](bool removeSources) {
+                    // The user can change selection while Explorer is working.
+                    // Never use the live selection to finish an earlier move.
+                    if (!storedDockDrag)
+                    {
+                        if (removeSources && !removal.sources.empty())
+                        {
+                            QueueShellFileOperation(std::vector<snowdesktop::ShellFileOperationStep>{removal},
+                                [this](bool) { RequestShellRefresh(); });
+                            RequestLayoutSave();
+                        }
+                        return;
+                    }
+                    const auto reconcile = [this, dockFiles](bool) {
+                        shellModelWork_.Submit(L"dock-drag-out:" + std::to_wstring(++nativeDesktopDropSerial_),
+                            [paths = dockFiles.FilePaths()]() mutable {
+                                std::erase_if(paths, [](const auto& path) {
+                                    return !snowdesktop::dock_pin_cleanup::IsMissingLocalFile(path);
+                                });
+                                return std::move(paths);
+                            }, [this, dockFiles](const auto& removed) {
+                                if (!removed.empty()) CompleteDockFileMove(dockFiles, removed);
+                            }, controlHwnd_ ? controlHwnd_ : hwnd_, kBackgroundShellReadyMessage);
+                    };
+                    if (!removeSources) return reconcile(true);
+                    QueueShellFileOperation(std::vector<snowdesktop::ShellFileOperationStep>{removal}, reconcile);
+                };
+                // StopShellFileOperationWorker cancels this token before draining
+                // the completion window. An optimized move returns NONE even if
+                // the later Shell notification says MOVE. Do not delete twice.
+                const bool asynchronous = confirmedExternalDrop && snowdesktop::file_drag::PostWhenComplete(
+                    transfer, controlHwnd_ ? controlHwnd_ : hwnd_, externalSlotReadStopSource_.get_token(),
+                    [this, move, settle](bool performedMove) {
+                        settle(move && performedMove);
+                        RequestShellRefresh();
+                    });
+                const bool removeNow = !asynchronous && move &&
+                    (!storedDockDrag || ShellRequestsSourceRemoval(dataObj.Get()));
                 dataObj.Reset();
-                if (storedDockDrag && confirmedExternalDrop)
+                if (confirmedExternalDrop && !asynchronous)
                 {
-                    auto paths = dockFiles.FilePaths();
-                    if (deleteStoredSources)
-                    {
-                        std::vector<snowdesktop::ShellFileOperationStep> steps;
-                        steps.push_back({FO_DELETE, paths, {}, static_cast<FILEOP_FLAGS>(FOF_ALLOWUNDO | FOF_NOCONFIRMATION)});
-                        QueueShellFileOperation(std::move(steps), [this, dockFiles, paths](bool) {
-                            auto removed = paths;
-                            std::erase_if(removed, [](const auto& path) { return !snowdesktop::dock_pin_cleanup::IsMissingLocalFile(path); });
-                            if (!removed.empty()) CompleteDockFileMove(dockFiles, removed);
-                        });
-                    }
-                    else
-                    {
-                        std::erase_if(paths, [](const auto& path) { return !snowdesktop::dock_pin_cleanup::IsMissingLocalFile(path); });
-                        if (!paths.empty()) CompleteDockFileMove(dockFiles, paths);
-                    }
+                    settle(removeNow);
                 }
                 POINT finishedOlePoint{};
                 if (dragDropController_.SelfDragReturned() ||
@@ -1544,42 +1591,11 @@ void DesktopApp::OnMouseMoveAt(
                     snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
                 }
 
-                if (hr == DRAGDROP_S_DROP && oleEffect == DROPEFFECT_MOVE
-                    && !dragDropController_.SelfDragReturned() &&
-                    payload.hasDesktopIcons && !storedDockDrag)
-                {
-                    for (auto it = items_.rbegin(); it != items_.rend(); ++it)
-                    {
-                        if (it->selected && !it->desktopIconClsid.empty()) continue;
-                        if (!it->selected) continue;
-                        wchar_t path[MAX_PATH]{};
-                        if (SHGetPathFromIDList(it->absolutePidl.get(), path))
-                        {
-                            std::vector<snowdesktop::ShellFileOperationStep>
-                                steps;
-                            steps.push_back({
-                                FO_DELETE,
-                                { path },
-                                {},
-                                static_cast<FILEOP_FLAGS>(
-                                    FOF_ALLOWUNDO |
-                                    FOF_NOCONFIRMATION) });
-                            QueueShellFileOperation(
-                                std::move(steps),
-                                [this](bool succeeded) {
-                                    if (succeeded)
-                                        RequestShellRefresh();
-                                });
-                        }
-                    }
-                    RequestLayoutSave();
-                }
-
                 if (!dragDropController_.SelfDragReturned())
                 {
                     ClearSelection();
                     CancelActiveItemDrag();
-                    RequestShellRefresh();
+                    if (!asynchronous) RequestShellRefresh();
                 }
                 else
                 {
@@ -1667,7 +1683,7 @@ void DesktopApp::OnMouseMoveAt(
         if (const std::wstring removalHint = GetDockDragOutRemovalHint(current);
             !removalHint.empty())
             hint = removalHint;
-        else if (generalSettings_.dockContentStorageEnabled &&
+        else if (generalSettings_.UsesContentStorage() &&
             snowdesktop::dock_drop_rules::WantsDesktopMapping(static_cast<DWORD>(currentMods)) &&
             dragSession_.Source() == GetDesktopGrid() &&
             dynamic_cast<DockContainer*>(dragSession_.TargetContainer()) &&
@@ -1910,7 +1926,6 @@ void DesktopApp::OnMouseMoveAt(
                                 snowdesktop::collection_titleless_rules::
                                     IsActive(
                                         widgetData->largeFolderTitleless,
-                                        widgetData->scrollContainerMode,
                                         widgetData->gridSpan.columns,
                                         widgetData->gridSpan.rows);
                             if (item &&
@@ -2156,7 +2171,7 @@ void DesktopApp::OnMouseMoveAt(
                  ++widgetIndex)
             {
                 const auto& w = widgets_[widgetIndex];
-                if (!w.showOnHoverOnly)
+                if (!w.ViewHoverOnly())
                     continue;
                 const RECT frame = GetDesktopWidgetHoverFrameRect(
                     w, GetStandaloneWidgetFrameRect(w));
@@ -2180,7 +2195,7 @@ void DesktopApp::OnMouseMoveAt(
                 const auto shouldRender = [&](bool pointerInside) {
                     return snowdesktop::widget_visibility_rules::
                         ShouldRenderWidget(
-                            w.showOnHoverOnly,
+                            w.ViewHoverOnly(),
                             dragSession_.IsActive(),
                             dragDropController_.IsExternalDragActive(),
                             widgetAction_ == WidgetAction::Move,

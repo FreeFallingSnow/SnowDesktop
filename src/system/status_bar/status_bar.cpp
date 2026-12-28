@@ -3,17 +3,22 @@
 #include "platform/window_observation.h"
 #include "platform/window_peek_policy.h"
 #include "dock/dock_process_discovery.h"
+#include "dock/maximized_app_rules.h"
+#include "dock/dock_task_window_actions.h"
+#include "dock/floating_dock_layer_rules.h"
 #include "status_bar_activation.h"
 #include "status_bar_appearance.h"
 #include "status_bar_view.h"
 #include "status_bar_geometry.h"
 #include "status_bar_interaction.h"
+#include "status_bar_input_method.h"
 #include "status_bar_appbar.h"
 #include "status_bar_fullscreen.h"
 #include "status_bar_reveal.h"
 #include "status_bar_shell_shortcut.h"
 #include "widget/data/widget_system_data_provider.h"
 #include "app/popup/popup_window_pair_z_order.h"
+#include "app/popup/reserved_layer_repair.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "ui/menu/modern_menu.h"
 #include "ui/menu/keyboard_context_menu.h"
@@ -25,6 +30,7 @@
 #include "system/tray/tray_order.h"
 #include "system/tray/tray_presentation.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "diagnostics/performance_trace.h"
 #include "status_bar_layout.h"
 #include "status_bar_glyphs.h"
@@ -341,6 +347,9 @@ struct StatusBar::Impl
         bool firstAvailableMonitor = false;
         StatusBarAppBar appbar;
         StatusBarMonitorLayout monitorLayout;
+        HWND desktopHost = nullptr;
+        bool maximizedAppOverlap = false;
+        bool reserveRequested = true;
         DesktopBackdropCompositor backdrop;
         ComPtr<IDCompositionTarget> target;
         ComPtr<IDCompositionVisual2> visual;
@@ -352,8 +361,9 @@ struct StatusBar::Impl
         StatusBarDrawResources drawResources;
         UINT width = 0, height = 0, dpi = 96;
         int mergedDockHeight = 0;
-        bool reserveSpace = true, positioned = false;
+        bool positioned = false;
         bool reservedLayerRestackPending = false;
+        reserved_layer::Repair reservedLayerRepair;
         RECT placedBounds{};
         RECT glassPadding{};
         DWORD explorerPid = 0;
@@ -361,6 +371,7 @@ struct StatusBar::Impl
         // Only the bar's own hide may take the surface away. WM_WINDOWPOSCHANGING
         // uses this to tell an external Shell request apart.
         bool hidingWindow = false;
+        bool deferredExternalHide = false;
         bool presentationCheckQueued = false;
         ULONGLONG showDesktopTraceTick = 0;
         bool fullscreenObserved = false; // fullscreen is the effective hide/input gate.
@@ -371,6 +382,8 @@ struct StatusBar::Impl
         std::optional<POINT> touchRevealCursor;
         quick_navigation_animation_rules::State independentSlide;
         bool independentSlideAttached = false;
+        bool overlapRevealed = false;
+        bool overlapSlide = false;
         HWND slideFullscreenSource = nullptr;
         DWORD dockFullscreenProcess = 0;
         bool appearanceDirty = true, paintDirty = true, painting = false;
@@ -405,6 +418,7 @@ struct StatusBar::Impl
             std::string key;
             POINT start;
             OrderKind kind;
+            UINT button;
             std::optional<StatusBarAppNameAnchors> previewAppName;
             std::vector<StatusBarMetricSlot> slots;
             std::optional<StatusBarOrderPreview> previewOrder;
@@ -624,6 +638,13 @@ struct StatusBar::Impl
             if (hwnd) { KillTimer(hwnd, kClockTimer); KillTimer(hwnd, kPlacementTimer); }
             if (hwnd) KillTimer(hwnd, kIndependentSlideTimer);
             tooltip.Close();
+            if (hwnd && diagnostics::IsLogEnabled(DiagnosticLogModule::System))
+            {
+                wchar_t message[160]{};
+                swprintf_s(message, L"[WindowOrder] event=bar-close monitor=%p bar=%p registered=%d",
+                    monitor, hwnd, appbar.Registered());
+                WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message);
+            }
             appbar.Remove();
             backdrop.Reset();
             if (hwnd) DestroyWindow(hwnd);
@@ -643,7 +664,7 @@ struct StatusBar::Impl
             const auto next = mergedDockHeight && owner.mergedAppearanceProvider
                 ? owner.mergedAppearanceProvider(monitor)
                 : ResolveStatusBarAppearance(owner.settings, owner.globalAppearance, scene);
-            const bool soften = reserveSpace && !mergedDockHeight && next.glassEnabled && scene.maximizedOrFullscreen;
+            const bool soften = ReservesSpace() && !mergedDockHeight && next.glassEnabled && scene.maximizedOrFullscreen;
             const bool edgeChanged = std::exchange(softenGlassEdge, soften) != soften;
             if (next == appearance)
             {
@@ -775,6 +796,8 @@ struct StatusBar::Impl
         }
         void Hide(bool notify = true)
         {
+            deferredExternalHide = false;
+            reservedLayerRepair.Reset();
             activation.Cancel();
             RouteWidgetPointer(WM_MOUSELEAVE, 0, {}, {});
             CancelTrayMenu();
@@ -786,7 +809,7 @@ struct StatusBar::Impl
             widgetDropSource.clear();
             pressedTray.clear(); trayDragging = false;
             middleTrayPress.reset(); lastMiddleTray.reset();
-            if (GetCapture() == hwnd) ReleaseCapture();
+            ReleasePointerIfCaptured();
             if (owner.tray) owner.tray->CancelFocusReturn(hwnd);
             ClearHover(); interaction.CancelPointer(); keyboardFocusVisible = false;
             paintDirty = true;
@@ -802,12 +825,15 @@ struct StatusBar::Impl
                     explicit HideScope(bool& value) : flag(value) { flag = true; }
                     ~HideScope() { flag = false; }
                 } scope{hidingWindow};
+                const diagnostics::window_order::LayerChange trace(
+                    L"bar-hide", hwnd, nullptr, backdrop.PopupBackdropWindow());
                 backdrop.HidePopupWindowPair(hwnd);
                 backdrop.SetPopupTopmost(false);
                 SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_HIDEWINDOW);
             }
             slideFullscreenSource = nullptr;
+            overlapRevealed = overlapSlide = false;
             independentSlide.ResetHidden();
             RestoreIndependentSlidePose();
             if (notify && owner.hidden) owner.hidden(monitor);
@@ -823,11 +849,58 @@ struct StatusBar::Impl
         {
             return (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
         }
+        static bool RequestsSpace(const StatusBarMonitor& monitor, const StatusBarMonitorLayout& layout)
+        {
+            const bool merged = monitor.mergedDockHeight != 0;
+            return ReserveIndependentStatusBarSpace(merged,
+                monitor.reserveSpace && (merged || layout.reserveScreenSpace), layout.showOnlyWhenSummoned);
+        }
+        // Follow the effective policy even while Shell registration is pending.
+        bool ReservesSpace() const
+        {
+            return reserveRequested && !maximizedAppOverlap;
+        }
+        bool AllowsOverlap() const
+        {
+            return !mergedDockHeight && !monitorLayout.showOnlyWhenSummoned && !ReservesSpace();
+        }
+        bool UsesEdgeReveal() const
+        {
+            return !mergedDockHeight && (monitorLayout.showOnlyWhenSummoned || AllowsOverlap());
+        }
+        bool WantsDesktopLayer() const
+        {
+            return AllowsOverlap() && !owner.systemShowDesktopActive &&
+                !fullscreenObserved && !revealState.Revealed() && !independentSlide.IsClosing();
+        }
+        static bool ApplicationWindowForLayer(HWND window)
+        {
+            return !IsIconic(window) && IsDockTaskWindow(window);
+        }
+        bool OwnsLayerWindow(HWND window) const
+        {
+            return window == hwnd || backdrop.IsBackdropWindow(window);
+        }
+        bool OnDesktopLayer() const
+        {
+            return (!backdrop.IsAvailable() ||
+                    (backdrop.IsBackdropWindow(GetWindow(hwnd, GW_HWNDNEXT)) &&
+                     !popup_window_pair_z_order::IsTopmost(backdrop.PopupBackdropWindow()))) &&
+                floating_dock_rules::IsDesktopLayerRestored(hwnd, desktopHost, ApplicationWindowForLayer,
+                    [this](HWND window) { return OwnsLayerWindow(window); });
+        }
+        bool PlaceOnDesktop()
+        {
+            return floating_dock_rules::RestoreDesktopLayer(hwnd, desktopHost, ApplicationWindowForLayer,
+                [this](HWND window) { return OwnsLayerWindow(window); },
+                [this](HWND anchor) { return backdrop.SetPopupWindowPairZOrder(hwnd, anchor, false); },
+                GetForegroundWindow());
+        }
         bool NeedsIndependentPresentationRecovery() const
         {
             return !mergedDockHeight && !monitorLayout.showOnlyWhenSummoned &&
                 !hidingWindow && WantsPresentation() &&
-                (!IsWindowVisible(hwnd) || IsIconic(hwnd) || !IsPresentationTopmost());
+                (!IsWindowVisible(hwnd) || IsIconic(hwnd) || IsPresentationTopmost() == WantsDesktopLayer());
         }
         void QueuePresentationCheck()
         {
@@ -854,15 +927,27 @@ struct StatusBar::Impl
         {
             if (!(position.flags & SWP_HIDEWINDOW) || hidingWindow ||
                 !WantsPresentation()) return;
-            position.flags = (position.flags & ~SWP_HIDEWINDOW) | SWP_NOACTIVATE;
+            // USER32 ignores changes to SWP_NOACTIVATE in WM_WINDOWPOSCHANGING.
+            // Let an activating hide finish and restore presentation in a
+            // separate, explicitly non-activating request after it settles.
+            if (!(position.flags & SWP_NOACTIVATE))
+            {
+                deferredExternalHide = true;
+                QueuePresentationCheck();
+                return;
+            }
+            position.flags &= ~SWP_HIDEWINDOW;
             // A hide request can carry the same transition's band change (for
             // example HWND_BOTTOM). Refusing only the hide would leave the bar
             // visible but demoted, so independent bars keep their TOPMOST band
             // in the same request; the glass helper keeps its own band and is
             // re-paired by EnsureSystemShowDesktopPresentation. Merged strips
             // stay under Dock policy.
-            if (!mergedDockHeight && !(position.flags & SWP_NOZORDER))
-                position.hwndInsertAfter = HWND_TOPMOST;
+            if (!mergedDockHeight && !WantsDesktopLayer() && !(position.flags & SWP_NOZORDER))
+            {
+                if (IsPresentationTopmost()) position.flags |= SWP_NOZORDER;
+                else position.hwndInsertAfter = HWND_TOPMOST;
+            }
             const ULONGLONG now = GetTickCount64();
             if (now - showDesktopTraceTick < 1000) return;
             showDesktopTraceTick = now;
@@ -876,10 +961,16 @@ struct StatusBar::Impl
         {
             if (!WantsPresentation()) return;
             if (mergedDockHeight) return; // Dock owns the merged pair's band.
+            if (WantsDesktopLayer())
+            {
+                if (IsIconic(hwnd)) ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                Show();
+                return;
+            }
             const bool wasPresented = IsWindowVisible(hwnd) && IsPresentationTopmost() && !IsIconic(hwnd);
             const bool glass = appearance.glassEnabled && !HighContrast();
             // Explorer can move or hide the glass helper independently.
-            backdrop.SetPopupWindowPairZOrder(hwnd, HWND_TOPMOST, true);
+            reserved_layer::PlaceTopmost(hwnd, &backdrop);
             if (wasPresented)
             {
                 if (glass) backdrop.ShowPopupWindowPair(hwnd);
@@ -890,7 +981,7 @@ struct StatusBar::Impl
             const bool frameReady = !paintDirty && surface && backgroundSurface;
             if (frameReady)
             {
-                backdrop.SetPopupWindowPairZOrder(hwnd, HWND_TOPMOST, true);
+                reserved_layer::PlaceTopmost(hwnd, &backdrop);
                 SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
                 if (glass) backdrop.ShowPopupWindowPair(hwnd);
@@ -952,10 +1043,28 @@ struct StatusBar::Impl
                 slideFullscreenSource = source;
             else if (slideFullscreenSource != source)
                 slideFullscreenSource = nullptr;
-            if (owner.presentationEnabled && positioned && !failed &&
-                (slideFullscreenSource || summonOnly))
+            // As with a non-reserving Dock, decide only at the edges of a
+            // reveal. An uncovered strip is already visible on the desktop.
+            if (!AllowsOverlap() || fullscreenObserved || owner.systemShowDesktopActive)
+                overlapRevealed = overlapSlide = false;
+            else if (overlapRevealed != revealState.Revealed())
             {
-                UpdateIndependentSlide(!fullscreen);
+                overlapRevealed = revealState.Revealed();
+                // A side AppBar narrows maximized windows without shortening
+                // this horizontal strip. Only test the span they can cover.
+                RECT span = placedBounds;
+                MONITORINFO info{sizeof(info)};
+                if (GetMonitorInfoW(monitor, &info))
+                {
+                    span.left = std::max(span.left, info.rcWork.left);
+                    span.right = std::min(span.right, info.rcWork.right);
+                }
+                overlapSlide = !IsRectEmpty(&span) && MaximizedApplicationCovers(monitor, span);
+            }
+            if (owner.presentationEnabled && positioned && !failed &&
+                (slideFullscreenSource || summonOnly || overlapSlide))
+            {
+                UpdateIndependentSlide(overlapSlide ? overlapRevealed : !fullscreen);
                 return;
             }
             if (independentSlide.IsInteractive() || independentSlide.IsAnimating() || independentSlideAttached)
@@ -969,7 +1078,8 @@ struct StatusBar::Impl
             {
                 if (changed || shown || topmost || independentSlideAttached) Hide();
             }
-            else if (positioned && !failed && (changed || !shown || !topmost ||
+            else if (positioned && !failed && (changed || !shown ||
+                (WantsDesktopLayer() ? !OnDesktopLayer() : !topmost) ||
                 IsIconic(hwnd) || ShouldRestackReservedLayer()))
             {
                 // Show Desktop keeps the strip presented instead of letting the
@@ -980,21 +1090,42 @@ struct StatusBar::Impl
                 else { if (IsIconic(hwnd)) ShowWindow(hwnd, SW_SHOWNOACTIVATE); Show(); }
             }
         }
+        void SyncRevealTimer()
+        {
+            if (UsesEdgeReveal())
+                SetTimer(hwnd, kRevealTimer, 30, nullptr);
+            else KillTimer(hwnd, kRevealTimer);
+        }
+        void RefreshMaximizedApp()
+        {
+            const bool overlap = owner.MatchesMaximizedApp(monitor, mergedDockHeight != 0, reserveRequested);
+            if (overlap == maximizedAppOverlap) return;
+            const bool wasReserved = ReservesSpace();
+            maximizedAppOverlap = overlap;
+            revealState.Reset();
+            touchRevealCursor.reset();
+            SyncRevealTimer();
+            if (wasReserved != ReservesSpace())
+            {
+                QueuePlace();
+                if (owner.dockChanged) owner.dockChanged(true);
+            }
+        }
         void PollReveal()
         {
-            if (mergedDockHeight || fullscreenObserved || !monitorLayout.showOnlyWhenSummoned) return;
+            if (fullscreenObserved || !UsesEdgeReveal()) return;
             if (!owner.presentationEnabled || closing || failed || !positioned)
             { revealState.Reset(); return; }
             MONITORINFO info{sizeof(info)};
             POINT pointer{};
-            if (!GetMonitorInfoW(monitor, &info) || !GetCursorPos(&pointer)) return;
+            if (!GetMonitorInfoW(monitor, &info) || !private_pointer::CursorPosition(&pointer)) return;
             if (touchRevealCursor && revealState.Revealed())
             {
                 if (pointer.x == touchRevealCursor->x && pointer.y == touchRevealCursor->y) return;
                 touchRevealCursor.reset();
             }
             const bool interacting = (owner.interactionSessionProvider && owner.interactionSessionProvider(monitor)) ||
-                GetCapture() == hwnd || GetFocus() == hwnd;
+                private_pointer::Capture() == hwnd || GetFocus() == hwnd;
             if (revealState.Update(pointer, info.rcMonitor, placedBounds, monitorLayout.position,
                 GetTickCount(), dpi, monitorLayout.edgeRevealGesture, interacting))
                 CheckFullscreen();
@@ -1049,19 +1180,18 @@ struct StatusBar::Impl
             }
             return true;
         }
-        bool CanRestackReservedLayer() const
+        bool CanAdjustLayer() const
         {
-            return reserveSpace && !fullscreenObserved &&
+            return !fullscreenObserved &&
                 !trayMenu.tracker.Armed() && !modern_menu::ActiveRootWindow();
         }
         bool ShouldRestackReservedLayer() const
         {
-            return reservedLayerRestackPending && CanRestackReservedLayer();
+            return reservedLayerRestackPending && ReservesSpace() && CanAdjustLayer();
         }
-        bool RepairReservedLayer(bool reenterBand)
+        bool RepairReservedLayer(window_observation::ReservedLayerPass pass)
         {
-            if (!CanRestackReservedLayer() || !appbar.Registered() ||
-                !WantsPresentation() || !IsWindowVisible(hwnd))
+            if (!CanAdjustLayer() || !WantsPresentation() || !IsWindowVisible(hwnd))
                 return true;
 
             const HWND dock = mergedDockHeight ? mergedPresentation.insertAfter : nullptr;
@@ -1069,29 +1199,18 @@ struct StatusBar::Impl
                 !IsWindowVisible(dock)))
                 return true;
 
-            const auto isOrdered = [&] {
-                return window_observation::IsReservedLayerOrdered(
-                    monitor, hwnd, backdrop.PopupBackdropWindow(), dock);
-            };
-            if (isOrdered() ||
-                (owner.fullscreenSourceProvider && owner.fullscreenSourceProvider(monitor).value_or(nullptr)))
-                return true;
-
-            // Force re-entry on the delayed retry if a plain TOPMOST
-            // request left the actual order unchanged.
-            if (reenterBand)
+            // Without an AppBar reservation only yield within the existing
+            // topmost band. The merged Dock and bar must move as one strip.
+            if (!ReservesSpace() || !appbar.Registered())
             {
-                if (dock) popup_window_pair_z_order::Apply(
-                    dock, nullptr, HWND_NOTOPMOST, false, POINT{}, SIZE{});
-                backdrop.SetPopupWindowPairZOrder(hwnd, HWND_NOTOPMOST, false);
+                if (!IsPresentationTopmost() || (dock && !popup_window_pair_z_order::IsTopmost(dock)))
+                    return true;
+                return reserved_layer::PreserveExternalOverlays(hwnd, &backdrop, dock);
             }
-            if (dock) popup_window_pair_z_order::Apply(
-                dock, nullptr, HWND_TOPMOST, true, POINT{}, SIZE{});
-            backdrop.SetPopupWindowPairZOrder(hwnd, dock ? dock : HWND_TOPMOST, true, nullptr, !dock);
-
-            const bool restored = isOrdered();
-            if (restored) reservedLayerRestackPending = false;
-            return restored;
+            return reservedLayerRepair.Run(reserved_layer::Surface::Bar, pass, monitor, hwnd, backdrop, dock,
+                reservedLayerRestackPending, [&] {
+                    return owner.fullscreenSourceProvider && owner.fullscreenSourceProvider(monitor).value_or(nullptr);
+                });
         }
         void ApplyDockPresentation(const StatusBarDockPresentation& frame)
         {
@@ -1109,7 +1228,7 @@ struct StatusBar::Impl
             {
                 CancelTrayMenu();
                 EndDragFeedback(); ClearHover(); interaction.CancelPointer(); keyboardFocusVisible = false;
-                pressedTray.clear(); trayDragging = false; if (GetCapture() == hwnd) ReleaseCapture();
+                pressedTray.clear(); trayDragging = false; ReleasePointerIfCaptured();
                 if (owner.tray) owner.tray->CancelFocusReturn(hwnd);
                 paintDirty = true;
             }
@@ -1124,8 +1243,7 @@ struct StatusBar::Impl
             // and its backdrop immediately below it.
             const bool raiseDock = frame.topmost && ShouldRestackReservedLayer() &&
                 IsWindow(frame.insertAfter);
-            const bool raised = raiseDock && popup_window_pair_z_order::Apply(
-                frame.insertAfter, nullptr, HWND_TOPMOST, true, POINT{}, SIZE{});
+            const bool raised = raiseDock && reserved_layer::PlaceTopmost(frame.insertAfter, nullptr, true);
             if (!IsWindowVisible(hwnd)) Show();
             else if (paintDirty) Paint();
             ApplyDockPose(mergedPresentation);
@@ -1175,6 +1293,16 @@ struct StatusBar::Impl
         {
             if (!independentSlide.IsInteractive())
             {
+                if (overlapSlide && AllowsOverlap() && WantsPresentation())
+                {
+                    // Return the translated pair to the desktop before
+                    // restoring its resting pose so it cannot flash on top.
+                    overlapSlide = false;
+                    independentSlide.ResetHidden();
+                    PlaceOnDesktop();
+                    RestoreIndependentSlidePose();
+                    return;
+                }
                 Hide();
                 return;
             }
@@ -1198,7 +1326,7 @@ struct StatusBar::Impl
         void UpdateIndependentSlide(bool show)
         {
             if (!independentSlide.IsAnimating() && !independentSlide.IsInteractive() &&
-                IsWindowVisible(hwnd) && !IsIconic(hwnd))
+                (!show || !overlapSlide) && IsWindowVisible(hwnd) && !IsIconic(hwnd))
                 independentSlide.ShowImmediately();
             if (independentSlide.IsInteractive() == show)
             {
@@ -1222,7 +1350,7 @@ struct StatusBar::Impl
             // Keep the HWND and AppBar reservation fixed. The complete
             // precomposed strip slides through its own window's bounds.
             PositionDockRevealFrame(frame, monitorLayout.position, placedBounds, placedBounds);
-            if (show && !IsWindowVisible(hwnd))
+            if (show && (!IsWindowVisible(hwnd) || (overlapSlide && !IsPresentationTopmost())))
             {
                 Paint(true);
                 if (paintDirty || !surface || !backgroundSurface || !visual || !owner.composition)
@@ -1239,7 +1367,7 @@ struct StatusBar::Impl
                 if (FAILED(CommitWithTrace())) { FinishIndependentSlide(); return; }
                 Show();
             }
-            if (!show && GetCapture() == hwnd) ReleaseCapture();
+            if (!show) ReleasePointerIfCaptured();
             independentSlideAttached = true;
             const auto progress = independentSlide.RemainingTimeline();
             ComPtr<IDCompositionAnimation> offset;
@@ -1251,6 +1379,7 @@ struct StatusBar::Impl
                 backdrop.CommitVisualChanges();
                 if (SUCCEEDED(CommitWithTrace()) && ArmIndependentSlideTimer(progress.durationMilliseconds))
                 {
+                    TraceValue(show ? "slide.open.compositor_ms" : "slide.close.compositor_ms", progress.durationMilliseconds);
                     independentSlide.ResumeAt(GetTickCount64());
                     return;
                 }
@@ -1264,15 +1393,17 @@ struct StatusBar::Impl
             // This also covers startup or a device reset with animations off.
             Paint(true);
             if (paintDirty || !surface || !backgroundSurface) return;
-            const bool showWindow = !IsWindowVisible(hwnd) || (!mergedDockHeight && !IsPresentationTopmost());
+            const bool desktop = WantsDesktopLayer();
+            const bool showWindow = !IsWindowVisible(hwnd) ||
+                (!mergedDockHeight && (desktop ? !OnDesktopLayer() : !IsPresentationTopmost()));
             const bool raiseBar = !mergedDockHeight && ShouldRestackReservedLayer();
             if (showWindow || raiseBar)
             {
                 // Restoration must stay beneath the actual merged Dock and
                 // its owned menu, even when that pair is already topmost.
-                const bool placed = backdrop.SetPopupWindowPairZOrder(hwnd,
-                    mergedDockHeight ? mergedPresentation.insertAfter : HWND_TOPMOST,
-                    mergedDockHeight ? mergedPresentation.topmost : true, nullptr, raiseBar);
+                const bool placed = mergedDockHeight
+                    ? backdrop.SetPopupWindowPairZOrder(hwnd, mergedPresentation.insertAfter, mergedPresentation.topmost)
+                    : desktop ? PlaceOnDesktop() : reserved_layer::PlaceTopmost(hwnd, &backdrop, raiseBar);
                 if (showWindow)
                 {
                     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
@@ -1301,6 +1432,7 @@ struct StatusBar::Impl
             const int thickness = mergedDockHeight > 0 ? mergedDockHeight : static_cast<int>(std::lround(
                 (vertical ? 48.f : 32.f) * monitorLayout.scale * dpi / 96.f));
             bool placed = false;
+            const bool reserveSpace = ReservesSpace();
             const bool restoringRegistration = reserveSpace && !appbar.Registered();
             if (reserveSpace)
             {
@@ -1332,7 +1464,7 @@ struct StatusBar::Impl
                 FinishIndependentSlide();
             if (moved)
             {
-                EndDragFeedback();pressedTray.clear();trayDragging=false;if(GetCapture()==hwnd)ReleaseCapture();
+                EndDragFeedback(); pressedTray.clear(); trayDragging = false; ReleasePointerIfCaptured();
                 ClearHover(); interaction.CancelPointer();
                 const BOOL placedWindow=SetWindowPos(hwnd, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
                     SWP_NOACTIVATE | SWP_NOZORDER);
@@ -1387,7 +1519,12 @@ struct StatusBar::Impl
             if (mergedDockHeight) ApplyDockPresentation(mergedPresentation);
             else if (!independentSlide.IsAnimating())
             {
-                backdrop.SetPopupTopmost(!fullscreen);
+                {
+                    const HWND helper = backdrop.PopupBackdropWindow();
+                    const diagnostics::window_order::LayerChange layerTrace(
+                        fullscreen || WantsDesktopLayer() ? L"bar-bg-ordinary" : L"bar-bg-topmost", helper ? hwnd : nullptr, nullptr, helper);
+                    backdrop.SetPopupTopmost(!fullscreen && !WantsDesktopLayer());
+                }
                 backdrop.SetVisible(owner.presentationEnabled && !fullscreen && appearance.glassEnabled && !HighContrast());
                 if (!fullscreen) Show();
             }
@@ -2226,7 +2363,7 @@ struct StatusBar::Impl
             UpdateInteraction([&] {
                 CancelOrderPress();
                 EndDragFeedback(); pressedTray.clear(); trayDragging = false;
-                if (GetCapture() == hwnd) ReleaseCapture();
+                ReleasePointerIfCaptured();
                 CancelTrayMenu();
                 if (owner.tray) owner.tray->CancelFocusReturn();
                 keyboardFocusVisible = false;
@@ -2276,15 +2413,15 @@ struct StatusBar::Impl
         {
             return FinishWidgetPress(message, 0, widgetPressPoint, {});
         }
-        int WidgetPressVirtualKey() const
+        static int PressVirtualKey(UINT button)
         {
-            return widgetPress == MK_MBUTTON ? VK_MBUTTON : (GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON);
+            return button == MK_MBUTTON ? VK_MBUTTON : (GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON);
         }
         void MoveWidgetPress(WPARAM keys, POINT point, bool fromMouseMessage = false)
         {
             // A delayed move can follow a newer cursor sample from the capture
             // timer. Use the latest pointer while this press is still held.
-            if (fromMouseMessage && private_pointer::AsyncKeyState(WidgetPressVirtualKey()) < 0)
+            if (fromMouseMessage && private_pointer::AsyncKeyState(PressVirtualKey(widgetPress)) < 0)
             {
                 POINT current{};
                 if (private_pointer::CursorPosition(&current) && ScreenToClient(hwnd, &current))
@@ -2306,7 +2443,7 @@ struct StatusBar::Impl
             POINT point{};
             if (!private_pointer::CursorPosition(&point) || !ScreenToClient(hwnd, &point)) return;
             const bool middle = widgetPress == MK_MBUTTON;
-            if (private_pointer::AsyncKeyState(WidgetPressVirtualKey()) < 0) MoveWidgetPress(widgetPress, point);
+            if (private_pointer::AsyncKeyState(PressVirtualKey(widgetPress)) < 0) MoveWidgetPress(widgetPress, point);
             else if (!(HIWORD(GetQueueStatus(QS_MOUSEBUTTON)) & QS_MOUSEBUTTON))
                 FinishWidgetPress(middle ? WM_MBUTTONUP : WM_LBUTTONUP, 0, point, HitTestStatusBarItems(items, point));
         }
@@ -2348,7 +2485,10 @@ struct StatusBar::Impl
                 CancelTrayMenu();
                 if (owner.tray) owner.tray->CancelFocusReturn();
                 POINT point{};
-                if (context || IsStatusBarContextMenuAction(invocation->action) ||
+                // The picker owns the selection once invoked. A stationary
+                // pointer must not leave the previous profile over its slide.
+                if (context || invocation->action == StatusBarAction::InputMethodPanel ||
+                    IsStatusBarContextMenuAction(invocation->action) ||
                     !private_pointer::CursorPosition(&point) || !ScreenToClient(hwnd, &point))
                     ClearHover();
                 else ClearHoverOutsideTarget(point);
@@ -2386,23 +2526,25 @@ struct StatusBar::Impl
             else PaintInteraction();
             if (canceledMenu && owner.dockChanged) owner.dockChanged(false);
         }
-        void BeginOrderPress(POINT point, bool doubleClick)
+        void BeginOrderPress(const StatusBarItem& item, POINT point, UINT button, bool doubleClick = false)
         {
-            const auto hit = HitTestStatusBarItems(items, point);
-            if (!hit) return;
-            const auto& item = items[*hit];
             if (doubleClick && item.action == StatusBarAction::TaskView) return;
             auto kind = OrderKind::Metric;
             if (IsStatusBarLeadingButton(item) && owner.leftOrderChanged) kind = OrderKind::Button;
             else if (item.left && item.action == StatusBarAction::MenuForegroundAppName && owner.appNameOrderChanged)
                 kind = OrderKind::AppName;
             else if (!IsStatusBarMetric(item.action) || !owner.metricOrderChanged) return;
-            SetCapture(hwnd);
-            if (GetCapture() != hwnd) return;
-            orderPress = OrderPress{item.key, point, kind, {}, {}, {}};
+            OrderPress press{item.key, point, kind, button, {}, {}, {}};
+            private_pointer::SetPointerCapture(hwnd);
+            if (private_pointer::Capture() != hwnd) return;
+            orderPress = std::move(press);
             // A no-activate window may stop receiving mouse messages outside
             // the bar even while it owns capture.
             SetTimer(hwnd, kOrderDragTimer, 16, nullptr);
+        }
+        void ReleasePointerIfCaptured()
+        {
+            if (private_pointer::Capture() == hwnd) private_pointer::ReleasePointerCapture();
         }
         void CancelOrderPress()
         {
@@ -2432,7 +2574,7 @@ struct StatusBar::Impl
         }
         bool UpdateOrderDragAnchors(bool starting, LONG& offset)
         {
-            const bool scopeChanged = owner.SetMetricOrderReveal(GetAsyncKeyState(VK_SPACE) < 0, this);
+            const bool scopeChanged = owner.SetMetricOrderReveal(private_pointer::AsyncKeyState(VK_SPACE) < 0, this);
             if (!starting && !scopeChanged) return false;
 
             auto& press = *orderPress;
@@ -2484,7 +2626,7 @@ struct StatusBar::Impl
                 return;
             }
             auto& press = *orderPress;
-            if (showCursor) SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
+            if (showCursor) private_pointer::Cursor(LoadCursorW(nullptr, IDC_SIZEALL));
             LONG offset = contentLayout.left.offset;
             const bool anchorsChanged = UpdateOrderDragAnchors(starting, offset);
             if (press.kind == OrderKind::Metric && owner.orderDragHint)
@@ -2531,7 +2673,7 @@ struct StatusBar::Impl
             const auto press = std::move(*orderPress);
             CancelOrderPress();
             if (!dragging) ClearHoverOutsideTarget(point);
-            const bool clicked = !dragging && interaction.Release(items, point, false).accepted;
+            const bool clicked = press.button == MK_LBUTTON && !dragging && interaction.Release(items, point, false).accepted;
             UpdateInteraction([&] {
                 keyboardFocusVisible = false;
                 if (dragging && press.kind == OrderKind::AppName)
@@ -2546,10 +2688,10 @@ struct StatusBar::Impl
                     if (auto order = PreviewStatusBarMetricOrder(saved, press.slots, press.key, contentX))
                         owner.CommitOrder(std::move(*order), buttons);
                 }
-                if (GetCapture() == hwnd)
+                if (private_pointer::Capture() == hwnd)
                 {
                     releasingClickCapture = clicked;
-                    ReleaseCapture();
+                    private_pointer::ReleasePointerCapture();
                     releasingClickCapture = false;
                 }
             });
@@ -2562,19 +2704,18 @@ struct StatusBar::Impl
         void TickOrderDrag()
         {
             if (!orderPress) return;
-            if (!InputAvailable() || GetCapture() != hwnd)
+            if (!InputAvailable() || private_pointer::Capture() != hwnd)
             {
                 UpdateInteraction([&] {
                     CancelOrderPress();
                     interaction.CancelPointer();
-                    if (GetCapture() == hwnd) ReleaseCapture();
+                    ReleasePointerIfCaptured();
                 });
                 return;
             }
             POINT point{};
-            if (!GetCursorPos(&point) || !ScreenToClient(hwnd, &point)) return;
-            const int primaryButton = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
-            if (GetAsyncKeyState(primaryButton) < 0) MoveOrderPress(point, false);
+            if (!private_pointer::CursorPosition(&point) || !ScreenToClient(hwnd, &point)) return;
+            if (private_pointer::AsyncKeyState(PressVirtualKey(orderPress->button)) < 0) MoveOrderPress(point, false);
             else FinishOrderPress(point);
         }
         void RouteTrayTap(const touch_input::Contact& contact, POINT screen)
@@ -2717,7 +2858,6 @@ struct StatusBar::Impl
             {
                 middleTrayPress = iconIdentity;
                 owner.tray->CancelFocusReturn();
-                if (owner.pointerPressed) owner.pointerPressed();
                 UpdateInteraction([&] { ClearHover(); keyboardFocusVisible = false; });
                 if (!InputAvailable() || !middleTrayPress) return;
                 SetCapture(hwnd);
@@ -2749,6 +2889,7 @@ struct StatusBar::Impl
         }
         static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wp, LPARAM lp)
         {
+            if (!private_pointer::MessageAllowed(window, message, wp, lp)) return 0;
             auto* self = reinterpret_cast<Window*>(GetWindowLongPtrW(window, GWLP_USERDATA));
             if (message == WM_NCCREATE)
             {
@@ -2826,10 +2967,17 @@ struct StatusBar::Impl
                 return 0;
             }
             case kEnsurePresentation:
-                if (self->owner.systemShowDesktopActive || self->NeedsIndependentPresentationRecovery())
+            {
+                const bool recover = std::exchange(self->deferredExternalHide, false) &&
+                    self->WantsPresentation() && !IsWindowVisible(window);
+                if (recover && self->mergedDockHeight && self->mergedPresentation.visible &&
+                    IsWindowVisible(self->mergedPresentation.insertAfter))
+                    self->ApplyDockPresentation(self->mergedPresentation);
+                else if (recover || self->owner.systemShowDesktopActive || self->NeedsIndependentPresentationRecovery())
                     self->EnsureSystemShowDesktopPresentation();
                 self->presentationCheckQueued = false;
                 return 0;
+            }
             case kPlace: self->Place(); return 0;
             case kForeground:
                 if (self->owner.tray) self->owner.tray->ObserveForeground(reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp));
@@ -2969,7 +3117,11 @@ struct StatusBar::Impl
             case WM_RBUTTONDOWN:
             {
                 if (!touch_input::routingTouch) self->trayTaps.Reset();
-                if (message == WM_RBUTTONDOWN && self->orderPress) return 0;
+                if (self->orderPress)
+                {
+                    if (self->owner.pointerPressed) self->owner.pointerPressed(false);
+                    return 0;
+                }
                 if (std::exchange(self->middleTrayPress, {}) && GetCapture() == window) ReleaseCapture();
                 self->lastMiddleTray.reset();
                 const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
@@ -2982,6 +3134,7 @@ struct StatusBar::Impl
                     });
                     if (mask != masks.end())
                     {
+                        if (self->owner.pointerPressed) self->owner.pointerPressed(false);
                         const auto onActivated = self->owner.activate;
                         if (onActivated) onActivated(StatusBarAction::ExitGameMode, window, *mask);
                         return 0;
@@ -2989,30 +3142,47 @@ struct StatusBar::Impl
                 }
                 const bool doubleClick = message == WM_LBUTTONDBLCLK && self->interaction.IsDoubleClickTarget(self->items, point);
                 if (self->owner.tray) self->owner.tray->CancelFocusReturn();
+                const auto pressedHit = HitTestStatusBarItems(self->items, point);
+                const std::function<void()> pointerPressed = [&] {
+                    if (self->owner.pointerPressed)
+                        self->owner.pointerPressed(
+                            pressedHit && self->items[*pressedHit].widget);
+                };
                 if (self->interaction.Press(self->items, point, message == WM_RBUTTONDOWN, doubleClick,
-                    self->owner.pointerPressed) == StatusBarAction::Dismiss)
+                    pointerPressed) == StatusBarAction::Dismiss)
                 {
                     self->DismissSurfaces();
                     return 0;
                 }
                 self->ClearHoverOutsideTarget(point);
                 const UINT trayMessage = message == WM_LBUTTONDBLCLK && !doubleClick ? WM_LBUTTONDOWN : message;
-                if (message != WM_RBUTTONDOWN)
-                    if (const auto hit = HitTestStatusBarItems(self->items, point); hit && self->items[*hit].widget)
+                const auto widgetHit = HitTestStatusBarItems(self->items, point);
+                if (message == WM_RBUTTONDOWN)
+                {
+                    if (widgetHit && self->items[*widgetHit].widget)
+                        (void)self->RouteWidgetPointer(message, wp, point, widgetHit);
+                }
+                else if (widgetHit && self->items[*widgetHit].widget)
                     {
-                        if (self->widgetPress) return 0;
+                        if (self->widgetPress)
+                        {
+                            (void)self->RouteWidgetPointer(WM_RBUTTONDOWN, 0, point, widgetHit);
+                            return 0;
+                        }
                         self->widgetPress = MK_LBUTTON;
                         self->widgetPressPoint = point;
-                        if (self->RouteWidgetPointer(message, wp, point, hit))
+                        if (self->RouteWidgetPointer(message, wp, point, widgetHit))
                         {
                             if (private_pointer::Capture() != window) self->CancelWidgetPress(WM_CANCELMODE);
                             else if (self->widgetPress) SetTimer(window, kOrderDragTimer, 16, nullptr);
                             return 0;
                         }
-                        self->widgetPress = 0;
-                    }
+                    self->widgetPress = 0;
+                }
                 if (self->TrayMouse(trayMessage, point)) return 0;
-                if (message != WM_RBUTTONDOWN) self->BeginOrderPress(point, doubleClick);
+                if (message != WM_RBUTTONDOWN)
+                    if (const auto hit = HitTestStatusBarItems(self->items, point))
+                        self->BeginOrderPress(self->items[*hit], point, MK_LBUTTON, doubleClick);
                 if (self->CancelTrayMenu() && self->owner.dockChanged) self->owner.dockChanged(false);
                 break;
             }
@@ -3024,13 +3194,30 @@ struct StatusBar::Impl
                 const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 if (self->widgetPress)
                 {
+                    if (message != WM_MBUTTONUP && self->owner.pointerPressed)
+                        self->owner.pointerPressed(false);
                     if (message == WM_MBUTTONUP && self->widgetPress == MK_MBUTTON)
                         self->FinishWidgetPress(message, wp, point, HitTestStatusBarItems(self->items, point));
                     return 0;
                 }
-                if (self->orderPress || !self->InputAvailable()) return 0;
+                if (self->orderPress)
+                {
+                    if (message != WM_MBUTTONUP && self->owner.pointerPressed)
+                        self->owner.pointerPressed(false);
+                    if (message == WM_MBUTTONUP && self->orderPress->button == MK_MBUTTON)
+                        self->FinishOrderPress(point);
+                    return 0;
+                }
+                if (!self->InputAvailable() || !self->pressedTray.empty())
+                {
+                    if (message != WM_MBUTTONUP && self->owner.pointerPressed)
+                        self->owner.pointerPressed(false);
+                    return 0;
+                }
                 if (message != WM_MBUTTONUP)
-                    if (const auto hit = HitTestStatusBarItems(self->items, point); hit && self->items[*hit].widget)
+                {
+                    const auto hit = HitTestStatusBarItems(self->items, point);
+                    if (hit && self->items[*hit].widget)
                     {
                         self->widgetPress = MK_MBUTTON;
                         self->widgetPressPoint = point;
@@ -3043,6 +3230,17 @@ struct StatusBar::Impl
                         }
                         self->widgetPress = 0;
                     }
+                    else
+                    {
+                        if (self->owner.pointerPressed) self->owner.pointerPressed(false);
+                        if (hit && IsStatusBarMetric(self->items[*hit].action))
+                        {
+                            self->lastMiddleTray.reset();
+                            self->BeginOrderPress(self->items[*hit], point, MK_MBUTTON);
+                            return 0;
+                        }
+                    }
+                }
                 self->TrayMiddleMouse(message, point);
                 return 0;
             }
@@ -3052,6 +3250,20 @@ struct StatusBar::Impl
                 if (!self->interaction.Release(self->items, point, true).accepted) return 0;
                 if (self->RouteWidgetPointer(message, wp, point, HitTestStatusBarItems(self->items, point))) return 0;
                 if (self->TrayMouse(message, point)) return 0;
+                if (private_pointer::IsDispatchingVirtualInput())
+                {
+                    // Permit only this metric's nested context request. Use the
+                    // private release point even when the system cursor is elsewhere.
+                    const auto hit = HitTestStatusBarItems(self->items, point);
+                    if (hit && IsStatusBarMetric(self->items[*hit].action))
+                    {
+                        POINT screen = point;
+                        if (!ClientToScreen(window, &screen)) return 0;
+                        const private_pointer::ForwardScope forward(window, WM_CONTEXTMENU);
+                        return SendMessageW(window, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(window),
+                            MAKELPARAM(screen.x, screen.y));
+                    }
+                }
                 break;
             }
             case WM_LBUTTONUP:
@@ -3067,7 +3279,8 @@ struct StatusBar::Impl
                 }
                 if (self->orderPress)
                 {
-                    self->FinishOrderPress({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+                    if (self->orderPress->button == MK_LBUTTON)
+                        self->FinishOrderPress({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
                     return 0;
                 }
                 if (!self->pressedTray.empty())
@@ -3137,7 +3350,7 @@ struct StatusBar::Impl
                 }
                 if (self->orderPress)
                 {
-                    if (wp & MK_LBUTTON) self->MoveOrderPress(point, true);
+                    if (wp & self->orderPress->button) self->MoveOrderPress(point, true);
                     else self->FinishOrderPress(point);
                     return 0;
                 }
@@ -3208,7 +3421,7 @@ struct StatusBar::Impl
                     }
                     self->hoveredTray = std::move(hoveredKey);
                 }
-                TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, window, 0}; TrackMouseEvent(&tracking);
+                TRACKMOUSEEVENT tracking{sizeof(tracking), TME_LEAVE, window, 0}; private_pointer::TrackLeave(&tracking);
                 self->RouteWidgetPointer(message, wp, point, widgetHover);
                 // A snapshot can change inside Paint. Reconcile then clears the
                 // old tooltip after this event, never reinstating stale text.
@@ -3336,7 +3549,7 @@ struct StatusBar::Impl
                     self->CancelOrderPress();
                     self->middleTrayPress.reset(); self->lastMiddleTray.reset();
                     self->pressedTray.clear(); self->trayDragging = false;
-                    if (message == WM_CANCELMODE && GetCapture() == window) ReleaseCapture();
+                    if (message == WM_CANCELMODE) self->ReleasePointerIfCaptured();
                     self->ClearHover(); self->interaction.CancelPointer();
                 });
                 break;
@@ -3368,7 +3581,7 @@ struct StatusBar::Impl
     std::function<void(bool)> dockChanged;
     BarWidgetDropCapabilities widgetDropGuides;
     std::function<void(HMONITOR)> dockStackIndicatorsChanged;
-    std::function<void()> pointerPressed;
+    std::function<void(bool)> pointerPressed;
     std::function<StatusBarDockState(HMONITOR)> dockStateProvider;
     std::function<bool(HMONITOR)> interactionSessionProvider;
     std::function<PersonalizationSettings(HMONITOR)> mergedAppearanceProvider;
@@ -3475,6 +3688,12 @@ struct StatusBar::Impl
         }
         return true;
     }
+    bool MatchesMaximizedApp(HMONITOR monitor, bool merged, bool requested) const
+    {
+        const auto& apps = settings.summonOnlyWhenMaximizedApps;
+        if (merged || !requested || apps.empty() || !sceneProvider) return false;
+        return MatchesMaximizedApplication(sceneProvider(monitor).maximizedProcess, apps);
+    }
     void CheckFullscreenWindows(bool updateAppearance = false)
     {
         if (removingWindows) return;
@@ -3497,6 +3716,7 @@ struct StatusBar::Impl
                     found->second->identity == target.identity && found->second->monitor == target.monitor
                     ? found->second.get() : nullptr;
             };
+            if (auto window = current()) window->RefreshMaximizedApp();
             if (auto window = current()) window->CheckFullscreen(sources[i], false);
             // Applying a result may notify Dock/hidden callbacks that remove or
             // replace another monitor. Never retain map iterators or Window*
@@ -3675,6 +3895,34 @@ HRESULT StatusBar::ShowInputMethod(RECT anchor, bool context, bool layoutPanel)
 {
     return impl_->settings.enabled && impl_->settings.inputMethod && impl_->inputMethod ?
         impl_->inputMethod->Show(anchor, context, layoutPanel) : E_UNEXPECTED;
+}
+std::function<status_bar_input_method::ModeAction()> StatusBar::PrepareInputModeToggle(HWND owner)
+{
+    if (!impl_->inputMethod || impl_->removingWindows) return {};
+    // The clicked monitor can still show the previous mode when a newer
+    // sample is already available. Use the item the user actually saw.
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (!window || window->closing || window->hwnd != owner) continue;
+        for (const auto& item : window->items)
+            if (item.action == StatusBarAction::InputMethod && !item.widget)
+                return impl_->inputMethod->PrepareModeToggle(item.text);
+    }
+    return {};
+}
+void StatusBar::RequestInputMethodSample()
+{
+    if (impl_->inputMethod) impl_->inputMethod->RequestSelectionSample();
+}
+bool StatusBar::InputMethodSampleReady() const
+{
+    return !impl_->inputMethod || impl_->inputMethod->SelectionSampleReady();
+}
+void StatusBar::RefreshInputMethodSelection(
+    std::vector<status_bar_input_method::Choice>& choices, bool& menuAvailable) const
+{
+    if (impl_->inputMethod) impl_->inputMethod->RefreshSelection(choices, menuAvailable);
 }
 std::shared_ptr<tray::Service> StatusBar::Tray() const { return impl_->tray; }
 void StatusBar::SetSharedTray(std::shared_ptr<tray::Service> service) { impl_->sharedTray = std::move(service); }
@@ -3877,13 +4125,13 @@ void StatusBar::SetTrayExpanded(HMONITOR monitor, bool expanded)
     }
 }
 void StatusBar::SetDockChanged(std::function<void(bool)> changed) { impl_->dockChanged = std::move(changed); }
-bool StatusBar::RepairReservedLayers(HMONITOR monitor, bool reenterBand)
+bool StatusBar::RepairReservedLayers(HMONITOR monitor, window_observation::ReservedLayerPass pass)
 {
     if (impl_->removingWindows || !impl_->presentationEnabled) return true;
     bool restored = true;
     for (const auto& [id, window] : impl_->windows)
         if (window && (!monitor || window->monitor == monitor) &&
-            !window->RepairReservedLayer(reenterBand))
+            !window->RepairReservedLayer(pass))
             restored = false;
     return restored;
 }
@@ -3982,7 +4230,9 @@ bool StatusBar::DismissMergedBackground(HMONITOR monitor, POINT screen)
         POINT local = screen;
         ScreenToClient(window->hwnd, &local);
         if (HitTestStatusBarItems(window->items, local)) return false;
-        window->interaction.Press(window->items, local, false, false, impl_->pointerPressed);
+        window->interaction.Press(window->items, local, false, false, [&] {
+            if (impl_->pointerPressed) impl_->pointerPressed(false);
+        });
         window->DismissSurfaces();
         return true;
     }
@@ -4037,6 +4287,69 @@ void StatusBar::CancelTrayMenuSession(HMONITOR monitor)
     // Clear every requested window before invoking policy, which can query us.
     if (changed && impl_->dockChanged) impl_->dockChanged(false);
 }
+namespace
+{
+bool IsPrivatePointerItem(const StatusBarItem& item, const StatusBarSettings& settings)
+{
+    if (item.gameModeMasked || IsRectEmpty(&item.bounds)) return false;
+    if (item.widget) return !item.widget->id.empty();
+    if (item.action == StatusBarAction::ShowDesktop) return settings.showDesktop;
+    return IsStatusBarMetric(item.action) || item.action == StatusBarAction::InputMethod ||
+        (item.action == StatusBarAction::InputMethodPanel && !settings.inputMethodSystemPanel);
+}
+}
+std::vector<StatusBar::PrivatePointerTarget> StatusBar::PrivatePointerTargets() const
+{
+    std::vector<PrivatePointerTarget> targets;
+    if (impl_->removingWindows) return targets;
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (!window || window->closing || !window->InputAvailable()) continue;
+        for (const auto& item : window->items)
+        {
+            if (!IsPrivatePointerItem(item, impl_->settings)) continue;
+            auto bounds = item.bounds;
+            MapWindowPoints(window->hwnd, nullptr, reinterpret_cast<POINT*>(&bounds), 2);
+            if (item.widget)
+                targets.push_back({window->hwnd, item.widget->id, bounds, IsDockWidgetPosition(item.widget->position), {}, {}});
+            else if (item.action == StatusBarAction::ShowDesktop)
+                targets.push_back({window->hwnd, {}, bounds, false, item.tip, {}, {}, true});
+            else if (IsStatusBarMetric(item.action))
+                targets.push_back({window->hwnd, {}, bounds, false, item.tip,
+                    StatusBarDisplayText(item, window->height, window->TrayScale(), window->mergedDockHeight > 0), item.key});
+            else
+                targets.push_back({window->hwnd, {}, bounds, false, item.tip,
+                    item.action == StatusBarAction::InputMethod ? item.text : std::wstring{}});
+        }
+    }
+    return targets;
+}
+
+bool StatusBar::OwnsPrivatePointerHost(HWND window) const
+{
+    return window && !impl_->removingWindows && std::ranges::any_of(impl_->windows, [window](const auto& entry) {
+        return entry.second && !entry.second->closing && entry.second->hwnd == window;
+    });
+}
+
+HWND StatusBar::PrivatePointerWindowAt(POINT screen) const
+{
+    if (impl_->removingWindows) return nullptr;
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (!window || window->closing || !window->InputAvailable()) continue;
+        auto local = screen;
+        if (!ScreenToClient(window->hwnd, &local) || !window->OwnsPointer(local)) continue;
+        const auto hit = HitTestStatusBarItems(window->items, local);
+        if (!hit || *hit >= window->items.size()) continue;
+        const auto& item = window->items[*hit];
+        if (IsPrivatePointerItem(item, impl_->settings)) return window->hwnd;
+    }
+    return nullptr;
+}
+
 bool StatusBar::ContainsPoint(POINT screen) const
 {
     if (impl_->removingWindows) return false;
@@ -4158,8 +4471,13 @@ RECT StatusBar::AvailableWorkArea(HMONITOR monitor, RECT area) const
     for (const auto& [id, window] : impl_->windows)
     {
         (void)id;
-        if (window && window->monitor == monitor && window->appbar.Registered())
+        if (!window || window->monitor != monitor) continue;
+        if (window->appbar.Registered())
             return ConstrainStatusBarWorkArea(area, window->appbar.Bounds(), window->appbar.Edge());
+        // A maximized app borrows this strip from the Shell. Keep it in the
+        // desktop layout so icons and Dock sizing stay put under that app.
+        if (window->AllowsOverlap() && window->positioned && !window->failed)
+            return ConstrainStatusBarWorkArea(area, window->placedBounds, Edge(window->monitorLayout.position));
     }
     return area;
 }
@@ -4206,8 +4524,8 @@ bool StatusBar::CanRevealFromTouch(HMONITOR monitor) const
     for (const auto& [id, window] : impl_->windows)
     {
         (void)id;
-        if (window && window->monitor == monitor && !window->mergedDockHeight &&
-            window->monitorLayout.showOnlyWhenSummoned && window->positioned && !window->closing && !window->failed && !window->fullscreenObserved &&
+        if (window && window->monitor == monitor && window->UsesEdgeReveal() &&
+            window->positioned && !window->closing && !window->failed && !window->fullscreenObserved &&
             !window->revealState.Revealed()) return true;
     }
     return false;
@@ -4243,7 +4561,7 @@ void StatusBar::DismissTemporaryReveal(HMONITOR monitor)
     }
 }
 void StatusBar::SetGraphicsFailureHandler(std::function<void(HRESULT)> handler) { impl_->graphicsFailure = std::move(handler); }
-void StatusBar::SetPointerPressed(std::function<void()> pressed) { impl_->pointerPressed = std::move(pressed); }
+void StatusBar::SetPointerPressed(std::function<void(bool)> pressed) { impl_->pointerPressed = std::move(pressed); }
 void StatusBar::SetSceneProvider(std::function<StatusBarSceneState(HMONITOR)> provider)
 {
     impl_->sceneProvider = std::move(provider);
@@ -4411,12 +4729,12 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
             const auto& window = *found->second;
             const auto layout = settings.MonitorLayout(monitor.role);
             return window.positioned && window.monitor == monitor.monitor && window.monitorLayout == layout &&
+                window.desktopHost == monitor.desktopHost &&
+                window.reserveRequested == Impl::Window::RequestsSpace(monitor, layout) &&
                 window.monitorRoles == MonitorRoleMask(monitor.role, monitorCount) &&
                 window.firstAvailableMonitor == (&monitor == &monitors.front()) &&
                 window.mergedDockHeight == monitor.mergedDockHeight &&
-                window.contentLayout.mergedCenterWidthScalePercent == monitor.mergedCenterWidthScalePercent &&
-                window.reserveSpace == ReserveIndependentStatusBarSpace(monitor.mergedDockHeight != 0,
-                    monitor.reserveSpace, layout.showOnlyWhenSummoned);
+                window.contentLayout.mergedCenterWidthScalePercent == monitor.mergedCenterWidthScalePercent;
         }))
     {
         auto comparable = self.settings;
@@ -4501,7 +4819,10 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         {
             window = std::make_unique<Impl::Window>(self);
             window->monitor = monitor.monitor;
-            window->hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP,
+            // USER32 can clear an external editor's foreground before it
+            // sends WM_MOUSEACTIVATE. Keep the typing target throughout
+            // the press, so a mode click reaches the editor's IME.
+            window->hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE,
                 cls.lpszClassName, _LW("settings.nav.statusBar"), WS_POPUP,
                 0, 0, 1, 1, nullptr, nullptr, cls.hInstance, window.get());
             if (!window->hwnd)
@@ -4530,16 +4851,22 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         window->monitorRoles = roles;
         window->firstAvailableMonitor = firstAvailable;
         window->tooltip.Configure(window->hwnd, composition, text, self.tooltipAppearance, self.drawTooltipBackground);
+        window->desktopHost = monitor.desktopHost;
+        const bool wasReserved = window->ReservesSpace();
         const auto layout = self.settings.MonitorLayout(monitor.role);
+        const bool requested = Impl::Window::RequestsSpace(monitor, layout);
+        const bool overlap = self.MatchesMaximizedApp(monitor.monitor, monitor.mergedDockHeight != 0, requested);
         const bool edgeChanged = layout.position != window->monitorLayout.position;
-        const bool revealChanged = edgeChanged ||
+        const bool revealChanged = edgeChanged || overlap != window->maximizedAppOverlap ||
+            layout.reserveScreenSpace != window->monitorLayout.reserveScreenSpace ||
             layout.showOnlyWhenSummoned != window->monitorLayout.showOnlyWhenSummoned ||
             layout.edgeRevealGesture != window->monitorLayout.edgeRevealGesture;
         const bool layoutChanged = layout != window->monitorLayout;
         window->monitorLayout = layout;
-        const bool reserveSpace = ReserveIndependentStatusBarSpace(monitor.mergedDockHeight != 0,
-            monitor.reserveSpace, layout.showOnlyWhenSummoned);
-        const bool mergedChanged = window->mergedDockHeight != monitor.mergedDockHeight || window->reserveSpace != reserveSpace;
+        window->reserveRequested = requested;
+        window->maximizedAppOverlap = overlap;
+        const bool mergedChanged = window->mergedDockHeight != monitor.mergedDockHeight ||
+            wasReserved != window->ReservesSpace();
         const bool mergedModeChanged = (window->mergedDockHeight > 0) != (monitor.mergedDockHeight > 0);
         const bool centerWidthChanged =
             window->contentLayout.mergedCenterWidthScalePercent != monitor.mergedCenterWidthScalePercent;
@@ -4556,15 +4883,16 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         {
             window->EndDragFeedback(); window->ClearHover(); window->interaction.CancelPointer();
             window->pressedTray.clear(); window->trayDragging = false;
-            if (GetCapture() == window->hwnd) ReleaseCapture();
+            window->ReleasePointerIfCaptured();
         }
         window->mergedDockHeight = monitor.mergedDockHeight;
         window->contentLayout.mergedCenterWidthScalePercent = monitor.mergedCenterWidthScalePercent;
-        window->reserveSpace = reserveSpace;
-        if (revealChanged || mergedModeChanged) window->revealState.Reset();
-        if (!monitor.mergedDockHeight && layout.showOnlyWhenSummoned)
-            SetTimer(window->hwnd, kRevealTimer, 30, nullptr);
-        else KillTimer(window->hwnd, kRevealTimer);
+        if (revealChanged || mergedModeChanged || monitorChanged)
+        {
+            window->revealState.Reset();
+            window->touchRevealCursor.reset();
+        }
+        window->SyncRevealTimer();
         if (mergedModeChanged)
         {
             if (window->mergedPresentation.compositorSlide)
@@ -4617,7 +4945,10 @@ void StatusBar::SetPresentationEnabled(bool enabled)
 void StatusBar::SetSystemShowDesktopActive(bool active)
 {
     auto& self = *impl_;
+    const bool leavingDesktop = self.systemShowDesktopActive && !active;
     self.systemShowDesktopActive = active;
+    if (leavingDesktop && !self.removingWindows)
+        NotifyWindowObservations();
     // Also called after a configure rebuild: idempotent repair keeps a bar that
     // was created or replaced during the Shell transition presented.
     if (!active || self.removingWindows) return;
@@ -4627,6 +4958,21 @@ void StatusBar::SetSystemShowDesktopActive(bool active)
         if (window && !window->closing)
             window->EnsureSystemShowDesktopPresentation();
     }
+}
+
+std::vector<StatusBar::Presentation> StatusBar::InspectPresentation() const
+{
+    std::vector<Presentation> result;
+    if (impl_->removingWindows) return result;
+    for (const auto& [id, window] : impl_->windows)
+    {
+        if (!window || window->closing) continue;
+        result.push_back({id, window->mergedDockHeight != 0, window->appbar.Registered(),
+            IsWindowVisible(window->hwnd) != FALSE && !IsIconic(window->hwnd), window->IsPresentationTopmost(),
+            window->AllowsOverlap() && window->OnDesktopLayer(), window->monitorLayout.showOnlyWhenSummoned,
+            window->maximizedAppOverlap, window->revealState.Revealed() || window->fullscreenState.Revealed()});
+    }
+    return result;
 }
 
 bool StatusBar::HasIndependentPresentation() const

@@ -11,6 +11,7 @@
 
 #include "common/constants.h"
 #include "ui/render/font_weight_rules.h"
+#include "layout/item_layout_rules.h"
 #include "layout/layout_spacing_rules.h"
 #include "settings/category_rule_creation.h"
 #include "category_creation_acknowledgement.h"
@@ -19,7 +20,6 @@
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 #include <winrt/Windows.System.h>
-#include <winrt/Windows.Globalization.NumberFormatting.h>
 
 #include <algorithm>
 #include <array>
@@ -55,6 +55,22 @@ struct SettingsCard
     muxc::StackPanel content{nullptr};
     muxc::TextBlock title{nullptr};
 };
+
+void InitializeContinuousCard(SettingsCard& card, const mux::Style& style, const muxc::StackPanel& page)
+{
+    card.root = muxc::Border{};
+    card.title = muxc::TextBlock{};
+    card.content = muxc::StackPanel{};
+    presenter_controls::InitializeSettingsGroup(card.root, card.title, card.content, style);
+    page.Children().Append(card.root);
+}
+
+void StyleContinuousRows(const SettingsCard& card)
+{
+    card.content.Spacing(0.0);
+    for (const auto& child : card.content.Children())
+        presenter_controls::StyleSettingsSubrow(child.as<muxc::Grid>(), true, 0.0);
+}
 
 void InitializeCard(
     SettingsCard& card,
@@ -609,6 +625,12 @@ struct DesktopPagePresenter::Impl
     std::unique_ptr<NumericEditor> scrollingIconSpacingY;
     std::unique_ptr<NumericEditor> listRowSpacing;
     std::unique_ptr<NumericEditor> iconSize;
+    std::unique_ptr<NumericEditor> iconOpacity;
+    std::unique_ptr<NumericEditor> exposedWidgetIconOpacity;
+    std::unique_ptr<NumericEditor> titleOpacity;
+    std::unique_ptr<NumericEditor> titleShadowStrength;
+    std::unique_ptr<NumericEditor> exposedWidgetTitleOpacity;
+    std::unique_ptr<NumericEditor> exposedWidgetTitleShadowStrength;
     std::unique_ptr<NumericEditor> itemFontSize;
     std::unique_ptr<NumericEditor> listFontSize;
     std::unique_ptr<NumericEditor> fanTitleFontSize;
@@ -846,7 +868,7 @@ struct DesktopPagePresenter::Impl
         categoryRoot.Spacing(presenter_controls::kSettingsSectionSpacing);
         root = categoryRoot;
 
-        InitializeCard(displayCard, cardStyle, desktopIconsRoot);
+        InitializeContinuousCard(displayCard, cardStyle, desktopIconsRoot);
         iconSpacing = MakeDesktopNumber(
             layout_spacing_rules::kMinimumScale * 100.0f,
             layout_spacing_rules::kMaximumScale * 100.0f, 1.0, 0,
@@ -869,12 +891,36 @@ struct DesktopPagePresenter::Impl
             }, 100.0);
         listRowSpacing->SetUnit(L"%");
         iconSize = MakeDesktopNumber(
-            kMinimumItemIconSizeScale * 100.0,
-            kMaximumItemIconSizeScale * 100.0, 1.0, 0,
+            kMinimumItemIconSizePercent,
+            kMaximumItemIconSizePercent, 1.0, 0,
             [](DesktopDisplaySettings& settings, double value) {
                 settings.itemIconSizeScale =
                     static_cast<float>(value / 100.0);
             }, kDefaultItemIconSizeScale * 100.0);
+        iconOpacity = MakeDesktopNumber(10.0, 100.0, 1.0, 0,
+            [](DesktopDisplaySettings& settings, double value) {
+                settings.iconOpacity = static_cast<float>(value / 100.0);
+            }, 100.0);
+        exposedWidgetIconOpacity = MakeDesktopNumber(10.0, 100.0, 1.0, 0,
+            [](DesktopDisplaySettings& settings, double value) {
+                settings.exposedWidgetIconOpacity = static_cast<float>(value / 100.0);
+            }, 100.0);
+        titleOpacity = MakeDesktopNumber(10.0, 100.0, 1.0, 0,
+            [](DesktopDisplaySettings& settings, double value) {
+                settings.titleOpacity = static_cast<float>(value / 100.0);
+            }, 100.0);
+        titleShadowStrength = MakeDesktopNumber(0.0, 100.0, 1.0, 0,
+            [](DesktopDisplaySettings& settings, double value) {
+                settings.titleShadowStrength = static_cast<float>(value / 100.0);
+            }, 100.0);
+        exposedWidgetTitleOpacity = MakeDesktopNumber(10.0, 100.0, 1.0, 0,
+            [](DesktopDisplaySettings& settings, double value) {
+                settings.exposedWidgetTitleOpacity = static_cast<float>(value / 100.0);
+            }, 100.0);
+        exposedWidgetTitleShadowStrength = MakeDesktopNumber(0.0, 100.0, 1.0, 0,
+            [](DesktopDisplaySettings& settings, double value) {
+                settings.exposedWidgetTitleShadowStrength = static_cast<float>(value / 100.0);
+            }, 100.0);
         itemFontSize = MakeDesktopNumber(
             kMinimumItemFontSizeCu, kMaximumItemFontSizeCu, 0.5, 1,
             [](DesktopDisplaySettings& settings, double value) {
@@ -891,22 +937,29 @@ struct DesktopPagePresenter::Impl
                 settings.fanTitleFontSizeCu = static_cast<float>(value);
             }, kDefaultItemFontSizeCu);
         itemFontWeight = MakeDesktopNumber(
-            font_weight_rules::ToPercent(font_weight_rules::kMinimumWeight),
-            font_weight_rules::ToPercent(font_weight_rules::kMaximumWeight),
-            font_weight_rules::ToPercent(1), 1,
+            font_weight_rules::DisplayPercent(font_weight_rules::kMinimumWeight),
+            font_weight_rules::DisplayPercent(font_weight_rules::kMaximumWeight),
+            1.0, 0,
             [](DesktopDisplaySettings& settings, double value) {
                 settings.itemFontWeight = font_weight_rules::FromPercent(value);
             }, 100.0);
-        winrt::Windows::Globalization::NumberFormatting::DecimalFormatter weightFormatter;
-        weightFormatter.FractionDigits(1);
-        itemFontWeight->number.NumberFormatter(weightFormatter);
+        itemFontWeight->slider.LargeChange(10.0);
+        itemFontWeight->number.LargeChange(10.0);
         iconSpacing->SetUnit(L"%");
         iconSize->SetUnit(L"%");
+        iconOpacity->SetUnit(L"%");
+        exposedWidgetIconOpacity->SetUnit(L"%");
+        titleOpacity->SetUnit(L"%");
+        titleShadowStrength->SetUnit(L"%");
+        exposedWidgetTitleOpacity->SetUnit(L"%");
+        exposedWidgetTitleShadowStrength->SetUnit(L"%");
         itemFontSize->SetUnit(L"cu");
         listFontSize->SetUnit(L"cu");
         fanTitleFontSize->SetUnit(L"cu");
         itemFontWeight->SetUnit(L"%");
         displayCard.content.Children().Append(iconSize->root);
+        displayCard.content.Children().Append(iconOpacity->root);
+        displayCard.content.Children().Append(exposedWidgetIconOpacity->root);
         AppendCombo(displayCard, shortcutArrowRow, shortcutArrow);
         groupComponentBadges = muxc::ToggleSwitch{};
         groupComponentBadges.HorizontalAlignment(mux::HorizontalAlignment::Right);
@@ -914,14 +967,18 @@ struct DesktopPagePresenter::Impl
         presenter_controls::StyleSettingsCard(groupComponentBadgesRow.root);
         groupComponentBadgesRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         displayCard.content.Children().Append(groupComponentBadgesRow.root);
-        InitializeCard(titleCard, cardStyle, desktopIconsRoot);
+        InitializeContinuousCard(titleCard, cardStyle, desktopIconsRoot);
         for (const auto* editor : {
+                 titleOpacity.get(), titleShadowStrength.get(),
+                 exposedWidgetTitleOpacity.get(), exposedWidgetTitleShadowStrength.get(),
                  itemFontSize.get(), listFontSize.get(), fanTitleFontSize.get(), itemFontWeight.get()})
         {
             titleCard.content.Children().Append(editor->root);
         }
         for (std::size_t i = 0; i < titleLineCombos.size(); ++i) AppendCombo(titleCard, titleLineRows[i], titleLineCombos[i]);
         AppendCombo(titleCard, titleOverflowRow, titleOverflow);
+        StyleContinuousRows(displayCard);
+        StyleContinuousRows(titleCard);
 
         InitializeCard(categoryLayoutCard, cardStyle, categoryRoot);
         collectPrograms = muxc::ToggleSwitch{};
@@ -1833,10 +1890,10 @@ struct DesktopPagePresenter::Impl
         const auto help = L("app.settings.category_format_hint",
             L"Separate extensions with spaces, commas or semicolons, for example .jpg .png.") +
             L"\n" + L("app.settings.category_hint",
-                L"Standard extensions also match shortcut file targets; "
-                L".LNK:FOLDER matches folder shortcuts, .LNK:.PDF matches PDF shortcuts, "
-                L".LNK:APP matches application shortcuts, .URL:STEAM matches Steam launch links, "
-                L"and .URL:EPIC matches Epic Games launch links.");
+                L".TYPE:FOLDER matches folders themselves. If several rules match, the first enabled match "
+                L"wins. Standard extensions also match shortcut file targets. .LNK:FOLDER matches folder "
+                L"shortcuts, .LNK:.PDF matches PDF shortcuts, and .LNK:APP matches application shortcuts. "
+                L".URL:STEAM and .URL:EPIC match Steam and Epic Games launch links, respectively.");
         muxc::ToolTipService::SetToolTip(extensions, winrt::box_value(help));
         muxa::AutomationProperties::SetHelpText(extensions, help);
     }
@@ -1906,11 +1963,20 @@ struct DesktopPagePresenter::Impl
         iconSpacing->SetValue(settings.iconSpacingScale * 100.0);
         scrollingIconSpacingY->SetValue(settings.scrollingIconSpacingYScale * 100.0);
         listRowSpacing->SetValue(settings.listRowSpacingScale * 100.0);
-        iconSize->SetValue(settings.itemIconSizeScale * 100.0);
+        iconSize->SetValue(item_layout_rules::IconSizePercent(settings.itemIconSizeScale));
+        iconOpacity->SetValue(settings.iconOpacity * 100.0);
+        exposedWidgetIconOpacity->SetValue(settings.exposedWidgetIconOpacity * 100.0);
+        titleOpacity->SetValue(settings.titleOpacity * 100.0);
+        titleShadowStrength->SetValue(settings.titleShadowStrength * 100.0);
+        exposedWidgetTitleOpacity->SetValue(settings.exposedWidgetTitleOpacity * 100.0);
+        exposedWidgetTitleShadowStrength->SetValue(settings.exposedWidgetTitleShadowStrength * 100.0);
         itemFontSize->SetValue(settings.itemFontSizeCu);
         listFontSize->SetValue(settings.listItemFontSizeCu);
         fanTitleFontSize->SetValue(settings.fanTitleFontSizeCu);
-        itemFontWeight->SetValue(font_weight_rules::ToPercent(settings.itemFontWeight));
+        itemFontWeight->SetValue(font_weight_rules::DisplayPercent(settings.itemFontWeight));
+        // A legacy weight can round to 100% without being the default weight.
+        if (!itemFontWeight->IsEditing())
+            itemFontWeight->reset.IsEnabled(settings.itemFontWeight != font_weight_rules::kDefaultWeight);
         shortcutArrow.SelectedIndex(
             std::clamp(settings.shortcutArrowMode, 0, 2));
         groupComponentBadges.IsOn(settings.groupComponentBadges);
@@ -1970,7 +2036,9 @@ struct DesktopPagePresenter::Impl
         for (const NumericEditor* editor : {
                  iconSpacing.get(),
                  scrollingIconSpacingY.get(), listRowSpacing.get(),
-                 iconSize.get(), itemFontSize.get(),
+                 iconSize.get(), iconOpacity.get(), exposedWidgetIconOpacity.get(),
+                 titleOpacity.get(), titleShadowStrength.get(),
+                 exposedWidgetTitleOpacity.get(), exposedWidgetTitleShadowStrength.get(), itemFontSize.get(),
                  listFontSize.get(), fanTitleFontSize.get(), itemFontWeight.get(),
                  backgroundOpacity.get(), glassBlurRadius.get(), reflectionWidth.get(), reflectionStrength.get(), contentScale.get(),
                  highlightStrength.get(), highlightSize.get(),
@@ -2036,7 +2104,9 @@ struct DesktopPagePresenter::Impl
         return {
             iconSpacing.get(),
             scrollingIconSpacingY.get(), listRowSpacing.get(),
-            iconSize.get(), itemFontSize.get(),
+            iconSize.get(), iconOpacity.get(), exposedWidgetIconOpacity.get(),
+            titleOpacity.get(), titleShadowStrength.get(),
+            exposedWidgetTitleOpacity.get(), exposedWidgetTitleShadowStrength.get(), itemFontSize.get(),
             listFontSize.get(), fanTitleFontSize.get(), itemFontWeight.get(),
             backgroundOpacity.get(), glassBlurRadius.get(), reflectionWidth.get(), reflectionStrength.get(), contentScale.get(),
             highlightStrength.get(), highlightSize.get(),
@@ -2156,21 +2226,40 @@ struct DesktopPagePresenter::Impl
             "app.settings.layout_spacing", L"Layout spacing"), L(
             "app.settings.layout_spacing_hint"));
         scrollingIconSpacingY->SetLabel(L("app.settings.scrolling_icon_spacing_y",
-            L"Scrolling icon vertical spacing"));
-        listRowSpacing->SetLabel(L("app.settings.list_row_spacing", L"List row spacing"));
+            L"Scrolling icon vertical spacing"),
+            L("settings.globalAppearance.hint.gridSpacing"));
+        listRowSpacing->SetLabel(L("app.settings.list_row_spacing", L"List row spacing"),
+            L("settings.globalAppearance.hint.listSpacing"));
         iconSize->SetLabel(L("app.settings.icon_size", L"Icon size"), L(
             "app.settings.icon_size_hint"));
+        iconOpacity->SetLabel(L("settings.desktop.iconOpacity", L"Icon opacity"),
+            L("settings.desktop.iconOpacity.description"));
+        exposedWidgetIconOpacity->SetLabel(L("settings.desktop.exposedWidgetIconOpacity", L"Exposed widget icon opacity"),
+            L("settings.desktop.exposedWidgetIconOpacity.description"));
+        titleOpacity->SetLabel(L("settings.desktop.titleOpacity"),
+            L("settings.desktop.desktopTitleScope"));
+        titleShadowStrength->SetLabel(L("settings.desktop.titleShadowStrength"),
+            L("settings.globalAppearance.hint.shadow"));
+        exposedWidgetTitleOpacity->SetLabel(L("settings.desktop.exposedWidgetTitleOpacity"),
+            L("settings.desktop.widgetTitleScope"));
+        exposedWidgetTitleShadowStrength->SetLabel(L("settings.desktop.exposedWidgetTitleShadowStrength"),
+            L("settings.globalAppearance.hint.shadow"));
         itemFontSize->SetLabel(L(
-            "app.settings.title_font_size", L"Title font size"));
+            "app.settings.title_font_size", L"Title font size"),
+            L("settings.globalAppearance.hint.gridFont"));
         listFontSize->SetLabel(L(
-            "app.settings.list_font_size", L"List title font size"));
+            "app.settings.list_font_size", L"List title font size"),
+            L("settings.globalAppearance.hint.listFont"));
         fanTitleFontSize->SetLabel(L(
-            "app.settings.fan_title_font_size", L"Fan expansion title font size"));
+            "app.settings.fan_title_font_size", L"Fan expansion title font size"),
+            L("settings.globalAppearance.hint.fanFont"));
+        const std::array<const char*, 3> lineHints{"titleLines.hint",
+            "settings.globalAppearance.hint.fixedLines", "settings.globalAppearance.hint.scrollLines"};
         const std::array<const char*, 3> lineKeys{"titleLines.desktop", "titleLines.largeFolder", "titleLines.scrolling"};
         for (std::size_t i = 0; i < titleLineCombos.size(); ++i)
         {
             const int selected = titleLineCombos[i].SelectedIndex();
-            titleLineRows[i].SetText(L(lineKeys[i]));
+            titleLineRows[i].SetText(L(lineKeys[i]), L(lineHints[i]));
             SetComboItems(titleLineCombos[i], {L("titleLines.one"), L("titleLines.two")}, selected);
             titleLineCombos[i].SelectedIndex(selected);
             muxa::AutomationProperties::SetName(titleLineCombos[i], titleLineRows[i].label.Text());
@@ -2181,9 +2270,12 @@ struct DesktopPagePresenter::Impl
         titleOverflow.SelectedIndex(overflowSelected);
         muxa::AutomationProperties::SetName(titleOverflow, titleOverflowRow.label.Text());
         itemFontWeight->SetLabel(L(
-            "app.settings.title_font_weight", L"Title font weight"));
+            "app.settings.title_font_weight", L"Title font weight"),
+            L("settings.globalAppearance.hint.weight"));
         for (NumericEditor* editor : {iconSpacing.get(),
-                 scrollingIconSpacingY.get(), listRowSpacing.get(), iconSize.get(),
+                 scrollingIconSpacingY.get(), listRowSpacing.get(), iconSize.get(), iconOpacity.get(), exposedWidgetIconOpacity.get(),
+                 titleOpacity.get(), titleShadowStrength.get(),
+                 exposedWidgetTitleOpacity.get(), exposedWidgetTitleShadowStrength.get(),
                  itemFontSize.get(), listFontSize.get(), fanTitleFontSize.get(),
                  itemFontWeight.get()})
         {
@@ -2191,11 +2283,13 @@ struct DesktopPagePresenter::Impl
                 L("app.settings.restore_default", L"Restore Default"));
         }
         groupComponentBadgesRow.SetText(
-            L("app.settings.group_component_badges", L"Group component badges"));
+            L("app.settings.group_component_badges", L"Group component badges"),
+            L("settings.globalAppearance.hint.badge"));
         muxa::AutomationProperties::SetName(groupComponentBadges, groupComponentBadgesRow.label.Text());
         muxa::AutomationProperties::SetAutomationId(groupComponentBadges, L"GroupComponentBadges");
         shortcutArrowRow.SetText(
-            L("app.settings.shortcut_arrow", L"Shortcut arrow"));
+            L("app.settings.shortcut_arrow", L"Shortcut arrow"),
+            L("settings.globalAppearance.hint.arrow"));
         muxa::AutomationProperties::SetName(
             shortcutArrow, shortcutArrowRow.label.Text());
         SetComboItems(shortcutArrow, {
@@ -2386,6 +2480,12 @@ struct DesktopPagePresenter::Impl
         if (id == "desktop.scrollingIconSpacingY") return scrollingIconSpacingY->slider;
         if (id == "desktop.listRowSpacing") return listRowSpacing->slider;
         if (id == "desktop.iconSize") return iconSize->slider;
+        if (id == "desktop.iconOpacity") return iconOpacity->slider;
+        if (id == "desktop.exposedWidgetIconOpacity") return exposedWidgetIconOpacity->slider;
+        if (id == "desktop.titleOpacity") return titleOpacity->slider;
+        if (id == "desktop.titleShadowStrength") return titleShadowStrength->slider;
+        if (id == "desktop.exposedWidgetTitleOpacity") return exposedWidgetTitleOpacity->slider;
+        if (id == "desktop.exposedWidgetTitleShadowStrength") return exposedWidgetTitleShadowStrength->slider;
         if (id == "desktop.itemFontSize") return itemFontSize->number;
         if (id == "desktop.listFontSize") return listFontSize->number;
         if (id == "desktop.fanTitleFontSize") return fanTitleFontSize->number;
@@ -2478,6 +2578,12 @@ struct DesktopPagePresenter::Impl
         scrollingIconSpacingY->Close();
         listRowSpacing->Close();
         iconSize->Close();
+        iconOpacity->Close();
+        exposedWidgetIconOpacity->Close();
+        titleOpacity->Close();
+        titleShadowStrength->Close();
+        exposedWidgetTitleOpacity->Close();
+        exposedWidgetTitleShadowStrength->Close();
         itemFontSize->Close();
         listFontSize->Close();
         fanTitleFontSize->Close();

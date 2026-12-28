@@ -142,7 +142,7 @@ bool DesktopApp::IsDesktopWallpaperPoint(POINT point, WPARAM buttons, bool allow
     if (!luaWidgetPanelRequest_.widgetId.empty() && luaWidgetPanelAnimation_.IsInteractive())
     {
         const RECT panel = GetLuaWidgetPanelRect();
-        if (luaWidgetPanelRequest_.dismissOnOutside || luaWidgetPanelRequest_.modal || PtInRect(&panel, point))
+        if (luaWidgetPanelRequest_.dismissOnOutside || luaWidgetPanelRequest_.modal || LuaWidgetPanelContains(panel, point))
             return false;
     }
 

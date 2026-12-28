@@ -52,6 +52,12 @@ bool IsDesktopIconAppearanceFocus(std::string_view focusId) noexcept
     return focusId == "desktop.scrollingIconSpacingY" ||
         focusId == "desktop.listRowSpacing" ||
         focusId == "desktop.iconSize" ||
+        focusId == "desktop.iconOpacity" ||
+        focusId == "desktop.exposedWidgetIconOpacity" ||
+        focusId == "desktop.titleOpacity" ||
+        focusId == "desktop.titleShadowStrength" ||
+        focusId == "desktop.exposedWidgetTitleOpacity" ||
+        focusId == "desktop.exposedWidgetTitleShadowStrength" ||
         focusId == "desktop.itemFontSize" ||
         focusId == "desktop.fanTitleFontSize" || focusId == "desktop.titleOverflow" ||
         focusId == "desktop.listFontSize" ||
@@ -117,6 +123,11 @@ SettingsRoute CanonicalizeSettingsRoute(SettingsRoute route)
         route.focusId = "statusBar.theme";
     if ((route.page == SettingsPage::Personalization || route.page == SettingsPage::AppearanceTheme) &&
         route.focusId == "personalization.contextMenu") route.page = SettingsPage::ContextMenu;
+    if (route.focusId == "personalization.nativeWidgetScale")
+    {
+        route.page = SettingsPage::DesktopPages;
+        route.focusId = "pages.grid";
+    }
     if (route.page == SettingsPage::Home)
     {
         route.page = SettingsPage::General;

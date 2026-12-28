@@ -57,9 +57,27 @@ bool IsWindowsExplorerProcess(HANDLE process) noexcept
         _wcsicmp(imagePath, explorerPath) == 0;
 }
 
-bool CanLaunchWindowsExplorer() noexcept
+ExplorerShellState InspectExplorerShell() noexcept
 {
-    return !GetShellWindow() && !FindExplorerTaskbar(0);
+    ExplorerShellState state;
+    state.desktop = GetShellWindow();
+    if (state.desktop) GetWindowThreadProcessId(state.desktop, &state.desktopPid);
+    // When the Shell desktop is missing, distinguish an actual Explorer
+    // taskbar from the notification proxy published by another application.
+    state.taskbar = FindExplorerTaskbar(state.desktopPid);
+    if (state.taskbar) GetWindowThreadProcessId(state.taskbar, &state.taskbarPid);
+    return state;
+}
+
+const wchar_t* ExplorerProcessStatus(DWORD processId) noexcept
+{
+    if (!processId) return L"unknown";
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, processId);
+    if (!process) return GetLastError() == ERROR_INVALID_PARAMETER ? L"gone" : L"unknown";
+    const DWORD state = WaitForSingleObject(process, 0);
+    const bool explorer = state == WAIT_TIMEOUT && IsWindowsExplorerProcess(process);
+    CloseHandle(process);
+    return state == WAIT_OBJECT_0 ? L"gone" : explorer ? L"running" : L"unknown";
 }
 
 bool LaunchWindowsExplorerIfMissing() noexcept
@@ -68,7 +86,7 @@ bool LaunchWindowsExplorerIfMissing() noexcept
     if (!WindowsExplorerPath(explorerPath)) return false;
 
     // Explorer may have recovered while the user was clicking the button.
-    if (!CanLaunchWindowsExplorer()) return true;
+    if (!InspectExplorerShell().CanLaunch() || GetShellWindow()) return true;
 
     STARTUPINFOW startupInfo{};
     startupInfo.cb = sizeof(startupInfo);

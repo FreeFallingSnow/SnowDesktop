@@ -122,7 +122,8 @@ public:
         std::int64_t deltaMilliseconds = 0;
     };
 
-    bool Request(std::string name, bool reducedMotion = false);
+    bool Request(std::string name, bool reducedMotion = false, int delayMs = 0);
+    int NextDelayMs(TimePoint now) const noexcept;
     // Host data refresh shares the next deadline but is not a Lua animation.
     // It survives cancellation of named frames and reduced-motion rejection.
     bool RequestDataRefresh();
@@ -136,7 +137,8 @@ public:
     std::size_t Size() const noexcept;
 
 private:
-    std::vector<std::string> pending_;
+    struct PendingFrame { std::string name; TimePoint due; };
+    std::vector<PendingFrame> pending_;
     std::unordered_map<std::string, TimePoint> previousFrames_;
     std::vector<std::string> frameHistoryOrder_;
     bool dataRefreshPending_ = false;

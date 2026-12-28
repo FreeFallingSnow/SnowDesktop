@@ -4,6 +4,7 @@
 #include "common/utils.h"
 #include "dock/dock_appbar.h"
 #include "layout/page_mapping.h"
+#include "platform/explorer_shell_launch.h"
 #include "desktop/desktop_drop_search.h"
 #include "layout/selected_desktop_move.h"
 #include "widgets/collection_group_rules.h"
@@ -147,23 +148,20 @@ bool DesktopApp::UpdateLayoutWorkArea(bool preserveActiveDimensions)
         page.workArea = MakeRect(work->left, work->top,
             work->right, work->bottom);
         page.systemWorkArea = page.workArea;
-        if (dockAppBars_)
+        if (dockAppBars_ || statusBar_)
         {
             RECT screen = page.bounds; OffsetRect(&screen, virtualLeft_, virtualTop_);
+            const auto monitor = MonitorFromRect(&screen, MONITOR_DEFAULTTONULL);
             RECT available = page.workArea; OffsetRect(&available, virtualLeft_, virtualTop_);
-            available = dockAppBars_->RestoreWorkArea(MonitorFromRect(&screen, MONITOR_DEFAULTTONULL), screen, available);
-            OffsetRect(&available, -virtualLeft_, -virtualTop_);
+            if (dockAppBars_) available = dockAppBars_->RestoreWorkArea(monitor, screen, available);
+            if (statusBar_) available = statusBar_->AvailableWorkArea(monitor, available);
             page.workArea = available;
+            OffsetRect(&page.workArea, -virtualLeft_, -virtualTop_);
+            if (statusBar_) available = statusBar_->MergedSizingWorkArea(monitor, available);
+            page.visualWorkArea = available;
+            OffsetRect(&page.visualWorkArea, -virtualLeft_, -virtualTop_);
         }
-        page.visualWorkArea = page.workArea;
-        if (statusBar_)
-        {
-            RECT screen = page.bounds; OffsetRect(&screen, virtualLeft_, virtualTop_);
-            RECT sizing = page.visualWorkArea; OffsetRect(&sizing, virtualLeft_, virtualTop_);
-            sizing = statusBar_->MergedSizingWorkArea(MonitorFromRect(&screen, MONITOR_DEFAULTTONULL), sizing);
-            OffsetRect(&sizing, -virtualLeft_, -virtualTop_);
-            page.visualWorkArea = sizing;
-        }
+        else page.visualWorkArea = page.workArea;
     }
 
     namespace native = snowdesktop::windows_desktop_layout;
@@ -180,6 +178,29 @@ bool DesktopApp::UpdateLayoutWorkArea(bool preserveActiveDimensions)
         page.rows = page.defaultDimensions.rows;
     }
 
+    // CaptureGridMetrics can dispatch Shell messages. Do not install pages
+    // from two different monitor samples in the same virtual coordinate space.
+    if (updatingDisplayTopology_)
+    {
+        RECT extent{};
+        bool hasPrimary = false;
+        for (const auto& page : nextPages)
+        {
+            UnionRect(&extent, &extent, &page.bounds);
+            hasPrimary |= page.isPrimary;
+        }
+        const RECT expected{0, 0, virtualWidth_, virtualHeight_};
+        const DWORD shell = snowdesktop::ShellDesktopProcessId();
+        if (!hasPrimary || !EqualRect(&extent, &expected) ||
+            virtualLeft_ != GetSystemMetrics(SM_XVIRTUALSCREEN) || virtualTop_ != GetSystemMetrics(SM_YVIRTUALSCREEN) ||
+            virtualWidth_ != GetSystemMetrics(SM_CXVIRTUALSCREEN) || virtualHeight_ != GetSystemMetrics(SM_CYVIRTUALSCREEN) ||
+            exitRequested_ || ExplorerRecoveryActive() || !shell ||
+            (customDesktopVisible_ && desktopHostExplorerProcessId_ && shell != desktopHostExplorerProcessId_))
+        {
+            ScheduleDisplayTopologyRefresh();
+            return false;
+        }
+    }
     layoutWorkArea_ = MakeRect(0, 0, virtualWidth_, virtualHeight_);
     // Preserve the active page dimensions before rebuilding monitor geometry.
     // DPI, resolution and work-area changes may resize cells, but must not
@@ -200,6 +221,7 @@ bool DesktopApp::UpdateLayoutWorkArea(bool preserveActiveDimensions)
     // "restores" that stale reservation into the fresh work area and can
     // expand it across the Windows taskbar.
     dockAreas_.clear();
+    dockAreaTargets_.clear();
     dockReservedAreas_.clear();
     dockWorkAreaReservationApplied_ = false;
     gridPages_ = std::move(nextPages);

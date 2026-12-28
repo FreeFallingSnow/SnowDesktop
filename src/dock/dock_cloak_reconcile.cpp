@@ -39,20 +39,39 @@ Window ReadWindow(HWND hwnd) noexcept
     return result;
 }
 
+struct Collection
+{
+    Snapshot& windows;
+    HWND propagating;
+};
+
 BOOL CALLBACK Collect(HWND hwnd, LPARAM context) noexcept
 {
+    const auto& collection = *reinterpret_cast<Collection*>(context);
     const auto window = ReadWindow(hwnd);
     if (window.thread)
     {
-        try { reinterpret_cast<Snapshot*>(context)->emplace(hwnd, window); }
+        try { collection.windows.emplace(hwnd, window); }
         catch (...) { return FALSE; }
+    }
+    else if (const HWND root = collection.propagating;
+        root && GetPropW(hwnd, dock_minimize::kObservedSource) == root && dock_minimize::OwnedBy(hwnd, root))
+    {
+        // Publish evidence while the native minimize is still held. The
+        // dependent can leave this tree before the next message is handled.
+        DWORD flags = 0;
+        if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &flags, sizeof(flags))) &&
+            flags == DWM_CLOAKED_APP && GetPropW(hwnd, dock_minimize::kObservedSource) == root &&
+            dock_minimize::OwnedBy(hwnd, root))
+            SetPropW(hwnd, dock_minimize::kPropagatedSource, root);
     }
     return TRUE;
 }
 
-bool Capture(Snapshot& windows) noexcept
+bool Capture(Snapshot& windows, HWND propagating = nullptr) noexcept
 {
-    return EnumWindows(Collect, reinterpret_cast<LPARAM>(&windows)) != FALSE;
+    Collection collection{windows, propagating};
+    return EnumWindows(Collect, reinterpret_cast<LPARAM>(&collection)) != FALSE;
 }
 
 struct Record
@@ -107,6 +126,18 @@ struct Observation
 
 Observation observation;
 std::vector<Lease> leases;
+
+// Only the process owning the dependent can observe same-value writes and
+// undo a cloak on its own HWND. Never give that window a source lease.
+struct Dependent
+{
+    HWND window;
+    DWORD thread;
+    HWND parent;
+    HWND source;
+    Owner owner;
+};
+std::vector<Dependent> dependents;
 
 Record& Track(HWND hwnd, DWORD thread)
 {
@@ -306,6 +337,14 @@ HRESULT Write(HWND hwnd, BOOL cloak) noexcept
 
 PTP_TIMER expiry = nullptr;
 
+void ScheduleExpiry(DWORD milliseconds) noexcept
+{
+    LARGE_INTEGER delay{};
+    delay.QuadPart = -10000LL * milliseconds;
+    FILETIME due{delay.LowPart, static_cast<DWORD>(delay.HighPart)};
+    SetThreadpoolTimer(expiry, &due, milliseconds, 0);
+}
+
 void Stop() noexcept
 {
     if (!observation.active.exchange(0)) return;
@@ -317,16 +356,9 @@ void Stop() noexcept
     SwitchObservers(false);
 }
 
-// Fallback for a missed destruction notification or a replaced owner.
-// A stale handle alone cannot authorize writes from the timer thread.
-void CALLBACK RetireDestroyedSources(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER) noexcept
-{
-    const std::lock_guard lock(LocalLeaseMutex());
-    std::erase_if(leases, [](const Lease& lease) { return !SameOwner(lease.source, lease.owner); });
-    if (leases.empty()) Stop();
-}
+void CALLBACK RetireDestroyedSources(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER) noexcept;
 
-void Start() noexcept
+void Start(Snapshot& baseline) noexcept
 {
     if (!expiry) expiry = CreateThreadpoolTimer(RetireDestroyedSources, nullptr, nullptr);
     if (!expiry) return;
@@ -342,11 +374,7 @@ void Start() noexcept
         observation.changes = 0;
         observation.active = ++observation.serial;
     }
-    LARGE_INTEGER delay{};
-    delay.QuadPart = -20000000LL;
-    FILETIME due{delay.LowPart, static_cast<DWORD>(delay.HighPart)};
-    SetThreadpoolTimer(expiry, &due, 2000, 0);
-    Snapshot baseline;
+    ScheduleExpiry(2000);
     if (!Capture(baseline))
     {
         Stop();
@@ -476,12 +504,63 @@ bool Matches(const Lease& lease, HWND source, Owner owner) noexcept
         lease.owner.process == owner.process && lease.owner.token == owner.token;
 }
 
+// A detached task can disappear from the Dock's target list. Finish locally
+// when the exact source lease is gone, independent of a second dispatch.
+bool RetireDependent(const Dependent& item) noexcept
+{
+    const auto hwnd = item.window;
+    if (GetPropW(hwnd, dock_minimize::kObservedSource) != item.source) return true;
+    if (SameOwner(item.source, item.owner) && IsLiveOwner(item.owner)) return false;
+    {
+        const std::lock_guard lock(observation.mutex);
+        if (observation.pending) return false;
+    }
+    RemovePropW(hwnd, dock_minimize::kObservedRequest);
+    RemovePropW(hwnd, dock_minimize::kObservedSource);
+    if (RemovePropW(hwnd, dock_minimize::kPropagatedSource) != item.source) return true;
+    const auto now = ReadWindow(hwnd);
+    if (now.thread != item.thread) return true;
+    if (!now.flags && dock_minimize::OwnedBy(hwnd, item.source) && ProtectedDescendant(hwnd, item.thread))
+    {
+        // A recursive release may have cleared an explicit application hide.
+        Write(hwnd, TRUE);
+    }
+    else if (now.flags == DWM_CLOAKED_APP && !dock_minimize::OwnedBy(hwnd, item.source))
+    {
+        // A new, already-cloaked owner could have propagated its own hide.
+        DWORD flags = 0;
+        if (now.owner && now.owner != item.parent &&
+            (FAILED(DwmGetWindowAttribute(now.owner, DWMWA_CLOAKED, &flags, sizeof(flags))) ||
+            flags != 0)) return true;
+        const std::lock_guard lock(observation.mutex);
+        const auto record = observation.records.find(hwnd);
+        if (record != observation.records.end() && record->second.thread == item.thread &&
+            !record->second.baseline)
+            record->second.fromAnimation = true;
+    }
+    return true;
+}
+
+void CALLBACK RetireDestroyedSources(PTP_CALLBACK_INSTANCE, void*, PTP_TIMER) noexcept
+{
+    const std::lock_guard lock(LocalLeaseMutex());
+    std::erase_if(leases, [](const Lease& lease) { return !SameOwner(lease.source, lease.owner); });
+    const auto retired = std::erase_if(dependents, RetireDependent);
+    if (!dependents.empty()) return;
+    if (leases.empty())
+    {
+        if (retired && observation.active) Reconcile();
+        Stop();
+    }
+    else if (retired) ScheduleExpiry(2000);
+}
+
 void FinishLease(HWND source, Owner owner, bool reconcile) noexcept
 {
     const auto removed = std::erase_if(leases, [&](const Lease& lease) {
         return Matches(lease, source, owner);
     });
-    if (!removed || !leases.empty() || !observation.active) return;
+    if (!removed || !leases.empty() || !dependents.empty() || !observation.active) return;
     if (reconcile && SameOwner(source, owner)) Reconcile();
     Stop();
 }
@@ -508,12 +587,77 @@ LRESULT CALLBACK ObserveDestruction(int code, WPARAM wp, LPARAM lp) noexcept
 }
 }
 
+void ObserveForeignSource(HWND window, HWND source, Owner owner, DWORD request) noexcept
+{
+    DWORD sourceProcess = 0;
+    if (!GetWindowThreadProcessId(source, &sourceProcess) || sourceProcess == GetCurrentProcessId() ||
+        !SameOwner(source, owner) || !IsLiveOwner(owner) || !dock_minimize::OwnedBy(window, source)) return;
+    const auto before = ReadWindow(window);
+    if (!before.thread || before.thread != GetCurrentThreadId() || before.flags == MAXDWORD) return;
+    const std::unique_lock lock(LocalLeaseMutex(), std::try_to_lock);
+    if (!lock) return;
+    if (GetPropW(window, dock_minimize::kObservedSource))
+    {
+        // Reversing the same animation must not overwrite its clean baseline.
+        for (const auto& item : dependents)
+            if (item.window == window && item.thread == before.thread && item.source == source &&
+                SameOwner(source, item.owner))
+                SetPropW(window, dock_minimize::kObservedRequest, ULongToHandle(request));
+        return;
+    }
+
+    // The dispatch hook is short lived. Keep the callback code resident for
+    // exactly the same reason as StartRecoveryTimer on a local source.
+    HMODULE module = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+            reinterpret_cast<LPCWSTR>(&RetireDestroyedSources), &module)) return;
+    Snapshot baseline;
+    if (!observation.active) Start(baseline);
+    else if (!Capture(baseline)) return;
+    if (!observation.active) return;
+    try
+    {
+        const std::lock_guard guard(observation.mutex);
+        const auto root = baseline.find(window);
+        if (root != baseline.end() && root->second.thread == before.thread &&
+            !observation.incomplete && !observation.pending && SameOwner(source, owner) &&
+            dock_minimize::OwnedBy(window, source))
+        {
+            // The dependent may leave with its entire subtree. Enlist even
+            // invisible owned windows before the write, so Collect can verify
+            // propagation on each one. Late attachments get no retroactive
+            // attribution. Reconcile still protects unproven descendants.
+            const auto enlist = [&](HWND hwnd, const Window& state) {
+                if (state.flags == MAXDWORD || GetPropW(hwnd, dock_minimize::kObservedSource)) return;
+                auto& record = Track(hwnd, state.thread);
+                if (observation.incomplete) return;
+                if (!record.updatedByApp && !record.fromAnimation) record.baseline = state.flags;
+                dependents.push_back({hwnd, state.thread, state.owner, source, owner});
+                RemovePropW(hwnd, dock_minimize::kPropagatedSource);
+                if (SetPropW(hwnd, dock_minimize::kObservedSource, source))
+                {
+                    if (dependents.size() == 1) ScheduleExpiry(32);
+                    return;
+                }
+                dependents.pop_back();
+            };
+            for (const auto& [hwnd, state] : baseline)
+                if (hwnd != window && Under(baseline, hwnd, window)) enlist(hwnd, state);
+            enlist(window, root->second);
+            if (GetPropW(window, dock_minimize::kObservedSource) == source)
+                SetPropW(window, dock_minimize::kObservedRequest, ULongToHandle(request));
+        }
+    }
+    catch (...) { /* No published watch, so the dispatcher will fall back. */ }
+    if (leases.empty() && dependents.empty()) Stop();
+}
+
 HRESULT SetAnimationCloak(HWND source, Owner owner, BOOL cloak, bool preparing) noexcept
 {
     // An overlapping Win+D or a direction reversal must not rebase the
     // process on a state that already includes our own temporary cloaks.
     std::erase_if(leases, [](const Lease& lease) { return !SameOwner(lease.source, lease.owner); });
-    if (leases.empty()) Stop();
+    if (leases.empty() && dependents.empty()) Stop();
     const auto matches = [&](const Lease& lease) { return Matches(lease, source, owner); };
     const bool known = std::any_of(leases.begin(), leases.end(), matches);
     if (!known)
@@ -529,10 +673,14 @@ HRESULT SetAnimationCloak(HWND source, Owner owner, BOOL cloak, bool preparing) 
         }
         catch (...)
         {
-            Stop();
+            if (dependents.empty()) Stop();
             return Write(source, cloak);
         }
-        if (leases.size() == 1) Start();
+        if (leases.size() == 1 && dependents.empty())
+        {
+            Snapshot baseline;
+            Start(baseline);
+        }
         if (observation.active) leases.back().thread->Watch();
     }
 
@@ -541,7 +689,7 @@ HRESULT SetAnimationCloak(HWND source, Owner owner, BOOL cloak, bool preparing) 
     if (cloak)
     {
         result = Write(source, TRUE);
-        if (SUCCEEDED(result) && observation.active && Capture(snapshot)) MarkPropagation(source, snapshot);
+        if (SUCCEEDED(result) && observation.active && Capture(snapshot, source)) MarkPropagation(source, snapshot);
     }
     else
     {

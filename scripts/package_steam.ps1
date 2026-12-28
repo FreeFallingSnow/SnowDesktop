@@ -85,7 +85,9 @@ $steamAppId = [uint32]$steamIdentity.appId
 $windowsDepotId = [uint32]$steamIdentity.windowsDepotId
 if ($steamAppId -eq 0 -or $windowsDepotId -eq 0) { throw 'Invalid saved Steam identity.' }
 
-$runtimeFiles = @(
+$riveDependencies = @("rive_native.dll", "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
+$runtimeFiles = $riveDependencies + @(
+    "SnowDesktopRive.exe",
     "SnowDesktopHookEntry.dll",
     "SnowDesktopHookEntry32.dll",
     "SnowDesktopTaskbarHook.dll",
@@ -98,7 +100,8 @@ $runtimeFiles = @(
     "SnowDesktopWallpaperInjector32.exe",
     "steam_api64.dll"
 )
-$required = @(
+$required = $riveDependencies + @(
+    "SnowDesktopRive.exe",
     "SnowDesktop.exe",
     "SnowDesktopHookEntry.dll",
     "SnowDesktopHookEntry32.dll",
@@ -191,7 +194,7 @@ foreach ($name in $required) {
     Copy-Item -LiteralPath $source `
         -Destination $destination -Force
     if ([IO.Path]::GetExtension($name) -in @('.exe', '.dll') -and
-        $name -ne 'steam_api64.dll') {
+        $name -ne 'steam_api64.dll' -and $name -notin $riveDependencies) {
         $signableFiles.Add($destination)
     }
 }
@@ -201,6 +204,13 @@ foreach ($name in @("LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "README.en
 }
 Copy-Item -LiteralPath (Join-Path $buildOutput "widgets") `
     -Destination (Join-Path $distribution "widgets") -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $buildOutput "thermal") `
+    -Destination (Join-Path $distribution "thermal") -Recurse -Force
+$thermalHelper = Join-Path $distribution "thermal\SnowDesktop.Thermal.exe"
+if (-not (Test-Path -LiteralPath $thermalHelper -PathType Leaf)) {
+    throw "Required temperature helper was not found: $thermalHelper"
+}
+$signableFiles.Add($thermalHelper)
 Copy-Item -LiteralPath (Join-Path $buildOutput "lang") `
     -Destination (Join-Path $distribution "lang") -Recurse -Force
 $null = Copy-SnowDesktopDeploymentPayload `

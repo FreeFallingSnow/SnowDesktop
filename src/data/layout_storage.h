@@ -74,6 +74,16 @@ struct WidgetRecord
     int barOrder = 0;
     int barVisibility = kAllBarMonitorRoles;
     bool barShortcut = false;
+    std::string nativeDisplay, nativeGroup;
+    int nativeAnchorX = 10000, nativeAnchorY = 0, nativeX = 0, nativeY = 0;
+    int nativeFitAxis = 0;
+    std::string dockReturnPage;
+    int dockReturnColumn = 0, dockReturnRow = 0;
+    int nativeWidth = 0, nativeHeight = 0;
+    bool nativeStorageLocked = false, nativeStorageHidden = false;
+    std::optional<bool> nativeStorageHoverOnly;
+    std::optional<bool> nativeStorageCollapsed;
+    std::optional<bool> nativeStorageExpandOnHover;
     std::string activeCategory;
     std::vector<std::string> categoryTabOrder;
     int scrollOffset = 0;
@@ -103,6 +113,7 @@ struct WidgetRecord
     bool showSearchBox = false;
     bool showOnHoverOnly = false;
     bool privacyMode = false;
+    bool positionLocked = false;
     bool scrollContainerMode = false;
     bool singleCellIconMode = false;
     bool titleBarCollapsed = false;
@@ -174,7 +185,14 @@ struct Document
     std::optional<float> scrollingIconSpacingY;
     std::optional<float> listRowSpacing;
     std::optional<float> componentSpacing;
-    std::optional<float> iconSizeScale;
+    std::optional<int> iconSizePercent;
+    std::optional<float> iconSizeScale; // Legacy multiplier, read only.
+    std::optional<float> desktopIconOpacity;
+    std::optional<float> exposedWidgetIconOpacity;
+    std::optional<float> titleOpacity;
+    std::optional<float> titleShadowStrength;
+    std::optional<float> exposedWidgetTitleOpacity;
+    std::optional<float> exposedWidgetTitleShadowStrength;
     // Legacy layout-wide migration input. New layouts persist the widget field.
     std::optional<bool> collectionLargeFolderTitleless;
     std::optional<int> shortcutArrowMode;
@@ -246,6 +264,7 @@ struct Document
     std::vector<IconAppearanceRecord> iconBeautifyOverrides;
     std::vector<MissingIconTargetRecord> missingIconTargets;
     std::vector<PageRecord> pages;
+    std::vector<PageRecord> nativeWidgetGrids;
     std::vector<ItemRecord> items;
     std::vector<WidgetRecord> widgets;
     std::vector<DockRecord> dockEntries;
@@ -274,6 +293,9 @@ bool NeedsGridInitialization(const Document& document) noexcept;
 LoadResult LoadDocument(const std::filesystem::path& layoutPath,
     Document& document);
 bool SaveDocument(const std::filesystem::path& layoutPath,
+    std::string_view contents, std::string* error = nullptr);
+// A new desktop root must not recover placements from the previous root.
+bool SaveReboundDocument(const std::filesystem::path& layoutPath,
     std::string_view contents, std::string* error = nullptr);
 std::string SerializeDockLayout(const DockLayoutSettings& settings, int monitorVisibility = kDefaultBarMonitorVisibility);
 std::string SerializeMissingItems(const std::vector<MissingItemRecord>& items);

@@ -47,6 +47,9 @@ struct GeneralSettings
     snowdesktop::runtime_modules::Policy runtimeModules;
     bool softwareDesktopEnabled = true;
     bool dockContentStorageEnabled = false;
+    // Preserve the standalone Dock preference across enabling and disabling storage widgets.
+    bool nativeStorageWidgetsEnabled = false;
+    bool UsesContentStorage() const noexcept { return dockContentStorageEnabled || nativeStorageWidgetsEnabled; }
     std::wstring dockContentStorageDirectory;
     bool nativeDesktopArrangeByRows = false;
     bool nativeDesktopArrangeSplitRows = false;
@@ -105,6 +108,7 @@ struct GeneralSettings
     snowdesktop::StatusBarSettings statusBar;
     int animationMode = snowdesktop::animation::DefaultMode;
     int popupAnimationEffect = 2;
+    int barPopupAnimationEffect = snowdesktop::animation::BarSlide;
     int contextMenuSubmenuEffect = snowdesktop::animation::submenu_effect::Off;
     int widgetHoverExpandEffect = snowdesktop::animation::NoEffect;
     static constexpr int kDefaultWidgetHoverVisibilityEffect = snowdesktop::animation::Fade;
@@ -122,4 +126,5 @@ struct GeneralSettings
     snowdesktop::app_fonts::Selection font;
     int tooltipFontSize = snowdesktop::kDefaultTooltipFontSize;
     char language[85] = "system";
+    bool operator==(const GeneralSettings&) const = default;
 };

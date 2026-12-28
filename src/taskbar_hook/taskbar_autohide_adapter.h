@@ -1,5 +1,6 @@
 #pragma once
 
+#include "taskbar_symbol_status.h"
 #include <windows.h>
 #include <array>
 #include <cstring>
@@ -56,26 +57,34 @@ public:
         std::memcpy(&value, bytes_.data() + offset, sizeof(T));
         return true;
     }
-    std::optional<IMAGE_NT_HEADERS64> Headers() const noexcept
+    std::optional<IMAGE_NT_HEADERS64> Headers(SymbolStep* step = nullptr) const noexcept
     {
         IMAGE_DOS_HEADER dos{};
         IMAGE_NT_HEADERS64 nt{};
         if (!Read(0, dos) || dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew <= 0 ||
             dos.e_lfanew > 4096 || !Read(static_cast<std::size_t>(dos.e_lfanew), nt) ||
-            nt.Signature != IMAGE_NT_SIGNATURE || nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64 ||
-            nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+            nt.Signature != IMAGE_NT_SIGNATURE) return {};
+        if (nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64)
+        {
+            if (step) *step = SymbolStep::Architecture;
+            return {};
+        }
+        if (nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
             nt.OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_DEBUG ||
             nt.OptionalHeader.SizeOfImage > bytes_.size() ||
             nt.FileHeader.SizeOfOptionalHeader != sizeof(IMAGE_OPTIONAL_HEADER64)) return {};
         return nt;
     }
-    std::optional<AutoHideImageIdentity> Identity() const noexcept
+    std::optional<AutoHideImageIdentity> Identity(SymbolStep* step = nullptr) const noexcept
     {
-        const auto nt = Headers();
+        if (step) *step = SymbolStep::PeHeader;
+        const auto nt = Headers(step);
         if (!nt) return {};
+        if (step) *step = SymbolStep::DebugDirectory;
         const auto debug = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DEBUG];
         if (debug.Size < sizeof(IMAGE_DEBUG_DIRECTORY) || debug.VirtualAddress > bytes_.size() ||
             debug.Size > bytes_.size() - debug.VirtualAddress) return {};
+        if (step) *step = SymbolStep::CodeView;
         for (std::size_t offset = 0; offset + sizeof(IMAGE_DEBUG_DIRECTORY) <= debug.Size;
             offset += sizeof(IMAGE_DEBUG_DIRECTORY))
         {

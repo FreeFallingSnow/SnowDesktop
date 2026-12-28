@@ -1,8 +1,11 @@
 #include "ui/input/private_pointer.h"
 #include "platform/application_version.h"
 #include "app/app.h"
+#include "app/drag_drop/outbound_drag.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/tray/desktop_icon_visibility_menu.h"
 #include "app/navigation/quick_navigation_state.h"
+#include "dock/dock_appbar.h"
 #include "dock/dock_window_transition.h"
 #include "dock/dock_settings.h"
 #include "common/l10n.h"
@@ -347,6 +350,12 @@ void DesktopApp::PollSteamWorkshopSubscriptions(bool bypassThrottle)
 
 void DesktopApp::RefreshDwellDragTarget(POINT clientPoint)
 {
+    if (!nativeStorageDragId_.empty())
+    {
+        RouteNativeStoragePlacement(MovingWidgetIndex(),
+            {clientPoint.x + virtualLeft_, clientPoint.y + virtualTop_}, false);
+        return;
+    }
     using snowdesktop::ole_drag_rules::DwellTargetRefreshRoute;
     const DwellTargetRefreshRoute route =
         snowdesktop::ole_drag_rules::SelectDwellTargetRefreshRoute(
@@ -550,6 +559,25 @@ void DesktopApp::OnTimer(WPARAM timerId)
             UpdateCollectionPopupDwell(recoveredPoint);
             UpdateCollectionGroupTabDwell(recoveredPoint);
         }
+        else
+        {
+            // Captured moves can stop at the desktop edge. Re-enter the normal
+            // move route once while held, never synthesize a drop on release.
+            auto& outbound = snowdesktop::outbound_drag::gesture;
+            if (!outbound.recoverable || outbound.attempted || outbound.dataFailed ||
+                GetTickCount64() - outbound.lastMove < kNativeDragHoverRecoveryIntervalMs ||
+                snowdesktop::outbound_drag::entering || !mouseDown_ || rightButtonItemDrag_ ||
+                middleButtonWidgetMove_ || dockRunningDrag_ || snowdesktop::private_pointer::Active() ||
+                !IsOwnedPointerCaptureWindow(GetCapture()) || (GetAsyncKeyState(VK_ESCAPE) & 0x8000))
+                return;
+            POINT cursor{};
+            if (!GetCursorPos(&cursor) || !ScreenToClient(hwnd_, &cursor) ||
+                !IsExternalDropWindowAt(cursor) || !(GetAsyncKeyState(PointerGestureVirtualKey()) & 0x8000))
+                return;
+            outbound.attempted = true;
+            outbound.Log(L"recover-move");
+            OnMouseMoveAt(MK_LBUTTON, cursor);
+        }
         return;
     }
 
@@ -685,13 +713,10 @@ void DesktopApp::OnTimer(WPARAM timerId)
         // Restore the Explorer-owned desktop host first. Hook injection can
         // take time while the new taskbar XAML tree is still starting up.
         WatchDesktopHost();
-        const DWORD now = GetTickCount();
-        if (IsSystemTaskbarHookRequired(dockSettings_) &&
-            (systemTaskbarBackdropRefreshTick_ == 0 ||
-                now - systemTaskbarBackdropRefreshTick_ >= 1500))
-        {
-            RefreshSystemTaskbarAppearance(true);
-        }
+        // Share the guard's deadline even when its desktop window is being
+        // replaced. A watchdog tick does not require a forced window scan.
+        if (GetTickCount() - systemTaskbarBackdropRefreshTick_ >= 1000)
+            RefreshSystemTaskbarAppearance(false);
     }
     else if (timerId == kWidgetRefreshTimerId)
     {
@@ -841,10 +866,13 @@ void DesktopApp::OnTimer(WPARAM timerId)
             foregroundTick != systemTaskbarBackdropForegroundTick_;
         const bool windowStateChanged = windowStateTick !=
             observedWindowRevision_;
+        const bool observeDockExceptions = !dockSettings_.maximizedAppExceptions.empty() &&
+            dockAppBars_ && dockAppBars_->HasReservationRequests();
         const bool observeDesktopWindows = customDesktopVisible_ ||
+            (nativeWidgets_ && nativeWidgets_->CoverageRoot()) ||
             generalSettings_.statusBar.enabled ||
             (generalSettings_.dockEnabled &&
-                dockSettings_.HasAppearanceScenes());
+                (dockSettings_.HasAppearanceScenes() || observeDockExceptions));
         const bool taskbarObserverActive = IsSystemTaskbarHookRequired(dockSettings_);
         const bool windowStateRefreshDue =
             windowStateChanged &&
@@ -935,7 +963,8 @@ void DesktopApp::OnTimer(WPARAM timerId)
     }
     else if (timerId == kDockHandoffDwellTimerId)
     {
-        if ((!dragSession_.IsActive() && widgetAction_ != WidgetAction::Move) ||
+        const bool movingWidget = MovingWidgetIndex() < widgets_.size();
+        if ((!dragSession_.IsActive() && !movingWidget) ||
             dockHandoffDwellIndex_ == static_cast<size_t>(-1))
         {
             ResetDockHandoffDwell();
@@ -944,8 +973,8 @@ void DesktopApp::OnTimer(WPARAM timerId)
         if (GetTickCount() - dockHandoffDwellStartTick_ >= kDockHandoffDwellDelayMs)
         {
             const POINT dwellPoint =
-                widgetAction_ == WidgetAction::Move ? lastMousePoint_ : dragSession_.CurrentPoint();
-            DockContainer* dock = widgetAction_ == WidgetAction::Move
+                movingWidget ? lastMousePoint_ : dragSession_.CurrentPoint();
+            DockContainer* dock = movingWidget
                 ? GetDockContainerAtPoint(dwellPoint)
                 : dynamic_cast<DockContainer*>(dragSession_.TargetContainer());
             if (!dock || !IsDockContainerInteractionVisible(dock))
@@ -1029,7 +1058,6 @@ void DesktopApp::OnTimer(WPARAM timerId)
                 compactCollectionHandoffIndex_ &&
             snowdesktop::collection_titleless_rules::IsActive(
                 widget->largeFolderTitleless,
-                widget->scrollContainerMode,
                 widget->gridSpan.columns,
                 widget->gridSpan.rows);
         if (!targetMatches)

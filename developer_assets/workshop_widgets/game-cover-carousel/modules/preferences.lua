@@ -1,7 +1,5 @@
 local preferences = {}
 local prefix = "carousel.setting."
-local submenus = widget.hasFeature("interaction.contextMenu.submenu")
-local scaleSlider = widget.hasFeature("settings.range")
 local icons = {
     layoutMode=utf8.char(0xF4CB), -- layer_20_regular
     horizontalAlignment=utf8.char(0xE025), -- align_center_horizontal_20_regular
@@ -34,7 +32,7 @@ preferences.fields = {{
     default=false,
     agentDescription="Applies the hover focus to the wheel's selected cover when the pointer is away. When off, leaving the component immediately restores the resting arrangement. Hovering a cover or its nearest empty area still moves the focus. The default is off in new instances.",
 },{
-    key="coverScale",type=scaleSlider and "range" or "int",label=l10n.tr("lua_widget.game_cover_carousel.cover_scale"),
+    key="coverScale",type="range",label=l10n.tr("lua_widget.game_cover_carousel.cover_scale"),
     min=70,max=125,step=5,default=100,
     agentDescription="Scales the comfortable default cover size from 70 to 125 percent. The default is 100 percent and uses the widget area and cover proportions. The host surface caps the size. Higher values show fewer neighboring covers when the track is full.",
 },{
@@ -80,7 +78,7 @@ function preferences.appendMenu(entries)
                 label=field.label.."\t"..(on and l10n.tr("lua_widget.game_cover_carousel.on")
                     or l10n.tr("lua_widget.game_cover_carousel.off")),
                 icon=icons[field.key] or (on and hoverOn or hoverOff),iconFont="fluent-regular"}
-        elseif submenus and field.options then
+        elseif field.options then
             local children = {}
             for i,option in ipairs(field.options) do
                 children[i] = {id=prefix..field.key.."."..option,

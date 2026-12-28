@@ -2,6 +2,7 @@
 
 #include "app/layout/grid_geometry.h"
 #include "app/navigation/quick_navigation_state.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app_control_runtime.h"
 #include "common/utils.h"
 #include "core/widget.h"
@@ -120,7 +121,7 @@ Value CollectionVisibility(DesktopApp* app, const std::vector<GridPage>& pages,
     model.scrollOffset = 0;
     Collection view(&model, app);
     const bool icon = snowdesktop::single_cell_widget::IsIconMode(model);
-    const bool compact = model.gridSpan.columns == 1 && model.gridSpan.rows == 1 && !model.scrollContainerMode;
+    const bool compact = view.IsSingleCellPresentation();
     const auto viewport = model.scrollContainerMode ? view.GetContentViewportRect() : view.GetFrameRect();
     size_t full = 0, partial = 0;
     const size_t thumbnails = compact && !icon ? std::min<size_t>(model.itemKeys.size(), 4) : 0;
@@ -150,6 +151,15 @@ snowdesktop::control::Value DesktopApp::HandleControlDesktopEdits(
     {
         Fields(params, {});
         auto state = ApplicationControlLayout(true);
+        // Runtime samples must not invalidate the layout revision used by batch edits.
+        auto& itemStates = state.object.at("items").array;
+        for (size_t index = 0; index < items_.size(); ++index)
+        {
+            const auto& item = items_[index];
+            auto& fields = itemStates[index].object;
+            fields.emplace("iconAvailable", Boolean(item.iconBitmap != nullptr));
+            fields.emplace("iconLoading", Boolean(item.iconState == IconState::Loading));
+        }
         auto types = Array(), catalog = Array();
         for (const auto& component : NativeComponents)
         {
@@ -162,7 +172,7 @@ snowdesktop::control::Value DesktopApp::HandleControlDesktopEdits(
                 views.array = {String("fixed-grid"), String("scrolling-panel"), String("compact-preview")};
             else
                 views.array = {String("scrolling-panel"), String("compact-preview")};
-            views.array.push_back(String("icon"));
+            if (!NativeStorageActive()) views.array.push_back(String("icon"));
             auto controls = Object({});
             if (component.type != DesktopWidgetType::Collection)
                 controls.object.emplace("search", Object({{"visibilityField", String("showSearchBox")},
@@ -187,16 +197,38 @@ snowdesktop::control::Value DesktopApp::HandleControlDesktopEdits(
                 {"presentations", std::move(views)},
                 {"minimumExpandedSpan", Object({{"columns", Number(limits.minGridSpan.columns)}, {"rows", Number(limits.minGridSpan.rows)}})},
                 {"compactSpan", Object({{"columns", Number(1)}, {"rows", Number(1)}})},
-                {"iconModeField", String("singleCellIconMode")}, {"settingsTargetKind", String("native-widget")},
+                {"iconModeField", String(NativeStorageActive() ? "" : "singleCellIconMode")}, {"settingsTargetKind", String("native-widget")},
                 {"controls", std::move(controls)}}));
         }
         types.array.push_back(String("lua"));
         state.object.emplace("creatableWidgetTypes", std::move(types));
         state.object.emplace("componentCatalog", std::move(catalog));
+        if (!customDesktopVisible_ && nativeWidgets_)
+        {
+            const auto order = nativeWidgets_->InspectOrder();
+            state.object.emplace("nativeWidgetOrder", Object({
+                {"sequence", Number(order.sequence)}, {"passes", Number(order.passes)},
+                {"withAnimation", Number(order.withAnimation)}, {"deferred", Number(order.deferred)},
+                {"failures", Number(order.failures)}, {"protecting", Boolean(order.protecting)},
+                {"shown", Number(order.shown)}, {"topmost", Number(order.topmost)},
+                {"unpaired", Number(order.unpaired)}}));
+        }
         auto& instances = state.object.at("widgets").array;
         for (size_t index = 0; index < widgets_.size(); ++index)
         {
             const auto& widget = widgets_[index];
+            if (!customDesktopVisible_ && nativeWidgets_)
+            {
+                if (const auto presentation = nativeWidgets_->Inspect(widget.id))
+                    instances[index].object.emplace("nativePresentation", Object({
+                        {"contentVisible", Boolean(presentation->contentVisible)},
+                        {"hovered", Boolean(presentation->hovered)},
+                        {"visibleHeight", Number(presentation->visibleHeight)},
+                        {"occluded", Boolean(presentation->occluded)},
+                        {"dragging", Boolean(presentation->dragging)},
+                        {"contentId", String(WideToUtf8(presentation->contentId))},
+                        {"showOnHoverOnly", Boolean(widget.ViewHoverOnly())}}));
+            }
             if (!snowdesktop::single_cell_widget::Supports(widget.type)) continue;
             auto& fields = instances[index].object;
             fields.emplace("singleCellIconMode", Boolean(snowdesktop::single_cell_widget::IsIconMode(widget) &&

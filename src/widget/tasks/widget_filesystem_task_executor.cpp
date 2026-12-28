@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <iomanip>
 #include <iterator>
@@ -156,6 +157,107 @@ WidgetFilesystemTaskRunResult RunStat(
     return result;
 }
 
+// Animated GIFs share one bounded image resource. Composite at logical screen
+// resolution before sampling so sub-frame offsets and disposal stay aligned.
+UINT GifField(IWICMetadataQueryReader* reader, const wchar_t* path)
+{
+    PROPVARIANT value{};
+    UINT number = 0;
+    if (SUCCEEDED(reader->GetMetadataByName(path, &value)))
+    {
+        if (value.vt == VT_UI2) number = value.uiVal;
+        if (value.vt == VT_UI1) number = value.bVal;
+    }
+    PropVariantClear(&value);
+    return number;
+}
+
+bool DecodeGifAtlas(IWICBitmapDecoder* decoder, UINT limit,
+    std::stop_token stop, WidgetFilesystemTaskRunResult& result)
+{
+    using Microsoft::WRL::ComPtr;
+    GUID format{};
+    UINT count = 0;
+    ComPtr<IWICMetadataQueryReader> metadata;
+    if (FAILED(decoder->GetContainerFormat(&format)) || format != GUID_ContainerFormatGif ||
+        FAILED(decoder->GetFrameCount(&count)) || count < 2 || count > 512 ||
+        FAILED(decoder->GetMetadataQueryReader(&metadata))) return false;
+    const UINT w = GifField(metadata.Get(), L"/logscrdesc/Width");
+    const UINT h = GifField(metadata.Get(), L"/logscrdesc/Height");
+    const auto area = static_cast<std::uint64_t>(w) * h;
+    if (!area || area > 8 * 1024 * 1024 || area * count > 256ull * 1024 * 1024)
+        return false;
+
+    UINT columns = 1;
+    double scale = 0;
+    for (UINT n = 1; n <= count; ++n)
+    {
+        const UINT rows = (count + n - 1) / n;
+        const double fit = std::min({1.0, static_cast<double>(limit) / std::max(w, h),
+            static_cast<double>(2048 / n) / w, static_cast<double>(2048 / rows) / h});
+        if (fit > scale) { columns = n; scale = fit; }
+    }
+    const UINT fw = std::max(1u, static_cast<UINT>(w * scale));
+    const UINT fh = std::max(1u, static_cast<UINT>(h * scale));
+    auto atlas = std::make_shared<WidgetRuntimeImagePixels>();
+    atlas->width = fw * columns;
+    atlas->height = fh * ((count + columns - 1) / columns);
+    atlas->stride = atlas->width * 4;
+    atlas->bgraPremultiplied.resize(atlas->stride * atlas->height);
+    std::vector<UINT> canvas(static_cast<size_t>(area)), previous, patch;
+    std::vector<unsigned> delays;
+    for (UINT i = 0; i < count; ++i)
+    {
+        ComPtr<IWICBitmapFrameDecode> frame;
+        ComPtr<IWICMetadataQueryReader> info;
+        ComPtr<IWICBitmapSource> source;
+        UINT width = 0, height = 0;
+        if (stop.stop_requested() || FAILED(decoder->GetFrame(i, &frame)) ||
+            FAILED(frame->GetMetadataQueryReader(&info)) ||
+            FAILED(frame->GetSize(&width, &height)) || !width || !height ||
+            FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppPBGRA, frame.Get(), &source)))
+            return false;
+        const UINT left = GifField(info.Get(), L"/imgdesc/Left");
+        const UINT top = GifField(info.Get(), L"/imgdesc/Top");
+        if (left >= w || top >= h || width > w - left || height > h - top) return false;
+        const UINT disposal = GifField(info.Get(), L"/grctlext/Disposal");
+        const UINT delay = GifField(info.Get(), L"/grctlext/Delay");
+        delays.push_back(delay < 2 ? 100 : delay * 10);
+        patch.resize(width * height);
+        if (FAILED(source->CopyPixels(nullptr, width * 4, width * height * 4,
+            reinterpret_cast<BYTE*>(patch.data())))) return false;
+        if (disposal == 3) previous = canvas;
+        for (UINT y = 0; y < height; ++y)
+            for (UINT x = 0; x < width; ++x)
+            {
+                const UINT pixel = patch[y * width + x];
+                if (pixel >> 24) canvas[(top + y) * w + left + x] = pixel;
+            }
+        for (UINT y = 0; y < fh; ++y)
+        {
+            auto* row = atlas->bgraPremultiplied.data() +
+                (i / columns * fh + y) * atlas->stride + i % columns * fw * 4;
+            for (UINT x = 0; x < fw; ++x)
+            {
+                const UINT pixel = canvas[((2*y+1)*h/(2*fh))*w + (2*x+1)*w/(2*fw)];
+                std::memcpy(row + x * 4, &pixel, 4);
+            }
+        }
+        if (disposal == 3) canvas.swap(previous);
+        else if (disposal == 2)
+            for (UINT y = 0; y < height; ++y)
+                std::fill_n(canvas.data() + (top + y) * w + left, width, 0u);
+    }
+    result.resourceToken = MakeWidgetRuntimeImageToken("filesystem", *atlas);
+    if (result.resourceToken.empty()) return false;
+    result.image = std::move(atlas);
+    result.frameWidth = fw;
+    result.frameHeight = fh;
+    result.frameDelays = std::move(delays);
+    result.ok = true;
+    return true;
+}
+
 WidgetFilesystemTaskRunResult RunImage(
     const WidgetFilesystemTaskRequest& request, std::stop_token stopToken)
 {
@@ -225,6 +327,18 @@ WidgetFilesystemTaskRunResult RunImage(
         width > 32768 || height > 32768 ||
         static_cast<std::uint64_t>(width) * height > 64 * 1024 * 1024)
         return fail("imageDimensionsInvalid");
+
+    if (request.animateGif)
+    {
+        WidgetFilesystemTaskRunResult animated;
+        if (DecodeGifAtlas(decoder.Get(), static_cast<UINT>(request.maxDimension), stopToken, animated))
+        {
+            if (!ReadMetadata(path, animated.metadata, error)) return fail(error);
+            if (stopToken.stop_requested()) return fail("canceled");
+            return animated;
+        }
+        if (stopToken.stop_requested()) return fail("canceled");
+    }
 
     // EXIF orientation is applied to the first frame, including mirrored photos.
     USHORT orientation = 1;
@@ -728,6 +842,9 @@ void WidgetFilesystemTaskExecutor::WorkerMain(
             completion.grantHandles = request.request.grantHandles;
             completion.image = std::move(result.image);
             completion.resourceToken = std::move(result.resourceToken);
+            completion.frameWidth = result.frameWidth;
+            completion.frameHeight = result.frameHeight;
+            completion.frameDelays = std::move(result.frameDelays);
             state->completions.push_back(std::move(completion));
         }
         // Never call host code under the executor lock. The posted UI message

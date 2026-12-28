@@ -44,14 +44,47 @@ void NotifyDockMinimizeHost(HWND window, bool minimizing, bool showDesktopOnly =
     const auto* dockRestore = snowdesktop::dock_source_cloak::restoreCloakContext;
     if (!minimizing && (!action || (dockRestore && dockRestore->source == window))) return;
 
+    const DWORD now = GetTickCount();
+    const bool edgeRestore = !minimizing && showDesktopSlide &&
+        minimize::CurrentShowDesktopMode(stateWindow) == minimize::ShowDesktopMode::ScreenEdge;
+    const DWORD timeout = edgeRestore ? minimize::EdgeRestoreWait(action, now) : minimize::kRequestTimeoutMs;
+    if (!timeout) return;
     notifying = true;
     const UINT message = minimizing ? minimize::RequestMessage() : minimize::RestoreRequestMessage();
-    DWORD deadline = GetTickCount() + minimize::kRequestTimeoutMs;
+    DWORD deadline = now + timeout;
     if (!deadline) --deadline; // Zero is reserved for an absent deadline property.
     DWORD_PTR result = 0;
-    // Leave this thread available for the host's bounded source-cloak request.
-    const bool sent = message && SendMessageTimeoutW(receiver, message, reinterpret_cast<WPARAM>(window),
-        static_cast<LPARAM>(deadline), SMTO_ABORTIFHUNG, minimize::kRequestTimeoutMs, &result);
+    const bool retryable = edgeRestore && stateWindow == receiver &&
+        SetPropW(window, minimize::kRetryableRestoreProperty, ULongToHandle(deadline));
+    bool sent = false;
+    DWORD remaining = timeout;
+    while (message)
+    {
+        // Leave this thread available for the host's bounded source-cloak request.
+        sent = SendMessageTimeoutW(receiver, message, reinterpret_cast<WPARAM>(window),
+            static_cast<LPARAM>(deadline), SMTO_ABORTIFHUNG, remaining, &result) != FALSE;
+        if (!retryable || !sent || result != minimize::kRetryEdgeRestore) break;
+
+        // A different source is still inside the host's synchronous handoff.
+        // Service sent messages only, without extending the original deadline
+        // or resubmitting this request into a different Show Desktop action.
+        while (GetPropW(receiver, minimize::kActiveRestoreProperty) &&
+            (remaining = minimize::EdgeRestoreWait(deadline, GetTickCount())) != 0)
+        {
+            MSG ignored{};
+            PeekMessageW(&ignored, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+            MsgWaitForMultipleObjectsEx(0, nullptr, remaining < 2 ? remaining : 2,
+                QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
+        }
+        remaining = minimize::EdgeRestoreWait(deadline, GetTickCount());
+        if (!remaining || !IsIconic(window) || !IsWindowVisible(window) ||
+            GetPropW(window, minimize::kTargetProperty) != receiver ||
+            GetPropW(window, minimize::kRetryableRestoreProperty) != ULongToHandle(deadline) ||
+            !minimize::HasLiveOwner(receiver) || minimize::CurrentShowDesktopAction(receiver) != action)
+            break;
+    }
+    if (retryable && GetPropW(window, minimize::kRetryableRestoreProperty) == ULongToHandle(deadline))
+        RemovePropW(window, minimize::kRetryableRestoreProperty);
     if (minimizing && showDesktopSlide && sent && result)
     {
         preparedWindow = window;
@@ -99,6 +132,21 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK SnowDesktopDockSourceCloakHook
                 (!request.cloak || owner.process == ULongToHandle(receiverProcess)))
                 snowdesktop::dock_source_cloak::HandleCommand(
                     message->hwnd, request);
+        }
+        else if (message->message && message->message == minimize::ObserveCloakMessage())
+        {
+            const HWND dispatcher = reinterpret_cast<HWND>(message->wParam);
+            const HWND source = reinterpret_cast<HWND>(GetPropW(dispatcher, minimize::kForwardedSource));
+            const HWND receiver = reinterpret_cast<HWND>(GetPropW(source, minimize::kTargetProperty));
+            if (source && minimize::ReadForwardedCloakRequest(source, dispatcher,
+                    static_cast<DWORD>(message->lParam), request) &&
+                (request.cloak == 1 || request.cloak == minimize::kPrepareRestoreCloak) &&
+                minimize::HasLiveOwner(receiver) && GetPropW(message->hwnd, minimize::kTargetProperty) == receiver &&
+                GetPropW(message->hwnd, minimize::kCloakDispatcherProperty) == dispatcher &&
+                HandleToULong(GetPropW(receiver, minimize::kOwnerProperty)) == request.process)
+                snowdesktop::dock_source_cloak::ObserveForeignSource(
+                    message->hwnd, source, snowdesktop::dock_source_cloak::RequestOwner(request),
+                    static_cast<DWORD>(request.requestId));
         }
         else if (message->message == WM_SYSCOMMAND && (message->wParam & 0xfff0u) == SC_MINIMIZE)
         {

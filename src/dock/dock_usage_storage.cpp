@@ -2,6 +2,7 @@
 
 #include "common/json_value.h"
 #include "common/utils.h"
+#include "data/atomic_file.h"
 
 #include <algorithm>
 #include <cmath>
@@ -59,24 +60,20 @@ void Load(const std::filesystem::path& path, Records& records)
     }
 }
 
-void Save(const std::filesystem::path& path, const Records& records,
-    const std::function<bool(const std::wstring&)>& eligible)
+void Save(const std::filesystem::path& path, const Records& records)
 {
-    std::ofstream file(path,
-        std::ios::binary | std::ios::trunc);
-    if (!file) return;
+    std::ostringstream file;
     file << "{\n  \"entries\": [\n";
     size_t written = 0;
     for (const auto& [key, record] : records)
     {
         if (key.empty() || record.launchCount <= 0) continue;
-        if (!eligible(key))
-            continue;
         if (written++ > 0) file << ",\n";
         file << "    { \"key\": \"" << JsonEscapeUtf8(key)
              << "\", \"launchCount\": " << record.launchCount
              << ", \"lastUsed\": " << record.lastUsed << " }";
     }
     file << "\n  ]\n}\n";
+    if (file) atomic_file::WriteAll(path, file.str());
 }
 }

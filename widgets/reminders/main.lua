@@ -4,8 +4,6 @@ local taskLayout = module.require("modules/task_layout.lua")
 local taskPriority = module.require("modules/task_priority.lua")
 local taskOrder = module.require("modules/task_order.lua")
 
-local EDGE_FADE = widget.hasFeature("draw.clip.edgeFade")
-local hasBar = widget.hasFeature("widget.bar") and widget.hasFeature("draw.text.inkAlignment")
 local PANEL_WIDTH = 360
 local PANEL_HEIGHT = 336
 
@@ -402,6 +400,17 @@ local function render(context, model)
         model.editingTaskId = nil
         cancelDrag(model)
     end
+    -- A newly requested editor receives focus only after its first frame.
+    -- Subsequent clicks can move focus without dispatching a task action.
+    if (model.editingTaskId and not model.editFocusPending)
+        and not interaction.isFocused("edit-task-" .. model.editingTaskId) then
+        model.editingTaskId = nil
+    end
+    model.editFocusPending = nil
+    if (model.selectedId and not model.editingTaskId)
+        and interaction.isFocused("new-task") then
+        model.selectedId = nil
+    end
     local autoSort = automaticSorting()
     if model.drag and (autoSort or not interaction.isPressed("task.row." .. model.drag.id)) then
         cancelDrag(model)
@@ -552,6 +561,7 @@ local function render(context, model)
     local deleteX = w - contentInset - deleteSize - metrics.spacingSm
     local textX = checkboxX + checkboxSize + metrics.spacingSm
     local editorW = math.max(unit, deleteX - textX - metrics.spacingSm)
+    local editPadding = metrics.spacingXs / 2
     local textW = math.max(unit, editorW - scrollbarReserve)
     local rows, contentHeight = taskLayout.build(tasks, draw.measureText,
         textW, fontSize, baseCardH, metrics.spacingXs, rowGap,
@@ -575,7 +585,7 @@ local function render(context, model)
     local selectedId = model.selectedId
 
     draw.pushClip(0, listTop, w, viewportH,
-        EDGE_FADE and { scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 } or nil)
+        { scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 })
     for index = first, last do
         local row = rows[index]
         local task = row.task
@@ -635,9 +645,10 @@ local function render(context, model)
         local displayText = row.text
         local measured = row.measured
         local textY = cardY + math.max(0, (cardH - measured.height) / 2)
-        local editShape = clipShape({ type = "rect", x = textX,
-            y = textY, width = editorW,
-            height = cardH - (textY - cardY) }, viewportShape)
+        -- Expand equally around the text so focus keeps its origin and wrap width.
+        local editShape = clipShape({ type = "rect", x = textX - editPadding,
+            y = textY - editPadding, width = editorW + 2 * editPadding,
+            height = measured.height + 2 * editPadding }, viewportShape)
         local editing = selected and model.editingTaskId == task.id and
             editShape ~= nil
         if editing then
@@ -657,7 +668,7 @@ local function render(context, model)
                 borderAlpha = 0.0,
                 focusedBorderAlpha = 0.0,
                 radius = 0,
-                padding = 0,
+                padding = editPadding,
                 borderThickness = metrics.strokeWidth,
                 selectAll = true,
                 liveUpdate = true,
@@ -759,10 +770,16 @@ local function event(_context, model, value)
         end
         return
     end
-    if (value.kind == "panel" or value.kind == "popover") and value.action == "closed" then
+    local panel = value.kind == "panel" or value.kind == "popover"
+    -- Gaps outside the list have no target. A real button must survive until click.
+    local blankPress = value.kind == "pointer" and value.action == "pointerDown"
+        and value.button == 1 and (not value.targetKey or value.targetKey == "tasks.background")
+    if blankPress or (panel and (value.action == "closed" or value.action == "backgroundPress"))
+        or (value.kind == "action" and value.id == "task.clearSelection") then
         cancelDrag(model)
         model.selectedId = nil
         model.editingTaskId = nil
+        model.editFocusPending = nil
         return
     end
     if value.kind ~= "action" then return end
@@ -816,10 +833,6 @@ local function event(_context, model, value)
             model.editingTaskId = nil
         end
         if value.action == "submit" then control.focus("new-task") end
-    elseif value.id == "task.clearSelection" then
-        cancelDrag(model)
-        model.selectedId = nil
-        model.editingTaskId = nil
     elseif value.id == "task.select" and id then
         if model.suppressSelection then
             model.suppressSelection = nil
@@ -830,8 +843,8 @@ local function event(_context, model, value)
     elseif value.id == "task.edit" and id then
         cancelDrag(model)
         model.selectedId = id
-        model.editingTaskId = id
-        control.focus("edit-task-" .. id)
+        model.editFocusPending = control.focus("edit-task-" .. id)
+        model.editingTaskId = model.editFocusPending and id or nil
     elseif value.id == "task.toggle" and id then
         cancelDrag(model)
         model.editingTaskId = nil
@@ -885,7 +898,6 @@ end
 local function menu(_context, model, request)
     if request.id ~= "task.menu" then return nil end
     cancelDrag(model)
-    local keepOpen = widget.hasFeature("interaction.contextMenu.keepOpen")
     local total, completed = taskCounts()
     local taskId = request.value and tostring(request.value) or nil
     if taskId and storage.get(taskTextKey(taskId)) ~= nil then
@@ -897,7 +909,7 @@ local function menu(_context, model, request)
                 id = "task.priority." .. level,
                 label = labels[level],
                 checked = currentPriority == level,
-                keepOpen = keepOpen,
+                keepOpen = true,
             }
         end
         local items = {
@@ -920,7 +932,7 @@ local function menu(_context, model, request)
                 iconFont = "fluent",
             },
         }
-        appendSortMenu(items, total, keepOpen)
+        appendSortMenu(items, total, true)
         return ui.menu(items)
     end
     local items = {
@@ -931,7 +943,7 @@ local function menu(_context, model, request)
             iconFont = "fluent",
         },
     }
-    appendSortMenu(items, total, keepOpen)
+    appendSortMenu(items, total, true)
     items[#items + 1] = { type = "separator" }
     items[#items + 1] = {
         id = "task.clearCompleted",
@@ -998,7 +1010,7 @@ local function renderBar(context)
         shape = { type = "rect", x = 0, y = 0, width = width, height = height },
         events = events,
         accessibility = accessibility,
-        tooltip = widget.hasFeature("interaction.tooltip") and tooltip or nil,
+        tooltip = tooltip,
     })
 end
 
@@ -1017,18 +1029,18 @@ descriptor = {
     setup = setup,
     render = render,
     panel = render,
-    statusBar = hasBar and {
+    statusBar = {
         glyph = fluent.taskList,
         size = barSize,
         render = renderBar,
         panel = render,
         panelWidth = PANEL_WIDTH,
         panelHeight = PANEL_HEIGHT,
-    } or nil,
-    dock = hasBar and widget.hasFeature("widget.panel") and {
+    },
+    dock = {
         size = barSize,
         render = renderBar,
-    } or nil,
+    },
     event = event,
     menu = menu,
     migrateStorage = migrateStorage,

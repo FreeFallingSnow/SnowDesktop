@@ -471,7 +471,7 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
     const auto dockItemStamp = dockCollectionActivation
         ? snowdesktop::shell_icon_request::Stamp(items_[dockItem]) : std::wstring{};
     const auto interaction = selectionController_.InteractionRevision();
-    const auto finish = [this, target, point, expectedPopupPath, forcePreview, clearTriggerSelection, fromMenu, keyboard,
+    const auto activate = [this, target, point, expectedPopupPath, forcePreview, clearTriggerSelection, fromMenu, keyboard,
                             dockFolderSourceId, popupGeneration, duringDrag, dragRequest, touchActivation,
                             dockCollectionActivation, dockItemStamp, interaction]
         (const snowdesktop::item_location::FolderTarget& resolved) {
@@ -643,6 +643,19 @@ bool DesktopApp::TryFolderPreviewActivation(POINT point, WPARAM keyState, const 
             RefreshDwellDragTarget(lastMousePoint_);
             PresentPointerInteractionFrame();
         }
+    };
+    // Resolve shortcuts first. Only a directory changes the fan into a panel.
+    // Recheck the original target and drag position in activate after folding.
+    const auto finish = [this, activate, popupGeneration, inPopup = target.inPopup, known = target.knownDirectory]
+        (const snowdesktop::item_location::FolderTarget& resolved) {
+        if (inPopup && popupGeneration == floatingPopupMouseHookGeneration_ &&
+            !resolved.path.empty() && (known || resolved.available))
+        {
+            const auto* popup = GetOpenPopupWidget();
+            if (popup && UsesCollectionPopupFan(*popup) &&
+                StartCollectionPopupFanFold([activate, resolved] { activate(resolved); })) return;
+        }
+        activate(resolved);
     };
     if (target.knownDirectory)
     {
@@ -874,6 +887,7 @@ void DesktopApp::ShowFolderPreviewDirectory(const std::wstring& path, bool fromF
 {
     using namespace snowdesktop::folder_preview;
     const RECT previous = popupRect_;
+    const bool openingStandalone = present && !folderPreview_->inlineBounds && !GetOpenPopupWidget();
     const bool keepTemporaryDisplay = folderPreview_->IsTemporary() && dockFolderPopupOpen_;
     ClearFolderPreviewHeaderFocus();
     if (present && !dragSession_.HasContext() && !dragDropController_.IsTransportActive() &&
@@ -962,6 +976,7 @@ void DesktopApp::ShowFolderPreviewDirectory(const std::wstring& path, bool fromF
         view.detailTypePosition = sourceView->detailTypePosition;
         view.detailSizePosition = sourceView->detailSizePosition;
         view.dateHeaders = sourceView->dateHeaders;
+        view.dateSortAscending = sourceView->dateSortAscending;
     }
     if (host) view.privacyMode = host->privacyMode;
     if (folderPreview_->inlineBounds)
@@ -977,11 +992,12 @@ void DesktopApp::ShowFolderPreviewDirectory(const std::wstring& path, bool fromF
     }
     SaveFolderPreviewView();
     SyncFolderChangeNotifications();
-    RefreshDockFolderPopup(nullptr, present && !fromFan);
-    if (fromFan)
+    const bool animateOpening = openingStandalone || fromFan;
+    RefreshDockFolderPopup(nullptr, present && !animateOpening);
+    if (animateOpening)
     {
         RefreshDockFolderPopupGeometry(false);
-        StartCollectionPopupAnimation(false, true);
+        StartCollectionPopupAnimation(false, fromFan);
         InvalidateCollectionPopupDesktopScene(previous);
         UpdateFloatingPopupWindowBounds(true);
     }
@@ -1040,7 +1056,7 @@ void DesktopApp::RestoreFolderPreviewHome(bool present)
     const auto previousPopup = present && !folderPreview_->inlineBounds
         ? std::optional{GetPresentedCollectionPopupGeometry()} : std::nullopt;
     const auto* component = present ? GetFolderPreviewComponent() : nullptr;
-    const auto selectedOwner = component && component->showOnHoverOnly && component->selected
+    const auto selectedOwner = component && component->ViewHoverOnly() && component->selected
         ? component->id : std::wstring{};
     if (folderPreview_->inlineBounds)
         CancelInlineFolderPreviewIconLoads(folderPreview_->hostWidgetId);
@@ -1124,7 +1140,7 @@ void DesktopApp::RestoreFolderPreviewHome(bool present)
     if (session.inlineBounds)
     {
         InvalidateDragStaticScene(false);
-        if (restoreDesktopSelection && hwnd_)
+        if (restoreDesktopSelection && customDesktopVisible_ && hwnd_)
             InvalidateRect(hwnd_, nullptr, FALSE);
         else
             (void)QueueDesktopWidgetComposition(session.hostWidgetId);

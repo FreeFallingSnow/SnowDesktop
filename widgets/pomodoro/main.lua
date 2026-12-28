@@ -5,11 +5,6 @@ local DEFAULT_WORK_COLOR = 0xFF6347
 local DEFAULT_BREAK_COLOR = 0x4ECDC4
 local PANEL_WIDTH = 380
 local PANEL_HEIGHT = 280
-local hasBar = widget.hasFeature("widget.bar")
-local hasBarDrawing = hasBar and widget.hasFeature("draw.glyph") and
-    widget.hasFeature("draw.text.inkAlignment")
-local hasDockPanel = hasBarDrawing and widget.hasFeature("widget.panel") and
-    widget.hasFeature("view.surface.panel")
 
 local fluent = {
     speaker = utf8.char(0xEB42), -- speaker_2_20_regular
@@ -64,7 +59,7 @@ local function soundEnabled()
 end
 
 local function playSound()
-    if soundEnabled() and widget.hasFeature("task.audio.playback") and widget.hasPermission("audio.playback") then
+    if soundEnabled() and widget.hasPermission("audio.playback") then
         local id, err = task.start("audio.play", { source = sound, volume = 0.65 })
         if not id then widget.log("warn", "audio.play: " .. tostring(err)) end
     end
@@ -205,9 +200,7 @@ end
 
 local function postNotification(model, messageKey)
     playSound()
-    if not widget.hasFeature("task.start") or
-        not widget.hasFeature("task.notification.show") or
-        not widget.hasPermission("notification.post") then
+    if not widget.hasPermission("notification.post") then
         return
     end
     local taskId, err = task.start("notification.show", {
@@ -446,7 +439,6 @@ local function renderBar(context)
         timeText, font, color, textWidth, true, true, nil, nil, nil,
         { x = "center", y = "center" })
 
-    local hasTooltip = widget.hasFeature("interaction.tooltip")
     local stateText = stateLabel(state) .. " · " .. timeText
     local function registerRegion(key, x, y, w, h, click, label, tooltip)
         interaction.region({
@@ -458,11 +450,11 @@ local function renderBar(context)
                 contextMenu = { id = "pomodoro.menu", scope = "component" },
             },
             accessibility = label and { role = "button", label = label } or nil,
-            tooltip = hasTooltip and tooltip or nil,
+            tooltip = tooltip,
         })
     end
 
-    if dock and hasDockPanel then
+    if dock then
         local splitX = vertical and 0 or math.min(left, width * 0.45)
         local splitY = vertical and height * 0.48 or 0
         registerRegion("pomodoro.bar.quickAction", 0, 0,
@@ -503,7 +495,7 @@ local function buildView(context)
     end
 
     local inPanel = context.surface == "panel" or context.surface == "popover"
-    local panelInkAligned = inPanel and widget.hasFeature("view.text.inkAlignment") or nil
+    local panelInkAligned = inPanel or nil
     local vertical = inPanel or height > width * 1.05
     local short = math.min(width, height)
     local padding = short * 0.06
@@ -727,14 +719,14 @@ local function event(_context, model, value)
         return
     end
     if value.kind ~= "action" then return end
-    if value.id == "pomodoro.openPanel" and hasDockPanel then
+    if value.id == "pomodoro.openPanel" then
         widget.openPanel({
             title = l10n.tr("lua_widget.pomodoro.name"),
             width = PANEL_WIDTH,
             height = PANEL_HEIGHT,
         })
     elseif value.id == "pomodoro.sound" then
-        if not soundEnabled() and widget.hasFeature("settings.permissionOnEnable") and
+        if not soundEnabled() and
             not widget.hasPermission("audio.playback") then
             widget.openSettings()
             return
@@ -802,7 +794,7 @@ local function menu(_context, _model, request)
         label = l10n.tr("lua_widget.pomodoro.sound") .. "\t" ..
             (soundEnabled() and l10n.tr("menu.status.on") or l10n.tr("menu.status.off")),
         icon = fluent.speaker, iconFont = "fluent",
-        keepOpen = widget.hasFeature("interaction.contextMenu.keepOpen"),
+        keepOpen = true,
     }
     return ui.menu(items)
 end
@@ -841,16 +833,16 @@ descriptor = {
     settings = settings,
     setup = setup,
     view = buildView,
-    panel = hasDockPanel and buildView or nil,
-    statusBar = hasBarDrawing and widget.hasFeature("view.surface.popover") and {
+    panel = buildView,
+    statusBar = {
         glyph = fluent.timer,
         size = barSize,
         render = renderBar,
         panel = buildView,
         panelWidth = PANEL_WIDTH,
         panelHeight = PANEL_HEIGHT,
-    } or nil,
-    dock = hasBarDrawing and { size = barSize, render = renderBar } or nil,
+    },
+    dock = { size = barSize, render = renderBar },
     event = event,
     menu = menu,
     migrateStorage = migrateStorage,

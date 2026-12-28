@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/drag_drop/outbound_drag.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
 #include "desktop_application_shortcut.h"
 #include "widget/runtime/widget_engine.h"
@@ -469,6 +470,13 @@ HRESULT DesktopApp::HandleOleDragEnter(
         return S_OK;
     }
 
+    if (BeginSystemIconDrop(dataObject, ScreenPointToClient(point), *effect))
+    {
+        *effect = UpdateSystemIconDrop(ScreenPointToClient(point), keyState, *effect, false);
+        PresentOleDragInteractionFrame();
+        return S_OK;
+    }
+
     const auto rejectUnsupportedSource = [&] {
         externalLuaFileDropAvailable_ = false;
         dragDropController_.EndExternalDrag();
@@ -607,11 +615,11 @@ HRESULT DesktopApp::HandleOleDragEnter(
         dynamic_cast<DockContainer*>(targetContainer) &&
         targetRegion != HitRegion::Handoff &&
         targetRegion != HitRegion::Blocked;
-    const bool explicitDockMapping = externalDockTarget && generalSettings_.dockContentStorageEnabled &&
+    const bool explicitDockMapping = externalDockTarget && generalSettings_.UsesContentStorage() &&
         snowdesktop::dock_drop_rules::WantsDesktopMapping(keyState) &&
         AreDesktopContentPaths(externalFileDropPaths_);
     const bool externalDockMapping = explicitDockMapping ||
-        (externalDockTarget && !generalSettings_.dockContentStorageEnabled);
+        (externalDockTarget && !generalSettings_.UsesContentStorage());
     const bool externalLogicalReference =
         dynamic_cast<LuaLogicalSlotContainer*>(targetContainer) != nullptr &&
         targetRegion != HitRegion::Blocked;
@@ -686,6 +694,13 @@ HRESULT DesktopApp::HandleOleDragOver(
         return S_OK;
     }
 
+    if (dragDropController_.IsExternalDragActive() && dragSession_.SourceList().hasDesktopIcons)
+    {
+        *effect = UpdateSystemIconDrop(ScreenPointToClient(point), keyState, *effect, false);
+        PresentOleDragInteractionFrame();
+        return S_OK;
+    }
+
     const bool applicationShortcut = dragDropController_.ExternalSummary().applicationShortcut;
     if (!externalLuaFileDropAvailable_ && !externalOwnedContent_ && !applicationShortcut)
     {
@@ -744,11 +759,11 @@ HRESULT DesktopApp::HandleOleDragOver(
         dynamic_cast<DockContainer*>(targetContainer) &&
         targetRegion != HitRegion::Handoff &&
         targetRegion != HitRegion::Blocked;
-    const bool explicitDockMapping = externalDockTarget && generalSettings_.dockContentStorageEnabled &&
+    const bool explicitDockMapping = externalDockTarget && generalSettings_.UsesContentStorage() &&
         snowdesktop::dock_drop_rules::WantsDesktopMapping(keyState) &&
         AreDesktopContentPaths(externalFileDropPaths_);
     const bool externalDockMapping = explicitDockMapping ||
-        (externalDockTarget && !generalSettings_.dockContentStorageEnabled);
+        (externalDockTarget && !generalSettings_.UsesContentStorage());
     const bool externalLogicalReference =
         dynamic_cast<LuaLogicalSlotContainer*>(targetContainer) != nullptr &&
         targetRegion != HitRegion::Blocked;
@@ -899,6 +914,14 @@ HRESULT DesktopApp::HandleOleDropWithMenu(
     }
 
     POINT clientPoint = ScreenPointToClient(point);
+    if (dragDropController_.IsExternalDragActive() && dragSession_.SourceList().hasDesktopIcons)
+    {
+        *effect = UpdateSystemIconDrop(clientPoint, keyState, *effect, true);
+        dragDropController_.EndExternalDrag();
+        if (dragSession_.HasContext()) EndDragSession();
+        PresentOleDragInteractionFrame();
+        return S_OK;
+    }
     if (!dragDropController_.IsSelfDragActive() && !(keyState & MK_RBUTTON) &&
         OffersWidgetInputText(dataObject))
     {
@@ -2580,10 +2603,23 @@ HRESULT DesktopApp::HandleOleQueryContinueDrag(
     if (escapePressed && TryDismissPopupForEscape())
         escapePressed = FALSE;
     POINT desktopPoint{};
-    const bool pointerOnDesktopSurface =
-        dragDropController_.IsSelfDragActive() &&
-        dragDropController_.SelfDragReturned() &&
-        TryGetNativeDragResumePointFromCursor(desktopPoint);
+    // Explorer's desktop is not one of our IDropTargets. After crossing a
+    // popup or another process, restore the internal drop before button-up
+    // so namespace icons and materialized files keep the same placement path.
+    bool pointerOnDesktopSurface = false;
+    if (!escapePressed && dragDropController_.IsSelfDragActive())
+    {
+        const bool returned = dragDropController_.SelfDragReturned();
+        const bool restoring = !returned && !customDesktopVisible_ && generalSettings_.UsesContentStorage() &&
+            dragSession_.IsActive();
+        if ((returned || restoring) && TryGetNativeDragResumePointFromCursor(desktopPoint))
+        {
+            const auto& sources = dragSession_.SourceList();
+            pointerOnDesktopSurface = returned || (IsNativeDockDropAt(desktopPoint, sources) &&
+                (CanReturnDesktopIcons(sources) || IsDockFileDrag(sources)));
+            if (pointerOnDesktopSurface && !returned) dragDropController_.MarkSelfDragReturned();
+        }
+    }
     return dragDropController_.QueryContinueSelfDrag(
         escapePressed != FALSE,
         snowdesktop::drag_input_rules::IsPointerGestureButtonDown(
@@ -2599,6 +2635,12 @@ HRESULT DesktopApp::HandleOleQueryContinueDrag(
  */
 HRESULT DesktopApp::HandleOleGiveFeedback(DWORD effect)
 {
+    auto& outbound = snowdesktop::outbound_drag::gesture;
+    if (dragDropController_.IsSelfDragActive() && outbound.id && outbound.feedback != effect)
+    {
+        outbound.feedback = effect;
+        if (outbound.samples++ < 32) outbound.Log(L"feedback", effect);
+    }
     if (widgetTextDragSource_ && widgetTextDropMovesSelection_ && (effect & DROPEFFECT_COPY))
     {
         snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_IBEAM));

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "app/render/desktop_backdrop_compositor.h"
+#include "app/popup/popup_window_pair_z_order.h"
 
 namespace snowdesktop
 {
@@ -13,9 +14,13 @@ inline bool PlaceSystemPanelBelowTrayMenu(DesktopBackdropCompositor& backdrop,
 {
     if (!menu || !IsWindowVisible(menu)) return false;
     const bool menuTopmost = (GetWindowLongPtrW(menu, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-    return backdrop.SetPopupWindowPairZOrder(content,
+    const bool placed = backdrop.SetPopupWindowPairZOrder(content,
         menuTopmost ? HWND_NOTOPMOST : menu, false,
         menuTopmost ? nullptr : menu);
+    // NOTOPMOST can be a no-op on an already ordinary panel. Never move
+    // another process's menu. Our own menu loop can raise its root instead.
+    return placed && IsWindowVisible(menu) && IsWindowVisible(content) &&
+        popup_window_pair_z_order::IsAbove(menu, content);
 }
 
 // Activation can raise the content HWND after the pair was shown. Follow its

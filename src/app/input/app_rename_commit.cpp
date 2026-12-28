@@ -82,6 +82,7 @@ void DesktopApp::ApplyPendingRenames()
     bool usageChanged = false;
     bool categoryChanged = false;
     bool favoritesChanged = false;
+    std::vector<std::wstring> changedOwners;
     ULONGLONG shellMs = 0;
     for (const auto& result : pending)
     {
@@ -98,7 +99,8 @@ void DesktopApp::ApplyPendingRenames()
         const auto changes = snowdesktop::rename_model_update::Apply(
             *result, ToUpperInvariant(result->path), items_, widgets_, dockEntries_,
             dockFolderPopupOpen_ ? &dockFolderPopupWidget_ : nullptr);
-        favoritesChanged |= UpdateDesktopContentAddress(ToUpperInvariant(result->sourcePath), result->path);
+        favoritesChanged |= UpdateDesktopContentAddress(
+            ToUpperInvariant(result->sourcePath), result->path, usageChanged);
         if (changes.needsReload || changes.folderRootsChanged) RequestShellRefresh();
         changed = changed || !result->path.empty();
         desktopViewsChanged = desktopViewsChanged || (!result->path.empty() &&
@@ -110,20 +112,25 @@ void DesktopApp::ApplyPendingRenames()
                     snowdesktop::folder_sort_rules::ExtensionOf(result->sourcePath),
                     snowdesktop::folder_sort_rules::ExtensionOf(result->path)) != 0);
         popupChanged = popupChanged || changes.popup;
-        const auto oldKey = ToUpperInvariant(result->sourcePath);
         const auto newKey = ToUpperInvariant(result->path);
-        if (!newKey.empty() && oldKey != newKey)
+        if (NativeStorageActive())
         {
-            if (const auto oldUsage = dockUsageStats_.find(oldKey);
-                oldUsage != dockUsageStats_.end())
+            // The edit window can be gone before the Shell replies. Resolve
+            // the current frame again, including a group or stack parent.
+            const auto rememberOwner = [&](size_t owner) {
+                if (owner >= widgets_.size()) return;
+                const auto& id = widgets_[owner].id;
+                if (std::find(changedOwners.begin(), changedOwners.end(), id) == changedOwners.end())
+                    changedOwners.push_back(id);
+            };
+            for (const auto index : changes.desktopItems)
             {
-                const DockUsageRecord usage = oldUsage->second;
-                dockUsageStats_.erase(oldUsage);
-                auto& destination = dockUsageStats_[newKey];
-                destination.launchCount = std::max(destination.launchCount, usage.launchCount);
-                destination.lastUsed = std::max(destination.lastUsed, usage.lastUsed);
-                usageChanged = true;
+                size_t owner{};
+                (void)GetVisibleCollectionItemBounds(index, &owner);
+                rememberOwner(owner);
             }
+            for (const auto& id : changes.folders)
+                rememberOwner(ResolveRenameVisibilityWidgetIndex(FindWidgetIndexById(id)));
         }
         if (!result->metadataComplete || result->absoluteId.empty())
             continue;
@@ -166,6 +173,8 @@ void DesktopApp::ApplyPendingRenames()
             }
             SaveLayoutSlots();
             RebuildContainersAndItems();
+            for (const auto& id : changedOwners)
+                (void)QueueDesktopWidgetComposition(id);
         }
         if (popupChanged)
         {
@@ -272,6 +281,8 @@ void DesktopApp::CommitRename(bool cancel)
 
     DestroyWindow(edit);
     if (renameFont_) { DeleteObject(renameFont_); renameFont_ = nullptr; }
+    if (NativeStorageActive() && !interactionPinnedWidgetId_.empty())
+        (void)QueueDesktopWidgetComposition(interactionPinnedWidgetId_);
     interactionPinnedWidgetId_.clear();
     InvalidateRect(hwnd_, nullptr, FALSE);
     InvalidateCollectionPopupContent();
@@ -345,8 +356,12 @@ void DesktopApp::CommitRename(bool cancel)
             ResetCollectionPopupAnimationCache();
             InvalidateFloatingPopupWindow(false);
         }
+        const bool native = renameIndex < widgets_.size() &&
+            (widgets_[renameIndex].IsProjectedStorage() ||
+                ResolveLuaWidgetFrameOwner(widgets_[renameIndex]).barPlacement.Native());
         renameController_.Reset();
-        InvalidateRect(hwnd_, nullptr, TRUE);
+        if (native) RefreshNativeWidgets();
+        else InvalidateRect(hwnd_, nullptr, TRUE);
         if (quickNavigationRename)
             InvalidateQuickNavigationWindow();
         return;

@@ -93,12 +93,19 @@ struct LuaWidgetPanelRequest
     bool showHeader = true;
     int width = 520;
     int height = 620;
+    int cornerRadius = snowdesktop::widget_api::kPanelCornerRadius;
+    int CornerRadius(const RECT& frame) const noexcept
+    {
+        return snowdesktop::widget_api::ResolvePanelCornerRadius(cornerRadius,
+            frame.right - frame.left, frame.bottom - frame.top);
+    }
     snowdesktop::widget_api::WidgetPanelPadding padding;
     bool dismissOnOutside = true;
     bool dismissOnEscape = true;
     bool modal = false;
     bool desktopGesture = false;
     bool panelGesture = false;
+    bool floatingGesture = false;
     bool focusOnOpen = true;
     bool statusBarPanel = false;
     HMONITOR statusBarMonitor = nullptr;

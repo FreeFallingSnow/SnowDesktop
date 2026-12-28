@@ -136,6 +136,6 @@
 ## 实机验收
 
 - `fix/feat/perf/verify` 前取得与所声称结果相符的实际证据。视觉、交互、兼容性使用用户原始对象/场景或等价可观察证据；未验收的已编译修改按提交规范及时保存 `try`。
-- 桌面宿主自动化限制见根文件。UI 由用户实测时，仍完成可稳定自动化的路由与数据结果检查；缺少入口时明确记录接入工作及覆盖缺口。用户实测反馈可按 `verify` 记录。
+- 桌面宿主的接口补齐与自动化边界见[开发与验证默认值](../../AGENTS.md#开发与验证默认值)。UI 由用户实测时，仍完成可稳定自动化的路由与数据结果检查。用户实测反馈可按 `verify` 记录。
 
 测试设计参考：[Google 测试边界与隔离](https://abseil.io/resources/swe-book/html/ch11.html)、[GoogleTest 夹具生命周期](https://google.github.io/googletest/primer.html#test-fixtures-using-the-same-data-configuration-for-multiple-tests)、[Chromium 异步任务测试](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/docs/threading_and_tasks_testing.md)、[CMake 库目标](https://cmake.org/cmake/help/latest/command/add_library.html)、[LevelDB 生产库与测试构建](https://github.com/google/leveldb/blob/main/CMakeLists.txt)、[Google 评审要求](https://google.github.io/eng-practices/review/reviewer/looking-for.html#tests)。借鉴实现复用、隔离、受控完成和行为断言；沿用本仓库框架、执行权及验收规则。

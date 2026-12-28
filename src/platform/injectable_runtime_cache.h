@@ -35,11 +35,11 @@ public:
     InjectableRuntimeCache(const InjectableRuntimeCache&) = delete;
     InjectableRuntimeCache& operator=(const InjectableRuntimeCache&) = delete;
 
-    static std::filesystem::path ResidentModulePath(const std::filesystem::path& root,
-        const wchar_t* filename, DWORD process, std::uintptr_t module)
+    std::filesystem::path ResidentModulePath(
+        const wchar_t* filename, DWORD process, std::uintptr_t module) const
     {
-        if (root.empty() || !filename || !process || !module) return {};
-        const auto directory = root / L"slots-v1" / filename;
+        if (root_.empty() || !filename || !process || !module) return {};
+        const auto directory = root_ / L"slots-v1" / filename;
         const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, process);
         if (snapshot == INVALID_HANDLE_VALUE) return {};
         std::filesystem::path path;
@@ -149,13 +149,19 @@ public:
             SetLastError(ERROR_SUCCESS);
             return target;
         };
-        for (const auto slot : slots)
+        // An isolated retry needs a writable slot. Even a second identical
+        // image may still be mapped with its instance permanently retired.
+        // Only ordinary publication can reuse content without taking the
+        // exclusive writer lease and going through the mapped-file check.
+        if (excluded.empty())
         {
-            const auto parent = directory / (L"slot-" + std::to_wstring(slot));
-            const auto target = parent / source.filename();
-            if (target == excluded || Reparse(parent) || Reparse(target) ||
-                Reparse(parent / L".owner.lock")) continue;
-            if (Digest(target) == digest) return retain(target);
+            for (const auto slot : slots)
+            {
+                const auto parent = directory / (L"slot-" + std::to_wstring(slot));
+                const auto target = parent / source.filename();
+                if (Reparse(parent) || Reparse(target) || Reparse(parent / L".owner.lock")) continue;
+                if (Digest(target) == digest) return retain(target);
+            }
         }
         DWORD publicationError = ERROR_SUCCESS;
         const auto publish = [&](std::uint32_t slot) -> std::filesystem::path
@@ -188,6 +194,7 @@ public:
                 // refuses to overwrite a mapped DLL. Missing destinations,
                 // disk failures and source errors must not grow empty slots.
                 if (code != ERROR_SHARING_VIOLATION && code != ERROR_LOCK_VIOLATION &&
+                    code != ERROR_USER_MAPPED_FILE &&
                     !(code == ERROR_ACCESS_DENIED && std::filesystem::is_regular_file(target, error)))
                     publicationError = code;
                 return {};

@@ -2,6 +2,7 @@
 #include "ui/input/touch_input.h"
 #include "dock/dock_fullscreen_policy.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "navigation/navigation_settings.h"
 #include "dock/dock_window_preview.h"
@@ -13,6 +14,8 @@
 #include "system/panel/system_panel.h"
 #include "dock/dock_external_minimize.h"
 #include "app/dock/persistent_dock_host.h"
+#include "app/popup/popup_window_pair_z_order.h"
+#include "app/popup/reserved_layer_repair.h"
 #include "platform/window_observation.h"
 #include "platform/window_support/window_support_runtime.h"
 #include "platform/window_support/window_support_pointer_metadata.h"
@@ -44,7 +47,7 @@ void DesktopApp::ScheduleReservedLayerSettleCheck(unsigned sample)
         });
 }
 
-void DesktopApp::ScheduleReservedLayerCheck(bool retry)
+void DesktopApp::ScheduleReservedLayerCheck(snowdesktop::UiScheduleToken retryOf)
 {
     if (exitRequested_ || desktopStartupPresentationPending_ || reservedLayerCheckActive_ ||
         reservedLayerCheckToken_ || (!dockAppBars_ && !statusBar_) ||
@@ -54,17 +57,17 @@ void DesktopApp::ScheduleReservedLayerCheck(bool retry)
 
     // Coalesce Shell and window events. A failed placement gets one delayed
     // retry, so a competing window cannot cause a continuous restack loop.
-    reservedLayerCheckToken_ = uiAnimationScheduler_.ScheduleOnce(retry ? 240u : 100u,
-        [this, retry](snowdesktop::UiScheduleToken) {
+    reservedLayerCheckToken_ = uiAnimationScheduler_.ScheduleOnce(retryOf ? 240u : 100u,
+        [this, retryOf](snowdesktop::UiScheduleToken token) {
             reservedLayerCheckToken_ = 0;
-            if (RepairReservedLayers(nullptr, retry)) return;
-            if (!retry) ScheduleReservedLayerCheck(true);
+            if (RepairReservedLayers(nullptr, {retryOf ? retryOf : token, retryOf != 0})) return;
+            if (!retryOf) ScheduleReservedLayerCheck(token);
             // Native reorder events from the repair can arrive asynchronously.
             else reservedLayerCheckCooldownUntil_ = GetTickCount64() + 1000;
         });
 }
 
-bool DesktopApp::RepairReservedLayers(HMONITOR monitor, bool reenterBand)
+bool DesktopApp::RepairReservedLayers(HMONITOR monitor, snowdesktop::window_observation::ReservedLayerPass pass)
 {
     if (exitRequested_ || desktopStartupPresentationPending_ || ExplorerRecoveryActive() ||
         desktopPassthroughActive_ || reservedLayerCheckActive_ || HasActiveContextMenuSession())
@@ -73,24 +76,26 @@ bool DesktopApp::RepairReservedLayers(HMONITOR monitor, bool reenterBand)
     reservedLayerCheckActive_ = true;
     struct ResetCheck { bool& active; ~ResetCheck() { active = false; } } reset{reservedLayerCheckActive_};
     namespace order = snowdesktop::window_observation;
-    bool restored = !statusBar_ || statusBar_->RepairReservedLayers(monitor, reenterBand);
+    bool restored = !statusBar_ || statusBar_->RepairReservedLayers(monitor, pass);
     for (const auto& host : persistentDockHosts_)
     {
         if (!host || (monitor && monitor != host->monitor) || !host->frameReady ||
-            !IsWindowVisible(host->hwnd) || !host->ShouldKeepReservedFloatingLayer())
+            !IsWindowVisible(host->hwnd) || !host->container || host->container->IsMergedWithStatusBar())
             continue;
 
-        const auto isOrdered = [&] {
-            return order::IsReservedLayerOrdered(
-                host->monitor, host->hwnd, host->backdrop.PopupBackdropWindow());
-        };
-        if (isOrdered() || RecheckFullscreenSource(host->monitor)) continue;
-
-        if (reenterBand)
-            host->backdrop.SetPopupWindowPairZOrder(host->hwnd, HWND_NOTOPMOST, false);
-        host->backdrop.SetPopupWindowPairZOrder(host->hwnd, HWND_TOPMOST, true, nullptr, true);
-        if (isOrdered()) host->reservedLayerRestackPending = false;
-        else restored = false;
+        if (!host->ShouldKeepReservedFloatingLayer())
+        {
+            // A summoned Dock may yield to a moving overlay, but only its
+            // presentation policy can promote it out of the desktop band.
+            if (host->active && snowdesktop::popup_window_pair_z_order::IsTopmost(host->hwnd) &&
+                !snowdesktop::reserved_layer::PreserveExternalOverlays(host->hwnd, &host->backdrop, nullptr))
+                restored = false;
+            continue;
+        }
+        if (!host->reservedLayerRepair.Run(snowdesktop::reserved_layer::Surface::Dock, pass, host->monitor, host->hwnd,
+            host->backdrop, nullptr, host->reservedLayerRestackPending,
+            [&] { return RecheckFullscreenSource(host->monitor).has_value(); }))
+            restored = false;
     }
 
     const auto* dock = collectionPopupDockHost_;
@@ -99,14 +104,21 @@ bool DesktopApp::RepairReservedLayers(HMONITOR monitor, bool reenterBand)
         (dock->ShouldKeepReservedFloatingLayer() ||
             (dock->presentationMerged && statusBar_ && statusBar_->RegisteredAppBarWindow(dock->monitor))))
     {
-        const auto isOrdered = [&] {
-            return order::IsReservedLayerOrdered(dock->monitor, floatingPopupHwnd_,
+        const auto inspect = [&] {
+            return order::InspectReservedLayer(dock->monitor, floatingPopupHwnd_,
                 collectionPopupBackdropCompositor_.PopupBackdropWindow());
         };
-        if (!isOrdered() && !RecheckFullscreenSource(dock->monitor))
+        auto result = inspect();
+        if (result.issue != order::LayerIssue::None && !RecheckFullscreenSource(dock->monitor))
         {
-            ApplyFloatingPopupLayerPolicy();
-            if (!isOrdered()) restored = false;
+            result = snowdesktop::reserved_layer::RepairBackdrop(dock->monitor, floatingPopupHwnd_,
+                collectionPopupBackdropCompositor_, nullptr, result);
+            if (result.issue == order::LayerIssue::ContentBand || result.issue == order::LayerIssue::OrdinaryAbove)
+            {
+                ApplyFloatingPopupLayerPolicy();
+                result = inspect();
+            }
+            if (result.issue != order::LayerIssue::None) restored = false;
         }
     }
     return restored;
@@ -205,6 +217,13 @@ void DesktopApp::UnregisterFloatingDockHotkey()
     floatingDockEdgeSwipeDetector_.Reset();
     floatingDockPointerButtonsDown_ = 0;
     floatingDockExternalPointerDrag_.Reset();
+    SetNativeExternalDragReveal(false);
+}
+
+void DesktopApp::SetNativeExternalDragReveal(bool active)
+{
+    if (std::exchange(nativeExternalDragReveal_, active) != active && nativeWidgets_)
+        nativeWidgets_->RefreshInteraction();
 }
 
 void DesktopApp::ApplyFloatingDockHotkey()
@@ -249,7 +268,7 @@ void DesktopApp::ApplyFloatingDockHotkey()
 
     if (inputPolicy.closeFloatingDocks)
         CloseAllFloatingDocks();
-    if (!inputPolicy.monitorPointer)
+    if (!inputPolicy.monitorPointer && !generalSettings_.nativeStorageWidgetsEnabled)
         return;
 
     // Register on the independent top-level control window. The desktop input
@@ -564,7 +583,9 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
 {
     if (ExplorerRecoveryActive()) return;
     namespace inputTrace = snowdesktop::dock_input_diagnostics;
-    const auto observedPresses = snowdesktop::window_support::WindowSupport().PointerPresses();
+    // Sample position, presses and held buttons from the same input device.
+    const bool privateInput = snowdesktop::private_pointer::Active();
+    const auto observedPresses = privateInput ? 0u : snowdesktop::window_support::WindowSupport().PointerPresses();
     const bool externalTouchPress = (observedPresses & snowdesktop::window_support::PointerTouchPress) != 0;
     inputTrace::Scope trace(floatingDockVisible_ || floatingDockKeyboardSessionActive_,
         static_cast<bool>(floatingDockEdgeSwipeMouseHook_));
@@ -654,11 +675,18 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
     {
         if (!host || !host->active || !host->container ||
             desktopPassthroughActive_ || HasActiveContextMenuSession() ||
-            !host->hwnd || (!IsWindowVisible(host->hwnd) && !host->hiddenForFullscreenLayer) ||
+            !host->hwnd || (!IsWindowVisible(host->hwnd) && !host->hiddenForFullscreenLayer &&
+                !host->deferredDesktopReturn) ||
             host->container->IsMergedWithStatusBar() ||
             layerNow < host->desktopLayerRestoreRetryTick)
             continue;
 
+        // Placement alone cannot bring a deferred, hidden desktop pair back.
+        if (host->deferredDesktopReturn)
+        {
+            UpdatePersistentDockHostVisibility(*host);
+            continue;
+        }
         const bool topmostRetry = host->topmostLayerExpected && host->desktopLayerRestorePending;
         if (topmostRetry ||
             (!systemShowDesktopLayerGuardActive_ &&
@@ -692,12 +720,13 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
         floatingDockEdgeSwipeDetector_.Reset();
         floatingDockPointerButtonsDown_ = 0;
         floatingDockExternalPointerDrag_.Reset();
+        SetNativeExternalDragReveal(false);
         return;
     }
     constexpr UINT leftButtonBit = 1u << 0;
     constexpr UINT rightButtonBit = 1u << 1;
     constexpr UINT middleButtonBit = 1u << 2;
-    const auto observedButtons = snowdesktop::window_support::WindowSupport().PointerButtons();
+    const auto observedButtons = privateInput ? std::nullopt : snowdesktop::window_support::WindowSupport().PointerButtons();
     const SHORT leftState = observedButtons
         ? static_cast<SHORT>(((*observedButtons & leftButtonBit) ? 0x8000 : 0) | ((observedPresses & leftButtonBit) ? 1 : 0))
         : snowdesktop::private_pointer::AsyncKeyState(VK_LBUTTON);
@@ -771,9 +800,14 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
     }
 
     POINT cursor{};
-    if (!snowdesktop::window_support::WindowSupport().PointerPosition(cursor))
+    const bool cursorKnown = privateInput
+        ? snowdesktop::private_pointer::CursorPosition(&cursor) != FALSE
+        : snowdesktop::window_support::WindowSupport().PointerPosition(cursor);
+    if (!cursorKnown)
     {
         trace.sample.outcome = L"cursor-unavailable";
+        floatingDockExternalPointerDrag_.Reset();
+        SetNativeExternalDragReveal(false);
         floatingDockEdgeSwipeDetector_.Reset();
         return;
     }
@@ -837,10 +871,13 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
             dockStartMenu_->ObservePointer(buttonsDown != 0, physicalPointerPressed, onDock || onStatusBar);
     }
 
+    bool explorerSelecting = false;
     if ((buttonsDown & (leftButtonBit | rightButtonBit)) != 0)
     {
         GUITHREADINFO dragGui{sizeof(dragGui)};
         const bool haveDragGui = GetGUIThreadInfo(0, &dragGui) != FALSE;
+        // Explorer keeps capture on the list view for marquee selection.
+        explorerSelecting = haveDragGui && dragGui.hwndCapture && dragGui.hwndCapture == desktopWindows_.listView;
         DWORD dragSourceProcess = 0;
         GetWindowThreadProcessId(haveDragGui && dragGui.hwndCapture ? dragGui.hwndCapture : snowdesktop::private_pointer::ForegroundWindow(),
             &dragSourceProcess);
@@ -851,6 +888,18 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
     }
     else
         floatingDockExternalPointerDrag_.Reset();
+
+    // Explorer owns the space between cards. There is no DragEnter there,
+    // and DragLeave from a card need not mean the gesture has ended.
+    // Latch only once the external pointer reaches a desktop surface.
+    if (!NativeStorageActive() || !floatingDockExternalPointerDrag_.Active())
+        SetNativeExternalDragReveal(false);
+    else if (!nativeExternalDragReveal_ && !explorerSelecting && !snowdesktop::private_pointer::Active())
+    {
+        const HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(ResolveWindowBelowDragPreviewAt(cursor));
+        if (IsDesktopInteractionSurfaceWindow(hit)) SetNativeExternalDragReveal(true);
+    }
+    if (!generalSettings_.dockEnabled) return;
 
     // Passive drag reveal must run before the legacy button/drag early return
     // below. An ordinary pointer still needs the existing edge-swipe gesture,

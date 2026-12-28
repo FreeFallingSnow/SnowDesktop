@@ -581,6 +581,7 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
                     for (const auto& folder : source.folderEntries)
                     {
                         if (previewItems.size() == 4) break;
+                        if (!previewScene && !drawingIconAppearanceSource_ && IsPendingMovedFile(folder.fullPath)) continue;
                         previewItems.push_back({ &source, nullptr, &folder });
                     }
                 }
@@ -588,7 +589,10 @@ void DesktopApp::DrawDockEntry(ID2D1DeviceContext* ctx,
                     for (const auto& key : source.itemKeys)
                     {
                         if (previewItems.size() == 4) break;
-                        if (resolveItem(key) || (!previewScene && initialShellReadPending_))
+                        const auto* item = resolveItem(key);
+                        if (!previewScene && !drawingIconAppearanceSource_ &&
+                            IsPendingMovedFile(item ? item->parsingName : key, key)) continue;
+                        if (item || (!previewScene && initialShellReadPending_))
                             previewItems.push_back({ &source, &key, nullptr });
                     }
             };

@@ -23,7 +23,6 @@ local monthKeys = {
     "lua_widget.today_date.december",
 }
 
-local supportsShape = widget.hasFeature("widget.outline.condition")
 
 local function circleOutline()
     -- Four cubic segments approximate the circle in a normalized square.
@@ -137,8 +136,8 @@ return widget.define({
     showTitle = false,
     useCustomStyle = true,
     followPersonalizationDefault = true,
-    outline = supportsShape and circleOutline() or nil,
-    settings = supportsShape and {
+    outline = circleOutline(),
+    settings = {
         fields = {
             {
                 key = "shape",
@@ -153,7 +152,7 @@ return widget.define({
                 },
             },
         },
-    } or nil,
+    },
     setup = setup,
     event = event,
     render = render,

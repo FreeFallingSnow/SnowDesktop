@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "common/l10n.h"
 #include "settings/animation_settings.h"
 #include "common/utils.h"
@@ -78,6 +79,7 @@ NativeWidgetConfiguration NativeConfiguration(const DesktopWidget& widget)
     value.title = WideToUtf8(widget.title);
 #define NATIVE_FIELD(name) value.name = widget.name
     NATIVE_FIELD(showOnHoverOnly); NATIVE_FIELD(keepWhenDesktopHidden);
+    NATIVE_FIELD(positionLocked);
     NATIVE_FIELD(privacyMode); NATIVE_FIELD(singleCellIconMode); NATIVE_FIELD(scrollContainerMode); NATIVE_FIELD(largeFolderTitleless);
     NATIVE_FIELD(titleBarCollapsed); NATIVE_FIELD(titleBarExpandOnHover); NATIVE_FIELD(showSearchBox); NATIVE_FIELD(fanPopup);
     NATIVE_FIELD(listMode); NATIVE_FIELD(listColumns); NATIVE_FIELD(detailShowModified); NATIVE_FIELD(detailShowType); NATIVE_FIELD(detailShowSize);
@@ -131,9 +133,14 @@ snowdesktop::control_settings::NativeWidgetSettingsState DesktopApp::CaptureNati
     auto& values = state.values;
     values.title = WideToUtf8(owner.title);
 #define OWNER_BOOL(name) values.name = owner.name
-    OWNER_BOOL(showOnHoverOnly); OWNER_BOOL(keepWhenDesktopHidden);
-    OWNER_BOOL(privacyMode); OWNER_BOOL(singleCellIconMode); OWNER_BOOL(scrollContainerMode); OWNER_BOOL(largeFolderTitleless);
-    OWNER_BOOL(titleBarCollapsed); OWNER_BOOL(titleBarExpandOnHover); OWNER_BOOL(showSearchBox); OWNER_BOOL(fanPopup);
+    values.showOnHoverOnly = owner.ViewHoverOnly();
+    OWNER_BOOL(keepWhenDesktopHidden);
+    values.positionLocked = owner.IsProjectedStorage() ? owner.nativeStorageLocked : owner.positionLocked;
+    values.singleCellIconMode = !owner.IsProjectedStorage() && owner.singleCellIconMode;
+    OWNER_BOOL(privacyMode); OWNER_BOOL(scrollContainerMode); OWNER_BOOL(largeFolderTitleless);
+    values.titleBarCollapsed = owner.ViewCollapsed();
+    values.titleBarExpandOnHover = owner.ViewExpandOnHover();
+    OWNER_BOOL(showSearchBox); OWNER_BOOL(fanPopup);
 #undef OWNER_BOOL
     values.demoIconCategory = WideToUtf8(owner.demoIconCategory);
 #define CONTENT_FIELD(name) values.name = content->name
@@ -144,6 +151,11 @@ snowdesktop::control_settings::NativeWidgetSettingsState DesktopApp::CaptureNati
     values.sortColumn = std::string(list_detail_rules::ToString(sort->type == DesktopWidgetType::FolderMapping
         ? list_detail_rules::FromLegacyFolderSortMode(sort->folderSortMode) : sort->contentSortColumn));
     values.sortAscending = sort->type == DesktopWidgetType::FolderMapping ? sort->folderSortAscending : sort->contentSortAscending;
+    if (content->dateHeaders)
+    {
+        values.sortColumn = "modified";
+        values.sortAscending = content->dateSortAscending;
+    }
     values.autoCollect = source->autoCollect;
     values.autoCollectCategoryIds = NativeStrings(source->autoCollectCategoryIds);
     values.activeCategoryId = WideToUtf8(owner.activeCategoryId);
@@ -154,16 +166,25 @@ snowdesktop::control_settings::NativeWidgetSettingsState DesktopApp::CaptureNati
     state.sourceFolderPath = WideToUtf8(source->FolderSourceAddress());
     state.placement = Object({{"pageId", String(WideToUtf8(owner.gridCell.pageId))}, {"column", Number(owner.gridCell.column)},
         {"row", Number(owner.gridCell.row)}, {"columns", Number(owner.gridSpan.columns)}, {"rows", Number(owner.gridSpan.rows)}});
+    const auto span = owner.NativeSpan();
+    const auto& placement = owner.nativePlacement;
+    state.placement.object.emplace("nativeDesktop", Object({
+        {"projected", Boolean(owner.IsProjectedStorage())}, {"hidden", Boolean(owner.nativeStorageHidden)},
+        {"pageId", String(WideToUtf8(placement.display))}, {"anchorX", Number(placement.anchorX)},
+        {"anchorY", Number(placement.anchorY)}, {"offsetX", Number(placement.x)}, {"offsetY", Number(placement.y)},
+        {"columns", Number(span.columns)}, {"rows", Number(span.rows)}, {"positionLocked", Boolean(owner.nativeStorageLocked)}}));
     state.editable = desktopItemsReady_ && !gridPages_.empty() && !layoutReload_.Pending() && !exitRequested_ && !reloading_ &&
         !pageMutationActive_ && !dragSession_.HasContext() && !dragDropController_.IsTransportActive() && widgetAction_ == WidgetAction::None;
     state.editableKeys = {"title", "showOnHoverOnly", "keepWhenDesktopHidden", "privacyMode",
         "listMode", "listColumns", "detailShowModified", "detailShowType", "detailShowSize", "detailModifiedPosition", "detailTypePosition", "detailSizePosition", "sortColumn", "sortAscending"};
-    if (single_cell_widget::IsDesktopSingleCell(owner)) state.editableKeys.push_back("singleCellIconMode");
-    const bool noncompactCollection = owner.type == DesktopWidgetType::Collection && (owner.gridSpan.columns > 1 || owner.gridSpan.rows > 1);
+    if (owner.gridCell.pageId != kDockPageId && !owner.barPlacement.ReplacesDesktop() && !IsGroupedWidget(owner))
+        state.editableKeys.push_back("positionLocked");
+    if (!NativeStorageActive() && single_cell_widget::IsDesktopSingleCell(owner)) state.editableKeys.push_back("singleCellIconMode");
+    const bool noncompactCollection = owner.type == DesktopWidgetType::Collection && (owner.ViewSpan().columns > 1 || owner.ViewSpan().rows > 1);
     if (noncompactCollection)
     {
         state.editableKeys.push_back("scrollContainerMode");
-        if (!owner.scrollContainerMode) state.editableKeys.push_back("largeFolderTitleless");
+        state.editableKeys.push_back("largeFolderTitleless");
     }
     if (storage_title_bar::UsesTop(owner, CurrentPersonalization().scrollableTitleBarOnTop))
     { state.editableKeys.push_back("titleBarCollapsed"); state.editableKeys.push_back("titleBarExpandOnHover"); }
@@ -292,14 +313,24 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
             owner.title = owner.customTitle.empty() ? NativeDefaultTitle(owner) : owner.customTitle;
         }
 #define APPLY_OWNER(name) if (NativeKey(patch, #name)) owner.name = value.name
-        APPLY_OWNER(showOnHoverOnly); APPLY_OWNER(keepWhenDesktopHidden);
+        if (NativeKey(patch, "showOnHoverOnly")) owner.ViewHoverOnly() = value.showOnHoverOnly;
+        APPLY_OWNER(keepWhenDesktopHidden);
+        if (NativeKey(patch, "positionLocked"))
+        {
+            if (owner.IsProjectedStorage()) owner.nativeStorageLocked = value.positionLocked;
+            else owner.positionLocked = value.positionLocked;
+        }
         APPLY_OWNER(privacyMode); APPLY_OWNER(singleCellIconMode); APPLY_OWNER(scrollContainerMode); APPLY_OWNER(largeFolderTitleless);
-        APPLY_OWNER(titleBarCollapsed); APPLY_OWNER(titleBarExpandOnHover); APPLY_OWNER(showSearchBox); APPLY_OWNER(fanPopup);
+        if (NativeKey(patch, "titleBarCollapsed")) owner.ViewCollapsed() = value.titleBarCollapsed;
+        if (NativeKey(patch, "titleBarExpandOnHover")) owner.ViewExpandOnHover() = value.titleBarExpandOnHover;
+        APPLY_OWNER(showSearchBox); APPLY_OWNER(fanPopup);
 #undef APPLY_OWNER
         if (NativeKey(patch, "demoIconCategory")) owner.demoIconCategory = Utf8ToWide(value.demoIconCategory);
 #define APPLY_CONTENT(name) if (NativeKey(patch, #name)) content.name = value.name
         APPLY_CONTENT(listMode); APPLY_CONTENT(detailShowModified); APPLY_CONTENT(detailShowType); APPLY_CONTENT(detailShowSize);
         APPLY_CONTENT(detailModifiedPosition); APPLY_CONTENT(detailTypePosition); APPLY_CONTENT(detailSizePosition);
+        if (NativeKey(patch, "dateHeaders") && content.dateHeaders != value.dateHeaders)
+            content.dateSortAscending = false;
         APPLY_CONTENT(dateHeaders); APPLY_CONTENT(showFileCategories);
 #undef APPLY_CONTENT
         const bool detailEdit = std::any_of(patch.keys.begin(), patch.keys.end(), [](const auto& key) { return key == "listColumns" || key.starts_with("detail"); });
@@ -327,14 +358,20 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
         if (NativeKey(patch, "sortColumn") || NativeKey(patch, "sortAscending"))
         {
             const int mode = value.sortColumn == "name" ? 0 : value.sortColumn == "type" ? 1 : value.sortColumn == "modified" ? 2 : value.sortColumn == "size" ? 3 : -1;
-            SortWidgetContents(sortIndex, mode, value.sortAscending, false);
+            if (content.dateHeaders)
+                content.dateSortAscending = value.sortAscending;
+            else
+                SortWidgetContents(sortIndex, mode, value.sortAscending, false);
         }
-        const bool resetScroll = rebuild || std::any_of(patch.keys.begin(), patch.keys.end(), [](const auto& key) {
-            return key == "listMode" || key == "listColumns" || key.starts_with("detail") || key == "dateHeaders" ||
+        const bool titlelessScroll = storage_title_bar::IsTitlelessScroll(owner);
+        const bool resetScroll = rebuild || std::any_of(patch.keys.begin(), patch.keys.end(), [titlelessScroll](const auto& key) {
+            if (key == "listMode" || key == "listColumns" || key.starts_with("detail"))
+                return !titlelessScroll;
+            return key == "dateHeaders" ||
                 key == "showFileCategories" || key == "showSearchBox" || key == "activeCategoryId" || key == "contentCategoryId" ||
-                key == "categoryTabOrder" || key == "scrollContainerMode";
+                key == "categoryTabOrder" || key == "scrollContainerMode" || key == "largeFolderTitleless";
         });
-        if (resetScroll) owner.scrollOffset = content.scrollOffset = 0;
+        if (resetScroll || (content.dateHeaders && (NativeKey(patch, "sortAscending") || NativeKey(patch, "sortColumn")))) owner.scrollOffset = content.scrollOffset = 0;
         if (NativeKey(patch, "categoryTabOrder") || NativeKey(patch, "activeCategoryId") || NativeKey(patch, "showFileCategories"))
             owner.tabScrollOffset = source.tabScrollOffset = 0;
         // Layout can release items, create overflow pages and remove guide
@@ -367,10 +404,15 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
             if (NativeKey(patch, "titleBarCollapsed"))
             {
                 widgetHoverExpansion_.erase(owner.id);
-                hoverExpansionSuppressedWidgetId_ = owner.titleBarCollapsed ? owner.id : L"";
+                // Native windows do not receive moves over the Windows desktop.
+                // Suppress reopening only for a collapse under the pointer.
+                const bool inside = !owner.IsProjectedStorage() || (nativeWidgets_ && nativeWidgets_->Hovered(owner.id));
+                hoverExpansionSuppressedWidgetId_ = owner.ViewCollapsed() && inside ? owner.id : L"";
                 UpdateHostInputImePosition();
             }
-            if (NativeKey(patch, "titleBarExpandOnHover")) UpdateWidgetHoverExpansion(lastMousePoint_);
+            if (NativeKey(patch, "titleBarExpandOnHover") || NativeKey(patch, "largeFolderTitleless") ||
+                NativeKey(patch, "scrollContainerMode"))
+                UpdateWidgetHoverExpansion(lastMousePoint_);
             if (dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == owner.id)
             {
                 // The popup is a projection; preserve its file resources and
@@ -378,6 +420,7 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
                 dockFolderPopupWidget_.title = owner.title;
                 dockFolderPopupWidget_.listMode = owner.listMode; dockFolderPopupWidget_.listColumns = owner.listColumns;
                 dockFolderPopupWidget_.showSearchBox = owner.showSearchBox; dockFolderPopupWidget_.showFileCategories = owner.showFileCategories;
+                dockFolderPopupWidget_.dateSortAscending = owner.dateSortAscending;
                 dockFolderPopupWidget_.dateHeaders = owner.dateHeaders; dockFolderPopupWidget_.fanPopup = owner.fanPopup;
                 dockFolderPopupWidget_.categoryTabOrder = owner.categoryTabOrder; dockFolderPopupWidget_.activeCategoryId = owner.activeCategoryId;
                 dockFolderPopupWidget_.detailShowModified = owner.detailShowModified; dockFolderPopupWidget_.detailShowType = owner.detailShowType; dockFolderPopupWidget_.detailShowSize = owner.detailShowSize;
@@ -398,6 +441,8 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
                 popupAnimation_.Configure(animation::RuntimePopupEffect() == animation::Fade,
                     animation::RuntimeDurationScale(animation::SpeedScene::Popup) * (owner.fanPopup ? 2.4 : 1.0), !owner.fanPopup);
             }
+            if (owner.IsProjectedStorage() && (NativeKey(patch, "positionLocked") || NativeKey(patch, "showOnHoverOnly")))
+                RefreshNativeWidgets();
             (void)QueueDesktopWidgetComposition(owner.id);
         }
         demoCollectionIdentityCache_.clear();

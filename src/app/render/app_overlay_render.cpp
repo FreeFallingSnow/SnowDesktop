@@ -1,3 +1,4 @@
+#include "app/widgets/native_widget_layer.h"
 #include "ui/input/private_pointer.h"
 #include "ui/render/app_font.h"
 #include "app/app.h"
@@ -318,7 +319,7 @@ void DesktopApp::SyncLuaWidgetTooltip()
         return;
     }
     POINT screen{};
-    if (!widgetEngine_ || !hwnd_ || !dcompDevice_ || !dwriteFactory_ || desktopIconsHidden_ ||
+    if (!widgetEngine_ || !hwnd_ || !dcompDevice_ || !dwriteFactory_ || (desktopIconsHidden_ && customDesktopVisible_) ||
         HasActiveContextMenuSession() || dragSession_.IsActive() ||
         dragDropController_.IsTransportActive() || widgetAction_ != WidgetAction::None ||
         !GetCursorPos(&screen))
@@ -342,6 +343,12 @@ void DesktopApp::SyncLuaWidgetTooltip()
         frame = GetLuaWidgetPanelContentRect();
         widgetId = luaWidgetPanelRequest_.widgetId;
         surface = luaWidgetPanelRequest_.surface;
+    }
+    else if (!customDesktopVisible_ && nativeWidgets_ && nativeWidgets_->ContentAt(hit, screen, widgetId, frame))
+    {
+        owner = hit;
+        point = {screen.x - virtualLeft_, screen.y - virtualTop_};
+        OffsetRect(&frame, -virtualLeft_, -virtualTop_);
     }
     else if (IsBaseDesktopHoverSurfaceWindow(hit) && !IsPointOccludedByOpenPopup(point) &&
         !IsPointOccludedByLuaWidgetPanel(point))

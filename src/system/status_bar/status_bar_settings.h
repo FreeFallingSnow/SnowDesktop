@@ -23,6 +23,7 @@ template<class Visitor> void VisitStatusBarFlags(Visitor visit)
 {
     visit("enabled", &StatusBarSettings::enabled);
     visit("showOnlyWhenSummoned", &StatusBarSettings::showOnlyWhenSummoned);
+    visit("reserveScreenSpace", &StatusBarSettings::reserveScreenSpace);
     visit("menu", &StatusBarSettings::menu);
     visit("quickSearch", &StatusBarSettings::quickSearch);
     visit("taskView", &StatusBarSettings::taskView);

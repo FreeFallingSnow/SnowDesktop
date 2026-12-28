@@ -571,9 +571,13 @@ void DesktopApp::DrawBeautifiedIconPlate(ID2D1RenderTarget* ctx, RECT rect,
 }
 
 void DesktopApp::DrawPrivacyFaIcon(
-    ID2D1DeviceContext* ctx, RECT rect, bool directory, bool useBitmap)
+    ID2D1DeviceContext* ctx, RECT rect, bool directory, bool useBitmap, float opacity)
 {
     if (!ctx || IsRectEmptyRect(rect)) return;
+    // The folder-load fallback can be captured for a separate appearance pass.
+    // The shared privacy bitmap may already contain the global plate.
+    const bool beautify = !drawingIconAppearanceSource_ && iconBeautifySettings_.enabled;
+    useBitmap = useBitmap && !drawingIconAppearanceSource_;
     ComPtr<ID2D1Bitmap1>& cached = directory
         ? privacyFolderIconBitmap_ : privacyFileIconBitmap_;
     if (useBitmap && !cached)
@@ -645,7 +649,7 @@ void DesktopApp::DrawPrivacyFaIcon(
     if (useBitmap && cached)
     {
         // Upload already applies the selected style and its content inset.
-        DrawIconBitmap(ctx, cached.Get(), rect, 1.0f, 0, false);
+        DrawIconBitmap(ctx, cached.Get(), rect, opacity, 0, false);
         return;
     }
 
@@ -660,15 +664,15 @@ void DesktopApp::DrawPrivacyFaIcon(
     const D2D1_COLOR_F border = luminance > 0.58f
         ? D2D1::ColorF(0.62f, 0.66f, 0.72f, iconBeautifySettings_.backgroundOpacity)
         : D2D1::ColorF(0.78f, 0.82f, 0.90f, iconBeautifySettings_.backgroundOpacity);
-    if (iconBeautifySettings_.enabled)
-        DrawBeautifiedIconPlate(ctx, rect, fill, border, 1.0f);
+    if (beautify)
+        DrawBeautifiedIconPlate(ctx, rect, fill, border, 1.0f, 0, false, opacity);
     ComPtr<IDWriteTextFormat> format;
     format.Attach(CreateFaTextFormat(dwriteFactory_.Get(),
         static_cast<float>(std::min(rect.right - rect.left, rect.bottom - rect.top)) *
-            (iconBeautifySettings_.enabled ? 0.52f : 0.88f)));
+            (beautify ? 0.52f : 0.88f)));
     if (format)
         DrawD2DText(ctx, L"", rect, format.Get(),
-            D2D1::ColorF(1.0f, 219.0f / 255.0f, 118.0f / 255.0f, 0.94f));
+            D2D1::ColorF(1.0f, 219.0f / 255.0f, 118.0f / 255.0f, 0.94f * opacity));
 }
 
 void DesktopApp::DrawPlaceholderIcon(ID2D1RenderTarget* ctx, int sysIconIndex,
@@ -683,7 +687,8 @@ void DesktopApp::DrawPlaceholderIcon(ID2D1RenderTarget* ctx, int sysIconIndex,
     if (d2dContext_ && SUCCEEDED(ctx->QueryInterface(IID_PPV_ARGS(&deviceContext))) && deviceContext)
         deviceContext->GetDevice(&device);
     const bool sharedDevice = device && device.Get() == d2dDevice_.Get();
-    const bool beautify = allowBeautify && iconBeautifySettings_.enabled;
+    // Captured Dock and single-cell widget sources receive their plate after capture.
+    const bool beautify = allowBeautify && !drawingIconAppearanceSource_ && iconBeautifySettings_.enabled;
     if (sysIconIndex >= 0 && sharedDevice)
     {
         const int targetSize = std::max(iconRect.right - iconRect.left, iconRect.bottom - iconRect.top);

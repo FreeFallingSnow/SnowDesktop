@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 3,
   "entry": "main.lua",
-  "minHostVersion": "1.0.14.0",
+  "minHostVersion": "1.0.19.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "Media Controls",
   "nameKey": "lua_widget.media_control.name",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Displays and controls the current Windows media session.",
   "descriptionKey": "lua_widget.media_control.description",
   "locales": {
@@ -321,9 +321,7 @@
     "slots.mutation.userGesture",
     "task.media.control",
     "task.start",
-    "widget.size.aspectRatio"
-  ],
-  "optionalFeatures": [
+    "widget.size.aspectRatio",
     "animation.frame",
     "draw.imageFit.roundedClip",
     "draw.marqueeText.dock",
@@ -334,5 +332,6 @@
     "time.basic",
     "ui.semanticMetrics.rowUnit",
     "widget.bar"
-  ]
+  ],
+  "optionalFeatures": []
 }

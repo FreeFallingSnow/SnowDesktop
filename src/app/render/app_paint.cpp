@@ -319,7 +319,7 @@ bool DesktopApp::OnPaint(const RECT* updateRect)
         return false;
     compositionRenderRecoveryPending_ = false;
     // Publish interaction state when the prepared desktop becomes visible.
-    if (!desktopStartupPresentationPending_)
+    if (!desktopStartupPresentationPending_ && !ExplorerRecoveryActive())
     {
         if (widgetAccessibilityProvider_)
             widgetAccessibilityProvider_->RefreshEvents();

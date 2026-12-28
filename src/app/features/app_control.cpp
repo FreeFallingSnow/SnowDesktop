@@ -1,11 +1,16 @@
 #include "app/app.h"
+#include "app/dock/desktop_content_migration_mask.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
 #include "settings/settings_window.h"
+#include "settings/settings_controller.h"
+#include "settings/settings_snapshot.h"
 #include "app_control_runtime.h"
 #include "platform/control/control_elements.h"
+#include "system/panel/system_panel.h"
+#include "system/status_bar/status_bar.h"
 #include "layout/widget_displacement.h"
 #include "platform/control/control_protocol.h"
 #include "data/data_paths.h"
@@ -61,7 +66,7 @@ Value DemoValue(const snowdesktop::demo::ExportState& state)
         {"startedUnixMs", Number(static_cast<double>(state.startedUnixMs))},
         {"finishedUnixMs", Number(static_cast<double>(state.finishedUnixMs))}, {"manifest", state.manifest}});
 }
-Value WidgetValue(const DesktopWidget& widget, bool grouped)
+Value WidgetValue(const DesktopWidget& widget, bool grouped, RECT bounds)
 {
     const char* type = "unknown";
     switch (widget.type)
@@ -80,7 +85,7 @@ Value WidgetValue(const DesktopWidget& widget, bool grouped)
         {"title", String(WideToUtf8(widget.title))}, {"pageId", String(WideToUtf8(widget.gridCell.pageId))},
         {"column", Number(widget.gridCell.column)}, {"row", Number(widget.gridCell.row)},
         {"columns", Number(widget.gridSpan.columns)}, {"rows", Number(widget.gridSpan.rows)},
-        {"grouped", Boolean(grouped)}, {"bounds", Rect(widget.bounds)},
+        {"grouped", Boolean(grouped)}, {"bounds", Rect(bounds)},
         {"activeMemberId", String(widget.type == DesktopWidgetType::LuaStack ? WideToUtf8(widget.activeCategoryId) : "")},
         {"memberCount", Number(static_cast<double>(widget.childWidgetIds.size()))}, {"memberIds", std::move(members)}});
 }
@@ -118,7 +123,8 @@ snowdesktop::control::Value DesktopApp::ApplicationControlLayout(bool includeDes
     std::unordered_map<std::wstring, std::string> owners;
     for (const auto& widget : widgets_)
     {
-        auto value = WidgetValue(widget, IsGroupedWidget(widget));
+        auto value = WidgetValue(widget, IsGroupedWidget(widget),
+            widget.barPlacement.Native() ? GetStandaloneWidgetFrameRect(widget) : widget.bounds);
         if (includeDesktopItems && IsGroupWidgetType(widget.type))
             value.object.at("activeMemberId") = String(WideToUtf8(widget.activeCategoryId));
         if (includeDesktopItems && widget.type == DesktopWidgetType::FolderMapping)
@@ -181,7 +187,7 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     using namespace snowdesktop::control;
     if (!startupInitializationComplete_ || exitRequested_)
         throw Error("not_ready", "Application is starting or shutting down");
-    if (method == "input.begin" || method == "input.pointer" || method == "input.keyboard" || method == "input.state" || method == "input.end")
+    if (method == "ui.openTrayMenu" || method == "input.begin" || method == "input.pointer" || method == "input.keyboard" || method == "input.state" || method == "input.end")
         return HandlePrivatePointer(method, params);
     if (method == "settings.search" || method == "settings.catalog" || method == "settings.get" ||
         method == "settings.update" || method == "settings.reset" || method == "settings.action")
@@ -267,7 +273,21 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
         if (method == "capture.cancel" && state.status == "running") applicationControlRuntime_->capture.Cancel();
         return CaptureValue(applicationControlRuntime_->capture.Current());
     }
-    if (method == "ui.snapshot") { Fields(params, {}); return ApplicationControlElements().ToJson(); }
+    if (method == "ui.snapshot")
+    {
+        Fields(params, {});
+        auto result = ApplicationControlElements().ToJson();
+        if (systemPanel_)
+        {
+            if (const auto scene = systemPanel_->InputMethodScene())
+                result.object.emplace("inputMethodPresentation", Object({
+                    {"opening", Boolean(scene->opening)}, {"firstKey", String(scene->firstKey)},
+                    {"firstName", String(WideToUtf8(scene->firstName))}, {"selectedKey", String(scene->selectedKey)},
+                    {"selectedName", String(WideToUtf8(scene->selectedName))}, {"hoveredKey", String(scene->hoveredKey)},
+                    {"selectionChanges", Number(scene->selectionChanges)}}));
+        }
+        return result;
+    }
     if (method == "ui.dismissMenu")
     {
         Fields(params, {});
@@ -282,7 +302,19 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
         const auto* popup = GetOpenPopupWidget();
         const auto popupId = dockFolderPopupOpen_ && !dockFolderPopupMappingWidgetId_.empty()
             ? WideToUtf8(dockFolderPopupMappingWidgetId_) : (popup ? WideToUtf8(popup->id) : "");
+        const auto snapshot = settingsController_ ? settingsController_->Snapshot() : nullptr;
+        const auto migration = snapshot ? snapshot->desktopContentMigration : snowdesktop::DesktopContentMigrationStatus{};
+        auto bars = Array();
+        if (statusBar_)
+            for (const auto& bar : statusBar_->InspectPresentation())
+                bars.array.push_back(Object({
+                    {"monitorId", String(WideToUtf8(bar.monitorId))}, {"merged", Boolean(bar.merged)},
+                    {"registered", Boolean(bar.registered)}, {"visible", Boolean(bar.visible)},
+                    {"topmost", Boolean(bar.topmost)}, {"desktopLayer", Boolean(bar.desktopLayer)},
+                    {"showOnlyWhenSummoned", Boolean(bar.showOnlyWhenSummoned)},
+                    {"maximizedAppOverlap", Boolean(bar.maximizedAppOverlap)}, {"revealed", Boolean(bar.revealed)}}));
         return Object({{"processId", Number(GetCurrentProcessId())},
+            {"statusBars", std::move(bars)},
             {"runtimeMode", String("complete-desktop-host")},
             {"dataDirectory", String(WideToUtf8(GetDataDirectoryPath()))},
             {"desktopDirectory", String(WideToUtf8(snowdesktop::desktop_source::Directory()))},
@@ -292,6 +324,11 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
             {"desktopEnabled", Boolean(generalSettings_.softwareDesktopEnabled)},
             {"desktopVisible", Boolean(customDesktopVisible_)},
             {"presentationReady", Boolean(!desktopStartupPresentationPending_)},
+            {"dragPreviewVisible", Boolean(dragPreviewHwnd_ && IsWindowVisible(dragPreviewHwnd_))},
+            {"desktopContentMigration", Object({{"running", Boolean(migration.running)},
+                {"visibleMasks", Number(snowdesktop::DesktopContentMigrationMask::VisibleCount())},
+                {"storing", Boolean(migration.storing)}, {"completed", Number(migration.completed)},
+                {"total", Number(migration.total)}, {"locationLocked", Boolean(migration.locationLocked)}})},
             {"navigationOpen", Boolean(quickNavigation_->open)},
             {"menuOpen", Boolean(snowdesktop::modern_menu::IsActive())},
             {"floatingDockVisible", Boolean(floatingDockVisible_)},
@@ -314,7 +351,8 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     {
         Fields(params, {"id"});
         const auto index = widgetIndex();
-        return Object({{"widget", WidgetValue(widgets_[index], IsGroupedWidget(widgets_[index]))},
+        return Object({{"widget", WidgetValue(widgets_[index], IsGroupedWidget(widgets_[index]),
+            widgets_[index].barPlacement.Native() ? GetStandaloneWidgetFrameRect(widgets_[index]) : widgets_[index].bounds)},
             {"layoutRevision", ApplicationControlLayout().object.at("layoutRevision")}});
     }
     if (method == "widgets.agentActions")
@@ -403,11 +441,13 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     if (method == "widgets.open")
     {
         Fields(params, {"id"});
-        if (!generalSettings_.softwareDesktopEnabled || !customDesktopVisible_)
+        const bool native = NativeStorageActive();
+        if (!native && (!generalSettings_.softwareDesktopEnabled || !customDesktopVisible_))
             throw Error("disabled", "Desktop is not visible");
         const auto index = widgetIndex();
         const auto& widget = widgets_[index];
-        if (!SupportsStorageRenderer(widget.type) || (IsGroupedWidget(widget) && !IsPresentedStackStorage(widget)))
+        if (!SupportsStorageRenderer(widget.type) || (native && (!widget.IsProjectedStorage() || IsRectEmpty(&widget.bounds))) ||
+            (IsGroupedWidget(widget) && !IsPresentedStackStorage(widget)))
             throw Error("invalid_target", "Use a visible native storage widget");
         if (popupAnimation_.IsAnimating()) throw Error("busy", "Popup animation is active");
         const auto* current = GetOpenPopupWidget();
@@ -433,6 +473,7 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     {
         Fields(params, {});
         if (!generalSettings_.dockEnabled) throw Error("disabled", "Dock is disabled");
+        if (ExplorerRecoveryActive()) throw Error("busy", "Explorer recovery is in progress");
         ShowFloatingDock();
     }
     else if (method == "dock.hide") { Fields(params, {}); CloseAllFloatingDocks(); }

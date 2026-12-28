@@ -53,6 +53,18 @@ std::uint64_t PageLayoutRevision(
     MixPageLayoutHash(hash, snapshot.monitorCount);
     MixPageLayoutHash(hash, snapshot.pages.size());
     MixPageLayoutHash(hash, snapshot.editable ? 1u : 0u);
+    for (const auto& page : snapshot.nativePages)
+    {
+        MixPageLayoutHash(hash, page.id);
+        MixPageLayoutHash(hash, page.name);
+        MixPageLayoutHash(hash, static_cast<std::uint64_t>(page.columns));
+        MixPageLayoutHash(hash, static_cast<std::uint64_t>(page.rows));
+        MixPageLayoutHash(hash, static_cast<std::uint64_t>(page.maxColumns));
+        MixPageLayoutHash(hash, static_cast<std::uint64_t>(page.maxRows));
+        MixPageLayoutHash(hash, page.gridConfigured ? 1u : 0u);
+        MixPageLayoutHash(hash, page.visible ? 1u : 0u);
+        MixPageLayoutHash(hash, page.widgetCount);
+    }
     for (const auto& page : snapshot.pages)
     {
         MixPageLayoutHash(hash, page.id);
@@ -115,7 +127,7 @@ snowdesktop::PageLayoutSnapshot DesktopApp::CapturePageLayoutSnapshot() const
     snapshot.editable = desktopItemsReady_ && !gridPages_.empty() &&
         !layoutReload_.Pending() && !pageMutationActive_ &&
         !dragSession_.IsActive() && !draggingWidget_ && !resizingWidget_ &&
-        widgetAction_ == WidgetAction::None;
+        widgetAction_ == WidgetAction::None && !barWidgetDesktopPreview_;
     snapshot.pages.reserve(savedPageIds_.size());
 
     std::wstring activeLastPageId;
@@ -181,6 +193,7 @@ snowdesktop::PageLayoutSnapshot DesktopApp::CapturePageLayoutSnapshot() const
         }
         snapshot.pages.push_back(std::move(entry));
     }
+    snapshot.nativePages = CaptureNativeWidgetPages();
     snapshot.revision = PageLayoutRevision(snapshot);
     MixPageLayoutHash(snapshot.revision, pageMutationRevision_);
     // Counts alone cannot distinguish a replaced item or a move during a
@@ -200,6 +213,7 @@ snowdesktop::PageLayoutSnapshot DesktopApp::CapturePageLayoutSnapshot() const
     for (const auto& widget : widgets_)
     {
         MixPageLayoutHash(snapshot.revision, widget.id);
+        MixPageLayoutHash(snapshot.revision, widget.nativePlacement.display);
         mixCell(widget);
         for (const auto& key : widget.itemKeys) MixPageLayoutHash(snapshot.revision, key);
         for (const auto& id : widget.childWidgetIds) MixPageLayoutHash(snapshot.revision, id);
@@ -266,6 +280,7 @@ bool DesktopApp::CommitPageMutation(const std::function<void()>& change,
     removedGuides.reserve(removedGuideIndices.size());
     const auto oldRecords = layoutRecords_;
     const auto oldGrid = gridPages_;
+    const auto oldTopologyHidden = displayTopologyHiddenPageIds_;
     const auto oldLastPage = lastMonitorPageId_;
     const int oldOffset = pageOffset_;
     const auto oldRevision = pageMutationRevision_;
@@ -303,6 +318,7 @@ bool DesktopApp::CommitPageMutation(const std::function<void()>& change,
             widgets_[i].gridCell = std::move(oldWidgetCells[i]);
         layoutRecords_ = oldRecords;
         gridPages_ = oldGrid;
+        displayTopologyHiddenPageIds_ = oldTopologyHidden;
         lastMonitorPageId_ = oldLastPage;
         pageOffset_ = oldOffset;
         pageMutationRevision_ = oldRevision;
@@ -458,6 +474,16 @@ snowdesktop::PageGridChangeImpact DesktopApp::AnalyzePageGridChange(
     impact.pageId = pageId;
     impact.columns = columns;
     impact.rows = rows;
+    if (snowdesktop::native_widgets::PageNumber(pageId))
+    {
+        const auto pages = CaptureNativeWidgetPages();
+        const auto page = std::ranges::find(pages, pageId, &snowdesktop::PageLayoutEntry::id);
+        if (page == pages.end()) return impact;
+        impact.previousColumns = page->columns;
+        impact.previousRows = page->rows;
+        impact.valid = columns >= 1 && columns <= page->maxColumns && rows >= 1 && rows <= page->maxRows;
+        return impact;
+    }
     if (pageId.empty() || columns < 1 || columns > 50 ||
         rows < 1 || rows > 50 ||
         std::ranges::find(savedPageIds_, pageId) == savedPageIds_.end())
@@ -597,6 +623,25 @@ DesktopApp::ApplyPageGridFromSettings(
         result.status = snowdesktop::PageLayoutOperationStatus::Stale;
         result.snapshot = current;
         return result;
+    }
+    if (snowdesktop::native_widgets::PageNumber(pageId))
+    {
+        const auto& pages = current.nativePages;
+        const auto page = std::ranges::find(pages, pageId, &snowdesktop::PageLayoutEntry::id);
+        const bool reset = columns == 0 && rows == 0;
+        if (!current.editable || page == pages.end() ||
+            (!reset && (columns < 1 || columns > page->maxColumns || rows < 1 || rows > page->maxRows)))
+            return {snowdesktop::PageLayoutOperationStatus::Invalid, {}, current};
+
+        // Do not run software page displacement, rewrite spans or change anchors.
+        const auto previous = nativePageGrids_;
+        if (reset) nativePageGrids_.erase(pageId);
+        else nativePageGrids_[pageId] = {columns, rows};
+        const bool saved = SaveLayoutSlots(false);
+        if (!saved) nativePageGrids_ = previous;
+        else RefreshNativeWidgets();
+        return {saved ? snowdesktop::PageLayoutOperationStatus::Succeeded :
+            snowdesktop::PageLayoutOperationStatus::Failed, {}, CapturePageLayoutSnapshot()};
     }
     const auto impact = AnalyzePageGridChange(pageId, columns, rows);
     if (!impact.valid)
@@ -1865,13 +1910,18 @@ snowdesktop::page_mapping::State DesktopApp::PageMappingState()
     const bool deferPageCleanup = std::ranges::any_of(pendingLandingCaches_,
         [](const auto& cache) { return ReferencesDesktopPage(cache); });
     return {savedPageIds_, savedPageColumns_, savedPageRows_, savedPageNames_, layoutRecords_, widgets_, items_,
-        gridPages_, pageOffset_, lastMonitorPageId_, pageMutationRevision_, deferPageCleanup};
+        gridPages_, pageOffset_, lastMonitorPageId_, pageMutationRevision_, displayTopologyHiddenPageIds_, deferPageCleanup};
 }
 
 snowdesktop::page_mapping::Services DesktopApp::PageMappingServices()
 {
     snowdesktop::page_mapping::Services services;
-    services.ready = [this] { return desktopItemsReady_; };
+    // Shell reloads may remap the pages between a disconnect and the
+    // follow-up sample. Keep the original slots until that sample agrees.
+    services.ready = [this] {
+        return desktopItemsReady_ && (pageMutationActive_ ||
+            (!ExplorerRecoveryActive() && !displayTopologyWindowSyncPending_));
+    };
     services.hasContent = [this](const auto& id) { return PageHasContent(id); };
     services.monitorOrder = [this] { return BuildMonitorRenderOrder(); };
     services.firstPage = [this] { return GetFirstPageGridPage(); };

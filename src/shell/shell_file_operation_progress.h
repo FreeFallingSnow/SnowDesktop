@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shell_file_operation_worker.h"
+#include "desktop/desktop_content_identity.h"
 #include <shobjidl.h>
 #include <sherrors.h>
 #include <wrl/implements.h>
@@ -21,6 +22,20 @@ public:
     std::shared_ptr<ShellFileOperationResult> result;
     bool completed = false;
     HRESULT failure = S_OK;
+    std::string migrationIdentity;
+
+    HRESULT CheckMigrationSource() noexcept
+    {
+        // Ordinary drops and volumes without file IDs keep their Shell behavior.
+        if (migrationIdentity.empty()) return S_OK;
+        try
+        {
+            if (desktop_content_identity::Read(source) == migrationIdentity) return S_OK;
+        }
+        catch (...) { return failure = E_OUTOFMEMORY; }
+        result->migrationSourceChanged = true;
+        return failure = HRESULT_FROM_WIN32(ERROR_FILE_INVALID);
+    }
 
     HRESULT Record(HRESULT status, IShellItem* original, IShellItem* created)
     {
@@ -53,7 +68,15 @@ public:
     IFACEMETHODIMP FinishOperations(HRESULT) override { return S_OK; }
     IFACEMETHODIMP PreRenameItem(DWORD, IShellItem*, LPCWSTR) override { return S_OK; }
     IFACEMETHODIMP PostRenameItem(DWORD, IShellItem*, LPCWSTR, HRESULT, IShellItem*) override { return S_OK; }
-    IFACEMETHODIMP PreMoveItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
+    IFACEMETHODIMP PreMoveItem(DWORD, IShellItem* original, IShellItem*, LPCWSTR) override
+    {
+        if (migrationIdentity.empty() || completed) return S_OK;
+        // Child callbacks for a directory do not identify its top-level entry.
+        int order = 0;
+        if (original && SUCCEEDED(sourceItem->Compare(original, SICHINT_CANONICAL, &order)) && order != 0)
+            return S_OK;
+        return CheckMigrationSource();
+    }
     IFACEMETHODIMP PostMoveItem(DWORD, IShellItem* original, IShellItem*, LPCWSTR, HRESULT hr, IShellItem* item) override { return Record(hr, original, item); }
     IFACEMETHODIMP PreCopyItem(DWORD, IShellItem*, IShellItem*, LPCWSTR) override { return S_OK; }
     IFACEMETHODIMP PostCopyItem(DWORD, IShellItem* original, IShellItem*, LPCWSTR, HRESULT hr, IShellItem* item) override { return Record(hr, original, item); }
@@ -69,18 +92,23 @@ public:
 
 inline bool ExecuteTrackedDropStep(const ShellFileOperationStep& step,
     const std::shared_ptr<ShellFileOperationResult>& result, HRESULT& failure,
-    bool& shellHandledErrors, const std::wstring& requestedName)
+    bool& shellHandledErrors, const std::wstring& requestedName, bool independentMoves = false)
 {
     shellHandledErrors = false;
+    if (!step.migrationIdentities.empty() && step.migrationIdentities.size() != step.sources.size())
+    {
+        failure = E_INVALIDARG;
+        return false;
+    }
     using namespace Microsoft::WRL;
     ComPtr<IFileOperation> operation;
     failure = CoCreateInstance(CLSID_FileOperation, nullptr, CLSCTX_INPROC_SERVER,
         IID_PPV_ARGS(&operation));
     if (FAILED(failure)) return false;
-    // No-error-UI otherwise means Skip/Continue to Shell. Stop its remaining
-    // operations at the first failure; already committed outputs stay recorded.
+    // A drag is one gesture. Maintenance groups independent files and can
+    // commit siblings when one is locked, just like separate MoveItem calls.
     failure = operation->SetOperationFlags(static_cast<DWORD>(step.flags) |
-        ((step.flags & FOF_NOERRORUI) ? FOFX_EARLYFAILURE : 0u));
+        ((step.flags & FOF_NOERRORUI) && !independentMoves ? FOFX_EARLYFAILURE : 0u));
     if (FAILED(failure)) return false;
 
     auto folder = std::filesystem::path(step.destination);
@@ -102,8 +130,22 @@ inline bool ExecuteTrackedDropStep(const ShellFileOperationStep& step,
 
     bool scheduledAll = true;
     std::vector<ComPtr<DropFileProgress>> sinks;
-    for (const auto& path : step.sources)
+    for (size_t i = 0; i < step.sources.size(); ++i)
     {
+        const auto& path = step.sources[i];
+        auto sink = Make<DropFileProgress>();
+        if (!sink) { failure = E_OUTOFMEMORY; scheduledAll = false; break; }
+        sink->source = path;
+        sink->result = result;
+        if (!step.migrationIdentities.empty()) sink->migrationIdentity = step.migrationIdentities[i];
+        // Skip a stale entry before it can abort its siblings in PerformOperations.
+        if (FAILED(sink->CheckMigrationSource()))
+        {
+            if (SUCCEEDED(failure)) failure = sink->failure;
+            scheduledAll = false;
+            if (independentMoves) continue;
+            break;
+        }
         ComPtr<IShellItem> source;
         const HRESULT sourceStatus = SHCreateItemFromParsingName(path.c_str(), nullptr,
                 IID_PPV_ARGS(&source));
@@ -111,23 +153,25 @@ inline bool ExecuteTrackedDropStep(const ShellFileOperationStep& step,
         {
             if (SUCCEEDED(failure)) failure = sourceStatus;
             scheduledAll = false;
+            if (independentMoves) continue;
             break;
         }
-        auto sink = Make<DropFileProgress>();
-        if (!sink) { failure = E_OUTOFMEMORY; scheduledAll = false; break; }
-        sink->source = path;
         sink->sourceItem = source;
-        sink->result = result;
         const auto newName = name.empty() ? nullptr : name.c_str();
         const HRESULT queued = step.function == FO_MOVE
             ? operation->MoveItem(source.Get(), destination.Get(), newName, sink.Get())
             : operation->CopyItem(source.Get(), destination.Get(), newName, sink.Get());
-        if (FAILED(queued)) { failure = queued; scheduledAll = false; break; }
-        else sinks.push_back(std::move(sink));
+        if (FAILED(queued))
+        {
+            if (SUCCEEDED(failure)) failure = queued;
+            scheduledAll = false;
+            if (independentMoves) continue;
+            break;
+        }
+        sinks.push_back(std::move(sink));
     }
-    // Nothing has entered filesystem execution if preparation already failed.
-    // Releasing the operation leaves every queued-but-unstarted source intact.
-    if (sinks.empty() || !scheduledAll) return false;
+    // A regular drop must not start if any source could not be prepared.
+    if (sinks.empty() || (!scheduledAll && !independentMoves)) return false;
     shellHandledErrors = SUCCEEDED(failure) && !(step.flags & FOF_NOERRORUI);
     const HRESULT performed = operation->PerformOperations();
     BOOL aborted = TRUE;

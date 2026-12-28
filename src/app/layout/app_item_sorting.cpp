@@ -689,6 +689,7 @@ void DesktopApp::StartNextNativeDesktopArrangement()
     }
 
     std::vector<std::vector<std::wstring>> groups(1);
+    std::vector<std::wstring> mappedSources;
     const auto appendKey = [&](std::vector<std::wstring>& names, const std::wstring& key) {
         const auto index = FindItemIndexByKey(key);
         if (index < items_.size() && !items_[index].parsingName.empty())
@@ -704,17 +705,13 @@ void DesktopApp::StartNextNativeDesktopArrangement()
         if (!sourceWidgets[index]) continue;
 
         const auto& widget = widgets_[index];
-        auto& names = groups.emplace_back();
         if (widget.type == DesktopWidgetType::FolderMapping)
         {
-            if (!widget.sourceDesktopItemKey.empty()) appendKey(names, widget.sourceDesktopItemKey);
-            for (const auto& entry : widget.folderEntries)
-                if (!entry.fullPath.empty()) names.push_back(entry.fullPath);
+            if (!widget.sourceDesktopItemKey.empty()) appendKey(mappedSources, widget.sourceDesktopItemKey);
+            continue;
         }
-        else
-        {
-            for (const auto& key : widget.itemKeys) appendKey(names, key);
-        }
+        auto& names = groups.emplace_back();
+        for (const auto& key : widget.itemKeys) appendKey(names, key);
     }
 
     const auto complete = [this, keepMenuOpen](const std::optional<HRESULT>& value) {
@@ -732,7 +729,7 @@ void DesktopApp::StartNextNativeDesktopArrangement()
         }
         StartNextNativeDesktopArrangement();
     };
-    if (std::ranges::all_of(groups, [](const auto& names) { return names.empty(); }))
+    if (mappedSources.empty() && std::ranges::all_of(groups, [](const auto& names) { return names.empty(); }))
     {
         complete(std::nullopt);
         return;
@@ -740,8 +737,9 @@ void DesktopApp::StartNextNativeDesktopArrangement()
     const HWND receiver = controlHwnd_ ? controlHwnd_ : hwnd_;
     nativeDesktopArrangeInFlight_ = true;
     if (!shellModelWork_.Submit(kNativeDesktopArrangeWorkKey,
-            [groups = std::move(groups), options, stop = nativeDesktopLayoutLifetime_.get_token()]() -> std::optional<HRESULT> {
-                return snowdesktop::windows_desktop_layout::ArrangeIcons(groups, options, stop);
+            [groups = std::move(groups), mappedSources = std::move(mappedSources), options,
+                stop = nativeDesktopLayoutLifetime_.get_token()]() -> std::optional<HRESULT> {
+                return snowdesktop::windows_desktop_layout::ArrangeIcons(groups, mappedSources, options, stop);
             }, complete, receiver, kBackgroundShellReadyMessage))
         complete(std::nullopt);
 }

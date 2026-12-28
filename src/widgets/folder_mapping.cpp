@@ -43,10 +43,11 @@
 static RECT FolderMappingItemRect(FolderMapping* widget, size_t linearIndex);
 
 static std::wstring FolderEntryCategoryId(
-    const FolderEntry& entry, const CategorySettings& settings)
+    const FolderEntry& entry, const CategorySettings& settings,
+    std::wstring* directoryCategory = nullptr)
 {
     if (entry.isDirectory)
-        return IsCategoryRuleEnabled(settings, L"folders") ? L"folders" : L"others";
+        return CategoryIdForDirectory(settings, directoryCategory);
     std::wstring categoryId =
         CategoryIdForItemType(settings, ToUpperInvariant(PathFindExtensionW(entry.name.c_str())), entry.shortcutTarget);
     return categoryId.empty() ? (entry.isApplicationShortcut && IsCategoryRuleEnabled(settings, L"programs") ? L"programs" : L"others") : categoryId;
@@ -659,6 +660,7 @@ void FolderMapping::EnsureCategorySnapshot() const
     dateLayoutCache_.clear();
     dateLayoutSource_.clear();
 
+    std::wstring directoryCategory;
     auto& allEntries = entryIndicesByCategory_[L"all"];
     allEntries.reserve(data_->folderEntries.size());
     for (size_t i = 0; i < data_->folderEntries.size(); ++i)
@@ -666,7 +668,7 @@ void FolderMapping::EnsureCategorySnapshot() const
         const auto& entry = data_->folderEntries[i];
         allEntries.push_back(i);
         entryIndicesByCategory_[FolderEntryCategoryId(
-            entry, app_->GetCategorySettings())].push_back(i);
+            entry, app_->GetCategorySettings(), &directoryCategory)].push_back(i);
     }
 
     for (const auto& categoryId : GetCategoryTabOrder())
@@ -759,22 +761,9 @@ const std::vector<size_t>& FolderMapping::GetVisibleEntryIndices() const
     }
     if (data_->dateHeaders && query.empty())
     {
-        if (data_->contentSortColumn ==
-            snowdesktop::list_detail_rules::Column::None)
-        {
-            std::stable_sort(visibleEntryIndices_.begin(),
-                visibleEntryIndices_.end(), [this](size_t lhs, size_t rhs) {
-                    return _wcsicmp(
-                        data_->folderEntries[lhs].DisplayName().c_str(),
-                        data_->folderEntries[rhs].DisplayName().c_str()) < 0;
-                });
-        }
-        const bool reverseGroups =
-            data_->contentSortColumn ==
-                snowdesktop::list_detail_rules::Column::Modified &&
-            data_->contentSortAscending;
+        const bool ascending = data_->dateSortAscending;
         std::stable_sort(visibleEntryIndices_.begin(), visibleEntryIndices_.end(),
-            [this, reverseGroups](size_t lhs, size_t rhs)
+            [this, ascending](size_t lhs, size_t rhs)
             {
                 if (lhs >= data_->folderEntries.size() ||
                     rhs >= data_->folderEntries.size())
@@ -784,10 +773,9 @@ const std::vector<size_t>& FolderMapping::GetVisibleEntryIndices() const
                 size_t leftRank = FolderEntryDateGroupRank(left);
                 size_t rightRank = FolderEntryDateGroupRank(right);
                 if (leftRank != rightRank)
-                    return reverseGroups
-                        ? leftRank > rightRank
-                        : leftRank < rightRank;
-                return false;
+                    return ascending ? leftRank > rightRank : leftRank < rightRank;
+                const auto comparison = CompareFileTime(&left.lastWriteTime, &right.lastWriteTime);
+                return ascending ? comparison < 0 : comparison > 0;
             });
     }
     return visibleEntryIndices_;
@@ -908,9 +896,12 @@ void FolderMapping::ApplyMarqueeSelection(const RECT& contentRect)
 
     const auto& visibleEntries = GetVisibleEntryIndices();
     const int scroll = GetScrollOffset();
+    const auto& pending = PendingFileLayout();
     for (size_t i = 0; i < visibleEntries.size(); ++i)
     {
-        RECT itemRect = FolderMappingItemRect(this, i);
+        const auto position = pending.Member(i);
+        if (!position) continue;
+        RECT itemRect = FolderMappingItemRect(this, *position);
         OffsetRect(&itemRect, 0, scroll);
         size_t entryIndex = visibleEntries[i];
         if (entryIndex < data_->folderEntries.size())
@@ -942,7 +933,7 @@ static snowdesktop::widget_item_layout::Layout FolderMappingLocalLayout(
         content, widget->IsPopupHosted() && !widget->IsInlinePreview()
             ? snowdesktop::collection_popup_layout::ResolveGridColumnCount(
                 content.right - content.left, metrics.minimumGridWidth)
-            : std::max(1, data->gridSpan.columns), 0,
+            : std::max(1, data->ViewSpan().columns), 0,
         metrics.minimumGridWidth, metrics.minimumGridHeight,
         spacing);
 }
@@ -1428,7 +1419,7 @@ void FolderMapping::DrawContent(ID2D1DeviceContext* context, RECT body)
             app_->DrawPlaceholderIcon(context, -1,
                 snowdesktop::ResolveCenteredIconRect(empty,
                     std::min(Cu(40.0f), static_cast<int>(std::min(
-                        empty.right - empty.left, empty.bottom - empty.top)))), 1.0f);
+                        empty.right - empty.left, empty.bottom - empty.top)))), MemberIconOpacity());
             return;
         }
         IDWriteTextFormat* centered = GetCuTextFormat(13.0f, false, true);

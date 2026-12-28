@@ -49,9 +49,12 @@ set(SNOWDESKTOP_SOURCES
     src/app/render/app_desktop_foreground_composition.cpp
     src/app/layout/app_desktop_layout.cpp
     src/app/shell/app_desktop_reload.cpp
+    src/app/shell/display_change_dispatch.h
     src/app/shell/app_window_observation.cpp
     src/app/dock/app_dock_drop.cpp
     src/app/dock/app_dock_content_migration.cpp
+    src/app/dock/desktop_content_migration_mask.cpp
+    src/app/dock/desktop_content_migration_mask.h
     src/app/dock/app_dock_running_drag.cpp
     src/app/dock/dock_running_drag_state.h
     src/app/dock/dock_input_diagnostics.h
@@ -196,6 +199,11 @@ set(SNOWDESKTOP_SOURCES
     src/icons/large_icon_renderer.cpp
     src/app/lifecycle/app_lifecycle.cpp
     src/app/widgets/app_lua_panel.cpp
+    src/app/widgets/lua_floating_windows.h
+    src/app/widgets/lua_floating_windows.cpp
+    src/app/widgets/native_widget_layer.cpp
+    src/app/widgets/app_native_storage.cpp
+    src/layout/native_widget_layout.cpp
     src/app/widgets/app_lua_panel_render.cpp
     src/app/widgets/app_lua_bridge.cpp
     src/app/widgets/app_logical_collection_popup.cpp
@@ -223,6 +231,7 @@ set(SNOWDESKTOP_SOURCES
     src/shell/shell_item_display_name.h
     src/app/render/app_navigation_render.cpp
     src/app/drag_drop/app_ole_drop_routing.cpp
+    src/app/drag_drop/app_desktop_icon_drop.cpp
     src/app/drag_drop/app_ole_drop_session.cpp
     src/drag_drop/touch_ole_drag.cpp
     src/drag_drop/touch_ole_drag.h
@@ -243,6 +252,7 @@ set(SNOWDESKTOP_SOURCES
     src/app/popup/app_popup_lifecycle.cpp
     src/app/popup/app_popup_render.cpp
     src/app/popup/app_popup_transition.cpp
+    src/app/popup/reserved_layer_repair.cpp
     src/app/navigation/app_quick_navigation_interaction.cpp
     src/app/navigation/app_quick_navigation_features.cpp
     src/app/navigation/app_quick_navigation_preview.cpp
@@ -417,6 +427,8 @@ set(SNOWDESKTOP_SOURCES
     src/platform/single_instance.cpp
     src/platform/explorer_shell_launch.cpp
     src/platform/explorer_shell_launch.h
+    src/platform/user_environment.cpp
+    src/platform/user_environment.h
     src/platform/game_mode_guard.cpp
     src/platform/game_mode_guard.h
     src/platform/force_restart_hotkey.cpp
@@ -449,6 +461,10 @@ set(SNOWDESKTOP_SOURCES
     src/diagnostics/diagnostic_log.cpp
     src/diagnostics/diagnostic_log_export.cpp
     src/diagnostics/diagnostic_log_export.h
+    src/diagnostics/input_diagnostics.cpp
+    src/diagnostics/input_diagnostics.h
+    src/diagnostics/window_order_log.cpp
+    src/diagnostics/window_order_log.h
     src/platform/operation_feedback.cpp
     src/desktop/desktop_display_settings.h
     src/settings/settings_controller.cpp
@@ -779,6 +795,8 @@ set(SNOWDESKTOP_SOURCES
     src/widget/runtime/widget_lua_binding_context.cpp
     src/widget/runtime/widget_lua_binding_context.h
     src/widget/runtime/widget_engine.cpp
+    src/widget/runtime/widget_floating.h
+    src/widget/runtime/widget_floating.cpp
     src/widget/runtime/widget_manifest_read_scope.h
     src/widget/runtime/widget_instance.h
     src/widget/runtime/widget_logical_slot_host.cpp
@@ -792,6 +810,11 @@ set(SNOWDESKTOP_SOURCES
     src/widget/runtime/widget_logical_slot_lua.h
     src/widget/runtime/widget_calendar_lua.cpp
     src/widget/runtime/widget_calendar_lua.h
+    src/widget/runtime/widget_rive_client.cpp
+    src/widget/runtime/widget_rive_client.h
+    src/widget/runtime/widget_rive_lua.cpp
+    src/widget/runtime/widget_rive_lua.h
+    src/widget/runtime/widget_rive_protocol.h
     src/widget/runtime/widget_schedule_lua.cpp
     src/widget/runtime/widget_schedule_lua.h
     src/widget/runtime/widget_time_lua.cpp

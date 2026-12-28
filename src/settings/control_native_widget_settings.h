@@ -15,6 +15,7 @@ struct NativeWidgetConfiguration
     bool showOnHoverOnly = false;
     bool keepWhenDesktopHidden = false;
     bool privacyMode = false;
+    bool positionLocked = false;
     bool singleCellIconMode = false;
     bool scrollContainerMode = false;
     bool largeFolderTitleless = false;

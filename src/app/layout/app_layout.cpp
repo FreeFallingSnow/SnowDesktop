@@ -5,6 +5,7 @@
 #include "diagnostics/debug_profile.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "layout/page_management_rules.h"
+#include "layout/item_layout_rules.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
@@ -170,6 +171,13 @@ void DesktopApp::LoadLayoutSlots()
     desktopContentFileIdentities_.clear();
     for (const auto& [key, identity] : document.desktopContentFileIdentities)
         desktopContentFileIdentities_.try_emplace(ToUpperInvariant(Utf8ToWide(key)), identity);
+    nativePageGrids_.clear();
+    for (const auto& page : document.nativeWidgetGrids)
+    {
+        const auto id = Utf8ToWide(page.id);
+        if (snowdesktop::native_widgets::PageNumber(id) && page.columns.value_or(0) > 0 && page.rows.value_or(0) > 0)
+            nativePageGrids_[id] = {*page.columns, *page.rows};
+    }
     savedPageIds_.clear();
     savedPageNames_.clear();
     savedPageColumns_.clear();
@@ -248,9 +256,14 @@ void DesktopApp::LoadLayoutSlots()
         document.scrollingIconSpacingY, iconSpacingScale_);
     listRowSpacingScale_ = snowdesktop::layout_spacing_rules::ResolveStoredRowSpacing(
         document.listRowSpacing, iconSpacingScale_);
-    itemIconSizeScale_ = std::clamp(
-        document.iconSizeScale.value_or(kDefaultItemIconSizeScale),
-        kMinimumItemIconSizeScale, kMaximumItemIconSizeScale);
+    itemIconSizeScale_ = snowdesktop::item_layout_rules::ResolveStoredIconSizeScale(
+        document.iconSizePercent, document.iconSizeScale, initializeGridFromWindows_);
+    desktopIconOpacity_ = std::clamp(document.desktopIconOpacity.value_or(1.0f), 0.1f, 1.0f);
+    exposedWidgetIconOpacity_ = std::clamp(document.exposedWidgetIconOpacity.value_or(1.0f), 0.1f, 1.0f);
+    itemTitleRenderer_.desktopEffects.opacity = std::clamp(document.titleOpacity.value_or(1.0f), 0.1f, 1.0f);
+    itemTitleRenderer_.desktopEffects.shadowStrength = std::clamp(document.titleShadowStrength.value_or(1.0f), 0.0f, 1.0f);
+    itemTitleRenderer_.widgetEffects.opacity = std::clamp(document.exposedWidgetTitleOpacity.value_or(1.0f), 0.1f, 1.0f);
+    itemTitleRenderer_.widgetEffects.shadowStrength = std::clamp(document.exposedWidgetTitleShadowStrength.value_or(1.0f), 0.0f, 1.0f);
 
     if (document.shortcutArrowMode)
         shortcutArrowMode_ = std::clamp(
@@ -560,6 +573,7 @@ void DesktopApp::LoadLayoutSlots()
         }
         widget.showOnHoverOnly = saved.showOnHoverOnly;
         widget.privacyMode = saved.privacyMode;
+        widget.positionLocked = saved.positionLocked;
         widget.scrollContainerMode = saved.scrollContainerMode;
         widget.singleCellIconMode = saved.singleCellIconMode;
         widget.titleBarCollapsed = saved.titleBarCollapsed;
@@ -812,7 +826,7 @@ void DesktopApp::LoadLayoutSlots()
     {
         // Layouts from before the managed root was recorded can establish
         // ownership through an existing binding into the configured directory.
-        if (desktopContentManagedDirectory_.empty() && !generalSettings_.dockContentStorageEnabled &&
+        if (desktopContentManagedDirectory_.empty() && !generalSettings_.UsesContentStorage() &&
             contentDirectory::ValidDirectory(storage.wstring()))
         {
             const auto isStored = [&](const std::wstring& key) {
@@ -833,7 +847,8 @@ void DesktopApp::LoadLayoutSlots()
         };
         for (auto& widget : widgets_)
         {
-            if (widget.type != DesktopWidgetType::FileCategories || !IsDockContentWidget(widget)) continue;
+            if (widget.type != DesktopWidgetType::FileCategories ||
+                (!generalSettings_.nativeStorageWidgetsEnabled && !IsDockContentWidget(widget))) continue;
             std::vector<std::wstring> invalid;
             for (const auto& key : widget.itemKeys)
                 if (isStorageContainer(key)) invalid.push_back(key);
@@ -850,6 +865,9 @@ void DesktopApp::LoadLayoutSlots()
         if (widget.type == DesktopWidgetType::FolderMapping) continue;
         for (const auto& key : widget.itemKeys)
             storedKeys.insert(ToUpperInvariant(key));
+        for (const auto& missing : widget.missingItems)
+            if (snowdesktop::IsStandardDesktopIconClsid(missing.key))
+                storedKeys.insert(ToUpperInvariant(missing.key));
     }
 
     // Dock coordinates are not desktop pages. Migrate both current Dock
@@ -983,6 +1001,11 @@ void DesktopApp::RequestLayoutSave()
 bool DesktopApp::FinishLayoutSave(const snowdesktop::LayoutSaveQueue::Result& result,
     std::uint64_t revision, bool notifyFailure, std::wstring* failureDetail)
 {
+    // A flush can run inside a newer save. Record the receipt here and
+    // let the normal idle delivery path resume migration outside the writer.
+    if (desktopContentCheckpoint_.complete && desktopContentCheckpoint_.revision == revision)
+        desktopContentCheckpoint_.outcome = result.saved ?
+            DesktopContentCheckpoint::Outcome::Saved : DesktopContentCheckpoint::Outcome::Failed;
     const bool current = revision == layoutSaveRevision_;
     if (!current && !failureDetail) return result.saved;
     if (result.saved)
@@ -1164,7 +1187,24 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
     }
     demoCollectionIdentityCache_.clear();
     extern inline const GridPage* FindGridPage(const std::vector<GridPage>& pages, const std::wstring& pageId);
-    layoutRecords_.clear();
+    // A hidden system icon has no live DesktopItem. Keep its last geometry
+    // across saves without occupying a cell or resurrecting a removed page.
+    std::erase_if(layoutRecords_, [this](const auto& pair) {
+        const auto& [key, record] = pair;
+        return !record.hasGrid || !key.starts_with(L'{') ||
+            !snowdesktop::IsStandardDesktopIconClsid(key) || FindItemIndexByKey(key) < items_.size() ||
+            (record.cell.pageId != kDockPageId && std::ranges::find(savedPageIds_, record.cell.pageId) == savedPageIds_.end());
+    });
+    std::vector<DesktopItem> hiddenSystemIcons;
+    for (const auto& [key, record] : layoutRecords_)
+    {
+        auto& saved = hiddenSystemIcons.emplace_back();
+        saved.layoutKey = key;
+        saved.gridCell = record.cell;
+        saved.gridSpan = record.span;
+        saved.largeIcon = record.largeIcon;
+        saved.slot = record.legacySlot;
+    }
     for (const auto& item : items_)
     {
         if (!item.parsingName.empty())
@@ -1185,6 +1225,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
 
     std::vector<const DesktopItem*> sorted;
     for (const auto& item : items_) sorted.push_back(&item);
+    for (const auto& item : hiddenSystemIcons) sorted.push_back(&item);
     std::sort(sorted.begin(), sorted.end(), [](const DesktopItem* a, const DesktopItem* b) {
         if (a->gridCell.pageId != b->gridCell.pageId) return a->gridCell.pageId < b->gridCell.pageId;
         if (a->gridCell.column != b->gridCell.column) return a->gridCell.column < b->gridCell.column;
@@ -1267,7 +1308,13 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
          << ",\n  \"iconSpacing\": " << iconSpacingScale_
          << ",\n  \"scrollingIconSpacingY\": " << scrollingIconSpacingYScale_
          << ",\n  \"listRowSpacing\": " << listRowSpacingScale_
-         << ",\n  \"iconSizeScale\": " << itemIconSizeScale_
+         << ",\n  \"iconSizePercent\": " << snowdesktop::item_layout_rules::IconSizePercent(itemIconSizeScale_)
+         << ",\n  \"desktopIconOpacity\": " << desktopIconOpacity_
+         << ",\n  \"exposedWidgetIconOpacity\": " << exposedWidgetIconOpacity_
+         << ",\n  \"titleOpacity\": " << itemTitleRenderer_.desktopEffects.opacity
+         << ",\n  \"titleShadowStrength\": " << itemTitleRenderer_.desktopEffects.shadowStrength
+         << ",\n  \"exposedWidgetTitleOpacity\": " << itemTitleRenderer_.widgetEffects.opacity
+         << ",\n  \"exposedWidgetTitleShadowStrength\": " << itemTitleRenderer_.widgetEffects.shadowStrength
          << ",\n  \"shortcutArrowMode\": " << shortcutArrowMode_
          << ",\n  \"groupComponentBadges\": " << (groupComponentBadges_ ? "true" : "false")
          << ",\n  \"iconBeautifyEnabled\": " << (iconBeautifySettings_.enabled ? "true" : "false")
@@ -1396,6 +1443,18 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
     if (!desktopContentManagedDirectory_.empty())
         file << "  \"desktopContentRoot\": \""
              << JsonEscapeUtf8(desktopContentManagedDirectory_) << "\",\n";
+    if (!nativePageGrids_.empty())
+    {
+        file << "  \"nativeWidgetGrids\": [\n";
+        size_t written = 0;
+        for (const auto& [id, dimensions] : nativePageGrids_)
+        {
+            snowdesktop::layout_geometry_codec::WritePage(file, id, L"", dimensions.columns,
+                dimensions.rows, nullptr, JsonEscapeUtf8);
+            file << (++written == nativePageGrids_.size() ? "\n" : ",\n");
+        }
+        file << "  ],\n";
+    }
     if (!desktopContentFileIdentities_.empty())
     {
         file << "  \"desktopContentFileIdentities\": {";
@@ -1422,7 +1481,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
     auto write = [path = std::filesystem::path(GetLayoutPath()), contents = file.str(), changedDesktop] {
         snowdesktop::LayoutSaveQueue::Result result;
         result.saved = changedDesktop
-            ? snowdesktop::layout_storage::SaveClearedDocument(path, contents, &result.error)
+            ? snowdesktop::layout_storage::SaveReboundDocument(path, contents, &result.error)
             : snowdesktop::layout_storage::SaveDocument(path, contents, &result.error);
         return result;
     };

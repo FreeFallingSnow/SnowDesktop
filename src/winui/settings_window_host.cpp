@@ -508,6 +508,7 @@ struct SettingsWindowHost::Impl
     bool initialized = false;
     bool shuttingDown = false;
     bool applyingSnapshot = false;
+    ISettingsController::SnapshotPtr appliedSnapshot;
     bool interactionSuspended = true;
     bool darkTheme = false;
     bool interactiveMoveSize = false;
@@ -1325,8 +1326,16 @@ struct SettingsWindowHost::Impl
         } applyGuard{applyingSnapshot};
         try
         {
+            // Progress has no page/backend work and must not wait on a
+            // synchronous home/about request while the host moves files.
+            if (appliedSnapshot && shell->TryApplyContentMigration(*appliedSnapshot, *snapshot))
+            {
+                appliedSnapshot = std::move(snapshot);
+                return;
+            }
             if (!shell->ApplySnapshot(*snapshot))
                 return;
+            appliedSnapshot = snapshot;
             if (searchContextMenuStyle != snapshot->values.personalization.contextMenuStyle)
                 RebuildSearchIndex();
             // Ordinary controller revisions must not touch the Island's window-
@@ -1975,7 +1984,7 @@ struct SettingsWindowHost::Impl
             }
         };
         general.confirmDockContentStorage = [weak](std::uint64_t generation,
-            const std::wstring& path, std::function<void(bool)> completed) {
+            const std::wstring& path, bool includeWidgets, std::function<void(bool)> completed) {
             const auto state = weak.lock();
             if (!state || !state->alive.load() || !state->owner)
             {
@@ -1983,7 +1992,7 @@ struct SettingsWindowHost::Impl
                 return;
             }
             ReadStorageEntriesInBackground(state->dispatcher, path,
-                [weak, generation, path, completed = std::move(completed)](
+                [weak, generation, path, includeWidgets, completed = std::move(completed)](
                     std::optional<std::vector<std::wstring>> entries) mutable {
                     const auto state = weak.lock();
                     if (!state || !state->alive.load() || !state->owner || !state->owner->shell ||
@@ -2002,9 +2011,12 @@ struct SettingsWindowHost::Impl
                     }
                     shell_impl::SettingsShellDialogRequest dialog;
                     dialog.generation = generation;
-                    dialog.title = owner.L("settings.desktopContentStorage.title");
-                    dialog.message = owner.L("settings.desktopContentStorage.confirmEnable") + L"\n\n" + path;
-                    dialog.primaryButtonText = owner.L("settings.dialog.confirm");
+                    dialog.title = owner.L(includeWidgets ? "settings.desktopContentStorage.widgets" :
+                        "settings.desktopContentStorage.title");
+                    dialog.message = owner.L(includeWidgets ? "settings.desktopContentStorage.confirmWidgets" :
+                        "settings.desktopContentStorage.confirmEnable") + L"\n\n" + path;
+                    dialog.primaryButtonText = owner.L(includeWidgets ? "settings.desktopContentStorage.enableAnyway" :
+                        "settings.dialog.confirm");
                     dialog.closeButtonText = owner.L("settings.dialog.cancel");
                     dialog.defaultClose = true;
                     if (!entries->empty())
@@ -2114,6 +2126,11 @@ struct SettingsWindowHost::Impl
                 return GeneralStartupConflict{};
             }
             return state->owner->options.startupConflict();
+        };
+        general.thermalReadings = [weak](bool start, bool authorizationChanged) {
+            const auto state = weak.lock();
+            return state && state->alive.load() && state->owner && state->owner->options.thermalReadings
+                ? state->owner->options.thermalReadings(start, authorizationChanged) : 0u;
         };
         general.queryWindowSupport = [weak]() {
             const auto state = weak.lock();
@@ -3393,9 +3410,7 @@ struct SettingsWindowHost::Impl
             (void)widgetsPageBackend->Refresh();
         if (backupDataPageActive && backupDataPageBackend)
             backupDataPageBackend->Refresh();
-        // Component schemas are supplied by the reloaded runtime. Rebuild
-        // search last so both the current editor and the management snapshot
-        // have observed the new language generation first.
+        // Refresh localized labels and aliases after the language change.
         RebuildSearchIndex();
         std::wstring title = L("settings.shell.title");
         if (title.empty())
@@ -3800,6 +3815,7 @@ struct SettingsWindowHost::Impl
         {
             shell->Close();
             shell = nullptr;
+            appliedSnapshot.reset();
         }
         runtime.Detach();
         ResetIntegratedTitleBar();
@@ -4314,7 +4330,7 @@ bool SettingsWindowHost::Open(const SettingsRoute& route)
     // Reopening the same destination must replay its locator after the HWND
     // is visible, including when a previous visit already consumed the pulse.
     if (impl_->shell && route.page == SettingsPage::General &&
-        (route.focusId == "general.windowSupport" || route.focusId == "general.steamRoom"))
+        (route.focusId == "general.windowSupport" || route.focusId == "general.thermal" || route.focusId == "general.steamRoom"))
         (void)impl_->shell->Navigate(route, false);
 
     if (snapshot && impl_->shell &&

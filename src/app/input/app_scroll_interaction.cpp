@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/dock/persistent_dock_host.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "widget/runtime/widget_engine.h"
@@ -36,6 +37,12 @@ void DesktopApp::InvalidateWidgetControls(const WidgetContainer& owner, bool imm
     const auto* data = owner.GetWidgetData();
     if (!data) return;
     const bool popupOwner = data == GetOpenPopupWidget();
+    if (data->IsProjectedStorage() && NativeStorageActive() && nativeWidgets_)
+    {
+        nativeWidgets_->Invalidate(data->id, std::nullopt);
+        if (popupOwner) InvalidateCollectionPopupControls(immediate);
+        return;
+    }
     const auto index = FindWidgetIndexById(data->id);
     if (index < widgets_.size() && &widgets_[index] == data &&
         (!IsGroupedWidget(*data) || IsPresentedStackStorage(*data)) && !IsRectEmpty(&data->bounds) &&
@@ -43,7 +50,7 @@ void DesktopApp::InvalidateWidgetControls(const WidgetContainer& owner, bool imm
     {
         // A shared popup view can temporarily be laid out in popup coordinates.
         // Let the desktop restore its own geometry before it draws that owner.
-        if (popupOwner || data->showOnHoverOnly || desktopBackdropFullCollectionPending_ ||
+        if (popupOwner || data->ViewHoverOnly() || desktopBackdropFullCollectionPending_ ||
             !dcompDevice_ || !dcompVisual_)
         {
             RECT bounds = GetStandaloneWidgetFrameRect(*data);
@@ -80,7 +87,7 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
     {
         if (!luaWidgetPanelAnimation_.IsInteractive()) return;
         const RECT panel = GetLuaWidgetPanelRect();
-        if (!PtInRect(&panel, pt)) return;
+        if (!LuaWidgetPanelContains(panel, pt)) return;
         const RECT content =
             GetLuaWidgetPanelContentRect();
         if (!PtInRect(&content, pt))
@@ -426,7 +433,7 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
                 data->id, GridTitleSurface::Widget, pt, titleWheelDelta, titleDamage))
         {
             if (dcompDevice_ && dcompVisual_ && !desktopBackdropFullCollectionPending_ &&
-                !data->showOnHoverOnly)
+                !data->ViewHoverOnly())
                 (void)QueueDesktopWidgetComposition(data->id, titleDamage);
             else if (hwnd_)
                 InvalidateRect(hwnd_, &titleDamage, FALSE);
@@ -461,7 +468,9 @@ void DesktopApp::OnMouseWheel(WPARAM wp, LPARAM lp, std::optional<bool> touchFan
         if (routeStorageEdge(data, offset, maxScroll, delta)) return;
         if (maxScroll <= 0) continue;
 
-        const int nextScroll = std::clamp(offset - delta / 2, 0, maxScroll);
+        auto* collection = dynamic_cast<Collection*>(wc);
+        const int distance = collection ? collection->WheelScrollDistance(delta) : delta / 2;
+        const int nextScroll = std::clamp(offset - distance, 0, maxScroll);
         if (nextScroll == offset) return;
         auto* search = dynamic_cast<ScrollingItemWidget*>(wc);
         if (search) search->SetContentScrollOffset(nextScroll);

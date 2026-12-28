@@ -1,5 +1,4 @@
 local style = {}
-local gradientStops = widget.hasFeature("draw.gradientRect.stops")
 local centered = {x="center",y="center"}
 local leftCentered = {x="start",y="center"}
 local palettes = {
@@ -39,11 +38,7 @@ local function title(text, x, y, width, size, alignLeft)
 end
 
 local function paintTemplateBackground(colors, x, y, w, h, radius)
-    if gradientStops then
-        draw.gradientRect(x,y,w,h,{{0,colors[1]},{0.50,colors[2]},{1,colors[3]}},"diagonalDown",radius)
-    else
-        draw.gradientRect(x,y,w,h,colors[1],colors[3],"diagonalDown",radius)
-    end
+    draw.gradientRect(x,y,w,h,{{0,colors[1]},{0.50,colors[2]},{1,colors[3]}},"diagonalDown",radius)
     if math.min(w,h) < 28 then return end
     draw.gradientRect(x,y,w,h,colors[3],colors[4],"diagonalUp",radius,0.14)
     draw.path({

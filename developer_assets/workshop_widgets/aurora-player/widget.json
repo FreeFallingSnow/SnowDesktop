@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.14.0",
+  "minHostVersion": "1.0.20.0",
   "author": "SnowDesktop Workshop Lab",
   "license": "GPL-3.0-only",
   "name": "Music Controls",
   "nameKey": "workshop.aurora_player.name",
-  "version": "1.1.23",
+  "version": "1.1.24",
   "description": "System media controls and local music playback with album art, playlists, shuffle, repeat, playback speed, and optional live spectrum.",
   "descriptionKey": "workshop.aurora_player.description",
   "preview": "workshop-preview.png",
@@ -1217,9 +1217,7 @@
     "view.transform.affine",
     "view.tree.core",
     "widget.backgroundLayer",
-    "widget.size.aspectRatio"
-  ],
-  "optionalFeatures": [
+    "widget.size.aspectRatio",
     "settings.permissionOnEnable",
     "view.icon.glyphInk",
     "interaction.contextMenu.keepOpen",
@@ -1265,6 +1263,8 @@
     "view.theme.tokens",
     "view.tooltip",
     "widget.panel",
-    "widget.popover"
-  ]
+    "widget.popover",
+    "view.localRefresh"
+  ],
+  "optionalFeatures": []
 }

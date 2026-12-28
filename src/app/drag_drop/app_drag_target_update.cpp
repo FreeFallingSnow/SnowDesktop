@@ -78,8 +78,9 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
     }
     dragSession_.UpdatePoint(clientPoint);
 
-    const bool external = dragDropController_.IsExternalDragActive();
     const auto& sources = dragSession_.SourceList();
+    // Explorer-provided system icons use the same targets as the shared grid.
+    const bool external = dragDropController_.IsExternalDragActive() && !sources.hasDesktopIcons;
     const bool dockLayoutDrag = std::any_of(sources.entries.begin(), sources.entries.end(),
         [](const auto& source) { return source.fromDock && IsDockLayoutEntry(source.dockEntryType); });
     if (dockLayoutDrag)
@@ -101,6 +102,12 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
         if (popupHit) return target;
 
         const auto visible = [&](const Container& candidate) {
+            if (NativeStorageActive())
+            {
+                if (dynamic_cast<const DesktopGrid*>(&candidate)) return false;
+                if (const auto* view = dynamic_cast<const WidgetContainer*>(&candidate))
+                    return view->GetWidgetData() && view->GetWidgetData()->IsProjectedStorage();
+            }
             return !desktopIconsHidden_ || IsRetainedContainer(&candidate);
         };
         if (external) return dragDropController_.ResolveExternalTarget(containers_, clientPoint, visible);
@@ -247,6 +254,24 @@ void DesktopApp::ResolveCurrentDragTargetAt(POINT clientPoint, bool committing)
             target.region = HitRegion::Blocked;
         }
     }
+    // Date groups own their order. Keep member feedback consistent with the
+    // release plan without suppressing folder handoffs or real file moves.
+    if (!external && !searching && searchView && dragSession_.Action() == DropAction::Move &&
+        (target.region == HitRegion::SortBefore || target.region == HitRegion::SortAfter ||
+         target.region == HitRegion::Empty))
+    {
+        const auto* content = searchView->GetContentViewData();
+        if (content && content->dateHeaders)
+        {
+            const auto plan = BuildDropPreviewList(sources, target.container, target.slot, target.region,
+                DropActionToMods(dragSession_.Action()), clientPoint);
+            if (plan.targetWidget && plan.targetWidget->dateHeaders && plan.Empty())
+            {
+                target.slot = nullptr;
+                target.region = HitRegion::Blocked;
+            }
+        }
+    }
     if (committing && target.region == HitRegion::Handoff && target.slot)
         if (const auto* tab = dynamic_cast<const snowdesktop::LibraryLocationDropItem*>(target.slot->GetItem());
             tab && !tab->IsCurrent())
@@ -310,13 +335,13 @@ std::wstring DesktopApp::GetCurrentDragTargetHint(
             (AreDesktopContentPaths(externalFileDropPaths_) || (!customDesktopVisible_ && externalFileDropPaths_.empty()));
         const bool softwareDesktopFiles = !dragDropController_.IsExternalDragActive() &&
             sources.origin == (containers_.empty() ? nullptr : containers_.front().get()) && AreDesktopContentPaths(sources.FilePaths());
-        if (!generalSettings_.dockContentStorageEnabled && (nativeDesktopFiles || softwareDesktopFiles))
+        if (!generalSettings_.UsesContentStorage() && (nativeDesktopFiles || softwareDesktopFiles))
         {
             auto hint = dock->GetDragHint(slot, region, dragSession_.Items(), dragSession_.Source(), mods);
             if (!hint.empty()) hint += L" · ";
             return hint + _LW("settings.desktopContentStorage.dragInNotice");
         }
-        if (generalSettings_.dockContentStorageEnabled && !externalOwnedContent_ &&
+        if (generalSettings_.UsesContentStorage() && !externalOwnedContent_ &&
             (nativeDesktopFiles || softwareDesktopFiles || dragDropController_.IsExternalDragActive()))
         {
             const auto effect = negotiatedEffect.value_or(DropEffectFromAction(DropActionFromMods(mods)));
@@ -614,9 +639,13 @@ void DesktopApp::RebindDragSourceAfterRebuild()
             ToUpperInvariant(entry.filePath), ToUpperInvariant(entry.dockReference)};
     };
     using Identity = decltype(identity(oldSourceList.entries.front()));
+    // A hosted drag starts on the group. BuildDragSourceList needs that view
+    // to record each child's ID, while its logical origin remains the child.
+    Container* sourceView = sourceFileGroup && !oldSourceList.entries.front().widgetId.empty()
+        ? sourceFileGroup : source;
     const auto resolveRecorded = [&](const std::vector<Item*>& candidates) {
         std::vector<Item*> resolved;
-        const auto current = BuildDragSourceList(candidates, source);
+        const auto current = BuildDragSourceList(candidates, sourceView);
         if (current.SourceSurfaceKind() != oldSourceList.SourceSurfaceKind() ||
             current.hasOriginWidget != oldSourceList.hasOriginWidget ||
             (current.hasOriginWidget && (current.originWidgetId != oldSourceList.originWidgetId ||
@@ -636,6 +665,35 @@ void DesktopApp::RebindDragSourceAfterRebuild()
         return resolved;
     };
     auto recordedItems = resolveRecorded(reboundItems);
+    if (recordedItems.empty() && oldSourceList.hasDesktopIcons)
+    {
+        // Filtered views use display indices, not indices in the backing model.
+        // A page turn can leave the view without any materialized slots.
+        const std::vector<std::wstring>* keys = nullptr;
+        if (auto* categories = dynamic_cast<FileCategories*>(source))
+            keys = &categories->GetSearchResultKeys();
+        else if (auto* group = dynamic_cast<CollectionGroup*>(source))
+            keys = &group->GetVisibleItemKeys();
+        if (keys)
+        {
+            std::vector<size_t> indices;
+            for (const auto& entry : oldSourceList.entries)
+            {
+                const auto it = std::ranges::find_if(*keys, [&](const auto& key) {
+                    return PathsEqualInsensitive(key, entry.desktopKey);
+                });
+                if (it == keys->end()) break;
+                indices.push_back(static_cast<size_t>(it - keys->begin()));
+            }
+            if (indices.size() == oldSourceList.entries.size())
+            {
+                std::vector<Item*> members;
+                for (const auto index : indices)
+                    if (auto* item = widgetSource->GetMemberItem(index)) members.push_back(item);
+                recordedItems = resolveRecorded(members);
+            }
+        }
+    }
     if (recordedItems.empty())
     {
         // An original member may no longer be highlighted but still be a live
@@ -655,10 +713,10 @@ void DesktopApp::RebindDragSourceAfterRebuild()
         EndDragSession();
         return;
     }
-    DragSourceList reboundList = BuildDragSourceList(recordedItems, source);
+    DragSourceList reboundList = BuildDragSourceList(recordedItems, sourceView);
     for (size_t i = 0; i < reboundList.entries.size(); ++i)
         reboundList.entries[i].sourceIndex = oldSourceList.entries[i].sourceIndex;
-    dragSession_.RebindSource(source, std::move(recordedItems), std::move(reboundList));
+    dragSession_.RebindSource(sourceView, std::move(recordedItems), std::move(reboundList));
 }
 
 /**
@@ -910,7 +968,7 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
                 const long long distance = UsesCollectionPopupFan(dockFolderPopupWidget_)
                     ? snowdesktop::collection_popup_layout::FanInsertionDistanceSquared(
                         snowdesktop::collection_popup_layout::FanInsertionLine(
-                            GetCollectionPopupFanItem(popup, i), popupMetrics,
+                            GetCollectionPopupFanItem(popup, i), popup, popupMetrics,
                             CollectionPopupFanRootAbove(), after), client)
                     : snowdesktop::popup_drag_rules::
                         InsertionEdgeDistanceSquared(
@@ -1088,7 +1146,7 @@ bool DesktopApp::HitTestPopupForDrag(POINT client,
             const long long distanceSquared = UsesCollectionPopupFan(widgets_[popupWidgetIndex_])
                 ? snowdesktop::collection_popup_layout::FanInsertionDistanceSquared(
                     snowdesktop::collection_popup_layout::FanInsertionLine(
-                        GetCollectionPopupFanItem(popup, i), popupMetrics,
+                        GetCollectionPopupFanItem(popup, i), popup, popupMetrics,
                         CollectionPopupFanRootAbove(), after), client)
                 : snowdesktop::popup_drag_rules::
                     InsertionEdgeDistanceSquared(
@@ -1147,7 +1205,7 @@ bool DesktopApp::UpdateDragPageCreationHover(POINT point)
     return false;
 }
 
-void DesktopApp::AppendPageFromDragEdge()
+void DesktopApp::HandleDragPageDwell()
 {
     POINT point{};
     const bool movingWidget = widgetAction_ == WidgetAction::Move;
@@ -1165,17 +1223,37 @@ void DesktopApp::AppendPageFromDragEdge()
         ? widgetCapture && snowdesktop::private_pointer::CursorPosition(&point) && ScreenToClient(hwnd_, &point) &&
             !IsExternalDropWindowAt(point)
         : TryGetNativeDragHoverPointFromCursor(point));
-    if (!pointKnown || HasActiveContextMenuSession() || !UpdateDragPageCreationHover(point))
+    if (!pointKnown || HasActiveContextMenuSession() || IsPointOccludedByOpenPopup(point) ||
+        IsPointOccludedByLuaWidgetPanel(point))
     {
         SetPageNavHotEdgeHover(0);
         return;
     }
 
-    AddNewPage(true, true);
-    RefreshPageNavHotEdgeHoverAt(point);
-    InvalidateDragStaticScene();
-    cachedDropPreview_ = {};
-    cachedDropPreviewPoint_ = {-1, -1};
+    if (navHotEdgeCreatesPage_)
+    {
+        if (!UpdateDragPageCreationHover(point))
+        {
+            SetPageNavHotEdgeHover(0);
+            return;
+        }
+        AddNewPage(true, true);
+        RefreshPageNavHotEdgeHoverAt(point);
+        InvalidateDragStaticScene();
+        cachedDropPreview_ = {};
+        cachedDropPreviewPoint_ = {-1, -1};
+    }
+    else
+    {
+        // A stationary pointer may never send another move or DragOver. Recheck
+        // the live edge and use the same page mapping and target refresh as a move.
+        const int previous = pageOffset_;
+        if (movingWidget || movingBarWidget)
+            UpdateWidgetDragPageNavigation(point, true);
+        else if (!UpdateDragPageNavigation(point, true))
+            return;
+        if (previous == pageOffset_) return;
+    }
     if (widgetAction_ == WidgetAction::Move)
         OnMouseMoveAt(0, point);
     else if (barWidgetPointer_.dragging)
@@ -1194,7 +1272,7 @@ void DesktopApp::AppendPageFromDragEdge()
  * @param clientPoint 当前鼠标客户端坐标
  * @return 拖拽会话仍可继续时返回 true
  */
-bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
+bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint, bool dwell)
 {
     lastMousePoint_ = clientPoint;
     if (desktopIconsHidden_)
@@ -1241,7 +1319,8 @@ bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
         navAutoFlipTick_ = now;
         return true;
     }
-    if (now - navAutoFlipTick_ <= snowdesktop::page_navigation_rules::kHotEdgeHintDelayMs)
+    if (!dwell && (navHotEdgeHintToken_ ||
+        now - navAutoFlipTick_ < snowdesktop::page_navigation_rules::kHotEdgeHintDelayMs))
         return true;
 
     const int newOffset = NextNonEmptyOffset(pageOffset_, navSide);
@@ -1256,6 +1335,7 @@ bool DesktopApp::UpdateDragPageNavigation(POINT clientPoint)
     // icons here can repack the group around occupied cells before release,
     // while its ghost still uses the drag-start snapshot.
     LayoutItems();
+    SetPageNavHotEdgeHover(0);
     RefreshPageNavHotEdgeHoverAt(clientPoint);
     if (!dragSession_.IsActive() || (hasInternalItems && dragSession_.Items().empty()))
     {

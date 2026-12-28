@@ -15,8 +15,14 @@ void ExplorerIconVisibility::Hide(HWND listView) noexcept
     restorePending_ = false;
     if (!listView || !IsWindow(listView)) return;
     const bool marked = GetPropW(listView, kHiddenBySnowDesktopProp) != nullptr;
-    if (!(GetWindowLongPtrW(listView, GWL_STYLE) & WS_VISIBLE) && !marked)
+    if (!(GetWindowLongPtrW(listView, GWL_STYLE) & WS_VISIBLE))
+    {
+        // Recreating the renderer on display expansion normally retains
+        // Explorer's hidden ListView. Keep restoration ownership without
+        // synchronously asking its busy thread to hide the same window.
+        if (marked) hiddenByUs_ = true;
         return;
+    }
     // Do not hide a window without leaving recovery evidence behind.
     if (!SetPropW(listView, kHiddenBySnowDesktopProp, reinterpret_cast<HANDLE>(1)))
         return;

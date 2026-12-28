@@ -1,6 +1,8 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/drag_drop/outbound_drag.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "app/popup/categorized_popup_scope.h"
 #include "dock/dock_window_preview.h"
@@ -8,7 +10,6 @@
 #include "common/utils.h"
 #include "drag_drop/ole_drag_rules.h"
 #include "drag_drop/drop_image_data.h"
-#include "desktop/desktop_layer_recovery.h"
 
 // OLE surface classification, effect choice and coordinate conversion.
 
@@ -16,6 +17,17 @@ size_t DesktopApp::HitTestLuaFileDropTarget(POINT point) const
 {
     if (!widgetEngine_ || IsPointOccludedByOpenPopup(point))
         return static_cast<size_t>(-1);
+    if (!customDesktopVisible_ && nativeWidgets_)
+    {
+        const POINT screen{point.x + virtualLeft_, point.y + virtualTop_};
+        std::wstring id;
+        RECT frame{};
+        if (!luaWidgetPanelRequest_.modal &&
+            nativeWidgets_->ContentAt(ResolveWindowBelowDragPreviewAt(screen), screen, id, frame) &&
+            widgetEngine_->HasFileDropTarget(id, screen.x - frame.left, screen.y - frame.top))
+            return FindWidgetIndexById(id);
+        return static_cast<size_t>(-1);
+    }
     const auto index = HitTestStandaloneWidgetIndex(point);
     if (index >= widgets_.size() || (widgets_[index].HasCollectionRenderer() || widgets_[index].collectionRenderer) || !IsLuaDesktopSurface(widgets_[index]) ||
         HitTestStandaloneWidget(index, point) != WidgetHit::Content)
@@ -51,15 +63,24 @@ std::optional<DesktopApp::LuaTextDropSurface> DesktopApp::FindLuaTextDropSurface
         const RECT panel = GetLuaWidgetPanelRect();
         const RECT content = GetLuaWidgetPanelContentRect();
         if (luaWidgetPanelAnimation_.IsInteractive() &&
-            !luaWidgetPanelRequest_.widgetId.empty() && PtInRect(&content, point))
+            !luaWidgetPanelRequest_.widgetId.empty() && LuaWidgetPanelContains(panel, point) && PtInRect(&content, point))
         {
             return LuaTextDropSurface{luaWidgetPanelRequest_.widgetId,
                 luaWidgetPanelRequest_.surface,
                 {point.x - content.left, point.y - content.top}};
         }
-        if (luaWidgetPanelRequest_.modal || PtInRect(&panel, point)) return std::nullopt;
+        if (luaWidgetPanelRequest_.modal || LuaWidgetPanelContains(panel, point)) return std::nullopt;
     }
     if (IsPointOccludedByOpenPopup(point)) return std::nullopt;
+    if (!customDesktopVisible_ && nativeWidgets_)
+    {
+        const POINT screen{point.x + virtualLeft_, point.y + virtualTop_};
+        std::wstring id;
+        RECT frame{};
+        if (nativeWidgets_->ContentAt(ResolveWindowBelowDragPreviewAt(screen), screen, id, frame))
+            return LuaTextDropSurface{id, "desktop", {screen.x - frame.left, screen.y - frame.top}};
+        return std::nullopt;
+    }
     const auto index = HitTestStandaloneWidgetIndex(point);
     if (index >= widgets_.size() ||
         HitTestStandaloneWidget(index, point) != WidgetHit::Content)
@@ -79,7 +100,7 @@ ScrollingItemWidget* DesktopApp::FindNativeSearchTextDropSurface(
     if (!luaWidgetPanelAnimation_.IsHidden())
     {
         const RECT panel = GetLuaWidgetPanelRect();
-        if (luaWidgetPanelRequest_.modal || PtInRect(&panel, point)) return nullptr;
+        if (luaWidgetPanelRequest_.modal || LuaWidgetPanelContains(panel, point)) return nullptr;
     }
     if (IsPointOccludedByOpenPopup(point))
     {
@@ -165,7 +186,7 @@ bool DesktopApp::IsWidgetTextFileDropOccluded(POINT point) const
 {
     if (luaWidgetPanelAnimation_.IsHidden()) return false;
     const RECT panel = GetLuaWidgetPanelRect();
-    return luaWidgetPanelRequest_.modal || PtInRect(&panel, point);
+    return luaWidgetPanelRequest_.modal || LuaWidgetPanelContains(panel, point);
 }
 
 bool DesktopApp::HandleWidgetTextDragHover(
@@ -357,6 +378,7 @@ bool DesktopApp::TryStartWidgetContentDrag(POINT point, WPARAM keys)
         }
     }
     ComPtr<IDataObject> imageData;
+    bool floatingDrag = false;
     if (!captured && widgetEngine_)
     {
         std::shared_ptr<const snowdesktop::widget_runtime::WidgetRuntimeImagePixels> image;
@@ -367,16 +389,23 @@ bool DesktopApp::TryStartWidgetContentDrag(POINT point, WPARAM keys)
             IsLuaDesktopSurface(widgets_[mouseDownWidgetIndex_]))
         {
             if (const auto* content = ResolveLuaWidgetContent(&widgets_[mouseDownWidgetIndex_]))
+            {
                 image = widgetEngine_->TakeInteractionImageDrag(content->id, "desktop");
+                if (!image)
+                {
+                    const auto frame = GetStandaloneWidgetFrameRect(widgets_[mouseDownWidgetIndex_]);
+                    floatingDrag = widgetEngine_->BeginDesktopFloatingDrag(
+                        content->id, point.x - frame.left, point.y - frame.top);
+                }
+            }
         }
         if (image)
             (void)snowdesktop::drop_image_data::CreateDragDataObject(
                 std::move(image), imageData.GetAddressOf());
     }
-    if (!captured && !imageData) return false;
+    if (!captured && !imageData && !floatingDrag) return false;
 
-    // DoDragDrop pumps a nested window loop and takes capture itself. The
-    // original gesture is already consumed; it cannot become an item drag.
+    // Release desktop capture before OLE or the new floating window takes it.
     mouseDown_ = false;
     mouseDownHit_ = nullptr;
     mouseDownWidgetIndex_ = static_cast<size_t>(-1);
@@ -384,6 +413,7 @@ bool DesktopApp::TryStartWidgetContentDrag(POINT point, WPARAM keys)
     luaWidgetPanelMouseDown_ = false;
     luaWidgetPanelCaptureHwnd_ = nullptr;
     ReleaseCapturePreservingPointerState();
+    if (floatingDrag) return true;
     if (imageData) RunWidgetImageDrag(imageData.Get());
     else RunWidgetTextDrag(std::move(source));
     return true;
@@ -417,9 +447,6 @@ bool DesktopApp::IsKnownDesktopSurfaceWindow(HWND window) const
     if (isSurface(desktopWindows_.host) || isSurface(desktopWindows_.progman) ||
         isSurface(desktopWindows_.defView) || isSurface(desktopWindows_.listView))
         return true;
-    if (root == GetAncestor(hwnd_, GA_PARENT) &&
-        root == snowdesktop::desktop_layer_recovery::ClassicPresentationHost(hwnd_))
-        return true;
 
     HWND desktop = GetDesktopWindow();
     return window == desktop || root == desktop;
@@ -430,6 +457,9 @@ bool DesktopApp::IsBaseDesktopHoverSurfaceWindow(
 {
     if (!window)
         return false;
+    if (snowdesktop::private_pointer::Active() && nativeWidgets_ &&
+        NativeStorageActive() && window == nativeWidgets_->PrivateDesktopTarget())
+        return true;
     if (desktopBackdropCompositor_.IsBackdropWindow(window))
         return true;
 
@@ -450,9 +480,6 @@ bool DesktopApp::IsBaseDesktopHoverSurfaceWindow(
         belongsTo(desktopWindows_.defView) ||
         belongsTo(desktopWindows_.listView))
         return true;
-    if (root == GetAncestor(hwnd_, GA_PARENT) &&
-        root == snowdesktop::desktop_layer_recovery::ClassicPresentationHost(hwnd_))
-        return true;
 
     const HWND desktop = GetDesktopWindow();
     return window == desktop || root == desktop;
@@ -463,7 +490,7 @@ bool DesktopApp::IsDesktopInteractionSurfaceWindow(
 {
     if (!window)
         return false;
-    if (IsKnownDesktopSurfaceWindow(window))
+    if (IsKnownDesktopSurfaceWindow(window) || (nativeWidgets_ && nativeWidgets_->Owns(window)))
         return true;
 
     HWND root = GetAncestor(window, GA_ROOT);
@@ -552,7 +579,8 @@ bool DesktopApp::TryGetNativeDragResumePointFromCursor(
         !snowdesktop::private_pointer::CursorPosition(&screenPoint))
         return false;
 
-    HWND hit = snowdesktop::private_pointer::WindowAtPoint(screenPoint);
+    const HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(snowdesktop::private_pointer::Active()
+        ? snowdesktop::private_pointer::WindowAtPoint(screenPoint) : ResolveWindowBelowDragPreviewAt(screenPoint));
     HWND root = hit ? GetAncestor(hit, GA_ROOT) : nullptr;
     if (!root)
         root = hit;
@@ -562,6 +590,7 @@ bool DesktopApp::TryGetNativeDragResumePointFromCursor(
                 IsChild(candidate, hit));
     };
     if (!IsBaseDesktopHoverSurfaceWindow(hit) &&
+        !(NativeStorageActive() && nativeWidgets_ && nativeWidgets_->Owns(hit)) &&
         !IsPersistentDockHostWindow(hit) &&
         !IsPersistentDockHostWindow(root) &&
         !belongsTo(floatingPopupHwnd_))
@@ -587,14 +616,20 @@ bool DesktopApp::IsExternalDropWindowAt(POINT clientPoint) const
     POINT screenPoint = clientPoint;
     ClientToScreen(hwnd_, &screenPoint);
     HWND hit = snowdesktop::ResolveNativeTooltipHoverWindow(ResolveWindowBelowDragPreviewAt(screenPoint));
-    if (!hit) return false;
+    if (!hit)
+    {
+        snowdesktop::outbound_drag::gesture.Target(nullptr, false);
+        return false;
+    }
     HWND root = GetAncestor(hit, GA_ROOT);
     if (!root) root = hit;
-    return snowdesktop::ole_drag_rules::
+    const bool external = snowdesktop::ole_drag_rules::
         IsExternalDropSurface(
             true,
             IsDesktopInteractionSurfaceWindow(hit),
             IsWindowVisible(root) != FALSE);
+    snowdesktop::outbound_drag::gesture.Target(hit, external);
+    return external;
 }
 
 /**

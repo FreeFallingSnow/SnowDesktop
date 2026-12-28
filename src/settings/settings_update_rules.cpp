@@ -8,6 +8,18 @@
 namespace snowdesktop::settings_update_rules
 {
 
+bool IsGeneralContentStorageOnlyCommit(
+    const GeneralSettings& before, const GeneralSettings& after)
+{
+    // Compare all fields so a coalesced unrelated edit still gets its usual
+    // side effects, including fields introduced in future settings versions.
+    auto storage = before;
+    storage.nativeStorageWidgetsEnabled = after.nativeStorageWidgetsEnabled;
+    storage.dockContentStorageEnabled = after.dockContentStorageEnabled;
+    storage.dockContentStorageDirectory = after.dockContentStorageDirectory;
+    return storage == after && before != after;
+}
+
 bool IsGeneralShortcutOnlyCommit(
     const GeneralSettings& before,
     const GeneralSettings& after) noexcept
@@ -50,6 +62,9 @@ bool IsGeneralShortcutOnlyCommit(
         before.autoStartEnabled == after.autoStartEnabled &&
         before.autoStartPriority == after.autoStartPriority &&
         before.softwareDesktopEnabled == after.softwareDesktopEnabled &&
+        before.nativeStorageWidgetsEnabled == after.nativeStorageWidgetsEnabled &&
+        before.dockContentStorageEnabled == after.dockContentStorageEnabled &&
+        before.dockContentStorageDirectory == after.dockContentStorageDirectory &&
         before.nativeDesktopArrangeByRows == after.nativeDesktopArrangeByRows &&
         before.nativeDesktopArrangeSplitRows == after.nativeDesktopArrangeSplitRows &&
         before.nativeDesktopArrangeStartNewLine == after.nativeDesktopArrangeStartNewLine &&
@@ -81,6 +96,7 @@ bool IsGeneralShortcutOnlyCommit(
         before.statusBar == after.statusBar &&
         before.animationMode == after.animationMode &&
         before.popupAnimationEffect == after.popupAnimationEffect &&
+        before.barPopupAnimationEffect == after.barPopupAnimationEffect &&
         before.contextMenuSubmenuEffect == after.contextMenuSubmenuEffect &&
         before.widgetHoverExpandEffect == after.widgetHoverExpandEffect &&
         before.widgetHoverVisibilityEffect == after.widgetHoverVisibilityEffect &&
@@ -104,6 +120,9 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.autoStartEnabled == after.autoStartEnabled &&
         before.autoStartPriority == after.autoStartPriority &&
         before.softwareDesktopEnabled == after.softwareDesktopEnabled &&
+        before.nativeStorageWidgetsEnabled == after.nativeStorageWidgetsEnabled &&
+        before.dockContentStorageEnabled == after.dockContentStorageEnabled &&
+        before.dockContentStorageDirectory == after.dockContentStorageDirectory &&
         before.nativeDesktopArrangeByRows == after.nativeDesktopArrangeByRows &&
         before.nativeDesktopArrangeSplitRows == after.nativeDesktopArrangeSplitRows &&
         before.nativeDesktopArrangeStartNewLine == after.nativeDesktopArrangeStartNewLine &&
@@ -149,6 +168,7 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.statusBar == after.statusBar &&
         before.animationMode == after.animationMode &&
         before.popupAnimationEffect == after.popupAnimationEffect &&
+        before.barPopupAnimationEffect == after.barPopupAnimationEffect &&
         before.contextMenuSubmenuEffect == after.contextMenuSubmenuEffect &&
         before.widgetHoverExpandEffect == after.widgetHoverExpandEffect &&
         before.widgetHoverVisibilityEffect == after.widgetHoverVisibilityEffect &&

@@ -43,6 +43,7 @@ public:
         IDCompositionDesktopDevice* composition, LARGE_INTEGER groupBegin = {}, HWND dockBoundary = nullptr,
         bool deferDockStack = false);
     bool AlignOutgoingDockStack(DWORD deadline, DWORD action, DWORD peerProcess = 0) const;
+    static bool IsOutgoingPresentation(HWND window, DWORD action) noexcept;
     void CancelMinimize(HWND window, DWORD deadline);
     bool ObserveWindow(HWND window, DWORD event);
     bool RecordSystemMinimize(HWND window, DWORD showDesktopAction);

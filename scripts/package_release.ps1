@@ -132,6 +132,11 @@ function Copy-Payload {
         Out-Null
     foreach ($name in @(
             "SnowDesktopWindowHelper.exe",
+            "SnowDesktopRive.exe",
+            "rive_native.dll",
+            "msvcp140.dll",
+            "vcruntime140.dll",
+            "vcruntime140_1.dll",
             "SnowDesktopHookEntry.dll",
             "SnowDesktopHookEntry32.dll",
             "SnowDesktopTaskbarHook.dll",
@@ -147,7 +152,7 @@ function Copy-Payload {
         }
         $target = Join-Path $runtimeDestination $name
         Copy-Item -LiteralPath $file -Destination $target -Force
-        $signableFiles.Add($target)
+        if ($name -like "SnowDesktop*") { $signableFiles.Add($target) }
     }
 
     $licensesDestination = Join-Path $Destination "licenses"
@@ -158,6 +163,14 @@ function Copy-Payload {
     Copy-Directory `
         -Source (Join-Path $buildOutput "widgets") `
         -Destination (Join-Path $Destination "widgets")
+    Copy-Directory `
+        -Source (Join-Path $buildOutput "thermal") `
+        -Destination (Join-Path $Destination "thermal")
+    $thermalHelper = Join-Path $Destination "thermal\SnowDesktop.Thermal.exe"
+    if (-not (Test-Path -LiteralPath $thermalHelper -PathType Leaf)) {
+        throw "Required temperature helper was not found: $thermalHelper"
+    }
+    $signableFiles.Add($thermalHelper)
     Copy-Directory `
         -Source (Join-Path $buildOutput "lang") `
         -Destination (Join-Path $Destination "lang")

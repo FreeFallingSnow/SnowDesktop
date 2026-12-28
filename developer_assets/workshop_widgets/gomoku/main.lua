@@ -10,8 +10,7 @@ local function setup()
         localGame = preview or board.parse(board.empty),
         revision = 0,
         connected = false,
-        showSteam = not preview and widget.hasFeature("multiplayer.room.settings"),
-        supportsParticipation = widget.hasFeature("multiplayer.room.participation"),
+        showSteam = not preview,
         muted = storage.get("mute_reactions") == true,
     }
 end
@@ -123,11 +122,9 @@ local function showReaction(model, id, peer)
     if not schedule.after("reaction", skin.reactionDuration, {whenHidden = "throttle"}) then return end
     local reaction = {id = id, peer = peer, startedAt = time.monotonic()}
     model.reaction = reaction
-    if widget.hasFeature("animation.frame") then
-        reaction.animated = animation.requestFrame("reaction") == true
-        if reaction.animated then
-            reaction.fade = schedule.after("reaction.fade", skin.reactionFadeAt, {whenHidden = "throttle"}) == true
-        end
+    reaction.animated = animation.requestFrame("reaction") == true
+    if reaction.animated then
+        reaction.fade = schedule.after("reaction.fade", skin.reactionFadeAt, {whenHidden = "throttle"}) == true
     end
 end
 
@@ -135,7 +132,7 @@ local function clearReaction(model)
     model.reaction = nil
     schedule.cancel("reaction")
     schedule.cancel("reaction.fade")
-    if widget.hasFeature("animation.frame") then animation.cancelFrame("reaction") end
+    animation.cancelFrame("reaction")
 end
 
 local function reactionId(text)
@@ -321,7 +318,7 @@ local function event(_, model, e)
             reaction.animated = animation.requestFrame("reaction") == true
         end
     elseif e.kind == "multiplayer.state" then
-        local connected = model.supportsParticipation and e.state == "connected"
+        local connected = e.state == "connected"
         local arrived = connected and not model.connected
         if arrived then
             schedule.cancel("computer")

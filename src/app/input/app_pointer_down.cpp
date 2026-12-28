@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "widgets/single_cell_widget_rules.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_transition.h"
@@ -41,10 +42,71 @@ int DetailsFolderSortMode(snowdesktop::list_detail_rules::Column column)
 bool NextDetailsSortAscending(
     const DesktopWidget* data, snowdesktop::list_detail_rules::Column column)
 {
+    if (data && data->dateHeaders) return !data->dateSortAscending;
     return data && data->contentSortColumn == column
         ? !data->contentSortAscending
         : snowdesktop::list_detail_rules::DefaultAscending(column);
 }
+}
+
+void DesktopApp::DismissExpandedSelectsForPointer(POINT pt)
+{
+    if (!widgetEngine_) return;
+    if (auto* dock = GetDockContainerAtPoint(pt))
+    {
+        if (const auto hit = dock->WidgetAtPoint(pt))
+        {
+            const auto index = FindWidgetIndexById(std::wstring(hit->id));
+            const auto* active = index < widgets_.size() ? ResolveLuaWidgetContent(&widgets_[index]) : nullptr;
+            if (active)
+            {
+                const bool dockWidget = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
+                const POINT screen{pt.x + virtualLeft_, pt.y + virtualTop_};
+                widgetEngine_->DismissExpandedSelectsAt(active->id,
+                    dockWidget ? "dock" : "statusBar",
+                    pt.x - hit->contentBounds.left, pt.y - hit->contentBounds.top, 1,
+                    MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST));
+                return;
+            }
+        }
+    }
+    std::wstring keepWidgetId;
+    std::string keepSurface;
+    int keepX = 0, keepY = 0;
+    if (!luaWidgetPanelRequest_.widgetId.empty() &&
+        LuaWidgetPanelContains(GetLuaWidgetPanelRect(), pt))
+    {
+        keepWidgetId = luaWidgetPanelRequest_.widgetId;
+        keepSurface = luaWidgetPanelRequest_.surface.empty()
+            ? "panel" : luaWidgetPanelRequest_.surface;
+        const RECT content = GetLuaWidgetPanelContentRect();
+        keepX = pt.x - content.left;
+        keepY = pt.y - content.top;
+    }
+    else
+    {
+        for (size_t n = widgets_.size(); n > 0; --n)
+        {
+            const size_t wi = n - 1;
+            if (!IsLuaDesktopSurface(widgets_[wi]) ||
+                HitTestStandaloneWidget(wi, pt) != WidgetHit::Content)
+                continue;
+            if (const auto* content = ResolveLuaWidgetContent(&widgets_[wi]))
+            {
+                keepWidgetId = content->id;
+                keepSurface = "desktop";
+                const RECT frame = GetStandaloneWidgetFrameRect(widgets_[wi]);
+                keepX = pt.x - frame.left;
+                keepY = pt.y - frame.top;
+            }
+            break;
+        }
+    }
+    if (!keepWidgetId.empty())
+        widgetEngine_->DismissExpandedSelectsAt(
+            keepWidgetId, keepSurface, keepX, keepY, 1);
+    else
+        widgetEngine_->DismissExpandedSelects();
 }
 
 void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
@@ -64,10 +126,15 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     // Outside presses dismiss the shared menu before dispatch, but its drop
     // context stays alive until the menu loop returns. Do not replace it.
     if (rightButtonItemDrag_ ||
-        (HasActiveContextMenuSession() && dragSession_.HasContext())) return;
+        (HasActiveContextMenuSession() && dragSession_.HasContext()))
+    {
+        DismissExpandedSelectsForPointer(pt);
+        return;
+    }
     luaDesktopContentPressed_ = false;
     if (!handlingFloatingPopupInput_ && RouteDockBarWidgetPointer(handlingPersistentDockHost_ ? handlingPersistentDockHost_->hwnd : hwnd_,
         message, wp, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return;
+    DismissExpandedSelectsForPointer(pt);
     CancelPopupHover(true);
     BeginRenameClick(wp, POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
     dockPressedClosedCollectionPopup_ = false;
@@ -93,7 +160,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         luaWidgetPanelAnimation_.IsInteractive())
     {
         const RECT panel = GetLuaWidgetPanelRect();
-        if (!PtInRect(&panel, pt))
+        if (!LuaWidgetPanelContains(panel, pt))
         {
             const bool modal = luaWidgetPanelRequest_.modal;
             if (luaWidgetPanelRequest_.dismissOnOutside)
@@ -139,8 +206,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 widgetEngine_->HandleHostUiPointer(
                     luaWidgetPanelRequest_.widgetId,
                     localX, localY, 0, false, surface);
-            if (!onContent && !gutterHandled)
-                return;
+            // Header and margin presses also commit the active editor.
             if (widgetEngine_ &&
                 widgetEngine_->HasFocusedHostInput() &&
                 !widgetEngine_->IsFocusedHostInputAt(
@@ -148,6 +214,21 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                     localX, localY, surface))
             {
                 widgetEngine_->BlurHostInput(false);
+            }
+            if (!onContent && !gutterHandled)
+            {
+                if (widgetEngine_)
+                {
+                    const char* eventName = surface == "dialog"
+                        ? "onDialogBackgroundPress"
+                        : (surface == "popover"
+                            ? "onPopoverBackgroundPress"
+                            : "onPanelBackgroundPress");
+                    widgetEngine_->InvokeMouseEvent(
+                        luaWidgetPanelRequest_.widgetId, eventName,
+                        localX, localY, 1, 0);
+                }
+                return;
             }
             mouseDown_ = true;
             mouseDownPoint_ = pt;
@@ -219,7 +300,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 if (IsGroupedWidget(widget) || IsRectEmpty(&widget.bounds) ||
                     (desktopIconsHidden_ && !widget.keepWhenDesktopHidden)) continue;
                 const RECT visible = GetStandaloneWidgetFrameRect(widget);
-                const RECT frame = widget.showOnHoverOnly && !widget.selected
+                const RECT frame = widget.ViewHoverOnly() && !widget.selected
                     ? GetDesktopWidgetHoverFrameRect(widget, visible) : visible;
                 if (PtInRect(&frame, pt))
                 {
@@ -228,7 +309,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 }
             }
         }
-        if (hit < widgets_.size() && widgets_[hit].showOnHoverOnly && !widgets_[hit].selected &&
+        if (hit < widgets_.size() && widgets_[hit].ViewHoverOnly() && !widgets_[hit].selected &&
             !HasSelectedFilesInWidget(hit))
         {
             RestoreInteractionInputFocus(true);
@@ -238,7 +319,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             return;
         }
         const bool clearHiddenSelection = std::ranges::any_of(widgets_, [&](const auto& widget) {
-            return widget.showOnHoverOnly && widget.selected &&
+            return widget.ViewHoverOnly() && widget.selected &&
                 (hit >= widgets_.size() || &widget != &widgets_[hit]);
         });
         if (clearHiddenSelection && ClearSelection()) InvalidateRect(hwnd_, nullptr, FALSE);
@@ -292,7 +373,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         !IsPointOccludedByOpenPopup(pt) && HitTestStandaloneWidgetIndex(pt) == rendererPopupOwner &&
         HitTestStandaloneWidget(rendererPopupOwner, pt) == WidgetHit::Content;
     bool collectionPopupClosedByPointerDown = false;
-    HWND interactionCaptureHwnd = hwnd_;
+    HWND interactionCaptureHwnd = nativeStorageInput_ ? nativeStorageInput_ : hwnd_;
     if (handlingFloatingDockInput_ &&
         handlingPersistentDockHost_ &&
         handlingPersistentDockHost_->hwnd &&
@@ -347,6 +428,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
     dockFolderPopupMarqueeInitialSelection_.clear();
     marqueeAnchorPoint_ = pt;
     marqueeInitialScrollOffset_ = 0;
+    marqueeInitialKeys_.clear();
     pendingCtrlToggleDesktopIndex_ = static_cast<size_t>(-1);
     pendingCtrlToggleWidgetItem_ = nullptr;
     marqueeRect_ = MakeRect(pt.x, pt.y, pt.x, pt.y);
@@ -421,7 +503,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                     popupOwnedByPointDock))
         {
             const RECT ownerFrame = GetStandaloneWidgetFrameRect(widgets_[popupWidgetIndex_]);
-            const bool touchingOwner = touchPress && widgets_[popupWidgetIndex_].showOnHoverOnly &&
+            const bool touchingOwner = touchPress && widgets_[popupWidgetIndex_].ViewHoverOnly() &&
                 widgets_[popupWidgetIndex_].selected && PtInRect(&ownerFrame, pt);
             CloseCollectionPopup(!touchingOwner);
             collectionPopupClosedByPointerDown = true;
@@ -576,12 +658,14 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 else
                 {
                     mouseDown_ = false;
-                    if (folderPreview_ && dockFolderPopupAvailable_ && dockFolderPopupContainer_)
+                    if (dockFolderPopupAvailable_ && dockFolderPopupContainer_)
                     {
                         const auto columns = dockFolderPopupContainer_->GetDetailsColumns(
                             detailsHeader.right - detailsHeader.left);
                         const auto column = snowdesktop::list_detail_rules::HitColumn(
                             columns, pt.x - detailsHeader.left);
+                        if (dockFolderPopupWidget_.dateHeaders &&
+                            column != snowdesktop::list_detail_rules::Column::Modified) return;
                         SortDockFolderPopupContents(DetailsFolderSortMode(column),
                             NextDetailsSortAscending(&dockFolderPopupWidget_, column));
                     }
@@ -768,6 +852,18 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             else
             {
                 mouseDown_ = false;
+                if (auto* view = GetCategorizedPopupView(); view && widgets_[popupWidgetIndex_].dateHeaders)
+                {
+                    const auto columns = view->GetDetailsColumns(detailsHeader.right - detailsHeader.left);
+                    const auto column = snowdesktop::list_detail_rules::HitColumn(columns, pt.x - detailsHeader.left);
+                    if (column == snowdesktop::list_detail_rules::Column::Modified)
+                    {
+                        popupScrollOffset_ = 0;
+                        SortWidgetContents(popupWidgetIndex_, DetailsFolderSortMode(column),
+                            NextDetailsSortAscending(view->GetDetailsSortData(), column));
+                        InvalidateCollectionPopupContent();
+                    }
+                }
             }
             return;
         }
@@ -825,11 +921,12 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             }
             break;
         }
-        if (!clickedPopupItem && !ctrl)
-            ClearSelection();
-
         if (!clickedPopupItem)
+        {
+            if (ctrl) RememberMarqueeSelection(GetPopupSelectionTargets());
+            else ClearSelection();
             mouseDownHit_ = nullptr;
+        }
         marqueeWidgetIndex_ = popupWidgetIndex_;
         marqueeInitialScrollOffset_ = popupScrollOffset_;
         // The popup owns this press. Its item and marquee already carry the
@@ -1099,7 +1196,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         if (!resize) widgetDragAnchor_ = CaptureGridDragAnchor(owner.bounds, pt);
         mouseDownWidgetIndex_ = index;
         mouseDownHit_ = nullptr;
-        snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+        snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
         InvalidateRect(hwnd_, nullptr, FALSE);
         return true;
     };
@@ -1133,7 +1230,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             : SelectWidgetOnly(wi);
         mouseDownWidgetIndex_ = wi;
         mouseDownHit_ = nullptr;
-        snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+        snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
         if (widgetEngine_ && IsLuaDesktopSurface(widgets_[wi]))
         {
             luaDesktopContentPressed_ = true;
@@ -1174,7 +1271,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         WidgetHit wh = wc->HitTestWidget(pt);
         if (wh == WidgetHit::None) continue;
 
-        if (widgets_[wi].singleCellIconMode && wc->IsSingleCellDesktopPoint(pt) &&
+        if (snowdesktop::single_cell_widget::IsIconMode(widgets_[wi]) && wc->IsSingleCellDesktopPoint(pt) &&
             wh != WidgetHit::ResizeHandle)
         {
             auto& widget = widgets_[wi];
@@ -1210,7 +1307,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             mouseDownHit_ = wc;
             mouseDownWidgetIndex_ = wi;
             SyncKeyboardNavFromSelection();
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+            snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
             InvalidateRect(hwnd_, nullptr, FALSE);
             return;
         }
@@ -1253,7 +1350,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
             pendingWidgetButtonAction_ = wh;
             mouseDownWidgetIndex_ = wi;
             mouseDownHit_ = nullptr;
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+            snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
             InvalidateRect(hwnd_, &widgets_[wi].bounds, FALSE);
             return;
         }
@@ -1288,7 +1385,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 1, header.right - header.left);
             mouseDownWidgetIndex_ = wi;
             mouseDownHit_ = nullptr;
-            snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+            snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
             snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_SIZEWE));
             return;
         }
@@ -1306,6 +1403,8 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 column = snowdesktop::list_detail_rules::Column::Type;
             else if (wh == WidgetHit::DetailsSizeHeader)
                 column = snowdesktop::list_detail_rules::Column::Size;
+            if (const auto* data = list->GetDetailsSortData(); data && data->dateHeaders &&
+                column != snowdesktop::list_detail_rules::Column::Modified) return;
             SortWidgetContents(wi, DetailsFolderSortMode(column),
                 NextDetailsSortAscending(list->GetDetailsSortData(), column));
             return;
@@ -1370,7 +1469,9 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 return;
             }
 
-            // Empty content selects the widget itself.
+            // Preserve the press-time selection for a Ctrl marquee. A plain
+            // background click still selects the card itself.
+            if (ctrl) RememberMarqueeSelection(GetWidgetSelectionTargets(wi));
             ClearSelection();
             widgets_[wi].selected = true;
             mouseDownWidgetIndex_ = wi;
@@ -1434,6 +1535,7 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
                 auto* view = wc->GetContentViewData();
                 if (!view) return;
                 view->dateHeaders = !view->dateHeaders;
+                view->dateSortAscending = false;
                 view->scrollOffset = 0;
                 widgets_[wi].scrollOffset = 0;
                 if (auto* mapping = dynamic_cast<FolderMapping*>(wc))
@@ -1678,10 +1780,12 @@ void DesktopApp::OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message)
         if (!shift)
             selectionController_.RememberAnchor(selectionScope, selectionKey);
     }
-    else if (!ctrl)
+    else if (ctrl)
+        RememberMarqueeSelection(GetDesktopSelectionTargets({}));
+    else
         ClearSelection();
 
-    snowdesktop::private_pointer::SetPointerCapture(hwnd_);
+    snowdesktop::private_pointer::SetPointerCapture(nativeStorageInput_ ? nativeStorageInput_ : hwnd_);
     InvalidateRect(hwnd_, nullptr, FALSE);
     SyncKeyboardNavFromSelection();
 }

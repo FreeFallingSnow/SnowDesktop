@@ -10,6 +10,14 @@ SnowDesktop uses, redistributes, or references the third-party projects and asse
 
 The corresponding source, including third-party modifications and build scripts, is available free of charge from the [official repository](https://github.com/FreeFallingSnow/SnowDesktop). Build instructions and pinned dependencies are documented in `README.md`, `README.en.md`, `CMakeLists.txt`, `CMakePresets.json`, and `scripts/README.md`. Upstream links identify origins; project adaptations are included in the corresponding source.
 
+## LibreHardwareMonitor
+
+[LibreHardwareMonitorLib 0.9.6](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6) · MPL-2.0 · LibreHardwareMonitor contributors
+
+随独立温度采集程序分发未修改的 NuGet 库，用于补充 CPU 和 GPU 温度。源码见上游链接，许可见 `thermal/LICENSE`。未捆绑 PawnIO 驱动。
+
+The temperature helper ships the unmodified NuGet library for supplemental CPU and GPU readings. Source is linked above. See `thermal/LICENSE` for the license. The PawnIO driver is not bundled.
+
 <a id="intel-dptf"></a>
 
 ## Intel Dynamic Platform and Thermal Framework
@@ -49,6 +57,48 @@ The host statically links the converter. The repository retains the sources and 
 项目版修正了 UTF-8 字节分类、整数偏移和容量计算，以及转换器实例间的解析状态共享。
 
 This integration corrects UTF-8 byte classification and integer offsets and capacity arithmetic, and keeps parser state local to each converter.
+
+<a id="rive"></a>
+
+## Rive Native / Rive Runtime
+
+为 Lua 组件提供矢量动画、骨骼和状态机播放。独立工作进程使用原生回调，将路径和画笔绘入透明表面。
+
+Provides vector animation, skeletal playback and state machines for Lua widgets. A separate worker renders paths and paints into a transparent surface using native callbacks.
+
+| 项目 / Field | 内容 / Value |
+| --- | --- |
+| 上游 / Upstream | [rive_native](https://pub.dev/packages/rive_native/versions/0.1.11) · [rive-runtime](https://github.com/rive-app/rive-runtime) |
+| 版本或提交 / Version or revision | rive_native 0.1.11 · [Windows x64 release 0.1.11+3](https://rive-flutter-artifacts.rive.app/rive_native_versions/0.1.11%2B3/rive_native_artifacts_windows.zip) |
+| 版权 / Copyright | Copyright (c) 2024 Rive · Copyright (c) 2020 Rive |
+| 许可证 / License | MIT |
+
+**分发 / Distribution**
+
+仓库保留上游发布的 DLL、导入库、许可及从同版格式注册表生成的矢量类型表。使用包内 `hash.txt` 的 Windows SHA-512 校验上游压缩包。发行包附带未修改的 DLL 和两份许可。编辑器和测试素材不随产品分发。
+
+The repository includes the upstream DLL, import library, licenses and a vector type table derived from the matching format registry. Verify the archive against the Windows SHA-512 in the package's `hash.txt`. Distributions include the unmodified DLL and both licenses. The editor and test assets are excluded.
+
+<a id="visual-cpp-runtime"></a>
+
+## Microsoft Visual C++ Runtime
+
+Rive Native 使用的 Visual C++ 14 运行库由所选 Visual Studio 工具链的 x64 Redist 目录提供。
+
+The x64 Redist directory of the selected Visual Studio toolchain provides the Visual C++ 14 runtime used by Rive Native.
+
+| 项目 / Field | 内容 / Value |
+| --- | --- |
+| 上游 / Upstream | [Microsoft Visual C++ Redistributable](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files) |
+| 版本或提交 / Version or revision | VC14 x64 · 与构建工具链匹配 / matched to the build toolchain |
+| 版权 / Copyright | Microsoft Corporation |
+| 许可证 / License | Microsoft Software License Terms for Visual Studio |
+
+**分发 / Distribution**
+
+发行包在工作进程目录附带原版 `msvcp140.dll`、`vcruntime140.dll` 和 `vcruntime140_1.dll`。发布者须遵守 Visual Studio 软件许可中的可再发行代码条款。
+
+Distributions include unmodified copies of `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` beside the worker. Distributors must comply with the Visual Studio license terms for redistributable code.
 
 <a id="libical"></a>
 

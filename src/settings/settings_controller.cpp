@@ -352,6 +352,7 @@ void SettingsController::UpdateGeneral(
     if (state_->desktopContentMigration_.running)
     {
         settings.dockContentStorageEnabled = state_->values_.general.dockContentStorageEnabled;
+        settings.nativeStorageWidgetsEnabled = state_->values_.general.nativeStorageWidgetsEnabled;
         settings.dockContentStorageDirectory = state_->values_.general.dockContentStorageDirectory;
     }
     NormalizeGeneralAnimationSettings(settings);
@@ -441,9 +442,10 @@ SettingsActionResult SettingsController::FlushPending()
             PublishSnapshot();
             if (state_->hostActions_)
             {
+                const auto previewSnapshot = state_->snapshot_;
                 SettingsActionResult previewResult =
                     state_->hostActions_->OnSettingsPreview(
-                        *state_->snapshot_, previewDomains);
+                        *previewSnapshot, previewDomains);
                 SettingsDomain completed =
                     previewResult.completedDomains & previewDomains;
                 if (previewResult.Succeeded() &&
@@ -467,9 +469,12 @@ SettingsActionResult SettingsController::FlushPending()
         SettingsDomain hostCompleted = hostRequested;
         if (hostRequested != SettingsDomain::None && state_->hostActions_)
         {
+            // Publishing migration progress can replace snapshot_ during
+            // this call. Keep the settings being committed alive throughout.
+            const auto commitSnapshot = state_->snapshot_;
             SettingsActionResult hostResult =
                 state_->hostActions_->OnSettingsCommitted(
-                    *state_->snapshot_, hostRequested);
+                    *commitSnapshot, hostRequested);
             hostCompleted =
                 hostResult.completedDomains & hostRequested;
             if (hostResult.Succeeded() &&

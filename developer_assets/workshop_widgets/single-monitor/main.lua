@@ -75,24 +75,21 @@ end
 local function reconcile(m)
     local mode=metrics.mode(storage.get("metric"))
     local source=metrics.sources[mode]
-    local details=widget.hasFeature("data.system.gpu.details")
     local permitted=widget.hasPermission(source.permission)
-    local available=widget.hasFeature("data."..source.topic)
     m.mode=mode
-    if m.topic~=source.topic or m.details~=details or not permitted or not available then
+    if m.topic~=source.topic or not permitted then
         if m.handle then m.handle:unsubscribe();m.handle=nil end
     end
-    m.topic,m.details=source.topic,details
-    m.blocked=not permitted and "permission" or (not available and "unavailable" or nil)
+    m.topic=source.topic
+    m.blocked=not permitted and "permission" or nil
     if not m.blocked and not m.handle then
         local options={maxAgeMs=source.age,whenHidden="pause"}
-        if source.topic=="system.gpu" and details then options.includeDetails=true end
+        if source.topic=="system.gpu" then options.includeDetails=true end
         m.handle=data.subscribe(source.topic,options)
     end
     local setting=storage.get("moreInfo")
     m.showDetails=setting~=false and setting~="false" and setting~=0 and setting~="0"
     local extra=m.showDetails and not m.blocked and metrics.detailTopics[mode] or nil
-    if extra and not widget.hasFeature("data."..extra) then extra=nil end
     if m.detailTopic~=extra then
         if m.detailHandle then m.detailHandle:unsubscribe();m.detailHandle=nil end
         m.detailTopic=extra
@@ -103,7 +100,7 @@ end
 local function sample(m)
     m.now=time.monotonic()
     m.snapshot=m.handle and m.handle:value() or nil
-    m.current=m.blocked and {status=m.blocked} or metrics.read(m.mode,m.snapshot,selected(m.mode),m.details)
+    m.current=m.blocked and {status=m.blocked} or metrics.read(m.mode,m.snapshot,selected(m.mode))
     if m.showDetails and (m.mode=="battery" or m.mode=="cpu" or m.mode=="gpu") then
         m.current.info=metrics.details(m.mode,m.current,m.snapshot,m.detailHandle and m.detailHandle:value())
     end
@@ -117,10 +114,8 @@ local function sample(m)
     end
     metrics.append(m.history,m.now,m.current)
     local gpuMode=m.mode=="gpu" or m.mode=="vram"
-    local gpuHistory=gpuMode and m.current.deviceId and m.details and
-        widget.hasFeature("data.system.gpu.history")
-    if m.handle and metrics.sharedHistory[m.mode] and (not gpuMode or gpuHistory) and
-            widget.hasFeature("data.subscription.history") then
+    local gpuHistory=gpuMode and m.current.deviceId
+    if (m.handle and metrics.sharedHistory[m.mode] and (not gpuMode or gpuHistory)) then
         local points,reason=m.handle:history(gpuHistory and {adapterId=m.current.deviceId} or nil)
         if not reason then metrics.mergeHistory(m.history,m.now,m.mode,points) end
     end
@@ -180,7 +175,7 @@ end
 local function chooseMode(m,mode)
     local source=metrics.sources[mode]
     if not source then return end
-    if widget.hasFeature("settings.permissionByValue") and not widget.hasPermission(source.permission) then
+    if not widget.hasPermission(source.permission) then
         widget.closePopover()
         widget.openSettings()
         return
@@ -259,7 +254,6 @@ end
 local function menu(_context,m,request)
     if request.id~="monitor.menu" then return nil end
     local c,items=copy(),{}
-    local keepOpen=widget.hasFeature("interaction.contextMenu.keepOpen")
     local function deviceGroup(mode)
         if mode=="gpu" or mode=="vram" then return "gpu" end
         if mode=="disk" then return "disk" end
@@ -271,7 +265,7 @@ local function menu(_context,m,request)
         if m.mode==mode then label=label.."\t"..l10n.tr("menu.status.current") end
         items[#items+1]={id="mode."..mode,label=label,
             icon=utf8.char(glyphs[mode]),iconFont="fluent",
-            keepOpen=keepOpen and deviceGroup(mode)==currentGroup}
+            keepOpen=deviceGroup(mode)==currentGroup}
     end
     if currentGroup~="" then
         local choices={}
@@ -280,7 +274,7 @@ local function menu(_context,m,request)
             local action="device.menu."..choice.id
             m.menuTargets[action]={id=choice.id,mode=m.mode}
             choices[#choices+1]={id=action,label=choice.label,
-                checked=choice.id==selected(m.mode),keepOpen=keepOpen}
+                checked=choice.id==selected(m.mode),keepOpen=true}
         end
         items[#items+1]={type="separator"}
         if #choices>0 then

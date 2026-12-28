@@ -771,7 +771,7 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
                 (taskName == "filesystem.list" &&
                     (key == "offset" || key == "limit" || key == "grantHandles")) ||
                 (taskName == "filesystem.image" &&
-                    (key == "name" || key == "maxDimension")) ||
+                    (key == "name" || key == "maxDimension" || key == "animateGif")) ||
                 (taskName == "filesystem.read" &&
                     (key == "encoding" || key == "maxBytes")) ||
                 (taskName == "filesystem.write" &&
@@ -820,6 +820,11 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
             if (!readInteger("maxDimension", 2048, 1, 2048, dimension))
                 return PushTaskStartError(state, "task.start: maxDimension must be 1 through 2048");
             arguments.emplace("maxDimension", std::to_string(dimension));
+            lua_getfield(state, 2, "animateGif");
+            if (!lua_isnil(state, -1) && !lua_isboolean(state, -1))
+                return PushTaskStartError(state, "task.start: animateGif must be boolean");
+            if (lua_toboolean(state, -1)) arguments.emplace("animateGif", "true");
+            lua_pop(state, 1);
             lua_getfield(state, 2, "name");
             if (!lua_isnil(state, -1))
             {

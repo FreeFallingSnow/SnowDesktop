@@ -3,6 +3,8 @@
 #include "ui/render/ui_animation_scheduler.h"
 #include <dcomp.h>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace snowdesktop
 {
@@ -33,10 +35,29 @@ public:
     void CloseThen(std::function<void()>, HWND destinationOwner = nullptr);
     bool IsOpen() const;
     bool IsInputMethodOpen() const;
+    struct InputMethodRow
+    {
+        std::string key;
+        std::wstring name, language;
+        RECT screen;
+        bool selected, enabled;
+    };
+    HWND InputMethodWindow() const;
+    HWND InputMethodRowAt(POINT screen) const;
+    std::vector<InputMethodRow> InputMethodRows() const;
+    struct InputMethodPresentation
+    {
+        std::string firstKey, selectedKey, hoveredKey;
+        std::wstring firstName, selectedName;
+        unsigned selectionChanges = 0;
+        bool opening = false;
+    };
+    std::optional<InputMethodPresentation> InputMethodScene() const;
     bool IsOpenForMonitor(HMONITOR monitor) const;
     // Includes visible cards and the active prompt/retained tray menu.
     bool ContainsPoint(POINT screen) const;
-    std::optional<RECT> TrayRowAtPoint(POINT screen) const;
+    struct TrayMenuAnchor { HWND panel; RECT row; };
+    std::optional<TrayMenuAnchor> TrayRowAtPoint(POINT screen) const;
     bool RetainsExternalTouch(HWND target, POINT screen) const;
     void UpdateSettings(const StatusBarSettings&);
     void RequestCalendarRefresh();

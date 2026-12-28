@@ -18,11 +18,15 @@ struct DockAppBars::Window
     StatusBarAppBar appbar;
     DockAppBarReservation desired;
     DockAppBarReservation applied;
+    // Retain the approved desktop edge while the Shell gives it to an app.
+    RECT layoutBounds{};
+    bool yielding = false;
     UINT taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     bool placing = false, closing = false, queued = false;
     bool displayChanged = false;
 
     explicit Window(DockAppBars& value) : owner(value) {}
+    bool ReservesSpace() const noexcept { return !yielding; }
     ~Window()
     {
         closing = true;
@@ -51,7 +55,13 @@ struct DockAppBars::Window
         queued = false;
         if (closing || placing) return;
         placing = true;
-        const RECT previous = appbar.Bounds();
+        if (!ReservesSpace())
+        {
+            appbar.Remove();
+            placing = false;
+            return;
+        }
+        const RECT previous = layoutBounds;
         const bool registered = appbar.Registered();
         const auto previousRequest = applied;
         HMONITOR registeredMonitor = nullptr;
@@ -77,8 +87,11 @@ struct DockAppBars::Window
         }
         placing = false;
         const RECT current = appbar.Bounds();
-        if (registered != appbar.Registered() || !(previousRequest == applied) || !EqualRect(&previous, &current))
+        layoutBounds = current;
+        if (!(previousRequest == applied) || !EqualRect(&previous, &current))
             owner.NotifyLayoutChanged(registeredMonitor);
+        else if (registeredMonitor && owner.changed_)
+            owner.changed_(registeredMonitor);
     }
     static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wp, LPARAM lp)
     {
@@ -110,7 +123,8 @@ struct DockAppBars::Window
     }
 };
 
-DockAppBars::DockAppBars(std::function<void(HMONITOR)> changed) : changed_(std::move(changed)) {}
+DockAppBars::DockAppBars(std::function<void(HMONITOR)> changed, std::function<bool(HMONITOR)> shouldYield)
+    : changed_(std::move(changed)), shouldYield_(std::move(shouldYield)) {}
 DockAppBars::~DockAppBars() { changed_ = {}; windows_.clear(); }
 void DockAppBars::NotifyLayoutChanged(HMONITOR registeredMonitor)
 {
@@ -146,10 +160,48 @@ void DockAppBars::Configure(const std::vector<DockAppBarReservation>& reservatio
             (*it)->desired = request;
             (*it)->Queue(true);
         }
-        else if (!(*it)->appbar.Registered() || !((*it)->applied == request))
+        else if ((*it)->ReservesSpace() && (!(*it)->appbar.Registered() || !((*it)->applied == request)))
             (*it)->Queue(); // A later layout may retry a transient Shell rejection.
     }
+    RefreshExceptions();
     if (removed) NotifyLayoutChanged();
+}
+bool DockAppBars::RefreshExceptions()
+{
+    bool changed = false;
+    for (const auto& window : windows_)
+    {
+        const bool yield = shouldYield_ && shouldYield_(window->desired.monitor);
+        if (window->yielding == yield) continue;
+        window->yielding = yield;
+        window->Queue();
+        changed = true;
+    }
+    return changed;
+}
+const DockAppBars::Window* DockAppBars::RequestFor(HMONITOR monitor) const
+{
+    for (const auto& window : windows_)
+        if (window->desired.monitor == monitor) return window.get();
+    return nullptr;
+}
+bool DockAppBars::ReservesSpace(HMONITOR monitor) const
+{
+    const auto* request = RequestFor(monitor);
+    return request && request->ReservesSpace();
+}
+bool DockAppBars::IsRegistered(HMONITOR monitor) const
+{
+    const auto* request = RequestFor(monitor);
+    return request && request->appbar.Registered();
+}
+RECT DockAppBars::LayoutWorkArea(HMONITOR monitor, RECT work) const
+{
+    for (const auto& window : windows_)
+        if (window->applied.monitor == monitor && !window->appbar.Registered() &&
+            window->applied == window->desired)
+            return ConstrainStatusBarWorkArea(work, window->layoutBounds, window->applied.edge);
+    return work;
 }
 RECT DockAppBars::RestoreWorkArea(HMONITOR monitor, const RECT& monitorBounds, RECT work) const
 {
@@ -163,15 +215,15 @@ RECT DockAppBars::RestoreWorkArea(HMONITOR monitor, const RECT& monitorBounds, R
 std::optional<RECT> DockAppBars::Approved(const DockAppBarReservation& request) const
 {
     for (const auto& window : windows_)
-        if (window->applied == request && window->appbar.Registered()) return window->appbar.Bounds();
+        if (window->applied == request && !IsRectEmpty(&window->layoutBounds)) return window->layoutBounds;
     return {};
 }
 
 std::optional<RECT> DockAppBars::ApprovedArea(HMONITOR monitor) const
 {
-    for (const auto& window : windows_)
-        if (window->applied.monitor == monitor && window->appbar.Registered())
-            return window->appbar.Bounds();
+    if (const auto* request = RequestFor(monitor);
+        request && request->ReservesSpace() && request->appbar.Registered())
+        return request->appbar.Bounds();
     return {};
 }
 }

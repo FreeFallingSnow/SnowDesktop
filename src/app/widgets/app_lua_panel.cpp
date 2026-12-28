@@ -1,3 +1,5 @@
+#include "app/widgets/native_widget_layer.h"
+#include "app/widgets/lua_floating_windows.h"
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
@@ -77,7 +79,7 @@ const PersonalizationSettings& DesktopApp::GetLuaWidgetPanelAppearance() const
 void DesktopApp::OpenLuaWidgetPanel(
     const LuaWidgetPanelRequest& request)
 {
-    if (request.widgetId.empty() || exitRequested_)
+    if (request.widgetId.empty() || exitRequested_ || ExplorerRecoveryActive())
         return;
     if (request.barPopupEdge)
     {
@@ -98,6 +100,13 @@ void DesktopApp::OpenLuaWidgetPanel(
         if (request.hasAnchor)
             return POINT{(request.anchorRect.left + request.anchorRect.right) / 2,
                 (request.anchorRect.top + request.anchorRect.bottom) / 2};
+        const auto ownerIndex = FindWidgetIndexById(request.widgetId);
+        if (request.floatingGesture || (ownerIndex < widgets_.size() &&
+            ResolveLuaWidgetFrameOwner(widgets_[ownerIndex]).barPlacement.Native()))
+        {
+            POINT cursor{};
+            if (GetCursorPos(&cursor) && ScreenToClient(hwnd_, &cursor)) return cursor;
+        }
         if (request.desktopGesture && snowdesktop::touch_input::routingTouch)
         {
             POINT touchPoint = snowdesktop::touch_input::routedPoint;
@@ -123,6 +132,7 @@ void DesktopApp::OpenLuaWidgetPanel(
         luaWidgetPanelRequest_.anchorKey == request.anchorKey;
     const bool sameOptions = luaWidgetPanelRequest_.showHeader == request.showHeader &&
         luaWidgetPanelRequest_.padding == request.padding &&
+        luaWidgetPanelRequest_.cornerRadius == request.cornerRadius &&
         luaWidgetPanelRequest_.dismissOnOutside == request.dismissOnOutside &&
         luaWidgetPanelRequest_.dismissOnEscape == request.dismissOnEscape;
     const bool samePanel = sameSurface && sameOptions &&
@@ -148,11 +158,15 @@ void DesktopApp::OpenLuaWidgetPanel(
                 if (widgetEngine_)
                     widgetEngine_->PrepareWidgetPanelFocus(request.widgetId, request.focusOnOpen);
             }
-            if (snowdesktop::animation::RuntimePopupEffect() != 0)
+            if (snowdesktop::animation::RuntimeBarPopupEffect() != snowdesktop::animation::NoEffect)
             {
                 luaWidgetPanelAnimation_.Open(static_cast<std::uint64_t>(
                     snowdesktop::UiAnimationScheduler::MonotonicMilliseconds()));
-                EnsureUiAnimationFrame();
+                if (!StartLuaWidgetPanelCompositionAnimation())
+                {
+                    UpdateLuaWidgetPanelCompositionAnimation();
+                    EnsureUiAnimationFrame();
+                }
             }
             else
             {
@@ -220,19 +234,20 @@ void DesktopApp::OpenLuaWidgetPanel(
     dismissCollectionPopup();
     AdvanceFloatingPopupContentGeneration();
     luaWidgetPanelRequest_ = request;
-    if (widgetEngine_)
-    {
-        widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance());
-        widgetEngine_->PrepareWidgetPanelFocus(request.widgetId, request.focusOnOpen);
-    }
     luaWidgetPanelAnchorPoint_ = anchor;
     luaWidgetPanelRect_ = GetLuaWidgetPanelRect();
+    if (luaFloatingWindows_ && request.modal) luaFloatingWindows_->Refresh();
+    if (widgetEngine_)
+    {
+        widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance(), request.CornerRadius(luaWidgetPanelRect_));
+        widgetEngine_->PrepareWidgetPanelFocus(request.widgetId, request.focusOnOpen);
+    }
     luaWidgetPanelMouseDown_ = false;
     luaWidgetPanelAnimation_.ResetHidden();
-    luaWidgetPanelAnimation_.Configure(!request.barPopupEdge &&
-        generalSettings_.popupAnimationEffect == snowdesktop::animation::Fade,
+    const auto panelEffect = snowdesktop::animation::WidgetPanelEffect(request.barPopupEdge.has_value());
+    luaWidgetPanelAnimation_.Configure(panelEffect == snowdesktop::animation::Fade,
         snowdesktop::animation::RuntimeDurationScale(snowdesktop::animation::SpeedScene::Popup), true);
-    const bool animate = snowdesktop::animation::RuntimePopupEffect() != 0;
+    const bool animate = panelEffect != snowdesktop::animation::NoEffect;
     if (animate)
     {
         luaWidgetPanelAnimation_.Open(
@@ -283,13 +298,15 @@ void DesktopApp::RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request)
     const RECT previousLayout = GetLuaWidgetPanelLayoutRect();
     const RECT previous = luaWidgetPanelResize_
         ? luaWidgetPanelResize_->Panel(previousLayout) : previousLayout;
-    const bool insetsChanged = luaWidgetPanelRequest_.showHeader != request.showHeader ||
+    const bool appearanceChanged = luaWidgetPanelRequest_.cornerRadius != request.cornerRadius ||
+        luaWidgetPanelRequest_.showHeader != request.showHeader ||
         luaWidgetPanelRequest_.padding != request.padding;
+    luaWidgetPanelRequest_.cornerRadius = request.cornerRadius;
     luaWidgetPanelRequest_.showHeader = request.showHeader;
     luaWidgetPanelRequest_.padding = request.padding;
     luaWidgetPanelRequest_.dismissOnOutside = request.dismissOnOutside;
     luaWidgetPanelRequest_.dismissOnEscape = request.dismissOnEscape;
-    if (insetsChanged)
+    if (appearanceChanged)
         ResetLuaWidgetPanelAnimationCache();
     luaWidgetPanelRequest_.width = request.width;
     luaWidgetPanelRequest_.height = request.height;
@@ -300,7 +317,8 @@ void DesktopApp::RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request)
         const RECT target = GetLuaWidgetPanelLayoutRect();
         luaWidgetPanelResize_.reset();
         if (!IsRectEmpty(&previous) && !IsRectEmpty(&target) &&
-            !SamePanelSize(previous, target) && motion::RuntimePopupEffect() != motion::NoEffect)
+            !SamePanelSize(previous, target) &&
+            motion::WidgetPanelEffect(luaWidgetPanelRequest_.barPopupEdge.has_value()) != motion::NoEffect)
         {
             // The opening snapshot has the old content and dimensions.
             if (luaWidgetPanelAnimation_.IsAnimating())
@@ -320,7 +338,7 @@ void DesktopApp::RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request)
                     if (!current || luaWidgetPanelResize_ != current ||
                         luaWidgetPanelAnimation_.IsClosing() || exitRequested_)
                         return false;
-                    const bool keep = motion::RuntimePopupEffect() != motion::NoEffect &&
+                    const bool keep = motion::WidgetPanelEffect(luaWidgetPanelRequest_.barPopupEdge.has_value()) != motion::NoEffect &&
                         current->Advance(now);
                     if (!keep)
                         luaWidgetPanelResize_.reset();
@@ -334,7 +352,10 @@ void DesktopApp::RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request)
                 luaWidgetPanelResize_.reset();
         }
     }
-    UpdateFloatingPopupWindowBounds(insetsChanged);
+    if (widgetEngine_)
+        widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance(),
+            luaWidgetPanelRequest_.CornerRadius(GetLuaWidgetPanelLayoutRect()));
+    UpdateFloatingPopupWindowBounds(appearanceChanged);
 }
 
 void DesktopApp::FinalizeCloseLuaWidgetPanel(
@@ -360,6 +381,7 @@ void DesktopApp::FinalizeCloseLuaWidgetPanel(
     luaWidgetPanelAnimation_.ResetHidden();
     ResetLuaWidgetPanelAnimationCache();
     luaWidgetPanelRequest_ = {};
+    if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
     luaWidgetPanelRect_ = {};
     luaWidgetPanelAnchorPoint_ = {};
     luaWidgetPanelResizeOrigin_ = {};
@@ -467,13 +489,20 @@ void DesktopApp::CloseLuaWidgetPanel(
     luaWidgetPanelMouseDown_ = false;
     ReleaseLuaWidgetPanelCaptureIfOwned();
     UpdateHostInputImePosition();
-    if (!(snowdesktop::animation::RuntimePopupEffect() != 0))
+    if (snowdesktop::animation::WidgetPanelEffect(luaWidgetPanelRequest_.barPopupEdge.has_value()) ==
+        snowdesktop::animation::NoEffect)
     {
         FinalizeCloseLuaWidgetPanel();
         return;
     }
     UpdateFloatingPopupWindowBounds(false);
-    PrepareLuaWidgetPanelAnimationCache();
+    // A reversal can keep the moving snapshot. Rebuilding it would first
+    // release the compositor's current pose and redraw the same panel.
+    RECT nextBounds = GetLuaWidgetPanelRect();
+    InflateRect(&nextBounds, 4, 4);
+    if (!luaWidgetPanelRequest_.barPopupEdge || !luaWidgetPanelAnimationCompositorDriven_ ||
+        !luaWidgetPanelAnimationOverlay_.active || !EqualRect(&nextBounds, &luaWidgetPanelAnimationCacheRect_))
+        PrepareLuaWidgetPanelAnimationCache();
     if (luaWidgetPanelAnimationOverlay_.active &&
         luaWidgetPanelAnimationOverlay_.host ==
             UiCompositionAnimationHost::Desktop)

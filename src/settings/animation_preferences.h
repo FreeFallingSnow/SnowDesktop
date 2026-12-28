@@ -12,7 +12,13 @@ inline constexpr int DefaultMode = AlwaysOn;
 inline constexpr int NoEffect = 0;
 inline constexpr int Fade = 1;
 inline constexpr int Scale = 2;
+inline constexpr int BarSlide = 3;
 inline constexpr int Roll = 1;
+
+constexpr int NormalizeBarPopupEffect(int value) noexcept
+{
+    return value >= NoEffect && value <= BarSlide ? value : BarSlide;
+}
 
 enum class SpeedScene : std::size_t
 {

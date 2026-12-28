@@ -151,6 +151,12 @@ std::optional<ApplicationSource> DescribeApplication(PCIDLIST_ABSOLUTE target)
 }
 }
 
+bool VisitDesktopSelection(IDataObject* source, const std::function<bool(PCIDLIST_ABSOLUTE)>& visit)
+{
+    return VisitSelectionIds(source, 128, visit);
+}
+
+
 std::optional<ApplicationSource> ReadApplicationSource(IDataObject* source)
 {
     std::optional<ApplicationSource> result;

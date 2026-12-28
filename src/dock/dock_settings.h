@@ -25,7 +25,18 @@ struct SystemTaskbarTargetAppearance
     bool protectAutoHideActivation = false;
     bool shellPanelVisible = false;
     bool suppressTaskbar = false;
+    HMONITOR monitor = nullptr;
 };
+
+void NotifySystemTaskbarRecovery() noexcept;
+void NotifySystemTaskbarLayoutChanged();
+struct SystemTaskbarAutoHideSample
+{
+    bool enabled = false;
+    bool notify = false;
+    bool disableFailed = false;
+};
+SystemTaskbarAutoHideSample ReconcileSystemTaskbarAutoHide(bool required);
 
 void ConfigureSystemTaskbarTargetProtection(
     SystemTaskbarTargetAppearance& target,
@@ -72,6 +83,7 @@ PersonalizationSettings MakeTransparentTaskbarAppearance();
 SystemTaskbarBackdropRuntimeState GetSystemTaskbarBackdropRuntimeState();
 SystemTaskbarBackdropRuntimeState GetSystemTaskbarSuppressionRuntimeState();
 bool IsClassicSystemTaskbar();
+std::vector<HWND> FindSystemTaskbarWindows(const std::vector<HWND>& previous);
 void NotifySystemTaskbarCreated();
 LONG DrainSystemTaskbarAutoHideTrace(
     std::array<snowdesktop::taskbar_hook::AutoHideTraceRecord,

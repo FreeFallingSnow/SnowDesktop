@@ -4,6 +4,7 @@
 #include "platform/runtime_module_policy.h"
 #include "common/utils.h"
 #include "dock/dock_appbar.h"
+#include "dock/maximized_app_rules.h"
 #include "dock/dock_work_area_reservation.h"
 #include "system/status_bar/status_bar_appbar.h"
 #include "system/status_bar/status_bar_monitor_visibility.h"
@@ -266,6 +267,7 @@ void DesktopApp::ApplyDockWorkAreaReservation()
     }
 
     dockAreas_.clear();
+    dockAreaTargets_.clear();
     dockReservedAreas_.clear();
     dockWorkAreaReservationApplied_ = false;
     SyncStatusBarWhenDesktopReady();
@@ -304,6 +306,10 @@ void DesktopApp::ApplyDockWorkAreaReservation()
         RECT screen = targetPage.bounds;
         OffsetRect(&screen, virtualLeft_, virtualTop_);
         const auto dockMonitor = MonitorFromRect(&screen, MONITOR_DEFAULTTONULL);
+        const auto addArea = [&](const RECT& area) {
+            dockAreas_.push_back(area);
+            dockAreaTargets_.emplace_back(dockMonitor, pageIndex);
+        };
         const auto layout = DockLayoutForMonitor(dockMonitor);
         const UINT edge = layout.position == DockPosition::Left ? ABE_LEFT :
             layout.position == DockPosition::Right ? ABE_RIGHT :
@@ -314,7 +320,7 @@ void DesktopApp::ApplyDockWorkAreaReservation()
             if (auto merged = statusBar_->MergedDockArea(dockMonitor))
             {
                 OffsetRect(&*merged, -virtualLeft_, -virtualTop_);
-                dockAreas_.push_back(*merged);
+                addArea(*merged);
                 // rcWork already excludes this system-approved AppBar. Do not
                 // reserve the same strip again for the Dock or desktop grid.
                 ApplyIconSpacingToPage(targetPage);
@@ -401,6 +407,10 @@ void DesktopApp::ApplyDockWorkAreaReservation()
                     ScheduleDisplayTopologyRefresh();
                     if (hwnd_ && dockSettings_.blurReservedSpace)
                         InvalidateRect(hwnd_, nullptr, FALSE);
+                }, [this](HMONITOR monitor) {
+                    const auto found = observedMonitorWindows_.find(monitor);
+                    return found != observedMonitorWindows_.end() && snowdesktop::MatchesMaximizedApplication(
+                        found->second.maximizedProcess, dockSettings_.maximizedAppExceptions);
                 });
             snowdesktop::DockAppBarReservation request{dockMonitor, screen, edge, bestReserved};
             registrations.push_back(request);
@@ -412,7 +422,7 @@ void DesktopApp::ApplyDockWorkAreaReservation()
             }
         }
         ApplyIconSpacingToPage(targetPage);
-        if (!IsRectEmptyRect(dockArea)) dockAreas_.push_back(dockArea);
+        if (!IsRectEmptyRect(dockArea)) addArea(dockArea);
         if (snowdesktop::dock_settings_rules::ShouldReserveDesktopWorkArea(
             layout.showOnlyWhenSummoned, layout.allowDesktopContentOverlap))
         {

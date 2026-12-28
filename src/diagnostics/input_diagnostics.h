@@ -94,6 +94,16 @@ public:
         }
     }
 
+    static void DisplayChange(LPARAM dimensions) noexcept
+    {
+        if (auto* self = current_)
+        {
+            self->displaySize_.store(static_cast<DWORD>(dimensions));
+            self->displayTick_.store(GetTickCount64());
+            ++self->displayCount_;
+        }
+    }
+
 private:
     static constexpr WPARAM ProbeTag = 0x5344494e; // SDIN; WM_NULL has no payload contract.
     inline static thread_local InputDiagnostics* current_ = nullptr;
@@ -101,6 +111,8 @@ private:
     void Emit(const wchar_t* line) noexcept { try { sink_(line); } catch (...) {} }
     static ULONGLONG Age(ULONGLONG now, ULONGLONG tick) noexcept
     { return tick && now >= tick ? now - tick : 0; }
+
+    void ReportWaitChain() noexcept;
 
     void Run() noexcept
     {
@@ -110,7 +122,7 @@ private:
         Emit(line);
         ULONGLONG lastReport = 0, captureSince = 0, probeSent = 0;
         HWND lastCapture = nullptr;
-        DWORD lastDevices = 0, postError = 0;
+        DWORD lastDevices = 0, lastDisplays = 0, postError = 0;
         bool wasLate = false, wasStale = false, haveCursor = false;
         POINT lastCursor{};
         unsigned long long cursorChanges = 0;
@@ -137,6 +149,7 @@ private:
             const bool stale = guiOk && gui.hwndCapture && !physical && now - captureSince >= timing_.sampleMs;
             const bool late = pending_.load() && now - probeSent >= timing_.lateMs;
             const DWORD devices = deviceCount_.load();
+            const DWORD displays = displayCount_.load();
             POINT cursor{};
             const BOOL cursorOk = GetCursorPos(&cursor);
             if (cursorOk)
@@ -149,7 +162,7 @@ private:
             // Capture transitions during ordinary clicks are deliberately not
             // logged. Retain sustained all-up capture, late/recovered probes,
             // device bursts and a sparse baseline; never one line per event.
-            if (periodic || late != wasLate || stale != wasStale || devices != lastDevices)
+            if (periodic || late != wasLate || stale != wasStale || devices != lastDevices || displays != lastDisplays)
             {
                 const HWND foreground = GetForegroundWindow();
                 DWORD foregroundPid = 0, capturePid = 0;
@@ -162,10 +175,11 @@ private:
                 wchar_t captureClass[96]{};
                 if (gui.hwndCapture) GetClassNameW(gui.hwndCapture, captureClass, 96);
                 const auto pointerTick = pointerTick_.load(), deviceTick = deviceTick_.load();
-                swprintf_s(line, L"InputState reason=%ls uiProbeLate=%d uiAckAgeMs=%llu pending=%d postError=%lu guiOk=%d guiFlags=0x%lX active=%p focus=%p capture=%p captureTid=%lu capturePid=%lu captureVisible=%d captureClass=%ls allUpCapture=%d physicalButtons=0x%lX foreground=%p foregroundTid=%lu foregroundPid=%lu foregroundGuiOk=%d foregroundCapture=%p lastInputOk=%d lastInputAgeMs=%lu cursorOk=%d cursorChanges=%llu pumpMoves=%llu pumpButtons=%llu pointerMessage=0x%X pointerWindow=%p pointerAgeMs=%llu queueAtAck=0x%X deviceCount=%lu deviceEvent=0x%lX deviceAgeMs=%llu",
+                const DWORD size = displaySize_.load();
+                swprintf_s(line, L"InputState reason=%ls uiProbeLate=%d uiAckAgeMs=%llu pending=%d postError=%lu guiOk=%d guiFlags=0x%lX active=%p focus=%p capture=%p captureTid=%lu capturePid=%lu captureVisible=%d captureClass=%ls allUpCapture=%d physicalButtons=0x%lX foreground=%p foregroundTid=%lu foregroundPid=%lu foregroundGuiOk=%d foregroundCapture=%p lastInputOk=%d lastInputAgeMs=%lu cursorOk=%d cursorChanges=%llu pumpMoves=%llu pumpButtons=%llu pointerMessage=0x%X pointerWindow=%p pointerAgeMs=%llu queueAtAck=0x%X deviceCount=%lu deviceEvent=0x%lX deviceAgeMs=%llu displayCount=%lu displaySize=%ux%u displayAgeMs=%llu",
                     late != wasLate ? (late ? L"probe-late" : L"probe-recovered") :
                         stale != wasStale ? (stale ? L"capture-all-up" : L"capture-cleared") :
-                        devices != lastDevices ? L"device-change" : L"periodic",
+                        devices != lastDevices ? L"device-change" : displays != lastDisplays ? L"display-change" : L"periodic",
                     late, Age(now, ackTick_.load()), pending_.load(), postError, guiOk, gui.flags,
                     static_cast<void*>(gui.hwndActive), static_cast<void*>(gui.hwndFocus), static_cast<void*>(gui.hwndCapture),
                     captureTid, capturePid, gui.hwndCapture ? IsWindowVisible(gui.hwndCapture) : FALSE, captureClass,
@@ -173,11 +187,13 @@ private:
                     static_cast<void*>(foregroundGui.hwndCapture), inputOk, inputOk ? GetTickCount() - input.dwTime : 0,
                     cursorOk, cursorChanges, moves_.load(), buttons_.load(), pointerMessage_.load(),
                     static_cast<void*>(pointerWindow_.load()), Age(now, pointerTick),
-                    queue_.load(), devices, deviceEvent_.load(), Age(now, deviceTick));
+                    queue_.load(), devices, deviceEvent_.load(), Age(now, deviceTick), displays,
+                    static_cast<unsigned>(LOWORD(size)), static_cast<unsigned>(HIWORD(size)), Age(now, displayTick_.load()));
                 Emit(line);
+                if (late && !wasLate && pending_.load()) ReportWaitChain();
                 lastReport = now;
             }
-            wasLate = late; wasStale = stale; lastCapture = gui.hwndCapture; lastDevices = devices;
+            wasLate = late; wasStale = stale; lastCapture = gui.hwndCapture; lastDevices = devices; lastDisplays = displays;
             if (!pending_.load())
             {
                 ++sequence_;
@@ -207,5 +223,7 @@ private:
     std::atomic<UINT> pointerMessage_{0}, queue_{0};
     std::atomic<HWND> pointerWindow_{nullptr};
     std::atomic<DWORD> deviceEvent_{0}, deviceCount_{0};
+    std::atomic<DWORD> displaySize_{0}, displayCount_{0};
+    std::atomic<ULONGLONG> displayTick_{0};
 };
 }

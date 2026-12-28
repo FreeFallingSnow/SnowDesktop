@@ -1,8 +1,11 @@
 #pragma once
 
+#include "common/constants.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <optional>
 
 namespace snowdesktop::item_layout_rules
 {
@@ -33,6 +36,29 @@ constexpr int RoundPositive(float value)
     return value <= 0.0f
         ? 0
         : static_cast<int>(value + 0.5f);
+}
+
+// One user-facing 100% now occupies the former 92% of the available edge.
+constexpr float kIconSizeBaseline = 0.92f;
+
+constexpr int IconSizePercent(float scale)
+{
+    return RoundPositive(std::clamp(scale,
+        kMinimumItemIconSizeScale, kMaximumItemIconSizeScale) * 100.0f);
+}
+
+constexpr float ResolveStoredIconSizeScale(std::optional<int> percent,
+    std::optional<float> legacyScale, bool initializingGrid)
+{
+    if (percent)
+        return std::clamp(*percent, kMinimumItemIconSizePercent,
+            kMaximumItemIconSizePercent) / 100.0f;
+    if (!legacyScale && initializingGrid) return kDefaultItemIconSizeScale;
+
+    // Pre-setting layouts implicitly used the old 100%. Bound legacy input
+    // before converting it, then round once to the editor's whole-percent step.
+    const float previous = std::clamp(legacyScale.value_or(1.0f), 0.5f, 1.2f);
+    return IconSizePercent(previous / kIconSizeBaseline) / 100.0f;
 }
 
 /**

@@ -92,6 +92,8 @@ public:
     void SetVisible(bool visible);
     /** @brief 在一个延迟窗口事务中同时显示 popup 内容与 backdrop。 */
     void ShowPopupWindowPair(HWND contentWindow);
+    /** @brief 同步移动顶层内容窗口和背景窗口，保持原有层级。 */
+    void PositionPopupWindowPair(HWND contentWindow, RECT bounds, LONG reserveBelow = 0);
     bool SetExcludedFromPeek(bool excluded);
     HWND PreparePeekInsertBefore(HWND contentWindow);
     /**
@@ -125,7 +127,8 @@ public:
         float normalizedStartSlope = 0.0f,
         const snowdesktop::popup_motion_curve::Timeline* springTimeline = nullptr,
         const snowdesktop::popup_motion_curve::Timeline* opacityTimeline = nullptr,
-        std::uintptr_t panelOwnerKey = 0, std::uintptr_t contentKey = 0);
+        std::uintptr_t panelOwnerKey = 0, std::uintptr_t contentKey = 0,
+        bool deferPanelCommit = false);
     /**
      * @brief 使用与 Dock 内容相同的分片规则变形一个玻璃面板；矩形均为宿主坐标。
      *        由 CommitVisualChanges 或 EndFrame 统一提交，稳定几何不逐帧分配资源。
@@ -141,6 +144,9 @@ public:
     void ClearGenieTransform();
     /** @brief 开始收集一帧的玻璃区域。完整帧会在 EndFrame 清理未再次出现的视觉。 */
     void BeginFrame(bool completeCollection, const RECT* desktopIconDamage = nullptr);
+    // A folding panel can keep foreground and glass on the stationary,
+    // pass-through window while the input HWND follows the visible frame.
+    bool BeginPopupSceneFrame(bool presentOnBackdrop);
     /** @brief 停止本次收集，跳过未重绘玻璃的清理和原生窗口裁剪。 */
     void CancelFrame();
     void QueueIconPanelRecollection(const RECT& iconFrame, std::uintptr_t ownerKey);
@@ -150,7 +156,9 @@ public:
     // Applied Dock frames retain the host-sized HWND fence; Composition clips
     // own moving panel contours without prematurely clipping the old frame.
     bool BeginStagedFrame();
-    bool ApplyStagedFrame(ID2D1Device* drawDevice = nullptr);
+    // A standalone Dock can present its scene directly above the glass
+    // when no native thumbnail needs to be composited between the two.
+    bool ApplyStagedFrame(ID2D1Device* drawDevice = nullptr, bool presentOnBackdrop = false);
     void DiscardStagedFrame();
     // Dock's content pass contributes silhouettes to the already staged chrome.
     bool CollectStagedPanelIcon(std::uintptr_t ownerKey, snowdesktop::PanelBackdropIcon icon);
@@ -259,6 +267,7 @@ public:
     struct BackdropRefreshResult
     {
         std::size_t rebound = 0;
+        std::size_t glassInputs = 0;
         std::size_t firstExposure = 0;
         HRESULT brushError = S_OK;
         bool committed = true;
@@ -266,6 +275,8 @@ public:
     };
     // Both footprints use content-window client coordinates.
     BackdropRefreshResult RefreshExposedSrgbBackdrop(std::span<const BackdropExposure> exposures);
+    // Associate the pointer boundary with the current frame's commit diagnostics only.
+    void RecordDesktopPanelHover(const RECT& frame, bool inside) noexcept;
     // Host-private large-icon silhouettes use the same geometry as the card.
     bool AddLargeIconPanel(const RECT& frame, int shape, float cornerRadius,
         float blurRadius, std::uintptr_t ownerKey, int flagDirection = 0);
@@ -277,6 +288,10 @@ public:
         const D2D1_MATRIX_4X4_F& matrix, const RECT& projectedFrame);
     // Clip the translated glass output without changing its rounded shape or blur sampling.
     bool SetPopupPanelSlideClip(std::uintptr_t ownerKey, POINT offset, const RECT& visible);
+    // Move one popup and its optional glass without translating siblings.
+    bool StartPopupSlide(std::uintptr_t contentKey, std::uintptr_t panelKey,
+        POINT travel, const RECT& viewport, const snowdesktop::popup_motion_curve::Timeline& progress);
+    void StopPopupSlide(std::uintptr_t contentKey, std::uintptr_t panelKey);
     // Reserve the full footprint of an animating desktop widget in the HWND
     // region. The panel's visual clip still owns the visible contour.
     // An empty frame restores the normal panel fence.

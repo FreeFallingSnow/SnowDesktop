@@ -43,7 +43,6 @@ namespace
 using snowdesktop::CanonicalizeSettingsRoute;
 using snowdesktop::SettingsPage;
 using snowdesktop::SettingsRoute;
-using snowdesktop::SettingsSearchEntryKind;
 using Module = snowdesktop::runtime_modules::Module;
 using SymbolFile = snowdesktop::taskbar_hook::SymbolFile;
 
@@ -571,12 +570,25 @@ std::wstring DefaultLocalizedString(std::string_view key)
         : std::wstring(it->value);
 }
 
-std::wstring SearchDisplayText(
-    const snowdesktop::SettingsSearchResult& result)
+muxc::StackPanel SearchSuggestion(const snowdesktop::SettingsSearchResult& result,
+    const std::wstring& context)
 {
-    if (result.context.empty())
-        return result.label;
-    return result.label + L" — " + result.context;
+    muxc::StackPanel row;
+    muxc::TextBlock title;
+    title.Text(result.label);
+    title.TextWrapping(mux::TextWrapping::Wrap);
+    row.Children().Append(title);
+    if (!context.empty())
+    {
+        muxc::TextBlock path;
+        path.Text(context);
+        path.FontSize(12);
+        path.Opacity(0.75);
+        path.TextWrapping(mux::TextWrapping::Wrap);
+        row.Children().Append(path);
+    }
+    muxa::AutomationProperties::SetName(row, result.label + L" " + context);
+    return row;
 }
 
 std::wstring FormatSingleValue(
@@ -631,7 +643,7 @@ SettingsShell::SettingsShell()
         solidFallbackBackground_ = CreateSystemWindowFallbackBrush();
     searchItems_ = winrt::single_threaded_observable_vector<
         winrt::Windows::Foundation::IInspectable>();
-    SettingsSearchBox().ItemsSource(searchItems_);
+    SearchSuggestions().ItemsSource(searchItems_);
     HookEvents();
     RefreshLocalizedText();
     RenderConditionalPages();
@@ -1695,10 +1707,12 @@ mux::UIElement SettingsShell::RenderUnavailableWidgetSettings()
     const auto text = WidgetHostPlaceholderTextFor(kind,
         status ? status->imageQuota : PackageImageQuota::None);
     const auto nativeAction = HostActionFor(kind);
-    const auto action = nativeAction == WidgetHostAction::RequestPermission ||
+    const bool updateRequired = nativeAction == WidgetHostAction::ShowHostRequirements;
+    const auto action = updateRequired || nativeAction == WidgetHostAction::RequestPermission ||
         nativeAction == WidgetHostAction::OpenPackageSource
         ? nativeAction : WidgetHostAction::Reload;
-    const auto button = action == WidgetHostAction::RequestPermission
+    const auto button = updateRequired ? "settings.about.version" :
+        action == WidgetHostAction::RequestPermission
         ? "app.widget.placeholder.reauthorize"
         : action == WidgetHostAction::OpenPackageSource
             ? "settings.nav.widgets" : "app.widget.placeholder.reload";
@@ -1709,7 +1723,7 @@ mux::UIElement SettingsShell::RenderUnavailableWidgetSettings()
     problem.Title(Localize(text.title));
     if (*text.message)
         problem.Message(Localize(text.message));
-    if (action == WidgetHostAction::OpenPackageSource || unavailableWidgetSettings_->recover)
+    if (updateRequired || action == WidgetHostAction::OpenPackageSource || unavailableWidgetSettings_->recover)
     {
         muxc::Button fix;
         fix.Content(winrt::box_value(Localize(button)));
@@ -1721,7 +1735,9 @@ mux::UIElement SettingsShell::RenderUnavailableWidgetSettings()
             if (!self || self->closed_ || !self->HasUnavailableWidgetSettings() ||
                 self->navigation_.Route().widgetInstanceId != instanceId)
                 return;
-            if (action == WidgetHostAction::OpenPackageSource)
+            if (action == WidgetHostAction::ShowHostRequirements)
+                self->RequestRoute(SettingsRoute::ForPage(SettingsPage::About));
+            else if (action == WidgetHostAction::OpenPackageSource)
                 self->RequestRoute(SettingsRoute::ForPage(SettingsPage::Widgets));
             else if (auto recover = self->unavailableWidgetSettings_->recover)
                 recover(action);
@@ -1884,6 +1900,28 @@ void SettingsShell::ResumeInteraction() noexcept
     catch (...)
     {
     }
+}
+
+bool SettingsShell::TryApplyContentMigration(
+    const snowdesktop::SettingsSnapshot& previous,
+    const snowdesktop::SettingsSnapshot& next)
+{
+    // The dispatcher can coalesce progress with a real edit or navigation.
+    // Compare against the last rendered publication, not the last one received.
+    if (closed_ || ownerThreadId_ != GetCurrentThreadId() ||
+        navigation_.Revision() != previous.revision || navigation_.Generation() != previous.generation ||
+        previous.generation != next.generation || previous.route != next.route ||
+        navigation_.Route() != next.route || previous.sessionActive != next.sessionActive ||
+        previous.initialized != next.initialized || previous.domainRevisions != next.domainRevisions ||
+        previous.dirtyDomains != next.dirtyDomains || previous.pendingPreviewDomains != next.pendingPreviewDomains ||
+        previous.pendingCommitDomains != next.pendingCommitDomains || previous.retryRequired != next.retryRequired ||
+        previous.externalReplacementPending != next.externalReplacementPending ||
+        previous.lastActionMessage != next.lastActionMessage ||
+        previous.desktopContentMigration == next.desktopContentMigration)
+        return false;
+    if (!navigation_.ApplyControllerUpdate(next.route, next.revision, next.generation)) return false;
+    if (generalPage_) generalPage_->ApplyContentMigration(next.desktopContentMigration);
+    return true;
 }
 
 bool SettingsShell::ApplySnapshot(
@@ -2056,6 +2094,31 @@ void SettingsShell::SetAgentSkillUpdateAvailable(bool available)
     RenderAgentSkillUpdateBadge();
 }
 
+void SettingsShell::ShowSearchSuggestions()
+{
+    const auto box = SettingsSearchBox();
+    const auto popup = SearchPopup();
+    if (!searchFocused_ || searchResults_.empty() || box.Text().empty())
+    {
+        popup.IsOpen(false);
+        return;
+    }
+    const auto root = ShellRoot();
+    const auto origin = box.TransformToVisual(root).TransformPoint({ 0, 0 });
+    const double top = box.ActualHeight() + 4;
+    const double available = root.ActualWidth() - origin.X - 12;
+    const double height = root.ActualHeight() - origin.Y - top - 20;
+    if (available <= 10 || height <= 0)
+    {
+        popup.IsOpen(false);
+        return;
+    }
+    popup.VerticalOffset(top);
+    SearchSuggestions().Width((std::min)(440.0, available - 10.0));
+    SearchSuggestions().MaxHeight((std::min)(400.0, height));
+    popup.IsOpen(true);
+}
+
 bool SettingsShell::SetSearchResults(
     std::vector<snowdesktop::SettingsSearchResult> results,
     std::uint64_t generation,
@@ -2077,9 +2140,10 @@ bool SettingsShell::SetSearchResults(
         searchResults_ = std::move(results);
         searchItems_.Clear();
         for (const auto& result : searchResults_)
-            searchItems_.Append(winrt::box_value(SearchDisplayText(result)));
-        SettingsSearchBox().IsSuggestionListOpen(
-            !searchResults_.empty() && !SettingsSearchBox().Text().empty());
+            searchItems_.Append(SearchSuggestion(result,
+                result.DisplayContext(Localize(result.TypeKey()))));
+        SearchSuggestions().SelectedIndex(-1);
+        ShowSearchSuggestions();
         updatingSearch_ = false;
         return true;
     }
@@ -2100,7 +2164,7 @@ void SettingsShell::ClearSearch()
     if (searchItems_)
         searchItems_.Clear();
     SettingsSearchBox().Text(L"");
-    SettingsSearchBox().IsSuggestionListOpen(false);
+    SearchPopup().IsOpen(false);
     updatingSearch_ = false;
 }
 
@@ -2441,6 +2505,7 @@ void SettingsShell::HookEvents()
             ++searchRequestId_;
             searchResults_.clear();
             searchItems_.Clear();
+            SearchPopup().IsOpen(false);
             const std::wstring query = sender.Text().c_str();
             if (searchRequested_)
             {
@@ -2451,17 +2516,54 @@ void SettingsShell::HookEvents()
 
     searchQuerySubmittedToken_ = SettingsSearchBox().QuerySubmitted(
         [this](const muxc::AutoSuggestBox&,
-               const muxc::AutoSuggestBoxQuerySubmittedEventArgs& args) {
-            if (TrySelectSearchResult(args.ChosenSuggestion()))
-                return;
-            if (!searchResults_.empty())
+               const muxc::AutoSuggestBoxQuerySubmittedEventArgs&) {
+            if (!TrySelectSearchResult(SearchSuggestions().SelectedItem()) &&
+                !searchResults_.empty())
+            {
+                SearchPopup().IsOpen(false);
                 RequestRoute(searchResults_.front().route);
+            }
         });
 
-    searchSuggestionChosenToken_ = SettingsSearchBox().SuggestionChosen(
-        [this](const muxc::AutoSuggestBox&,
-               const muxc::AutoSuggestBoxSuggestionChosenEventArgs& args) {
-            (void)TrySelectSearchResult(args.SelectedItem());
+    searchItemClickToken_ = SearchSuggestions().ItemClick(
+        [this](const auto&, const muxc::ItemClickEventArgs& args) {
+            (void)TrySelectSearchResult(args.ClickedItem());
+        });
+    searchKeyToken_ = SettingsSearchBox().PreviewKeyDown(
+        [this](const auto&, const muxi::KeyRoutedEventArgs& args) {
+            using Key = winrt::Windows::System::VirtualKey;
+            if (args.Key() == Key::Escape && SearchPopup().IsOpen())
+            {
+                SearchPopup().IsOpen(false);
+                args.Handled(true);
+                return;
+            }
+            if (searchResults_.empty() || (args.Key() != Key::Down && args.Key() != Key::Up))
+                return;
+            ShowSearchSuggestions();
+            const auto list = SearchSuggestions();
+            const int last = static_cast<int>(searchResults_.size()) - 1;
+            const int current = list.SelectedIndex();
+            list.SelectedIndex(args.Key() == Key::Down
+                ? (current == last ? 0 : current + 1)
+                : (current <= 0 ? last : current - 1));
+            list.ScrollIntoView(list.SelectedItem());
+            args.Handled(true);
+        });
+    // Focus belongs to the inner TextBox, so observe its routed events.
+    searchGotFocusToken_ = SettingsSearchBox().GotFocus(
+        [this](const auto&, const auto&) {
+            searchFocused_ = true;
+            ShowSearchSuggestions();
+        });
+    searchLostFocusToken_ = SettingsSearchBox().LostFocus(
+        [this](const auto&, const auto&) {
+            searchFocused_ = false;
+            SearchPopup().IsOpen(false);
+        });
+    searchSizeToken_ = ShellRoot().SizeChanged(
+        [this](const auto&, const auto&) {
+            if (SearchPopup().IsOpen()) ShowSearchSuggestions();
         });
 
     cancelOperationToken_ = CancelOperationButton().Click(
@@ -2514,8 +2616,16 @@ void SettingsShell::UnhookEvents() noexcept
             SettingsSearchBox().TextChanged(searchTextChangedToken_);
         if (searchQuerySubmittedToken_.value)
             SettingsSearchBox().QuerySubmitted(searchQuerySubmittedToken_);
-        if (searchSuggestionChosenToken_.value)
-            SettingsSearchBox().SuggestionChosen(searchSuggestionChosenToken_);
+        if (searchItemClickToken_.value)
+            SearchSuggestions().ItemClick(searchItemClickToken_);
+        if (searchKeyToken_.value)
+            SettingsSearchBox().PreviewKeyDown(searchKeyToken_);
+        if (searchGotFocusToken_.value)
+            SettingsSearchBox().GotFocus(searchGotFocusToken_);
+        if (searchLostFocusToken_.value)
+            SettingsSearchBox().LostFocus(searchLostFocusToken_);
+        if (searchSizeToken_.value)
+            ShellRoot().SizeChanged(searchSizeToken_);
         if (cancelOperationToken_.value)
             CancelOperationButton().Click(cancelOperationToken_);
     }
@@ -2535,7 +2645,12 @@ void SettingsShell::UnhookEvents() noexcept
     breadcrumbClickedToken_ = {};
     searchTextChangedToken_ = {};
     searchQuerySubmittedToken_ = {};
-    searchSuggestionChosenToken_ = {};
+    searchItemClickToken_ = {};
+    searchKeyToken_ = {};
+    searchGotFocusToken_ = {};
+    searchLostFocusToken_ = {};
+    searchSizeToken_ = {};
+    searchFocused_ = false;
     cancelOperationToken_ = {};
     shellPointerPressedHandler_ = nullptr;
 }
@@ -3301,7 +3416,9 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
             registerDesktopFocus({
                 "desktop.spacing", "desktop.iconSpacing",
                 "desktop.scrollingIconSpacingY", "desktop.listRowSpacing",
-                "desktop.iconSize",
+                "desktop.iconSize", "desktop.iconOpacity", "desktop.exposedWidgetIconOpacity",
+                "desktop.titleOpacity", "desktop.titleShadowStrength",
+                "desktop.exposedWidgetTitleOpacity", "desktop.exposedWidgetTitleShadowStrength",
                 "desktop.itemFontSize", "desktop.listFontSize",
                 "desktop.fontWeight", "desktop.shortcutArrow", "desktop.titleLines", "desktop.largeFolderTitleLines", "desktop.scrollingTitleLines", "desktop.titleOverflow"});
             desktopPage_->Activate();
@@ -3409,7 +3526,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
                 "dock.showWindowsButton", "dock.startMenuKeepTaskbarHidden", "dock.startMenuKeepTaskbarHiddenOnWinKey", "dock.showQuickSearchButton", "dock.showFrequentItems",
                 "dock.frequentItemCount", "dock.keepWhenDesktopHidden",
                 "dock.runningAreaCurrentMonitorOnly",
-                "dock.allowDesktopContentOverlap", "dock.reserveScreenSpace", "dock.blurReservedSpace",
+                "dock.allowDesktopContentOverlap", "dock.reserveScreenSpace", "dock.maximizedAppExceptions", "dock.blurReservedSpace",
                 "dock.showOnlyWhenSummoned"});
             generalPage_->Activate();
             dockPage_->Activate();
@@ -4172,12 +4289,11 @@ bool SettingsShell::TrySelectSearchResult(
         searchResults_.size(), static_cast<std::size_t>(searchItems_.Size()));
     for (std::size_t index = 0; index < count; ++index)
     {
-        // AutoSuggestBox returns the exact boxed ItemsSource entry. Match that
-        // identity instead of its display text so two widgets/settings with
-        // the same localized label can never navigate to the first match.
+        // Resolve by item identity so equal localized labels keep their routes.
         if (searchItems_.GetAt(static_cast<std::uint32_t>(index)) ==
             selectedItem)
         {
+            SearchPopup().IsOpen(false);
             RequestRoute(searchResults_[index].route);
             return true;
         }

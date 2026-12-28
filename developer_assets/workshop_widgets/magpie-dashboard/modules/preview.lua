@@ -1,6 +1,25 @@
 local M = {}
 local json = module.require("modules/json.lua")
 
+local function demoDays(now, api)
+    local series = {}
+    for offset = 370, 0, -1 do
+        local index = 370 - offset
+        local wave = 0.12 + 0.88 * ((index * 37 + index * index * 3) % 100) / 100
+        if offset % 7 == 0 or offset % 7 == 6 then wave = wave * 0.55 end
+        local calls = math.floor(wave * 380)
+        if (index * 17) % 29 == 0 then calls = 0 end
+        local input = calls * (6500 + (index % 5) * 1300)
+        local output = calls * (1200 + (index % 7) * 180)
+        local cache = calls * (24000 + (index % 9) * 1800)
+        series[#series + 1] = {
+            time = now - offset * 86400000, calls = calls, input = input, output = output,
+            cache_read = cache, cache_write = 0, cost = calls * 0.035, errors = calls % 3, retried = 0,
+        }
+    end
+    return api.dailyUsage({ series = series })
+end
+
 local function demoQuota(slots, api, now)
     local cycleStart, cycleEnd = now - 2 * 86400000, now + 5 * 86400000
     local quota = {
@@ -8,7 +27,7 @@ local function demoQuota(slots, api, now)
             balance = "12,480.50 credits", resets = { count = 2, ["until"] = now + 432000000 },
             windows = { { name = "7 days", used = 63, resetsAt = now + 5 * 86400000 } } },
         { provider = "example-plan", name = "OpenCode Go", windows = {
-            { name = "5 hours", used = 0 },
+            { name = "5 hours", used = 0, startsAt = now - 9000000, resetsAt = now + 9000000 },
             { name = "7 days", used = 7, resetsAt = now + 488678400 },
             { name = "Month", used = 14, startsAt = now - 12 * 86400000, resetsAt = now + 18 * 86400000 },
         } },
@@ -83,6 +102,7 @@ function M.populate(model, state, api)
         slots.quota.data, slots.route.data = {}, {}
         slots.usage.data = api.usage({ calls = 0 })
         slots.summary.data, slots.today.data = api.usageTotals({ calls = 0 }), api.usageTotals({ calls = 0 })
+        slots.days.data = api.dailyUsage({ series = {} })
         return
     end
     local capture = storage.get("previewCapture")
@@ -119,6 +139,7 @@ function M.populate(model, state, api)
         { id = 1, agent = "Codex", provider = "ChatGPT", model = "gpt-5.5",
             time = now - 285000, done = true, status = 429 },
     } })
+    slots.days.data = demoDays(now, api)
     if state == "stale" then
         for _, slot in pairs(slots) do slot.error = "offline" end
     end

@@ -2,8 +2,6 @@ local clock = module.require("modules/media_clock.lua")
 local strings = module.require("modules/strings.lua")
 local Text = module.require("modules/text_layout.lua")
 local enabled = module.require("modules/visual.lua").enabled
-local hasInkAlignment = widget.hasFeature("draw.text.inkAlignment")
-local hasInkMetrics = widget.hasFeature("draw.textInkMetrics")
 local DockSettings = module.require("modules/dock_settings.lua")
 
 local M = {}
@@ -76,15 +74,11 @@ local function textLayout(m, label, line, font, width, vertical)
                     size = math.max(1, font * width / (measured.width + 1))
                     measured = draw.measureText(row.text, size, 0, true)
                 end
-                local ink = hasInkAlignment and hasInkMetrics and measured.ink
+                local ink = measured.ink
                 glyph = {font = size, width = ink and ink.width or measured.width, height = measured.height}
                 glyphs[row.text] = glyph
             end
             row.font, row.width, row.inkHeight = glyph.font, glyph.width, glyph.height
-        end
-    elseif not hasInkAlignment then
-        for _, row in ipairs(block.rows) do
-            row.inkHeight = draw.measureText(row.text, font, 0, true).height
         end
     end
     m.dockLyrics[key] = {label = label, line = line, font = font, width = width, estimate = estimate, fill = fill, layout = block}
@@ -201,13 +195,8 @@ local function paintRow(row, font, style, x, y, width, height, media)
     local rowWidth = math.min(width, row.width)
     local left = x + (width - rowWidth) * style.align
     local function paint(ink, alpha)
-        if hasInkAlignment then
-            draw.text(left + rowWidth / 2, y + height / 2, row.text, font, ink, width,
-                true, true, height, alpha, nil, {x = "center", y = "center"})
-        else
-            draw.text(left, y + math.max(0, (height - row.inkHeight) / 2),
-                row.text, font, ink, width, true, true, height, alpha)
-        end
+        draw.text(left + rowWidth / 2, y + height / 2, row.text, font, ink, width,
+            true, true, height, alpha, nil, {x = "center", y = "center"})
     end
     local segments = row.segments
     paint(style.color, segments and #segments > 0 and 0.55 or 0.82)
@@ -227,13 +216,8 @@ end
 local function paintGlyph(row, font, style, x, y, width, height, textLayoutWidth, media)
     local cy = y + height / 2
     local function paint(ink, alpha)
-        if hasInkAlignment then
-            draw.text(x + width / 2, cy, row.text, font, ink, textLayoutWidth, true, true,
-                nil, alpha, nil, {x = "center", y = "center"})
-        else
-            local left = x + math.max(0, width - row.width) / 2
-            draw.text(left, cy - row.inkHeight / 2, row.text, font, ink, textLayoutWidth, true, true, nil, alpha)
-        end
+        draw.text(x + width / 2, cy, row.text, font, ink, textLayoutWidth, true, true,
+            nil, alpha, nil, {x = "center", y = "center"})
     end
     local timed = media and #row.segments > 0
     paint(style.color, timed and 0.55 or 0.82)

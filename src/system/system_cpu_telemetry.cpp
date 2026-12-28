@@ -1,6 +1,7 @@
 #include "system_cpu_telemetry.h"
 
 #include "intel_cpu_temperature.h"
+#include "thermal_reader.h"
 
 #include <windows.h>
 #include <pdh.h>
@@ -86,7 +87,7 @@ struct SystemCpuTelemetrySampler::Impl
     SystemCpuTelemetry Sample()
     {
         const auto now = Clock::now();
-        if (now < nextSample) return metrics;
+        if (!fallback.RefreshAuthorization() && now < nextSample) return metrics;
         nextSample = now + std::chrono::seconds(2);
         metrics = {};
         if (!query && now >= nextQueryAttempt)
@@ -110,6 +111,7 @@ struct SystemCpuTelemetrySampler::Impl
                 CloseQuery();
         }
         metrics.temperatureCelsius = intelTemperature.Sample();
+        if (!metrics.temperatureCelsius) metrics.temperatureCelsius = fallback.Cpu();
         return metrics;
     }
 
@@ -121,6 +123,7 @@ struct SystemCpuTelemetrySampler::Impl
         power = nullptr;
     }
 
+    ThermalReader fallback;
     IntelCpuTemperature intelTemperature;
     HQUERY query = nullptr;
     HCOUNTER frequency = nullptr;

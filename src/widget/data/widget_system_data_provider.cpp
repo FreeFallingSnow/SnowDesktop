@@ -332,7 +332,13 @@ WidgetMediaArtworkDataSnapshot DecodeMediaArtwork(
             snapshot.error = "artworkTooLarge";
             return snapshot;
         }
-        DataReader reader(stream.GetInputStreamAt(0));
+        const auto input = stream.GetInputStreamAt(0);
+        if (!input)
+        {
+            snapshot.error = "artworkReadFailed";
+            return snapshot;
+        }
+        DataReader reader(input);
         const std::uint32_t expected =
             static_cast<std::uint32_t>(encodedSize);
         if (cancel.Stop()) throw winrt::hresult_canceled();
@@ -2181,22 +2187,26 @@ WidgetSystemDataProvider::SampleMediaSessions(const MediaTopicsDue& topics, std:
             value.sourceName = BoundedMediaString(sourceId);
             value.current = current;
 
+            // A live session can return success with a null WinRT object.
             const auto playback = session.GetPlaybackInfo();
+            if (!playback) return;
             value.playbackStatus = MediaPlaybackStatus(
                 playback.PlaybackStatus());
-            const auto controls = playback.Controls();
-            value.controls.canPlay = controls.IsPlayEnabled();
-            value.controls.canPause = controls.IsPauseEnabled();
-            value.controls.canPlayPause =
-                controls.IsPlayPauseToggleEnabled();
-            value.controls.canStop = controls.IsStopEnabled();
-            value.controls.canNext = controls.IsNextEnabled();
-            value.controls.canPrevious = controls.IsPreviousEnabled();
-            value.controls.canSeek = controls.IsPlaybackPositionEnabled();
-            value.controls.canChangePlaybackRate =
-                controls.IsPlaybackRateEnabled();
-            value.controls.canToggleShuffle = controls.IsShuffleEnabled();
-            value.controls.canChangeRepeatMode = controls.IsRepeatEnabled();
+            if (const auto controls = playback.Controls())
+            {
+                value.controls.canPlay = controls.IsPlayEnabled();
+                value.controls.canPause = controls.IsPauseEnabled();
+                value.controls.canPlayPause =
+                    controls.IsPlayPauseToggleEnabled();
+                value.controls.canStop = controls.IsStopEnabled();
+                value.controls.canNext = controls.IsNextEnabled();
+                value.controls.canPrevious = controls.IsPreviousEnabled();
+                value.controls.canSeek = controls.IsPlaybackPositionEnabled();
+                value.controls.canChangePlaybackRate =
+                    controls.IsPlaybackRateEnabled();
+                value.controls.canToggleShuffle = controls.IsShuffleEnabled();
+                value.controls.canChangeRepeatMode = controls.IsRepeatEnabled();
+            }
             // Nullable SMTC properties are independent of the control flags.
             // Preserve unknown values instead of inventing an inactive mode.
             try
@@ -2231,28 +2241,35 @@ WidgetSystemDataProvider::SampleMediaSessions(const MediaTopicsDue& topics, std:
             }
             catch (...) { /* Preserve unknown rate. */ }
 
-            const auto timeline = session.GetTimelineProperties();
-            const std::int64_t start = TimeSpanMilliseconds(
-                timeline.StartTime());
-            const std::int64_t end = TimeSpanMilliseconds(
-                timeline.EndTime());
-            const std::int64_t position = TimeSpanMilliseconds(
-                timeline.Position());
-            value.timeline.available = true;
-            value.timeline.sessionId = value.id;
-            value.timeline.durationMs = std::max<std::int64_t>(0, end - start);
-            value.timeline.positionMs = std::clamp<std::int64_t>(
-                position - start, 0, value.timeline.durationMs);
-            value.timeline.minimumSeekMs = std::max<std::int64_t>(0,
-                TimeSpanMilliseconds(timeline.MinSeekTime()) - start);
-            value.timeline.maximumSeekMs = std::max<std::int64_t>(
-                value.timeline.minimumSeekMs,
-                TimeSpanMilliseconds(timeline.MaxSeekTime()) - start);
-            value.timeline.updatedAtMs =
-                std::chrono::duration_cast<std::chrono::milliseconds>(
-                    winrt::clock::to_sys(timeline.LastUpdatedTime())
-                        .time_since_epoch()).count();
-            value.timeline.timestampMs = snapshot.timestampMs;
+            if (const auto timeline = session.GetTimelineProperties())
+            {
+                const std::int64_t start = TimeSpanMilliseconds(
+                    timeline.StartTime());
+                const std::int64_t end = TimeSpanMilliseconds(
+                    timeline.EndTime());
+                const std::int64_t position = TimeSpanMilliseconds(
+                    timeline.Position());
+                value.timeline.available = true;
+                value.timeline.sessionId = value.id;
+                value.timeline.durationMs = std::max<std::int64_t>(0, end - start);
+                value.timeline.positionMs = std::clamp<std::int64_t>(
+                    position - start, 0, value.timeline.durationMs);
+                value.timeline.minimumSeekMs = std::max<std::int64_t>(0,
+                    TimeSpanMilliseconds(timeline.MinSeekTime()) - start);
+                value.timeline.maximumSeekMs = std::max<std::int64_t>(
+                    value.timeline.minimumSeekMs,
+                    TimeSpanMilliseconds(timeline.MaxSeekTime()) - start);
+                value.timeline.updatedAtMs =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        winrt::clock::to_sys(timeline.LastUpdatedTime())
+                            .time_since_epoch()).count();
+                value.timeline.timestampMs = snapshot.timestampMs;
+            }
+            else
+            {
+                // Seeking needs the session's start time even for a relative position.
+                value.controls.canSeek = false;
+            }
 
             if (topics.sessions || topics.current || topics.artwork)
             {
@@ -2261,10 +2278,13 @@ WidgetSystemDataProvider::SampleMediaSessions(const MediaTopicsDue& topics, std:
                     if (cancel.Stop()) throw winrt::hresult_canceled();
                     const auto properties = system_control::windows::Await(
                         session.TryGetMediaPropertiesAsync(), cancel);
-                    value.title = BoundedMediaString(properties.Title());
-                    value.artist = BoundedMediaString(properties.Artist());
-                    value.album = BoundedMediaString(properties.AlbumTitle());
-                    if (current && topics.artwork)
+                    if (properties)
+                    {
+                        value.title = BoundedMediaString(properties.Title());
+                        value.artist = BoundedMediaString(properties.Artist());
+                        value.album = BoundedMediaString(properties.AlbumTitle());
+                    }
+                    if (properties && current && topics.artwork)
                     {
                         if (cancel.Stop()) throw winrt::hresult_canceled();
                         const std::uint64_t mediaIdentity = MediaArtworkIdentity(
@@ -2306,7 +2326,16 @@ WidgetSystemDataProvider::SampleMediaSessions(const MediaTopicsDue& topics, std:
             if (snapshot.sessions.size() >=
                 MaximumExposedMediaSessions) break;
             const bool current = SameMediaSession(entry.session, currentSession);
-            if (topics.sessions || current) appendSession(entry, current);
+            if (!topics.sessions && !current) continue;
+            try
+            {
+                appendSession(entry, current);
+            }
+            catch (const winrt::hresult_error&)
+            {
+                // A player can disappear during sampling. Keep the other sessions.
+                if (cancel.Stop()) throw;
+            }
         }
         if (cancel.Stop()) throw winrt::hresult_canceled();
         snapshot.available = true;

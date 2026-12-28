@@ -196,7 +196,9 @@ bool DesktopApp::TryHandleTypeToSelectChar(wchar_t ch, bool repeated)
             popupScrollOffset_ = snowdesktop::widget_item_layout::ScrollOffsetToReveal(
                 viewport, bounds, popupScrollOffset_,
                 GetCollectionPopupMaxScrollOffset(*widget, popupRect_));
-            ResetCollectionPopupAnimationCache();
+            // More characters can arrive while the first match is opening
+            // this popup. Refresh selection without cancelling its completion.
+            InvalidateCollectionPopupContent();
         }
     }
     else if (widget)
@@ -204,7 +206,7 @@ bool DesktopApp::TryHandleTypeToSelectChar(wchar_t ch, bool repeated)
         ScrollWidgetToMember(widgetIndex, static_cast<int>(visibleIndex));
         // A compact collection's members beyond its inline capacity are shown
         // in the existing popup rather than leaving a hidden selection.
-        if (widget->type == DesktopWidgetType::Collection && !widget->scrollContainerMode)
+        if (widget->type == DesktopWidgetType::Collection)
         {
             for (const auto& container : containers_)
                 if (auto* collection = dynamic_cast<Collection*>(container.get());

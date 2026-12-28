@@ -1417,8 +1417,35 @@ void SystemPanelModel::Refresh(float availableHeight,float availableWidth)
             if(const auto found=pendingValues_.find(control->second);found!=pendingValues_.end())node.text=Percent(found->second.value*100);
     }
 }
+bool SystemPanelModel::RefreshInputMethodSelection()
+{
+    auto& picker = source_.inputMethod;
+    if (action_ != StatusBarAction::InputMethodPanel || !picker.refreshSelection) return false;
+    picker.refreshSelection(picker.choices, picker.menuAvailable);
+    // The profile list is fixed for this opening. Only the highlight and
+    // menu availability follow Windows. Keep the geometry and commands intact.
+    bool changed = false;
+    std::size_t index = 0;
+    for (auto& node : scene_.nodes)
+    {
+        if (node.id.starts_with("input.profile:") && index < picker.choices.size())
+        {
+            const bool selected = picker.choices[index++].selected;
+            if (node.selected != selected) { node.selected = selected; changed = true; }
+        }
+        else if (node.id == "input.menu")
+        {
+            const bool enabled = picker.menuAvailable && picker.menu;
+            if (node.enabled != enabled) { node.enabled = enabled; changed = true; }
+        }
+    }
+    return changed;
+}
 void SystemPanelModel::InputMethod()
 {
+    // Keep row identities stable while Windows changes the active input profile.
+    auto& picker = source_.inputMethod;
+    if (picker.refreshSelection) picker.refreshSelection(picker.choices, picker.menuAvailable);
     scene_.width=(std::min)(360.f,availableWidth_);
     auto& title=Add("input.title",ui::Role::Text,Rect(16,10,scene_.width-32,32),_LW("statusBar.inputMethod"));
     title.bold=true;title.fontSize=16;bodyStart_=48;
@@ -1429,7 +1456,12 @@ void SystemPanelModel::InputMethod()
         auto& row=Add("input.profile:"+std::to_string(index),ui::Role::ListItem,Rect(12,y,scene_.width-24,52),choice.name,L"\uE765");
         row.selected=choice.selected;row.detail=choice.language;row.enabled=static_cast<bool>(source_.inputMethod.select);
         row.tooltip=row.accessibilityLabel=choice.name+L" · "+choice.language;
-        Command(row.id,[this,choice]{const auto select=source_.inputMethod.select;if(select)select(choice);});
+        Command(row.id, [this, index] {
+            const auto select = source_.inputMethod.select;
+            if (!select || index >= source_.inputMethod.choices.size()) return;
+            const auto currentChoice = source_.inputMethod.choices[index];
+            select(currentChoice);
+        });
         y+=56;
     }
     if(source_.inputMethod.choices.empty())

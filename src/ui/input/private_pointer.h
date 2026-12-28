@@ -62,6 +62,9 @@ public:
     bool Down(Button button, std::string& error);
     bool Up(Button button, std::string& error);
     bool Wheel(int delta, std::string& error);
+    // Run an application menu on the input dispatcher, outside the animation
+    // scheduler. Ending this session discards an undelivered menu request.
+    bool QueueMenu(std::function<void(POINT)> open, std::string& error);
     // Key events and UTF-16 WM_CHAR data share the same ordered queue. They
     // require an exact current owned focus; text never follows a focus change.
     // Text is nonempty, at most 4096 code units, with valid surrogate pairs.

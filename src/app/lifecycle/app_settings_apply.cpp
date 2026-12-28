@@ -1,3 +1,4 @@
+#include "app/widgets/lua_floating_windows.h"
 #include "platform/force_restart_hotkey.h"
 #include "ui/input/touch_simulator.h"
 #include "ui/input/private_pointer.h"
@@ -6,7 +7,6 @@
 #include "dock/dock_fullscreen_policy.h"
 #include "shell/shell_extension_service.h"
 #include "app/app.h"
-#include "desktop/desktop_layer_recovery.h"
 #include "app/features/app_control_runtime.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "platform/usage_guide.h"
@@ -798,6 +798,12 @@ bool DesktopApp::SynchronizeReloadedLayoutSettings()
     desktop.scrollingIconSpacingYScale = scrollingIconSpacingYScale_;
     desktop.listRowSpacingScale = listRowSpacingScale_;
     desktop.itemIconSizeScale = itemIconSizeScale_;
+    desktop.iconOpacity = desktopIconOpacity_;
+    desktop.exposedWidgetIconOpacity = exposedWidgetIconOpacity_;
+    desktop.titleOpacity = itemTitleRenderer_.desktopEffects.opacity;
+    desktop.titleShadowStrength = itemTitleRenderer_.desktopEffects.shadowStrength;
+    desktop.exposedWidgetTitleOpacity = itemTitleRenderer_.widgetEffects.opacity;
+    desktop.exposedWidgetTitleShadowStrength = itemTitleRenderer_.widgetEffects.shadowStrength;
     desktop.itemFontSizeCu = itemFontSizeCu_;
     desktop.listItemFontSizeCu = listItemFontSizeCu_;
     desktop.fanTitleFontSizeCu = fanTitleFontSizeCu_;
@@ -1028,6 +1034,29 @@ snowdesktop::SettingsActionResult DesktopApp::SetTemporaryGridInitialization(boo
 class DesktopApp::SettingsHostActionsAdapter final
     : public snowdesktop::SettingsHostActions
 {
+    void ApplyIconAppearance(const snowdesktop::DesktopDisplaySettings& desktop, bool preview)
+    {
+        const float opacity = std::clamp(desktop.iconOpacity, 0.1f, 1.0f);
+        const float widgetOpacity = std::clamp(desktop.exposedWidgetIconOpacity, 0.1f, 1.0f);
+        using Effects = snowdesktop::ItemTitleRenderer::Effects;
+        const Effects desktopTitles{std::clamp(desktop.titleOpacity, 0.1f, 1.0f),
+            std::clamp(desktop.titleShadowStrength, 0.0f, 1.0f)};
+        const Effects widgetTitles{std::clamp(desktop.exposedWidgetTitleOpacity, 0.1f, 1.0f),
+            std::clamp(desktop.exposedWidgetTitleShadowStrength, 0.0f, 1.0f)};
+        auto& titles = app_.itemTitleRenderer_;
+        if (opacity == app_.desktopIconOpacity_ && widgetOpacity == app_.exposedWidgetIconOpacity_ &&
+            desktopTitles == titles.desktopEffects && widgetTitles == titles.widgetEffects &&
+            (preview || !app_.iconAppearancePreviewActive_)) return;
+        app_.desktopIconOpacity_ = opacity;
+        app_.exposedWidgetIconOpacity_ = widgetOpacity;
+        titles.desktopEffects = desktopTitles;
+        titles.widgetEffects = widgetTitles;
+        app_.iconAppearancePreviewActive_ = preview;
+        app_.InvalidateDragStaticScene();
+        if (!preview) app_.SaveLayoutSlots();
+        else if (app_.hwnd_) InvalidateRect(app_.hwnd_, nullptr, FALSE);
+    }
+
 public:
     explicit SettingsHostActionsAdapter(DesktopApp& app) : app_(app) {}
 
@@ -1056,6 +1085,7 @@ public:
             if (statusBarChanged)
                 statusBar = std::move(barPreview);
             app_.generalSettings_.popupAnimationEffect = general.popupAnimationEffect;
+            app_.generalSettings_.barPopupAnimationEffect = general.barPopupAnimationEffect;
             app_.generalSettings_.widgetHoverExpandEffect = general.widgetHoverExpandEffect;
             app_.generalSettings_.widgetHoverVisibilityEffect = general.widgetHoverVisibilityEffect;
             app_.generalSettings_.animationSpeed = general.animationSpeed;
@@ -1094,8 +1124,8 @@ public:
         if (HasSettingsDomain(domains, SettingsDomain::Dock))
         {
             // Taskbar display mode and alignment take effect on commit. In
-            // particular, the suppression hook can enable native auto-hide,
-            // so preview must preserve suppression until location is ready.
+            // particular, previews must not change Windows auto-hide or
+            // suppression before the taskbar position has been validated.
             const bool committedTaskbarAutoHide =
                 app_.dockSettings_.systemTaskbarAutoHide;
             const int committedTaskbarAlignment =
@@ -1142,6 +1172,7 @@ public:
                 snapshot.values.desktop.iconSpacingScale);
             app_.PreviewItemIconSize(
                 snapshot.values.desktop.itemIconSizeScale);
+            ApplyIconAppearance(snapshot.values.desktop, true);
             app_.PreviewItemFontSize(
                 snapshot.values.desktop.itemFontSizeCu);
             app_.PreviewListItemFontSize(
@@ -1201,6 +1232,7 @@ public:
             return snowdesktop::SettingsActionResult::Success(domains);
         }
         const bool unchangedDockContentStorage =
+            app_.generalSettings_.nativeStorageWidgetsEnabled == snapshot.values.general.nativeStorageWidgetsEnabled &&
             app_.generalSettings_.dockContentStorageEnabled == snapshot.values.general.dockContentStorageEnabled &&
             app_.generalSettings_.dockContentStorageDirectory == snapshot.values.general.dockContentStorageDirectory;
         if (HasSettingsDomain(domains, SettingsDomain::General) && !unchangedDockContentStorage &&
@@ -1208,15 +1240,15 @@ public:
             return snowdesktop::SettingsActionResult::Failure(_LW("settings.desktopContentStorage.migrationBusy"));
         if (HasSettingsDomain(domains, SettingsDomain::General) &&
             app_.generalSettings_.dockContentStorageDirectory != snapshot.values.general.dockContentStorageDirectory &&
-            (app_.generalSettings_.dockContentStorageEnabled || !app_.desktopContentManagedDirectory_.empty()))
+            (app_.generalSettings_.UsesContentStorage() || !app_.desktopContentManagedDirectory_.empty()))
             return snowdesktop::SettingsActionResult::Failure(_LW("settings.desktopContentStorage.locationLocked"));
         if (HasSettingsDomain(domains, SettingsDomain::General) &&
             !snowdesktop::desktop_content_directory::CanChangeDirectory(app_.generalSettings_.dockContentStorageDirectory,
                 snapshot.values.general.dockContentStorageDirectory))
             return snowdesktop::SettingsActionResult::Failure(
                 _LW("settings.desktopContentStorage.chooseEmptyLocation"), SettingsDomain::General);
-        if (HasSettingsDomain(domains, SettingsDomain::General) && app_.generalSettings_.dockContentStorageEnabled &&
-            !snapshot.values.general.dockContentStorageEnabled && app_.desktopContentManagedDirectory_.empty())
+        if (HasSettingsDomain(domains, SettingsDomain::General) && app_.generalSettings_.UsesContentStorage() &&
+            !snapshot.values.general.UsesContentStorage() && app_.desktopContentManagedDirectory_.empty())
         {
             // Settings can close storage before the first maintenance pass.
             // Keep its authorized path across that transition and a restart.
@@ -1304,7 +1336,9 @@ public:
             // Queue system-owned changes before mutating the application
             // mirror.  A rejected request leaves the Dock domain pending so
             // SettingsController can surface the error and retry safely.
-            if ((autoHideChanged || (taskbarMovedToBottom && requestedDockSettings.systemTaskbarAutoHide)) &&
+            // Only a transition to Always show can queue an off request.
+            // Switching between hidden modes also reasserts auto-hide.
+            if ((autoHideChanged || (suppressionChanged && requestedDockSettings.systemTaskbarAutoHide)) &&
                 !RequestSystemTaskbarAutoHideEnabled(
                     requestedDockSettings.systemTaskbarAutoHide))
             {
@@ -1323,6 +1357,16 @@ public:
         }
 
         const bool dockContentStorageChanged = generalCommitted && !unchangedDockContentStorage;
+        const bool storageOnly = dockContentStorageChanged && domains == SettingsDomain::General &&
+            snowdesktop::settings_update_rules::IsGeneralContentStorageOnlyCommit(
+                app_.generalSettings_, snapshot.values.general);
+        const bool nativeStorageChanged = app_.generalSettings_.nativeStorageWidgetsEnabled !=
+            snapshot.values.general.nativeStorageWidgetsEnabled;
+        std::optional<bool> startingStorage;
+        if (nativeStorageChanged)
+            startingStorage = snapshot.values.general.nativeStorageWidgetsEnabled;
+        else if (app_.generalSettings_.dockContentStorageEnabled != snapshot.values.general.dockContentStorageEnabled)
+            startingStorage = snapshot.values.general.dockContentStorageEnabled;
         const bool dockEnabledChanged = generalCommitted &&
             app_.generalSettings_.dockEnabled != snapshot.values.general.dockEnabled;
         const bool keepIdleHidden = app_.desktopIconsHidden_ && app_.desktopIdleHide_.AutoHidden() &&
@@ -1427,8 +1471,30 @@ public:
             {
                 app_.nextDesktopContentCheck_ = 0;
                 app_.SyncFolderChangeNotifications();
-                app_.ContinueDockContentMigration();
+                // Publish the direction before replying to Settings, but leave
+                // directory scans, identity checks and queueing to a later turn.
+                if (startingStorage && app_.settingsController_ && !app_.dockContentMigrationInFlight_)
+                    app_.settingsController_->SetDesktopContentMigrationStatus(
+                        {0, 0, true, false, *startingStorage, true});
+                app_.uiAnimationScheduler_.ScheduleOnce(1u, [app = &app_](snowdesktop::UiScheduleToken) {
+                    app->ContinueDockContentMigration();
+                });
                 app_.RequestShellRefresh();
+                if (storageOnly)
+                {
+                    // Storage changes do not toggle the desktop. Keep Explorer
+                    // and unrelated Lua windows live, retiring outgoing input.
+                    if (nativeStorageChanged && !app_.generalSettings_.dockEnabled)
+                        app_.ApplyFloatingDockHotkey();
+                    if (nativeStorageChanged && !app_.customDesktopVisible_ && !app_.generalSettings_.softwareDesktopEnabled)
+                    {
+                        if (app_.NativeStorageActive()) app_.desktopIconsHidden_ = false;
+                        else if (std::ranges::any_of(app_.widgets_, [](const auto& widget) { return widget.IsProjectedStorage(); }))
+                            app_.RetireDesktopSurfaceInput(true);
+                        app_.RefreshNativeWidgets();
+                    }
+                    return snowdesktop::SettingsActionResult::Success(domains);
+                }
             }
             app_.UpdateSteamPresence();
             app_.ApplyRuntimeModulePolicy();
@@ -1530,6 +1596,7 @@ public:
             app_.SetContentSpacing(desktop.scrollingIconSpacingYScale,
                 desktop.listRowSpacingScale);
             app_.SetItemIconSize(desktop.itemIconSizeScale);
+            ApplyIconAppearance(desktop, false);
             app_.SetItemFontSize(desktop.itemFontSizeCu);
             app_.SetListItemFontSize(desktop.listItemFontSizeCu);
             app_.SetFanTitleFontSize(desktop.fanTitleFontSizeCu);
@@ -2331,14 +2398,14 @@ void DesktopApp::EndDesktopPassthrough(
         return;
     desktopPassthroughActive_ = false;
 
-    if (!restoreDesktop)
+    if (!restoreDesktop || ExplorerRecoveryActive())
         return;
     UpdatePersistentDockHostVisibility();
     if (!customDesktopVisible_ ||
         !hwnd_ || !IsWindow(hwnd_))
         return;
 
-    snowdesktop::desktop_layer_recovery::ShowOverlay(hwnd_, SW_SHOWNOACTIVATE);
+    if (!ShowAttachedDesktop(SW_SHOWNOACTIVATE)) return;
     if (inputHwnd_ && IsWindow(inputHwnd_))
         ShowWindow(inputHwnd_, SW_SHOWNA);
     desktopBackdropCompositor_.SetVisible(true);
@@ -2351,6 +2418,7 @@ void DesktopApp::EndDesktopPassthrough(
 
 void DesktopApp::ToggleDesktopPassthrough()
 {
+    if (ExplorerRecoveryActive()) return;
     // Do not interrupt an in-flight wallpaper gesture when toggling back.
     if (IsDesktopPassthroughPointerDown())
         return;
@@ -2401,11 +2469,14 @@ void DesktopApp::ToggleDesktopPassthrough()
     // CloseAllFloatingDocks also hides every independent content/backdrop
     // pair through the shared visibility rule, including idle desktop Docks.
     if (widgetEngine_)
+    {
+        widgetEngine_->DismissExpandedSelects();
         widgetEngine_->SetAllWidgetDesktopVisible(false);
+    }
     ResetPageNotify();
     ClearOperationHint(operationHintKind_);
     desktopBackdropCompositor_.SetVisible(false);
-    snowdesktop::desktop_layer_recovery::ShowOverlay(hwnd_, SW_HIDE);
+    ShowWindow(hwnd_, SW_HIDE);
     if (inputHwnd_ && IsWindow(inputHwnd_))
         ShowWindow(inputHwnd_, SW_HIDE);
 }
@@ -2556,7 +2627,13 @@ void DesktopApp::ApplyCollectionPopupAppearance()
         4.0f, 48.0f);
 
     if (widgetEngine_)
-        widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance());
+    {
+        widgetEngine_->SetPanelTheme(GetLuaWidgetPanelAppearance(),
+            luaWidgetPanelRequest_.CornerRadius(GetLuaWidgetPanelRect()));
+        widgetEngine_->SetPanelTheme(collectionPopupAppearance_, snowdesktop::widget_api::kPanelCornerRadius, true);
+    }
+    if (luaFloatingWindows_) luaFloatingWindows_->Refresh();
+    RefreshNativeWidgets();
     ResetLuaWidgetPanelAnimationCache();
     if (luaWidgetPanelAnimation_.IsAnimating())
         EnsureUiAnimationFrame();
@@ -2603,8 +2680,8 @@ void DesktopApp::SyncSystemTaskbarSettingsFromWindows()
     if (!FindWindowW(L"Shell_TrayWnd", nullptr))
         return;
 
-    // Keep the application's selected mode when Explorer rejects or loses
-    // auto-hide. The settings page reports the independently observed state.
+    // The settings controller keeps a pending Always visible request separate
+    // from live Shell status, including retries after Explorer replacement.
     const bool autoHide = dockSettings_.systemTaskbarAutoHide || IsSystemTaskbarAutoHideEnabled();
     const int alignment = IsSystemTaskbarAlignmentCentered() ? 1 : 0;
     bool dockDraftPending = false;

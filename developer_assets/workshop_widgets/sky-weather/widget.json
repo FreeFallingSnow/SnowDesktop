@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.14.0",
+  "minHostVersion": "1.0.19.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "Sky Weather",
   "nameKey": "lua_widget.sky_weather.name",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "Current weather and a five-day forecast with global city search and system location.",
   "descriptionKey": "lua_widget.sky_weather.description",
   "locales": {
@@ -937,9 +937,7 @@
     "task.location.current",
     "view.text.flow",
     "view.keyboardNavigation.basic",
-    "widget.size.aspectRatio"
-  ],
-  "optionalFeatures": [
+    "widget.size.aspectRatio",
     "draw.text.inkAlignment",
     "task.network.retryDirect",
     "resource.image.lazy",
@@ -947,6 +945,7 @@
     "widget.bar",
     "widget.statusBar.optionalPanel"
   ],
+  "optionalFeatures": [],
   "resources": {
     "sky": {
       "type": "image",

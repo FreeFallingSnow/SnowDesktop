@@ -18,14 +18,17 @@
 #include <dwrite.h>
 #include <dwmapi.h>
 #include <shellscalingapi.h>
+#include <shellapi.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cwchar>
 #include <iterator>
 #include <memory>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -36,6 +39,8 @@ struct ExplorerRecoveryPresentation
     enum class Phase { Waiting, Restarting, Starting, RestartFailed, StartFailed };
 
     HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    const ULONGLONG started = GetTickCount64();
+    std::atomic<bool> retryRequested{false};
     std::atomic<Phase> phase{Phase::Waiting};
     std::atomic<ULONGLONG> retryAfter{0};
     HWND exitTarget = nullptr;
@@ -183,6 +188,7 @@ struct Monitor
 {
     RECT bounds{};
     float scale = 1.0f;
+    bool primary = false;
 };
 
 struct Layout
@@ -206,7 +212,7 @@ BOOL CALLBACK CollectMonitor(HMONITOR monitor, HDC, LPRECT, LPARAM parameter)
     if (!GetMonitorInfoW(monitor, &info)) return TRUE;
     UINT x = 96, y = 96;
     (void)GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y);
-    monitors.push_back({ info.rcWork, std::max(1.0f, x / 96.0f) });
+    monitors.push_back({ info.rcWork, std::max(1.0f, x / 96.0f), (info.dwFlags & MONITORINFOF_PRIMARY) != 0 });
     return TRUE;
 }
 
@@ -624,17 +630,40 @@ using RecoveryPhase = RecoveryPresentation::Phase;
 constexpr wchar_t kRecoveryPanelClass[] = L"SnowDesktopExplorerRecovery";
 constexpr int kStartExplorerButtonId = 1;
 constexpr int kExitApplicationButtonId = 2;
+constexpr ULONGLONG kRecoveryGraceMs = 12000;
+enum class RecoveryAction { Start, TaskManager, Retry };
 
 bool IsShellOperationPending(RecoveryPhase phase)
 {
     return phase == RecoveryPhase::Restarting || phase == RecoveryPhase::Starting;
 }
 
-bool MayStartExplorer(const RecoveryPresentation& presentation)
+constexpr RecoveryAction RecoveryButton(const ExplorerShellState& shell, bool compact)
 {
-    return !IsShellOperationPending(presentation.phase.load()) &&
-        GetTickCount64() >= presentation.retryAfter.load() &&
-        CanLaunchWindowsExplorer();
+    if (!compact || shell.CanLaunch()) return RecoveryAction::Start;
+    return shell.desktopPid ? RecoveryAction::Retry : RecoveryAction::TaskManager;
+}
+
+void OpenRecoveryTaskManager(HWND owner)
+{
+    wchar_t path[MAX_PATH]{};
+    const UINT length = GetSystemDirectoryW(path, MAX_PATH);
+    if (!length || length >= MAX_PATH || wcscat_s(path, L"\\taskmgr.exe") != 0)
+    {
+        WriteDiagnosticLogEntry(L"ExplorerRecovery task manager path unavailable", DiagnosticLogLevel::Warning);
+        return;
+    }
+    SHELLEXECUTEINFOW launch{sizeof(launch)};
+    launch.hwnd = owner;
+    launch.lpFile = path;
+    launch.nShow = SW_SHOWNORMAL;
+    launch.fMask = SEE_MASK_ASYNCOK;
+    if (!ShellExecuteExW(&launch))
+    {
+        wchar_t message[128]{};
+        swprintf_s(message, L"ExplorerRecovery task manager failed error=%lu", GetLastError());
+        WriteDiagnosticLogEntry(message, DiagnosticLogLevel::Warning);
+    }
 }
 
 void RunRecoveryShellOperation(std::shared_ptr<RecoveryPresentation> presentation, DWORD restartProcessId)
@@ -655,6 +684,10 @@ void RunRecoveryShellOperation(std::shared_ptr<RecoveryPresentation> presentatio
                     succeeded = LaunchWindowsExplorerIfMissing();
             }
             catch (...) {}
+            wchar_t message[160]{};
+            swprintf_s(message, L"ExplorerRecovery shell operation restartPid=%lu success=%d elapsedMs=%llu",
+                restartProcessId, succeeded, GetTickCount64() - presentation->started);
+            WriteDiagnosticLogEntry(message, succeeded ? DiagnosticLogLevel::Info : DiagnosticLogLevel::Warning);
             if (succeeded) presentation->retryAfter = GetTickCount64() + 2500;
             presentation->phase = succeeded ? RecoveryPhase::Waiting : failure;
         }).detach();
@@ -667,6 +700,8 @@ struct RecoveryPanel
     std::shared_ptr<RecoveryPresentation> presentation;
     HWND status = nullptr;
     HWND start = nullptr;
+    bool compact = false;
+    RecoveryAction action = RecoveryAction::Start;
     HBRUSH background = nullptr;
     HFONT font = nullptr;
     WindowOwner window;
@@ -691,6 +726,10 @@ LRESULT CALLBACK RecoveryPanelProc(HWND window, UINT message, WPARAM wp, LPARAM 
     auto& presentation = panel->presentation;
     switch (message)
     {
+    case WM_DISPLAYCHANGE:
+        // In compact mode there is no full-screen window to receive this.
+        if (panel->compact || !GetWindow(window, GW_OWNER)) PostQuitMessage(kOverlayDisplayChanged);
+        return 0;
     case WM_ERASEBKGND:
     {
         RECT bounds{};
@@ -720,10 +759,31 @@ LRESULT CALLBACK RecoveryPanelProc(HWND window, UINT message, WPARAM wp, LPARAM 
             break;
         if (LOWORD(wp) == kExitApplicationButtonId)
             PostMessageW(presentation->exitTarget, WM_CLOSE, 0, 0);
-        else if (LOWORD(wp) == kStartExplorerButtonId && MayStartExplorer(*presentation))
+        else if (LOWORD(wp) == kStartExplorerButtonId &&
+            !IsShellOperationPending(presentation->phase.load()) &&
+            GetTickCount64() >= presentation->retryAfter.load())
         {
-            presentation->phase = RecoveryPhase::Starting;
-            RunRecoveryShellOperation(presentation, 0);
+            // A click queued for one action must not run a different one
+            // because Explorer came back while the button was pressed.
+            const auto shell = InspectExplorerShell();
+            if (RecoveryButton(shell, panel->compact) != panel->action) return 0;
+            switch (panel->action)
+            {
+            case RecoveryAction::Start:
+                if (!shell.CanLaunch()) break;
+                presentation->phase = RecoveryPhase::Starting;
+                RunRecoveryShellOperation(presentation, 0);
+                break;
+            case RecoveryAction::TaskManager:
+                presentation->retryAfter = GetTickCount64() + 2500;
+                WriteDiagnosticLogEntry(L"ExplorerRecovery opening task manager");
+                OpenRecoveryTaskManager(window);
+                break;
+            case RecoveryAction::Retry:
+                presentation->retryAfter = GetTickCount64() + 2500;
+                presentation->retryRequested = true;
+                break;
+            }
         }
         return 0;
     }
@@ -731,20 +791,22 @@ LRESULT CALLBACK RecoveryPanelProc(HWND window, UINT message, WPARAM wp, LPARAM 
 }
 
 std::unique_ptr<RecoveryPanel> CreateRecoveryPanel(HINSTANCE instance, HWND owner,
-    const Monitor& monitor, bool highContrast, const std::shared_ptr<RecoveryPresentation>& presentation)
+    const Monitor& monitor, bool highContrast, bool compact, const std::shared_ptr<RecoveryPresentation>& presentation)
 {
     auto panel = std::make_unique<RecoveryPanel>();
     panel->presentation = presentation;
+    panel->compact = compact;
     if (!highContrast) panel->background = CreateSolidBrush(RGB(32, 32, 32));
     const auto px = [scale = monitor.scale](int dip) {
         return static_cast<int>(std::lround(dip * scale));
     };
     const auto& bounds = monitor.bounds;
-    const int width = std::min(px(352), static_cast<int>(bounds.right - bounds.left));
-    const int height = px(140);
+    const int width = std::min(px(compact ? 400 : 352), static_cast<int>(bounds.right - bounds.left));
+    const int extra = compact ? 32 : 0;
+    const int height = px(140 + extra);
     const int left = static_cast<int>(bounds.left + (bounds.right - bounds.left - width) / 2);
     const int top = std::max(static_cast<int>(bounds.top),
-        std::min(static_cast<int>((bounds.top + bounds.bottom) / 2) + px(110),
+        std::min(static_cast<int>((bounds.top + bounds.bottom) / 2) + (compact ? -height / 2 : px(110)),
             static_cast<int>(bounds.bottom) - height));
     panel->window.value = CreateShellOverlayWindowEx(WS_EX_TOOLWINDOW, kRecoveryPanelClass,
         presentation->text.title.c_str(), WS_POPUP, left, top, width, height,
@@ -767,17 +829,18 @@ std::unique_ptr<RecoveryPanel> CreateRecoveryPanel(HINSTANCE instance, HWND owne
         if (control && panel->font) SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(panel->font), FALSE);
         return control;
     };
-    panel->status = createControl(L"STATIC", L"", SS_CENTER | SS_NOPREFIX, 0, 12, 10, 32);
+    panel->status = createControl(L"STATIC", L"", SS_CENTER | SS_NOPREFIX, 0, 12, 10, 32 + extra);
     panel->start = createControl(L"BUTTON", presentation->text.startAction.c_str(),
-        WS_TABSTOP | BS_PUSHBUTTON, kStartExplorerButtonId, 22, 47, 36);
+        WS_TABSTOP | BS_PUSHBUTTON, kStartExplorerButtonId, 22, 47 + extra, 36);
     const HWND exit = createControl(L"BUTTON", presentation->text.exitAction.c_str(),
-        WS_TABSTOP | BS_PUSHBUTTON, kExitApplicationButtonId, 22, 90, 36);
+        WS_TABSTOP | BS_PUSHBUTTON, kExitApplicationButtonId, 22, 90 + extra, 36);
     if (!panel->status || !panel->start || !exit) return nullptr;
     return panel;
 }
 
 bool RunRecoveryOverlay(HINSTANCE instance, const std::shared_ptr<RecoveryPresentation>& presentation)
 {
+    const bool compact = GetTickCount64() - presentation->started >= kRecoveryGraceMs;
     HIGHCONTRASTW contrast{sizeof(contrast)};
     const bool highContrast =
         SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
@@ -798,7 +861,15 @@ bool RunRecoveryOverlay(HINSTANCE instance, const std::shared_ptr<RecoveryPresen
     std::vector<Monitor> monitors;
     EnumDisplayMonitors(nullptr, nullptr, CollectMonitor, reinterpret_cast<LPARAM>(&monitors));
     if (monitors.empty()) monitors.push_back({desktop, 1.0f});
-    WindowOwner veil{CreateShellOverlayWindowEx(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
+    if (compact)
+    {
+        // rcWork need not contain (0,0) when a top/left strip reserves space.
+        const auto primary = std::find_if(monitors.begin(), monitors.end(),
+            [](const Monitor& monitor) { return monitor.primary; });
+        if (primary != monitors.end()) monitors.front() = *primary;
+        monitors.resize(1);
+    }
+    WindowOwner veil{compact ? nullptr : CreateShellOverlayWindowEx(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE |
         WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP, kWindowClass,
         presentation->text.title.c_str(), WS_POPUP, desktop.left, desktop.top,
         desktop.right - desktop.left, desktop.bottom - desktop.top, nullptr, nullptr, instance, nullptr)};
@@ -821,26 +892,40 @@ bool RunRecoveryOverlay(HINSTANCE instance, const std::shared_ptr<RecoveryPresen
     }
     std::vector<std::unique_ptr<RecoveryPanel>> panels;
     for (const auto& monitor : monitors)
-        if (auto panel = CreateRecoveryPanel(instance, scene ? veil.value : nullptr, monitor, highContrast, presentation))
+    {
+        if (auto panel = CreateRecoveryPanel(instance, scene ? veil.value : nullptr, monitor, highContrast, compact, presentation))
             panels.push_back(std::move(panel));
+    }
     if (panels.empty()) return false;
 
     HWND lastDesktop = nullptr;
     bool shown = false;
-    auto lastPhase = RecoveryPhase::Waiting;
+    const std::wstring* lastStatus = nullptr;
     while (WaitForSingleObject(presentation->stop, 0) == WAIT_TIMEOUT)
     {
+        if (!compact && GetTickCount64() - presentation->started >= kRecoveryGraceMs)
+        {
+            WriteDiagnosticLogEntry(L"ExplorerRecovery timeout, switching to compact panel", DiagnosticLogLevel::Warning);
+            return true;
+        }
+        const auto shell = InspectExplorerShell();
+        const auto action = RecoveryButton(shell, compact);
         const auto phase = presentation->phase.load();
         const auto& labels = presentation->text;
+        const auto& button = action == RecoveryAction::TaskManager ? labels.taskManager :
+            action == RecoveryAction::Retry ? labels.retry : labels.startAction;
         const auto& status = phase == RecoveryPhase::Restarting ? labels.restarting :
             phase == RecoveryPhase::Starting ? labels.starting :
-            phase == RecoveryPhase::StartFailed ? labels.startFailed :
-            phase == RecoveryPhase::RestartFailed ? labels.restartFailed : labels.waiting;
-        const HWND host = GetShellWindow() ? FindDesktopWindows().host : nullptr;
+            phase == RecoveryPhase::StartFailed && shell.CanLaunch() ? labels.startFailed :
+            phase == RecoveryPhase::RestartFailed && !compact ? labels.restartFailed :
+            !compact ? labels.waiting :
+            action == RecoveryAction::TaskManager ? labels.partial :
+            action == RecoveryAction::Retry ? labels.reattach : labels.missing;
+        const HWND host = !compact && shell.desktop ? FindDesktopWindows().host : nullptr;
         const HWND desktopRoot = host ? GetAncestor(host, GA_ROOT) : nullptr;
         if (!shown || lastDesktop != desktopRoot)
         {
-            HWND insertAfter = desktopRoot ? GetWindow(desktopRoot, GW_HWNDPREV) : HWND_BOTTOM;
+            HWND insertAfter = compact ? HWND_TOP : desktopRoot ? GetWindow(desktopRoot, GW_HWNDPREV) : HWND_BOTTOM;
             while (desktopRoot && insertAfter && (insertAfter == veil.value ||
                 std::any_of(panels.begin(), panels.end(), [insertAfter](const auto& panel) {
                     return insertAfter == panel->window.value;
@@ -854,15 +939,21 @@ bool RunRecoveryOverlay(HINSTANCE instance, const std::shared_ptr<RecoveryPresen
             for (const auto& panel : panels) show(panel->window.value);
             lastDesktop = desktopRoot;
         }
-        const bool canStart = MayStartExplorer(*presentation);
+        const bool enabled = !IsShellOperationPending(phase) &&
+            GetTickCount64() >= presentation->retryAfter.load() && (compact || shell.CanLaunch());
         for (const auto& panel : panels)
         {
-            if (!shown || phase != lastPhase) SetWindowTextW(panel->status, status.c_str());
-            if ((IsWindowEnabled(panel->start) != FALSE) != canStart)
-                EnableWindow(panel->start, canStart);
+            if (&status != lastStatus) SetWindowTextW(panel->status, status.c_str());
+            if (panel->action != action && GetCapture() != panel->start)
+            {
+                panel->action = action;
+                SetWindowTextW(panel->start, button.c_str());
+            }
+            if ((IsWindowEnabled(panel->start) != FALSE) != enabled)
+                EnableWindow(panel->start, enabled);
         }
         shown = true;
-        lastPhase = phase;
+        lastStatus = &status;
 
         HANDLE stop = presentation->stop;
         const DWORD ready = MsgWaitForMultipleObjectsEx(1, &stop, 250, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
@@ -1008,5 +1099,34 @@ bool ExplorerRecoveryOverlay::LayoutResetFailed() const noexcept
 {
     return presentation_ && presentation_->clearDesktopLayout &&
         presentation_->phase.load() == RecoveryPhase::RestartFailed;
+}
+
+ULONGLONG ExplorerRecoveryOverlay::Elapsed() const noexcept
+{
+    return presentation_ ? GetTickCount64() - presentation_->started : 0;
+}
+
+bool ExplorerRecoveryOverlay::TakeRetryRequest() noexcept
+{
+    if (!presentation_) return false;
+    const bool manual = presentation_->retryRequested.exchange(false);
+    if (!manual && (retried_ || Elapsed() < kRecoveryGraceMs)) return false;
+    retried_ = true;
+    WriteDiagnosticLogEntry(manual ? L"ExplorerRecovery retry requested" : L"ExplorerRecovery automatic retry");
+    return true;
+}
+
+bool ExplorerRecoveryOverlay::ShouldLogWait(const wchar_t* reason, DWORD explorer, DWORD taskbar) noexcept
+{
+    const auto elapsed = Elapsed();
+    const bool changed = !lastReason_ || lastExplorer_ != explorer || lastTaskbar_ != taskbar ||
+        wcscmp(lastReason_, reason) != 0;
+    const bool firstWarning = lastLog_ < 10000 && elapsed >= 10000;
+    if (lastReason_ && !firstWarning && elapsed - lastLog_ < (changed ? 1000u : 30000u)) return false;
+    lastReason_ = reason;
+    lastLog_ = elapsed;
+    lastExplorer_ = explorer;
+    lastTaskbar_ = taskbar;
+    return true;
 }
 }

@@ -1,5 +1,6 @@
 #include "widget_package_validation.h"
 #include "widget_audio_format.h"
+#include "widget_rive_format.h"
 #include "widget_package.h"
 #include "widget_package_limits.h"
 #include "widget_package_manager.h"
@@ -256,7 +257,7 @@ bool JpegDimensionsAllowed(const std::string& data)
 }
 
 bool ResourceContentIsValid(const std::filesystem::path& path,
-    const PackageResource& resource)
+    const PackageResource& resource, bool allowImageMesh)
 {
     std::string data;
     if (!ReadPackageFile(path, data, kMaxResourceBytes)) return false;
@@ -273,6 +274,8 @@ bool ResourceContentIsValid(const std::filesystem::path& path,
     }
     if (resource.type == "audio")
         return WidgetAudioContentIsValid(extension, data);
+    if (resource.type == "rive")
+        return extension == ".riv" && rive_format::Validate(data, allowImageMesh);
     if (resource.type != "image") return false;
     if (extension == ".png")
     {
@@ -737,11 +740,17 @@ bool WidgetPackageValidator::ReadManifest(
                 ReadString(value, "type", resource.type);
                 ReadString(value, "path", resource.path);
                 ReadString(value, "license", resource.license);
-                if (resource.type != "image" && resource.type != "font" && resource.type != "audio")
+                if (resource.type == "rive" &&
+                    std::find(manifest.requiredFeatures.begin(), manifest.requiredFeatures.end(),
+                        "animation.rive") == manifest.requiredFeatures.end())
+                    report.Add(ValidationSeverity::Error, "manifest.resourceFeature", manifestPath,
+                        "rive resources require animation.rive in requiredFeatures");
+                if (resource.type != "image" && resource.type != "font" &&
+                    resource.type != "audio" && resource.type != "rive")
                 {
                     report.Add(ValidationSeverity::Error,
                         "manifest.resourceType", manifestPath,
-                        "resource type must be image, font, or audio: " + name);
+                        "resource type must be image, font, audio, or rive: " + name);
                 }
                 const std::filesystem::path resourcePath =
                     Utf8ToWide(resource.path);
@@ -752,6 +761,7 @@ bool WidgetPackageValidator::ReadManifest(
                         extension == ".jpeg" || extension == ".bmp" ||
                         extension == ".gif" || extension == ".ico")
                     : resource.type == "audio" ? FindWidgetAudioFormat(std::string_view(extension)) != nullptr
+                    : resource.type == "rive" ? extension == ".riv"
                     : (extension == ".ttf" || extension == ".otf");
                 if (!IsSafeRelativePath(resourcePath) || !extensionValid)
                 {
@@ -1208,6 +1218,8 @@ ValidationReport WidgetPackageValidator::ValidateDirectory(
         }
     }
     std::size_t fontCount = 0;
+    const bool allowImageMesh = std::find(manifest.requiredFeatures.begin(),
+        manifest.requiredFeatures.end(), "animation.rive.imageMesh") != manifest.requiredFeatures.end();
     for (const auto& [name, resource] : manifest.resources)
     {
         if (resource.type == "font") ++fontCount;
@@ -1231,7 +1243,7 @@ ValidationReport WidgetPackageValidator::ValidateDirectory(
                     name);
             continue;
         }
-        if (!ResourceContentIsValid(fullPath, resource))
+        if (!ResourceContentIsValid(fullPath, resource, allowImageMesh))
         {
             report.Add(ValidationSeverity::Error,
                 "package.resourceContent", relative,

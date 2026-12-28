@@ -2,16 +2,9 @@ local online = {}
 local json = module.require("modules/json.lua")
 local api = "https://www.steamgriddb.com/api/v2"
 local keyPageUrl = "https://www.steamgriddb.com/profile/preferences/api"
-local feature = "task.game.artwork.steamGridDb"
-local canOpenKeyPage = widget.hasFeature("task.shell.openUri")
-local canResetScroll = widget.hasFeature("view.scroll.programmatic")
 local thumbnailRepair = "online.thumbnailRepair"
 local resultsKey = "online.results"
 local imagesPerPage = 6
-
-online.supported = widget.hasFeature(feature) and widget.hasFeature("widget.panel")
-    and widget.hasFeature("view.surface.panel") and widget.hasFeature("view.inputControls")
-    and widget.hasFeature("task.network.secretReference") and widget.hasFeature("settings.secretReference")
 
 local labels = {
     title=l10n.tr("lua_widget.game_cover_carousel.online_search"),
@@ -157,7 +150,7 @@ local function showPage(state, page)
         state.covers[#state.covers+1] = cover
     end
     if #state.covers == 0 then state.notice = labels.emptyCovers end
-    if canResetScroll then view.scrollTo(resultsKey,0) end
+    view.scrollTo(resultsKey,0)
     nextThumbnail(state)
 end
 
@@ -240,7 +233,7 @@ function online.action(state, event)
     elseif id == "online.settings" then
         widget.closePanel()
         widget.openSettings()
-    elseif id == "online.getKey" and canOpenKeyPage and not state.keyPageTask then
+    elseif id == "online.getKey" and not state.keyPageTask then
         if widget.hasPermission("shell.launch") then
             state.keyPageTask = task.start("shell.openUri",{url=keyPageUrl})
             state.keyPageNotice = not state.keyPageTask and labels.keyPageError or nil
@@ -297,7 +290,7 @@ function online.panel(state)
     if state.notice then children[#children+1] = text("online.notice",state.notice,13,"textSecondary") end
     local needsSetup = not widget.hasPermission("network.internet") or not storage.get(online.settings.key)
         or state.notice == labels.keyHint
-    local getKey = canOpenKeyPage and button("online.getKeyButton",labels.getKey,"online.getKey",
+    local getKey = button("online.getKeyButton",labels.getKey,"online.getKey",
         nil,nil,not state.keyPageTask)
     if needsSetup then
         local actions = {button("online.settingsButton",labels.settings,"online.settings")}

@@ -3,6 +3,7 @@
 #include "dock/dock_tray_rules.h"
 #include "dock/floating_dock_rules.h"
 #include "app/app.h"
+#include "app/drag_drop/outbound_drag.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
 #include "system/status_bar/status_bar.h"
 #include "dock/dock_window_rules.h"
@@ -11,6 +12,9 @@
 #include "diagnostics/performance_trace.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
+#include "common/l10n.h"
+#include "platform/application_version.h"
+#include "platform/operation_feedback.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock/dock_settings.h"
 #include "app/popup/categorized_popup_scope.h"
@@ -94,7 +98,7 @@ RECT DesktopApp::GetDesktopHoverDamage(POINT point, const DockContainer* dock) c
     if (GetOpenPopupWidget() && !IsCollectionPopupHostedByFloatingWindow() && PtInRect(&popupRect_, point))
         include(popupRect_, 6);
     if (!luaWidgetPanelRequest_.widgetId.empty() && !ShouldShowFloatingPopupWindow() &&
-        PtInRect(&luaWidgetPanelRect_, point))
+        LuaWidgetPanelContains(luaWidgetPanelRect_, point))
         include(luaWidgetPanelRect_, 6);
     if (IsPointInUsageGuide(point)) include(usageGuideFrame_, 4);
     RECT left{}, right{};
@@ -197,7 +201,7 @@ bool DesktopApp::PresentCollectionPopupHoverChange(POINT previousHover, bool all
         // the visibility transaction when such a frame is entered or left.
         for (const auto& widget : widgets_)
         {
-            if (!widget.showOnHoverOnly) continue;
+            if (!widget.ViewHoverOnly()) continue;
             const RECT frame = GetDesktopWidgetHoverFrameRect(widget, GetStandaloneWidgetFrameRect(widget));
             if ((PtInRect(&frame, previousHover) != FALSE) != (PtInRect(&frame, lastMousePoint_) != FALSE))
                 return false;
@@ -708,7 +712,7 @@ std::uint64_t DesktopApp::HoverOnlyVisibleMask() const
          ++widgetIndex)
     {
         const auto& widget = widgets_[widgetIndex];
-        if (!widget.showOnHoverOnly)
+        if (!widget.ViewHoverOnly())
             continue;
         const RECT frame = GetDesktopWidgetHoverFrameRect(
             widget, GetStandaloneWidgetFrameRect(widget));
@@ -1438,8 +1442,9 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             widgetEngine_ &&
             widgetEngine_->HandleHostInputPointerUp(
                 panelWidgetId, localX, localY, surface);
+        const bool inContent = PtInRect(&content, upPoint) && LuaWidgetPanelContains(GetLuaWidgetPanelRect(), upPoint);
         const bool dispatchMouseUp = widgetEngine_ && !hostInputHandled &&
-            (PtInRect(&content, upPoint) || pointerCaptured);
+            (inContent || pointerCaptured);
         if (dispatchMouseUp)
         {
             const char* upEvent = surface == "dialog"
@@ -1454,7 +1459,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 panelWidgetId,
                 upEvent,
                 localX, localY, 1, 0);
-            if (panelStillInteractive() && PtInRect(&content, upPoint))
+            if (panelStillInteractive() && inContent)
             {
                 widgetEngine_->InvokeMouseEvent(
                     panelWidgetId,
@@ -1788,6 +1793,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         if (previewMarquee) UpdateMarqueeSelection(upPoint);
         bool inlinePreviewSelected = false;
         std::wstring inlinePreviewPopupOwner;
+        std::wstring widgetRequirements;
         if (!marqueeActive_ && marqueeDockFolderPopup_ && mouseDown_ && !mouseDownHit_ &&
             folderPreview_ && folderPreview_->inlineBounds && !rightButtonRelease &&
             !(wp & (MK_CONTROL | MK_SHIFT)))
@@ -1836,6 +1842,24 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 PtInRect(&hostActionRect, mouseDownPoint_) &&
                 PtInRect(&hostActionRect, upPoint);
             if (!loaded && hostActionClicked &&
+                hostAction == snowdesktop::widget_runtime::WidgetHostAction::ShowHostRequirements)
+            {
+                widgetRequirements = _LFW("app.widget.placeholder.current_version",
+                    snowdesktop::ApplicationVersionWide());
+                widgetRequirements += L"\n";
+                widgetRequirements += hostState.minimumHostVersion.empty()
+                    ? std::wstring(_LW("app.widget.placeholder.feature_required"))
+                    : _LFW("settings.widgets.workshop.minimumHostVersion", Utf8ToWide(hostState.minimumHostVersion));
+                if (!hostState.missingFeatures.empty())
+                {
+                    widgetRequirements += L"\n\n";
+                    widgetRequirements += _LW("app.widget.placeholder.missing_features");
+                    widgetRequirements += L"\n";
+                    widgetRequirements += Utf8ToWide(hostState.missingFeatures);
+                }
+                luaDamage = frame;
+            }
+            else if (!loaded && hostActionClicked &&
                 hostAction == snowdesktop::widget_runtime::
                     WidgetHostAction::OpenPackageSource)
             {
@@ -1947,6 +1971,10 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             InflateRect(&luaDamage, 4, 4);
             InvalidateRect(hwnd_, &luaDamage, FALSE);
         }
+        // Open the modal dialog after releasing capture and clearing the press.
+        if (!widgetRequirements.empty())
+            snowdesktop::operation_feedback::ShowMessageBox(hwnd_, widgetRequirements.c_str(),
+                _LW("app.widget.placeholder.update_title"), MB_OK | MB_ICONINFORMATION);
         return;
     }
 
@@ -1972,6 +2000,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
 
     if (IsExternalDropWindowAt(upPoint))
     {
+        snowdesktop::outbound_drag::gesture.Log(L"external-release-without-handoff");
         dragSession_.UpdatePoint(upPoint);
         dragSession_.UpdateTarget(
             nullptr, nullptr, HitRegion::None);

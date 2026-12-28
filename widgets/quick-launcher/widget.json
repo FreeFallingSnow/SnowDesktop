@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.5.0",
+  "minHostVersion": "1.0.17.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "Quick Launcher",
   "nameKey": "lua_widget.quick_launcher.name",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "description": "Searches SnowDesktop items and quickly opens or locates them.",
   "descriptionKey": "lua_widget.quick_launcher.description",
   "locales": {
@@ -337,9 +337,7 @@
     "schedule.visibility",
     "task.desktop.search",
     "task.start",
-    "ui.semanticMetrics.rowUnit"
-  ],
-  "optionalFeatures": [
+    "ui.semanticMetrics.rowUnit",
     "draw.clip.edgeFade",
     "data.app.indexStatus",
     "task.app.launch",
@@ -348,5 +346,6 @@
     "task.everything.search",
     "task.shell.item"
   ],
+  "optionalFeatures": [],
   "resources": {}
 }

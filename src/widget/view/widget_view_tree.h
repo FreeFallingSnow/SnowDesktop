@@ -659,6 +659,7 @@ struct ViewNode
     int accessibilityColumnIndex = 0;
     bool accessibilityHidden = false;
     bool capturePointer = false;
+    std::optional<bool> dragWindow;
     ViewStyle style;
     ViewStyle hoverStyle;
     ViewStyle pressedStyle;

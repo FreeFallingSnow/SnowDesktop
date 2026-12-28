@@ -23,6 +23,8 @@ constexpr std::uint32_t kCurrentApiVersion = 2;
 constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "agent.actions",
     "agent.settingDescriptions",
+    "animation.rive",
+    "animation.rive.imageMesh",
     "resource.audio",
     "task.audio.playback",
     "audio.playback.events",
@@ -39,6 +41,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "multiplayer.room.settings",
     "multiplayer.room.participation",
     "animation.frame",
+    "animation.frame.delay",
     "calendar.annotations",
     "calendar.dateMath",
     "calendar.feishu",
@@ -254,6 +257,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "task.filesystem.access",
     "task.filesystem.binary",
     "task.filesystem.image",
+    "task.filesystem.image.gif",
     "task.filesystem.list.names",
     "task.filesystem.picker.multiple",
     "task.start",
@@ -277,7 +281,17 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.size.aspectRatio",
     "widget.dialog",
     "widget.panel",
+    "widget.panel.backgroundPress",
     "widget.panel.options",
+    "widget.panel.cornerRadius",
+    "widget.floating",
+    "widget.floating.cornerRadius",
+    "widget.floating.defaultTopmost",
+    "widget.floating.dragDrop",
+    "widget.floating.followDrag",
+    "widget.floating.dragMotion",
+    "widget.floating.placementBounds",
+    "view.surface.floating",
     "widget.popover",
     "widget.bar",
     "widget.invalidate.dockRect",
@@ -1214,6 +1228,20 @@ bool ReadWidgetPanelOverrides(lua_State* state, int table,
     };
     readSize("width", value.width);
     readSize("height", value.height);
+    lua_getfield(state, table, "cornerRadius");
+    if (!lua_isnil(state, -1))
+    {
+        int exact = 0;
+        const auto radius = lua_tointegerx(state, -1, &exact);
+        if (lua_type(state, -1) != LUA_TNUMBER || !exact || radius < 0 || radius > kMaxPanelCornerRadius)
+        {
+            lua_pop(state, 1);
+            error = "'cornerRadius' requires an integer from 0 to " + std::to_string(kMaxPanelCornerRadius);
+            return false;
+        }
+        value.cornerRadius = static_cast<int>(radius);
+    }
+    lua_pop(state, 1);
 
     const auto readFlag = [&](const char* key, std::optional<bool>& flag, bool strict) {
         lua_getfield(state, table, key);
@@ -1272,7 +1300,7 @@ int LuaDefineWidget(lua_State* state)
     const int descriptor = lua_absindex(state, 1);
     for (const char* callback : {
         "render", "view", "setup", "event", "dispose", "menu",
-        "panel", "dialog", "popover" })
+        "panel", "dialog", "popover", "floating" })
     {
         if (!FieldIsNilOrFunction(state, descriptor, callback))
         {

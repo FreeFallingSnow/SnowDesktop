@@ -176,6 +176,7 @@ public:
     RECT GetInteractiveBounds() const;
     std::optional<snowdesktop::DockWidgetPlacementHit> WidgetDropTarget(
         POINT point, const std::wstring& incomingId) const;
+    std::vector<snowdesktop::DockWidgetItemHit> VisibleWidgetItems() const;
     std::optional<snowdesktop::DockWidgetItemHit> WidgetAtPoint(POINT point) const;
     bool GameModeMaskContains(POINT point) const;
     struct WidgetRefreshDamage
@@ -204,6 +205,8 @@ public:
     VisualFootprint GetVisualFootprint(POINT pointer) const;
     bool ContainsInteractivePoint(POINT pt) const;
     RECT GetElementVisualRect(RECT baseRect, POINT pointer) const;
+    // A null item denotes the implicit search slot.
+    RECT GetSlotInteractionClip(RECT frame, POINT pointer, const Item* item) const;
     int GetElementIconSize(const RECT& baseRect, const RECT& visualRect) const;
     RECT GetVisualPanelBounds(POINT pointer) const;
     RECT GetVisualIslandBounds(POINT pointer) const;
@@ -412,6 +415,7 @@ private:
     RECT GetVisualScrollViewport(POINT pointer, const MagnificationLayout& layout, const RECT& focus) const;
     int GetMaxScrollOffset(const RECT& bounds) const;
     bool IsPointInScrollViewport(POINT point) const;
+    RECT ScrollInteractionBounds(RECT viewport) const;
     bool IsPointInScrollViewport(POINT point, RECT viewport) const;
     size_t InsertIndexFor(Slot* slot, HitRegion region) const;
     HitRegion RedirectDragToNearestInsertion(
@@ -430,6 +434,8 @@ private:
     mutable size_t folderEntryCount_ = 0;
     mutable size_t separatorEntryCount_ = 0;
     mutable size_t folderSeparatorCount_ = 0;
+    mutable std::vector<size_t> hiddenSystemPins_;
+    mutable size_t hiddenMainPinCount_ = 0;
     mutable size_t quickSearchEntryIndex_ = static_cast<size_t>(-1);
     mutable int scrollOffset_ = 0;
     mutable std::array<int, 2> widgetScrollOffsets_{};

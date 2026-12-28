@@ -13,6 +13,9 @@ namespace snowdesktop::external_drop_content
 {
 using Paths = std::vector<std::wstring>;
 
+// Borrow validated, absolute Shell identities for the duration of each call.
+bool VisitDesktopSelection(IDataObject* source, const std::function<bool(PCIDLIST_ABSOLUTE)>& visit);
+
 struct Content
 {
     Paths paths;

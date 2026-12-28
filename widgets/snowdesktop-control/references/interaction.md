@@ -1,5 +1,28 @@
 # Input, capture and rendering
 
+With capability `desktopPresentationState:1`, read `desktop.inspect` for
+`items[].iconAvailable` (bitmap cached) and `iconLoading`. For a Windows desktop
+widget, inspect `nativePresentation` on the owner. Compare `contentVisible`,
+`contentId`, `occluded`, `showOnHoverOnly` and `dragging` before, during and
+after moving or cancelling. An empty content ID indicates a suppressed drag
+source. A transparent hover target can still accept input. Check
+`app.getState.desktopContentMigration` for `running`, `storing`, `completed`,
+`total` and `locationLocked`. Zero total while running means preparation.
+Recheck file membership after the operation. Older hosts omit these fields.
+With `nativeWidgetHoverState:1`, `nativePresentation.hovered` tracks pointer
+presence on the native frame and `visibleHeight` reports its current panel
+height in physical pixels, excluding the rim. Compare these with `contentVisible`
+before entry, during expansion and after leaving. A selection, drag or open
+popup can retain content after the pointer leaves.
+
+With `nativeWidgetOrder:1`, compare `desktop.inspect`'s `nativeWidgetOrder`
+before and after Show Desktop on the Windows desktop. Check that `shown`
+is positive and `sequence` advanced. The latest guard reports placement
+`passes`, passes with outgoing images (`withAnimation`), checks waiting for
+those images (`deferred`) and placement `failures`. After release expect
+`protecting:false`, `topmost:0` and `unpaired:0`. A zero `withAnimation`
+does not verify animation order. Check the actual transition visually too.
+
 These extensions share the application control endpoint. Discover support using `api.describe` before using them.
 
 ## Private input
@@ -13,6 +36,64 @@ These extensions share the application control endpoint. Discover support using 
 7. Always call `input.end {sessionId}` in cleanup, including after failure. It cancels queued presses/drops; it does not undo completed actions.
 
 Private input does not move the OS cursor or control external applications. Physical input to native SnowDesktop hosts is ignored during the private session, while other apps continue receiving it. Do not leave the session active. Unsupported surfaces fail without falling back to system input. Settings-process input is pending (`settingsPrivateInput:0`); its UIA catalog is read-only. `ui.perform`, `ui.pointerState`, `ui.cancelPointer`, UIA Invoke/SetValue and arbitrary HWND dispatch are not part of this device.
+
+When `api.describe` reports `trayMenu:1`, move the private pointer to the desired anchor, wait until idle, then call `ui.openTrayMenu` with the current `sessionId`. Wait for menu rows in `ui.snapshot` before moving or clicking. Only the SnowDesktop tray menu is available. With `floatingWidgets:1`, find interactive widget windows under `lua-floating` by their layer name and owner `nativeControlKey`. Use a visible hit region inside the frame, avoiding transparent areas. With `barWidgets:1`, target visible `dock-widget` or `status-bar-widget` bounds on standalone and merged bars. Use `stack-indicator` buttons to select a visible stack member. With `nativeDesktopWidgets:1`, use the `native-desktop-widget` frames and their move and resize children for desktop gestures. Settled Lua panels appear under `lua-popup`.
+
+After scrolling the Dock, refresh `ui.snapshot`. Target the intersection of
+`bounds` and `clip` for a visible slot to avoid the fixed Start and Search buttons.
+
+With `nativeStorageWidgets:1`, use `ui.snapshot` on the Windows desktop to find
+the same storage controls, tabs, search boxes and file slots under
+`native-desktop-widget`. Match the current member by the root's
+`nativeControlKey` and use the visible control bounds. After tab changes,
+stack switches or moves, query again. An absent frame can be hidden, on
+another display or in overflow. Check `placement.nativeDesktop` in the
+`native-widget` settings catalog before attempting to create a replacement.
+
+For an inline folder preview, use visible `popup` members inside the card.
+Click the host's `preview-exit` child to return, then refresh `ui.snapshot`.
+Check that the child exists before using it on earlier builds. Never drag an
+underlying host member while it is covered by a preview.
+
+With `nativeDesktopDismiss:1` and native storage active, send a private
+`input.pointer` move and left down/up at a point on the monitor outside all
+SnowDesktop surfaces to dismiss popups and clear selection. A background
+press commits an active rename. Cancel the edit first with Escape if the
+name must stay unchanged. Check the result with `ui.snapshot`. This does
+not click Explorer. Skip the gesture on hosts without the capability.
+
+With `desktopInteractionState:1`, read `app.getState.dragPreviewVisible` during
+a held drag and after release. The Shell can take over external previews.
+During an authorized storage switch, check `desktopContentMigration.visibleMasks`
+in the same response. Expect a mask per work area during actual transfers on
+the Windows desktop and zero at rest. Do not toggle storage solely to inspect
+a mask without permission to move files.
+
+With `statusBarPresentation:1`, match `app.getState.statusBars` by `monitorId`.
+For a standalone bar with `maximizedAppOverlap` active, wait for `registered`
+to become false. A covered bar can stay `visible` on the `desktopLayer`.
+An edge reveal sets `revealed` and `topmost` without reserving space or
+changing `showOnlyWhenSummoned`. Merged bars follow the Dock. On older
+hosts skip these checks.
+
+For an authorized Show Desktop test, check `statusBarShowDesktop:1` and find
+the `status-bar-show-desktop` button in `ui.snapshot`. Skip if either is missing.
+Use `input.pointer` to left-click the center of the current bounds. The status
+bar invokes Win+D, which affects real windows on all monitors. Verify the
+transition with `capture.record` and `desktop.inspect`. Check the result and
+refresh the bounds before clicking again to restore windows.
+
+With `statusBarMetrics:1`, find `status-bar-metric` buttons by monitor and `nativeControlKey` (`cpu`, `gpu`, `memory`, `processorPower`, `traffic`, `diskIo`). Press the middle button over a readout, move past a neighbor's midpoint and release. This saves the order across monitors. Refresh `ui.snapshot` and check the bounds and `general.statusBar.metricOrder`. Skip this gesture if the capability is missing.
+
+If the readout lists `contextMenu` in `actions`, right-click its center to open the status bar menu. Refresh `ui.snapshot` after hovering each submenu. Check the switch's `value` before clicking and read the corresponding setting afterwards. Skip the right click on older hosts without this action.
+
+With `inputMethodPanel:1` and the SnowDesktop input panel configured, left-click the `status-bar-input-method` button. Wait for visible `input-method-panel` rows. Match the name and language (`value`), and refresh after a wheel event or reopening. The `selected` flag reflects the host's displayed selection. A left click on a row requests a real Windows session input method change. Verify the result in the receiving app. The Windows picker, IME menu and settings links are outside this route.
+
+With `inputMethodPresentation:1`, read `ui.snapshot.inputMethodPresentation` while the picker is open. Compare `firstName` and `selectedName` and check `selectionChanges` even if the opening slide has finished. The first and current selections use `firstKey` and `selectedKey`, separate from `hoveredKey`. Match these to row `nativeControlKey` values within this opening. Empty strings indicate no matching row. This reports committed scenes, including during animation (`opening`). Wait for settled rows to interact. On older hosts only settled rows are available.
+
+With `inputMethodMode:1`, use the separate `status-bar-input-mode` button (`nativeControlKey:"inputMethod"`) to switch conversion mode. Its `value` shows the current bar label, such as 中 or 英. Keep the intended editor focused. A private left click requests a real IME mode change. Refresh the snapshot and verify the result in the editor because the label can lag. Skip this action when the capability or button is absent.
+
+To detach a stack member, press the native move handle or bar item, wait for capture and logical focus, then press Ctrl and move. Check the displayed member via the source frame's `nativeControlKey`. Release the pointer before Ctrl to commit. If the host lacks logical focus, end the private session to cancel.
 
 `ui.dismissMenu` closes an active modern menu once the private event queue has drained. Menu IDs are session-scoped, and names/values are separate fields. Individual component-preview button geometry and some popup/system surfaces remain explicitly pending in the catalog.
 

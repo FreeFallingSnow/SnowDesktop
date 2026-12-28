@@ -155,8 +155,8 @@ bool DesktopApp::QueueFileDeletion(std::vector<std::wstring> paths, bool permane
     std::vector<snowdesktop::ShellFileOperationStep> steps;
     steps.push_back({FO_DELETE, std::move(paths), {}, flags});
     return QueueShellFileOperation(std::move(steps),
-        [this, refreshFolder = std::move(refreshFolder)](bool succeeded) {
-            if (!succeeded) return;
+        [this, refreshFolder = std::move(refreshFolder)](bool) {
+            // A partial batch can change both the desktop and an open folder.
             if (refreshFolder.empty()) RequestShellRefresh();
             else RequestFolderRefresh({refreshFolder});
         });
@@ -199,7 +199,8 @@ bool DesktopApp::DispatchMaterializedFileOperation(snowdesktop::ShellFileOperati
 
 bool DesktopApp::QueueShellFileOperation(
     snowdesktop::ShellFileOperationRequest request,
-    FileOperationCompletion completion)
+    FileOperationCompletion completion,
+    std::function<void()> readOutputsOnWorker)
 {
     HWND completionWindow = controlHwnd_ && IsWindow(controlHwnd_)
         ? controlHwnd_ : hwnd_;
@@ -296,10 +297,19 @@ bool DesktopApp::QueueShellFileOperation(
             if (callback) callback(succeeded);
         };
     }
+    // Only entering the busy interval changes the layer policy for silent moves.
+    const bool updateLayer = !request.backgroundMaintenance || shellFileOperationInFlight_ == 0;
     const bool queued = shellFileOperationWorker_.Enqueue(
         std::move(request),
-        [completionWindow, result, removal](bool succeeded) {
+        [completionWindow, result, removal, readOutputs = std::move(readOutputsOnWorker)](bool succeeded) {
             if (removal) removal->ReadDepartures();
+            // Capture actual destinations on this STA before publishing the result.
+            // Missing optional metadata is filled by the subsequent Shell refresh.
+            if (readOutputs)
+            {
+                try { readOutputs(); }
+                catch (...) { /* Preserve the file operation result. */ }
+            }
             result->succeeded = succeeded;
             if (!PostMessageW(
                     completionWindow,
@@ -321,7 +331,7 @@ bool DesktopApp::QueueShellFileOperation(
     shellRefreshRevision_.Invalidate();
     readyShellRefresh_.reset();
     if (removal && !deferRemoval) BeginFileRemovalVisibility(removal->paths);
-    ApplyFloatingDockLayerPolicy();
+    if (updateLayer) ApplyFloatingDockLayerPolicy();
     return true;
 }
 
@@ -630,25 +640,30 @@ void DesktopApp::RequestShellRefresh()
 void DesktopApp::RequestFolderRefresh(const std::vector<std::wstring>& paths)
 {
     if (exitRequested_) return;
-    const auto storage = ActiveDesktopContentDirectory();
+    const auto storage = snowdesktop::shell_refresh::FolderKey(ActiveDesktopContentDirectory());
+    const auto desktop = snowdesktop::debug_profile::Enabled()
+        ? snowdesktop::shell_refresh::FolderKey(snowdesktop::desktop_source::Directory()) : std::wstring{};
     for (const auto& path : paths)
     {
         const auto key = snowdesktop::shell_refresh::FolderKey(path);
-        if (!storage.empty() && key == snowdesktop::shell_refresh::FolderKey(storage))
+        if (!key.empty() && (key == storage || key == desktop))
         {
-            if (nextDesktopContentCheck_ == UINT64_MAX) nextDesktopContentCheck_ = 0;
+            if (key == storage && nextDesktopContentCheck_ == UINT64_MAX) nextDesktopContentCheck_ = 0;
+            // The desktop read also schedules all mappings, including a mapping
+            // of the desktop or storage root itself.
             RequestShellRefresh();
             continue;
         }
-        if (snowdesktop::debug_profile::Enabled() &&
-            key == snowdesktop::shell_refresh::FolderKey(snowdesktop::desktop_source::Directory()))
-        {
-            RequestShellRefresh();
-            continue;
-        }
-        ++folderReadVersions_[snowdesktop::shell_refresh::FolderKey(path)];
-        QueueFolderRead(path);
+        RequestMappedFolderRead(path);
     }
+}
+
+// Scheduling reads within a desktop snapshot must not invalidate that same
+// snapshot when a mapped folder is one of the desktop's own sources.
+void DesktopApp::RequestMappedFolderRead(const std::wstring& path)
+{
+    ++folderReadVersions_[snowdesktop::shell_refresh::FolderKey(path)];
+    QueueFolderRead(path);
 }
 
 snowdesktop::BackgroundWork& DesktopApp::FolderReadWorkerForPath(
@@ -908,7 +923,7 @@ void DesktopApp::RefreshShellItemsAsync()
             if (widgetEngine_) widgetEngine_->NotifyDesktopChanged("reload");
             // An edit can turn a same-named pair into identical files without
             // changing desktop membership. Preserve the backoff on failed IO.
-            if (generalSettings_.dockContentStorageEnabled && nextDesktopContentCheck_ == UINT64_MAX)
+            if (generalSettings_.UsesContentStorage() && nextDesktopContentCheck_ == UINT64_MAX)
                 nextDesktopContentCheck_ = 0;
             ContinueDockContentMigration();
         }
@@ -964,7 +979,7 @@ void DesktopApp::RefreshShellItemsAsync()
     }
     else
         snapshot->metadata = shellMetadataCache_;
-    RequestFolderRefresh(request.folders);
+    for (const auto& path : request.folders) RequestMappedFolderRead(path);
     request.folders.clear();
     const bool queued = shellModelWork_.Submit(L"desktop-read", [request = std::move(request), snapshot] {
         snapshot->desktopComplete = snowdesktop::shell_refresh::Read(request, *snapshot);
@@ -998,6 +1013,10 @@ snowdesktop::shell_refresh::Request DesktopApp::BuildShellRefreshRequest() const
     const fs::path storage = ActiveDesktopContentDirectory();
     if (!storage.empty() && contentDirectory::ValidDirectory(storage.wstring()))
         request.extraDesktopDirectory = storage.wstring();
+    // Only objects hidden on behalf of content storage need to bypass the
+    // normal visibility filter. A regular pin or collection is not an owner.
+    const auto storedIcons = StoredDesktopIconKeys();
+    request.referencedFiles.assign(storedIcons.begin(), storedIcons.end());
     const auto addReference = [&](const std::wstring& key) {
         const fs::path path(key);
         if (!path.is_absolute() || !path.has_filename()) return;
@@ -1061,7 +1080,7 @@ void DesktopApp::StartInitialShellRead()
             kBackgroundShellReadyMessage);
     }
     auto request = BuildShellRefreshRequest();
-    RequestFolderRefresh(request.folders);
+    for (const auto& path : request.folders) RequestMappedFolderRead(path);
     request.folders.clear();
     if (!initialShellRead_.Start(std::move(request), completionWindow, kBackgroundShellReadyMessage))
     {

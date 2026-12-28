@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 /**
  * @brief 尝试读取桌面图标注册表值
@@ -57,3 +58,7 @@ bool IsVisibleByDesktopIconSettings(
     const std::wstring& desktopIconClsid,
     const std::unordered_map<std::wstring, bool>& settingsIconVisibility,
     bool registeredNamespaceVisibleByDefault = false);
+
+// Reconcile only the five Windows desktop objects. Return true if Explorer
+// needs to refresh its view. The ownership set never contains file paths.
+bool SyncStoredDesktopIcons(const std::unordered_set<std::wstring>& owned);

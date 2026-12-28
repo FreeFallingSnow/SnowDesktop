@@ -16,6 +16,7 @@
  * - CreateWidget：组件工厂函数，根据 DesktopWidgetType 创建对应的具体组件实例。
  */
 #include "core/widget.h"
+#include "drag_drop/desktop_widget_icon_drop_rules.h"
 #include "guide_widget.h"
 #include "layout/collection_popup_layout.h"
 #include "layout/list_detail_rules.h"
@@ -29,6 +30,7 @@
 #include "collection_group_rules.h"
 #include "group_tab_drag_preview.h"
 #include "widget_chrome_rules.h"
+#include "lua_stack.h"
 #include "widget_folder_search.h"
 #include "single_cell_widget_rules.h"
 #include "layout/popup_scrollbar_layout.h"
@@ -249,8 +251,7 @@ void Widget::SetSelected(bool selected) { if (data_) data_->selected = selected;
  */
 Container* Widget::GetContainer() const
 {
-    return app_ && data_ && data_->singleCellIconMode &&
-        snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_) &&
+    return app_ && data_ && snowdesktop::single_cell_widget::IsIconMode(*data_) &&
         !app_->IsGroupedWidget(*data_)
         ? app_->GetDesktopGrid() : nullptr;
 }
@@ -263,8 +264,7 @@ Container* Widget::GetContainer() const
  */
 void Widget::Draw(ID2D1DeviceContext* context, RECT rect, int state)
 {
-    if (!context || !app_ || !data_ || !data_->singleCellIconMode ||
-        !snowdesktop::single_cell_widget::IsDesktopSingleCell(*data_)) return;
+    if (!context || !app_ || !data_ || !snowdesktop::single_cell_widget::IsIconMode(*data_)) return;
     // Ordinary desktop icons use wallpaper-facing title/highlight colors.
     const bool light = false;
     app_->DrawItemSelectionBackground(context, rect, state, light);
@@ -315,6 +315,17 @@ snowdesktop::layout_spacing_rules::ContentSpacing Widget::GetListSpacing() const
 {
     return app_ ? app_->GetListSpacing()
         : snowdesktop::layout_spacing_rules::ContentSpacing{};
+}
+
+float WidgetContainer::MemberIconOpacity() const
+{
+    if (!app_) return 1.0f;
+    // A plain folder popup can use the shared folder view without a popup frame.
+    // Inline navigation reuses that same view inside the desktop widget.
+    if (this == app_->dockFolderPopupContainer_.get())
+        return app_->folderPreview_ && app_->folderPreview_->inlineBounds
+            ? app_->exposedWidgetIconOpacity_ : 1.0f;
+    return IsPopupHosted() ? 1.0f : app_->exposedWidgetIconOpacity_;
 }
 
 bool Widget::UsesLightContentTheme() const
@@ -370,6 +381,17 @@ int Widget::GetTitleBarResizeReserve() const
 
 namespace
 {
+bool HasPersistentStorageBar(const DesktopWidget& widget)
+{
+    return !widget.bottomBarHover ||
+        widget.type == DesktopWidgetType::FileCategories ||
+        widget.type == DesktopWidgetType::FolderMapping ||
+        widget.type == DesktopWidgetType::CollectionGroup ||
+        widget.type == DesktopWidgetType::FileGroup ||
+        (widget.type == DesktopWidgetType::Collection && (widget.scrollContainerMode ||
+            (widget.ViewSpan().columns <= 1 && widget.ViewSpan().rows <= 1)));
+}
+
 snowdesktop::storage_title_bar::Layout StorageChromeLayout(
     const WidgetContainer& widget, float cornerRadius)
 {
@@ -557,7 +579,7 @@ std::vector<std::unique_ptr<Slot>> WidgetContainer::BuildSlots()
 
 int WidgetContainer::GetMemberColumnCount() const
 {
-    return data_ ? std::max(1, data_->gridSpan.columns) : 1;
+    return data_ ? std::max(1, data_->ViewSpan().columns) : 1;
 }
 
 /**
@@ -651,7 +673,7 @@ bool WidgetContainer::IsSingleCellDesktopPoint(POINT point) const
 
 bool WidgetContainer::IsSingleCellIconMode() const
 {
-    return IsSingleCellPresentation() && data_->singleCellIconMode;
+    return IsSingleCellPresentation() && snowdesktop::single_cell_widget::IsIconMode(*data_);
 }
 
 RECT WidgetContainer::GetSingleCellIconRect() const
@@ -712,10 +734,11 @@ void WidgetContainer::DrawSingleCellContents(ID2D1DeviceContext* context, RECT b
         const auto ownerKey = entry.folder ? reinterpret_cast<std::uintptr_t>(entry.folder)
             : reinterpret_cast<std::uintptr_t>(entry.desktop);
         const bool directory = entry.folder && entry.folder->isDirectory;
+        const float iconOpacity = MemberIconOpacity();
         const auto drawIcon = [&](ID2D1DeviceContext* drawing) {
             if (privateContents)
             {
-                app_->DrawPrivacyFaIcon(drawing, icon, directory);
+                app_->DrawPrivacyFaIcon(drawing, icon, directory, true, iconOpacity);
                 return;
             }
             const auto& identity = entry.folder ? entry.folder->fullPath : entry.desktop->layoutKey;
@@ -724,20 +747,20 @@ void WidgetContainer::DrawSingleCellContents(ID2D1DeviceContext* context, RECT b
             const int sysIndex = entry.folder ? entry.folder->sysIconIndex : entry.desktop->sysIconIndex;
             const bool demo = entry.desktop && app_->ShouldUseDemoCollectionIdentity(entry.owner);
             if (demo)
-                app_->DrawDemoCollectionIdentityIcon(drawing, *entry.owner, identity, icon, 1.0f);
+                app_->DrawDemoCollectionIdentityIcon(drawing, *entry.owner, identity, icon, iconOpacity);
             else if (auto* custom = app_->GetSmallCustomIcon(drawing, identity, edge))
-                app_->DrawIconBitmap(drawing, custom, icon, 1.0f, ownerKey);
+                app_->DrawIconBitmap(drawing, custom, icon, iconOpacity, ownerKey);
             else if (bitmap)
             {
                 if (auto* image = app_->GetTargetIconBitmap(drawing, bitmap, identity, thumbnail))
-                    app_->DrawIconBitmap(drawing, image, icon, 1.0f, ownerKey);
-                else app_->DrawPlaceholderIcon(drawing, sysIndex, icon, 1.0f);
+                    app_->DrawIconBitmap(drawing, image, icon, iconOpacity, ownerKey);
+                else app_->DrawPlaceholderIcon(drawing, sysIndex, icon, iconOpacity);
             }
-            else app_->DrawPlaceholderIcon(drawing, sysIndex, icon, 1.0f);
+            else app_->DrawPlaceholderIcon(drawing, sysIndex, icon, iconOpacity);
             if (!demo && app_->ShouldDrawShortcutArrow(
                     entry.folder ? entry.folder->isShortcut : entry.desktop->isShortcut,
                     entry.folder ? entry.folder->isApplicationShortcut : entry.desktop->isApplicationShortcut))
-                app_->DrawShortcutArrowOverlay(drawing, icon, 1.0f);
+                app_->DrawShortcutArrowOverlay(drawing, icon, iconOpacity);
         };
         app_->DrawIconWithShadows(context, icon, app_->GetItemLayoutScale(tile),
             IsPopupHosted() ? app_->iconShadows_.PopupStrength() : app_->iconShadows_.WidgetStrength(), drawIcon);
@@ -770,7 +793,8 @@ RECT WidgetContainer::GetBodyRect() const
     // Large folders keep the complete frame: their bottom title (when the
     // inline grid does not own it) overlays the content edge on hover and must
     // not shrink the grid.
-    if (IsLargeFolderMode()) return GetLayoutFrameRect();
+    if (IsLargeFolderMode() || (data_ && snowdesktop::storage_title_bar::IsTitlelessScroll(*data_)))
+        return GetLayoutFrameRect();
     return StorageChromeLayout(*this,
         app_ ? app_->CurrentPersonalization().cornerRadius : 12.0f).body;
 }
@@ -781,7 +805,7 @@ RECT WidgetContainer::GetBodyRect() const
  */
 RECT WidgetContainer::GetMoveHandleRect() const
 {
-    // Keep the bottom move target even when its title and gradient are hidden.
+    // Geometry is also used by rename and preview layout. Hit testing decides ownership.
     return StorageChromeLayout(*this,
         app_ ? app_->CurrentPersonalization().cornerRadius : 12.0f).titleBar;
 }
@@ -792,7 +816,7 @@ bool WidgetContainer::IsLargeFolderMode() const
         !IsPopupHosted() &&
         snowdesktop::widget_item_layout::CollectionUsesFullFrame(
             data_->scrollContainerMode,
-            data_->gridSpan.columns, data_->gridSpan.rows);
+            data_->ViewSpan().columns, data_->ViewSpan().rows);
 }
 
 /**
@@ -886,10 +910,17 @@ RECT WidgetContainer::GetTitleRect() const
 bool WidgetContainer::HitResizeHandle(POINT pt) const
 {
     if (IsSingleCellIconMode())
-        return snowdesktop::single_cell_widget::HitArc(
-            snowdesktop::single_cell_widget::ResolveArc(GetSingleCellIconRect(), GetCellScale()), pt);
-    RECT r = GetResizeHandleRect();
-    return PtInRect(&r, pt) != FALSE;
+    {
+        if (!snowdesktop::single_cell_widget::HitArc(
+                snowdesktop::single_cell_widget::ResolveArc(GetSingleCellIconRect(), GetCellScale()), pt))
+            return false;
+    }
+    else
+    {
+        const RECT bounds = GetResizeHandleRect();
+        if (!PtInRect(&bounds, pt)) return false;
+    }
+    return !app_ || !data_ || !snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_);
 }
 
 /**
@@ -943,6 +974,7 @@ void WidgetContainer::AddControlRegion(std::vector<WidgetControlRegion>& regions
 void WidgetContainer::CollectControlRegions(std::vector<WidgetControlRegion>& regions) const
 {
     AddControlRegion(regions, L"collapse", L"Collapse or expand", GetCollapseButtonRect(), WidgetHit::CollapseToggleBtn);
+    if (app_ && data_ && snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_)) return;
     AddControlRegion(regions, L"move", L"Move widget", GetTitleRect(), WidgetHit::MoveHandle);
     AddControlRegion(regions, L"resize", L"Resize widget", GetResizeHandleRect(), WidgetHit::ResizeHandle);
 }
@@ -1003,7 +1035,23 @@ WidgetHit WidgetContainer::HitTestWidget(POINT pt) const
     if (PtInRect(&collapse, pt)) return WidgetHit::CollapseToggleBtn;
 
     RECT move = GetMoveHandleRect();
-    if (PtInRect(&move, pt)) return WidgetHit::MoveHandle;
+    // The inset is padding for the title, not a second strip of file cells.
+    // Resize already won above. Keep the hidden/locked title policies below.
+    if (pt.y >= move.top && IsLargeFolderMode() && data_->showTitle &&
+        !UsesTopTitleBar() && !HidesBottomBarTitle())
+        move = {frame.left, move.top, frame.right, frame.bottom};
+    if (PtInRect(&move, pt))
+    {
+        if (app_ && data_ && snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_))
+        {
+            const auto& preview = app_->folderPreview_;
+            const bool inlinePreview = preview && preview->inlineBounds && preview->hostWidgetId == data_->id;
+            if (!inlinePreview && (!HasPersistentStorageBar(*data_) ||
+                HidesBottomBarTitle() || (IsLargeFolderMode() && !data_->showTitle)))
+                return WidgetHit::Content;
+        }
+        return WidgetHit::MoveHandle;
+    }
 
     if (IsSingleCellPresentation()) return WidgetHit::CollectionOpenBtn;
 
@@ -1225,6 +1273,9 @@ std::wstring WidgetContainer::GetDragHint(Slot* slot, HitRegion region,
         }
     };
 
+    if (data_ && data_->dateHeaders &&
+        (region == HitRegion::SortBefore || region == HitRegion::SortAfter))
+        return _LFW("widget.base.release_move_here", actionText());
     if (region == HitRegion::SortBefore || region == HitRegion::SortAfter)
     {
         if (origin == this && action == DropAction::Move)
@@ -1254,6 +1305,28 @@ void WidgetContainer::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRe
     }
     if (!slot || !ctx) return;
     slot->DrawDropIndicator(ctx, region, GetDropInsertionPad(slot, region));
+}
+
+bool WidgetContainer::DrawDateGroupDropPreview(ID2D1DeviceContext* ctx, Slot* slot,
+    HitRegion region, const RECT* popupContent)
+{
+    if (region != HitRegion::SortBefore && region != HitRegion::SortAfter && region != HitRegion::Empty)
+        return false;
+    const auto* content = GetContentViewData();
+    if (!content || !content->dateHeaders) return false;
+    if (slot && slot->GetFeedbackIdentity().role == SlotFeedbackRole::FileGroupSourceTab)
+        return false;
+    if (data_ && data_->type == DesktopWidgetType::FileGroup && app_)
+    {
+        const auto& sources = app_->dragSession_.SourceList();
+        if (sources.UsesFileGroupSourceInsertion() || snowdesktop::desktop_widget_icon_drop::HasGroupMembers(
+            sources, data_->type, DropActionToMods(app_->dragSession_.Action()))) return false;
+    }
+    // Keep the real hit slot for drop routing. Only the date determines the visible row.
+    const RECT bounds = popupContent ? *popupContent : GetContentViewportRect();
+    if (!IsRectEmpty(&bounds))
+        Slot(this, bounds, 0).DrawDropIndicator(ctx, HitRegion::Empty);
+    return true;
 }
 
 float WidgetContainer::GetDropInsertionPad(Slot* slot, HitRegion region)
@@ -2674,6 +2747,9 @@ int ScrollingItemWidget::GetDetailsHeaderHeight() const
 bool ScrollingItemWidget::IsDetailsVisible() const
 {
     const auto* view = GetContentViewData();
+    if (!IsPopupHosted() && view && view == data_ &&
+        snowdesktop::storage_title_bar::IsTitlelessScroll(*view))
+        return false;
     return view && view->listMode &&
         snowdesktop::list_detail_rules::HasMetadataColumns(
             view->detailShowModified,
@@ -2781,10 +2857,11 @@ void ScrollingItemWidget::DrawDetailsHeader(
     drawDivider(size);
 
     const DesktopWidget* sortData = GetDetailsSortData();
-    const auto sorted = sortData
+    const bool datesOnly = sortData && sortData->dateHeaders;
+    const auto sorted = datesOnly ? snowdesktop::list_detail_rules::Column::Modified : sortData
         ? sortData->contentSortColumn
         : snowdesktop::list_detail_rules::Column::None;
-    const bool ascending = sortData
+    const bool ascending = datesOnly ? sortData->dateSortAscending : sortData
         ? sortData->contentSortAscending
         : true;
     const auto label = [&](const char* key,
@@ -2803,13 +2880,15 @@ void ScrollingItemWidget::DrawDetailsHeader(
         ? D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.72f)
         : D2D1::ColorF(1.0f, 1.0f, 1.0f, 0.72f);
     const int pad = Cu(7.0f);
+    auto secondaryColor = color;
+    if (datesOnly) secondaryColor.a *= 0.55f;
     name.left += pad;
     name.right -= pad;
     app_->DrawD2DTextEllipsis(
         context,
         label("widget.details.name",
             snowdesktop::list_detail_rules::Column::Name),
-        name, format, color,
+        name, format, secondaryColor,
         DWRITE_TEXT_ALIGNMENT_LEADING,
         DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
     if (!IsRectEmptyRect(modified))
@@ -2832,7 +2911,7 @@ void ScrollingItemWidget::DrawDetailsHeader(
             context,
             label("widget.details.type",
                 snowdesktop::list_detail_rules::Column::Type),
-            type, format, color,
+            type, format, secondaryColor,
             DWRITE_TEXT_ALIGNMENT_LEADING,
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
     }
@@ -2844,7 +2923,7 @@ void ScrollingItemWidget::DrawDetailsHeader(
             context,
             label("widget.details.size",
                 snowdesktop::list_detail_rules::Column::Size),
-            size, format, color,
+            size, format, secondaryColor,
             DWRITE_TEXT_ALIGNMENT_TRAILING,
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false);
     }
@@ -2964,8 +3043,9 @@ void ScrollingItemWidget::DrawMemberCells(ID2D1DeviceContext* context, RECT view
 {
     const int scroll = GetScrollOffset();
     const float fadeLength = static_cast<float>(Cu(16.0f));
+    const int contentHeight = GetTotalContentHeight();
     std::optional<snowdesktop::ScrollContentClip> contentClip(std::in_place,
-        context, scrollContentFadeCache_, viewport, scroll, GetTotalContentHeight(), fadeLength);
+        context, scrollContentFadeCache_, viewport, scroll, contentHeight, fadeLength);
     if (drawBeforeCells) drawBeforeCells();
     if (memberCount == 0) return;
 
@@ -2991,7 +3071,7 @@ void ScrollingItemWidget::DrawMemberCells(ID2D1DeviceContext* context, RECT view
                     DrawListItem(context, cell, nullptr, -1, L"", false, false);
                 else
                     app_->DrawPlaceholderIcon(context, -1,
-                        app_->GetItemIconRect(cell, app_->ResolveItemTitleLines(data_, IsPopupHosted())), 1.0f);
+                        app_->GetItemIconRect(cell, app_->ResolveItemTitleLines(data_, IsPopupHosted())), MemberIconOpacity());
             }
             continue;
         }
@@ -3029,7 +3109,7 @@ void ScrollingItemWidget::DrawMemberCells(ID2D1DeviceContext* context, RECT view
     if (foregroundTitles.empty()) return;
     contentClip.reset();
     const auto titleClip = snowdesktop::ScrollContentClip::ForExpandedTitles(
-        context, scrollContentFadeCache_, viewport, GetFrameRect().bottom, scroll, fadeLength);
+        context, scrollContentFadeCache_, viewport, GetFrameRect().bottom, scroll, contentHeight, fadeLength);
     for (const auto& [item, cell] : foregroundTitles)
         item->DrawTitle(context, cell, true, 1.0f, paint.light, paint.demoCollection);
 }
@@ -3081,7 +3161,7 @@ void ScrollingItemWidget::DrawListItem(ID2D1DeviceContext* context, RECT cell,
     RECT iconRect = snowdesktop::ResolveListItemIconRect(
         nameCell, nameCell.left + Cu(4.0f), visualMetrics);
 
-    const float iconOpacity = details.isCut ? 0.4f : 1.0f;
+    const float iconOpacity = MemberIconOpacity() * (details.isCut ? 0.4f : 1.0f);
     const auto drawIcon = [&](ID2D1DeviceContext* drawing) {
         if (!demoIdentity.empty())
         {
@@ -3189,7 +3269,7 @@ void ScrollingItemWidget::DrawPrivacyPlaceholder(ID2D1DeviceContext* context, RE
     const auto drawIcon = [&](RECT icon) {
         app_->DrawIconWithShadows(context, icon, GetCellScale(),
             IsPopupHosted() ? app_->iconShadows_.PopupStrength() : app_->iconShadows_.WidgetStrength(),
-            [&](auto* drawing) { app_->DrawPrivacyFaIcon(drawing, icon, isDir); });
+            [&](auto* drawing) { app_->DrawPrivacyFaIcon(drawing, icon, isDir, true, MemberIconOpacity()); });
     };
 
     const std::wstring label = isDir ? _LW("widget.base.folder_type") : _LW("widget.base.file_type");
@@ -3465,7 +3545,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         Widget::Draw(context, frame,
             desktopMarquee ? 0 : data_->selected ? 2 : PtInRect(&frame, mousePt) ? 1 : 0);
 
-        if (desktopMarquee) return;
+        if (desktopMarquee || snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_)) return;
 
         const auto arc = snowdesktop::single_cell_widget::ResolveArc(icon, GetCellScale());
         const bool handleHovered = PtInRect(&frame, mousePt) ||
@@ -3519,7 +3599,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         {
             app_->folderPreview_->SetInlineGeometry(*this);
             app_->dockFolderPopupWidget_.bounds = frame;
-            app_->dockFolderPopupWidget_.gridSpan = data_->gridSpan;
+            app_->dockFolderPopupWidget_.gridSpan = data_->ViewSpan();
             app_->popupPageId_ = data_->gridCell.pageId;
         }
     }
@@ -3529,7 +3609,9 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         app_->IsCollectionPopupHostedByFloatingWindow() &&
         (app_->GetOpenPopupWidget() == data_ ||
             (app_->dockFolderPopupOpen_ && app_->dockFolderPopupMappingWidgetId_ == data_->id));
-    const bool retainSelectionOutline = data_->showOnHoverOnly || data_->privacyMode ||
+    const bool hoverExpandable = !IsHosted() && UsesTopTitleBar() &&
+        data_->ViewCollapsed() && data_->ViewExpandOnHover();
+    const bool retainSelectionOutline = data_->ViewHoverOnly() || hoverExpandable || data_->privacyMode ||
         (app_->keyboardNavVisualFocus_ && !app_->keyboardNavInsideWidget_);
     const bool drawFocusOutline = !IsPreviewRendering() &&
         (ownsPopup || (selected && retainSelectionOutline));
@@ -3584,18 +3666,11 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     // the bottom title as the collection's only visible name. The bar overlays
     // the content edge instead of reserving height.
     const bool bottomBarTitle = !HidesBottomBarTitle();
-    const bool tinyCollection = data_->type == DesktopWidgetType::Collection &&
-        data_->gridSpan.columns <= 1 && data_->gridSpan.rows <= 1;
-    const bool persistentBottomBar = tinyCollection ||
-        data_->type == DesktopWidgetType::FileCategories ||
-        data_->type == DesktopWidgetType::FolderMapping ||
-        data_->type == DesktopWidgetType::CollectionGroup ||
-        data_->type == DesktopWidgetType::FileGroup ||
-        (data_->type == DesktopWidgetType::Collection && data_->scrollContainerMode);
-
+    // Paint the footer over the unchanged cells. HitTestWidget owns input in the bar.
     // ── 3. Gradient bottom bar (reuses cached geometry for clip) ──
-    const bool showGradient = bottomBarTitle &&
-        (persistentBottomBar || !data_->bottomBarHover || hovered);
+    const bool locked = snowdesktop::lua_stack::PositionLocked(app_->widgets_, *data_);
+    const bool showBar = HasPersistentStorageBar(*data_) || (hovered && !locked);
+    const bool showGradient = bottomBarTitle && showBar;
     if (showGradient)
     {
         const bool topTitle = UsesTopTitleBar();
@@ -3644,8 +3719,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
     // Large folders without a bottom title show only the resize dot over their
     // content on hover. Otherwise the regular title-bar rules apply, so an
     // exactly filled collection keeps its bottom title and rename anchor.
-    const bool showHandle = showingFolderPreview || (largeFolder && !bottomBarTitle ? hovered :
-        persistentBottomBar || !data_->bottomBarHover || hovered);
+    const bool showHandle = showingFolderPreview || (bottomBarTitle ? showBar : hovered && !locked);
 
     if (showHandle)
     {
@@ -3704,7 +3778,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
         }
 
         // Resize handle dot
-        if (!IsCollapsed())
+        if (!locked && !IsCollapsed())
         {
             RECT rh = GetResizeHandleRect();
             const int dot = Cu(GetResizeBarHeight() * 0.333f);
@@ -3736,7 +3810,7 @@ void WidgetContainer::DrawChrome(ID2D1DeviceContext* context, POINT mousePt)
             const auto color = lightTheme
                 ? D2D1::ColorF(0.11f, 0.13f, 0.17f, hot ? 1.0f : 0.72f)
                 : D2D1::ColorF(1.0f, 1.0f, 1.0f, hot ? 1.0f : 0.80f);
-            const bool hoverExpanded = !IsHosted() && data_->titleBarExpandOnHover &&
+            const bool hoverExpanded = !IsHosted() && data_->ViewExpandOnHover() &&
                 app_->CanFoldWidget(*data_) && app_->widgetHoverExpansion_.contains(data_->id);
             D2D1_MATRIX_3X2_F previousTransform;
             context->GetTransform(&previousTransform);

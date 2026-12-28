@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace snowdesktop::page_mapping
 {
@@ -24,6 +25,7 @@ struct State
     int& offset;
     std::wstring& lastPage;
     std::uint64_t& revision;
+    std::unordered_set<std::wstring>& topologyHidden;
     bool deferPageCleanup = false;
 };
 struct Services
@@ -64,6 +66,13 @@ inline void Normalize(State state)
         if (state.ids[index] != id) mapping[state.ids[index]] = id;
     }
     if (mapping.empty()) return;
+    // Runtime visibility follows the original page, including renumbering
+    // after a disconnected monitor's empty predecessor is reclaimed.
+    std::unordered_set<std::wstring> hidden;
+    for (const auto& id : state.ids)
+        if (state.topologyHidden.contains(id))
+            hidden.insert(mapping.contains(id) ? mapping.at(id) : id);
+    state.topologyHidden = std::move(hidden);
     for (auto& id : state.ids) if (mapping.contains(id)) id = mapping[id];
     std::unordered_map<std::wstring, LayoutRecord> records;
     for (auto& [key, record] : state.records)
@@ -91,6 +100,7 @@ inline void Prune(State state, const Services& services)
     state.offset = page_navigation_rules::PruneEmptyPages(state.ids, state.columns, state.rows, state.pages.size(), services.ready(),
         [&](const auto& id) { return Navigable(state, id, services); }, state.offset);
     std::erase_if(state.names, [&](const auto& entry) { return std::ranges::find(state.ids, entry.first) == state.ids.end(); });
+    std::erase_if(state.topologyHidden, [&](const auto& id) { return std::ranges::find(state.ids, id) == state.ids.end(); });
 }
 
 inline void Pad(State state, const Services& services)

@@ -19,7 +19,7 @@ namespace snowdesktop
 {
 namespace external_drop_content { struct ShellFileSource; }
 namespace desktop_content_duplicates { class Match; }
-namespace file_history { class History; struct Result; struct Entry; struct Description; }
+namespace file_history { class History; struct Result; struct Entry; struct Description; struct Identity; }
 
 /** @brief Localized suffixes captured when submitting a desktop duplicate. */
 struct ShellDuplicateCopySuffixes
@@ -41,7 +41,13 @@ struct ShellFileOperationStep
     // after earlier queued requests have finished creating their files.
     std::shared_ptr<const ShellDuplicateCopySuffixes> duplicateCopySuffixes{};
     std::wstring destinationName{};
+    // Indexed by source. A delayed move must never recycle a replacement file.
+    std::shared_ptr<const std::vector<file_history::Identity>> dragIdentities{};
+    // Desktop membership IDs captured before the layout checkpoint, in source order.
+    std::vector<std::string> migrationIdentities{};
 };
+
+ShellFileOperationStep CaptureDragSourceRemoval(std::vector<std::wstring> paths);
 
 /** @brief One Shell-link creation executed by the worker STA. */
 struct ShellShortcutOperationStep
@@ -75,6 +81,7 @@ struct ShellFileOperationOutput
 struct ShellFileOperationResult
 {
     std::vector<ShellFileOperationOutput> outputs;
+    bool migrationSourceChanged = false;
 };
 
 struct ShellFileOperationRequest

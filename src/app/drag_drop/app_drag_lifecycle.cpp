@@ -1,5 +1,9 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "app/drag_drop/outbound_drag.h"
+#include "ui/input/touch_input.h"
+#include <filesystem>
+#include "app/widgets/native_widget_layer.h"
 #include "system/status_bar/status_bar.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
 #include "dock/dock_window_rules.h"
@@ -347,6 +351,13 @@ void DesktopApp::PresentPointerInteractionFrame(
         bool previous;
         ~PointerFrameScope() { active = previous; }
     } pointerFrameScope{presentingPointerInteractionFrame_, previousPointerFrame};
+    if (NativeStorageActive() && dragSession_.IsActive())
+    {
+        if (nativeWidgets_) nativeWidgets_->InvalidateStorageDragPaint();
+        InvalidateNativeStorageAt(dragSession_.CurrentPoint());
+        if (nativeWidgets_ && !dragSession_.SourceList().originWidgetId.empty())
+            nativeWidgets_->Invalidate(dragSession_.SourceList().originWidgetId, std::nullopt);
+    }
 
     if (folderPreview_ && marqueeActive_ && marqueeDockFolderPopup_)
     {
@@ -922,6 +933,23 @@ void DesktopApp::BeginDragSession(Container* source, std::vector<Item*> items, D
     const bool starting = !dragSession_.HasContext();
     PrepareDockBackdropForDragTransition();
     dragSession_.Begin(source, std::move(items), std::move(sourceList), mouseDown, current);
+    if (starting && !dragDropController_.IsTransportActive() &&
+        !snowdesktop::private_pointer::Active() && !snowdesktop::touch_input::routingTouch)
+    {
+        auto& outbound = snowdesktop::outbound_drag::gesture;
+        outbound = {};
+        const auto& list = dragSession_.SourceList();
+        if (list.hasDesktopIcons)
+        {
+            outbound.id = GetTickCount64();
+            outbound.recoverable = !list.hasOriginWidget && !list.entries.empty() &&
+                std::ranges::all_of(list.entries, [](const auto& entry) {
+                    return entry.kind == DropSourceKind::DesktopIcon && !entry.fromDock &&
+                        !entry.desktopWidgetIcon && std::filesystem::path(entry.filePath).is_absolute();
+                });
+            outbound.Log(L"begin", static_cast<DWORD>(list.entries.size()));
+        }
+    }
     RevealDesktopIconsForDrag();
     UpdateDesktopStackStorageDrag();
     if (starting)
@@ -937,7 +965,7 @@ void DesktopApp::UpdateDesktopStackStorageDrag()
         (!external && dragSession_.HasContext() && (sources.hasWidgets || sources.hasCollectionGroupEntries ||
             sources.hasFileGroupEntries || sources.hasFileGroupSourceLabels));
     const bool eligible = external
-        ? (externalLuaFileDropAvailable_ || dragDropController_.ExternalSummary().applicationShortcut)
+        ? (sources.hasDesktopIcons || externalLuaFileDropAvailable_ || dragDropController_.ExternalSummary().applicationShortcut)
         : !SuppressDesktopWidgetDragTargets() && std::ranges::any_of(sources.entries, [](const auto& source) {
             return !source.desktopWidgetIcon &&
                 (source.kind == DropSourceKind::DesktopIcon || source.kind == DropSourceKind::FolderEntry ||
@@ -951,6 +979,9 @@ void DesktopApp::UpdateDesktopStackStorageDrag()
  */
 void DesktopApp::EndDragSession(bool publishDragResult)
 {
+    auto& outbound = snowdesktop::outbound_drag::gesture;
+    outbound.Log(L"end");
+    outbound = {};
     const bool hadDrag = dragSession_.HasContext();
     ResetPointerInteractionDamage();
     externalFileDropPaths_.clear();
@@ -983,6 +1014,8 @@ void DesktopApp::EndDragSession(bool publishDragResult)
             if (HBITMAP bitmap = source.retainedItem->GetIconBitmap()) EraseD2DIconCacheForBitmap(bitmap);
     DockContainer::FinishFreeOrderForDrag(*this, false);
     dragSession_.End();
+    if (hadDrag && nativeWidgets_)
+        nativeWidgets_->InvalidateStorageDragPaint();
     SetDesktopStackStorageDrag(false);
     if (!releasingFileSources_.empty())
         FinishFileRemovalVisibility(std::exchange(releasingFileSources_, {}), {});
@@ -1066,6 +1099,7 @@ bool DesktopApp::IsOwnedPointerCaptureWindow(HWND window) const
     return window &&
         (window == hwnd_ ||
          IsPersistentDockHostWindow(window) ||
+         (nativeWidgets_ && nativeWidgets_->Owns(window)) ||
          window == floatingPopupHwnd_);
 }
 
@@ -1083,6 +1117,7 @@ bool DesktopApp::CanCancelPointerPressAfterCaptureLoss() const
 void DesktopApp::CancelPointerPressWithoutCaptureRelease()
 {
     const bool cancelBarWidgetDrag = barWidgetPointer_.dragging;
+    SetNativeWidgetDropPreview();
     const bool revealedBarWidgets = StopBarWidgetRevealTracking();
     SetBarWidgetDesktopDropPreview({});
     PreviewDockStackMemberRemoval(nullptr);

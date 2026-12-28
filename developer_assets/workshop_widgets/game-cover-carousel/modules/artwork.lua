@@ -17,8 +17,7 @@ end
 function artwork.setup()
     local saved = storage.get("covers")
     return {handles=type(saved)=="table" and saved or {}, images={}, failures={}, retired={},
-        automatic={portrait={},landscape={}}, canFetch=widget.hasFeature("task.game.artwork.fromItem"),
-        canLoadOnline=widget.hasFeature("task.game.artwork.steamGridDb")}
+        automatic={portrait={},landscape={}}}
 end
 
 function artwork.refreshItems(state)
@@ -28,7 +27,7 @@ end
 function artwork.readPermissions(state)
     state.readable = widget.hasPermission(PERMISSION)
     state.network = widget.hasPermission("network.internet")
-    state.fetchable = state.canFetch and state.network
+    state.fetchable = state.network
 end
 
 local function onlinePath(handle)
@@ -119,7 +118,7 @@ function artwork.image(state, item, format)
     local slot = covers and (covers[format] ~= nil and format or "legacy")
     local handle = covers and covers[slot]
     local asset = onlinePath(handle)
-    local usable = asset and state.canLoadOnline and state.network or not asset and state.readable
+    local usable = asset and state.network or not asset and state.readable
     if usable and handle and not state.failures[handle] then
         local image = state.images[handle]
         if image and resource.status(image.handle).state ~= "error" then

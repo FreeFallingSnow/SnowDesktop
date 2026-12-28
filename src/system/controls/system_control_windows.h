@@ -31,6 +31,7 @@ inline Snapshot Missing(std::string error = "notPresent") { Snapshot result; res
 template<class T> auto Await(T operation, const Cancellation& cancel)
 {
     using winrt::Windows::Foundation::AsyncStatus;
+    if (!operation) throw winrt::hresult_error(E_POINTER);
     if (operation.Status() == AsyncStatus::Started)
     {
         if (cancel.Stop()) { operation.Cancel(); throw winrt::hresult_canceled(); }

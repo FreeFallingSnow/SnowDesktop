@@ -259,7 +259,7 @@ public:
         savedSearchCompositionCursor_ =
             source_->GetSearchCompositionCursor();
 
-        sourceData_->gridSpan = groupData_->gridSpan;
+        sourceData_->gridSpan = groupData_->ViewSpan();
         // Hosted item geometry (notably icon-mode cell height) resolves its
         // grid page from gridCell.pageId.  Inherit the parent page while the
         // child is hosted so cross-monitor DPI/cell sizing follows the file
@@ -390,7 +390,7 @@ snowdesktop::widget_item_layout::Layout FileGroupSearchLocalLayout(
         content, group->IsPopupHosted()
             ? snowdesktop::collection_popup_layout::ResolveGridColumnCount(
                 content.right - content.left, metrics.minimumGridWidth)
-            : std::max(1, data->gridSpan.columns), 0,
+            : std::max(1, data->ViewSpan().columns), 0,
         metrics.minimumGridWidth, metrics.minimumGridHeight,
         spacing);
 }
@@ -1523,11 +1523,14 @@ void FileGroup::ApplyMarqueeSelection(
             }
         }
         const int scroll = GetScrollOffset();
+        const auto& pending = PendingFileLayout();
         for (size_t i = 0;
              i < results.size(); ++i)
         {
+            const auto position = pending.Member(i);
+            if (!position) continue;
             RECT item =
-                FileGroupSearchItemRect(this, i);
+                FileGroupSearchItemRect(this, *position);
             OffsetRect(&item, 0, scroll);
             if (!RectsIntersect(item, contentRect))
                 continue;
@@ -1958,12 +1961,12 @@ snowdesktop::group_tab_drag_preview::Layout FileGroup::GetTabDragPreviewLayout()
     if (!app_ || IsPreviewRendering()) return {};
     auto& view = *const_cast<FileGroup*>(this);
     auto source = snowdesktop::group_tab_drag_preview::FromSession(view, app_->dragSession_);
-    if (app_->widgetAction_ == DesktopApp::WidgetAction::Move &&
-        app_->mouseDownWidgetIndex_ < app_->widgets_.size() &&
+    const auto moving = app_->MovingWidgetIndex();
+    if (moving < app_->widgets_.size() &&
         app_->widgetCollectionGroupTargetIndex_ < app_->widgets_.size() &&
         &app_->widgets_[app_->widgetCollectionGroupTargetIndex_] == data_ &&
         app_->widgetCollectionGroupInsertIndex_ != static_cast<size_t>(-1))
-        source = {{app_->widgets_[app_->mouseDownWidgetIndex_].id}, app_->widgetCollectionGroupInsertIndex_};
+        source = {{app_->widgets_[moving].id}, app_->widgetCollectionGroupInsertIndex_};
     const auto visible = GetVisibleSourceIds();
     return snowdesktop::group_tab_drag_preview::Build(view, source, app_->widgets_,
         visible, FileGroupSourceTabsRect(&view), [&](const DesktopWidget& child) {

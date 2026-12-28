@@ -4,10 +4,13 @@
 #include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "popup_resize_transition.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "common/utils.h"
 #include "layout/floating_popup_rules.h"
+#include "settings/animation_settings.h"
 #include "app/dock/persistent_dock_host.h"
 #include "dock/dock_window_preview.h"
 #include "ui/render/ui_presentation_scope.h"
@@ -40,6 +43,7 @@ constexpr UINT kRefreshPopupBoundsMessage = WM_APP + 0x477;
 constexpr UINT kTouchPopupDeactivatedMessage = WM_APP + 0x478;
 constexpr wchar_t kTouchPopupActivation[] = L"SnowDesktop.TouchPopupActivation";
 constexpr DWORD kCollectionMenuFocusHandoffMs = 150;
+constexpr int kPopupSurfacePadding = 6;
 
 RECT UnionRects(const RECT& first, const RECT& second)
 {
@@ -69,12 +73,34 @@ RECT ContainingOutputBounds(const RECT& screenContent)
     return monitor.rcMonitor;
 }
 
-RECT ResolveFloatingPopupWindowFrame(const RECT& desktop, RECT content)
+bool ReserveFullPopupOutput(bool hasCollection, const LuaWidgetPanelRequest* panel)
 {
+    // A stack indicator can move to either edge while a bar panel stays
+    // open. Keep one origin from the first frame, even for the indicator
+    // alone: HWND movement and composition offsets cannot commit together.
+    return !hasCollection && (!panel || (panel->barPopupEdge && !panel->modal));
+}
+
+RECT ResolveFloatingPopupWindowFrame(const RECT& desktop, RECT content, const RECT& indicator,
+    bool reserveFullOutput)
+{
+    if (reserveFullOutput)
+    {
+        // Select the output by the reserved travel and indicator body.
+        // Transparent surface padding can extend past a monitor seam.
+        if (!IsRectEmpty(&content))
+            content = InflateCopy(content, -kPopupSurfacePadding);
+        content = UnionRects(content, indicator);
+    }
+    else if (!IsRectEmpty(&indicator))
+        content = UnionRects(content, InflateCopy(indicator, kPopupSurfacePadding));
+
     OffsetRect(&content, desktop.left, desktop.top);
     const RECT output = ContainingOutputBounds(content);
     if (IsRectEmpty(&output))
         return desktop;
+    if (reserveFullOutput)
+        return output;
 
     // The glass helper adds a sampling halo to the HWND. When the content
     // fits, reserve that halo inside this display along the interior edges.
@@ -287,6 +313,7 @@ void DesktopApp::StopFloatingPopupOutsideClickMonitor()
 
 void DesktopApp::AdvanceFloatingPopupContentGeneration()
 {
+    CancelCollectionPopupFanFold();
     dockCollectionMouseLeaveGeneration_.reset();
     floatingPopupPointerGenerationStartedAt_ = GetTickCount();
     collectionPopupMenuReturnForeground_ = nullptr;
@@ -328,11 +355,10 @@ void DesktopApp::HandleFloatingPopupExternalPointerDown(
         ScreenToClient(hwnd_, &desktopPoint);
     const bool pointOnHostedPopup =
         hasDesktopPoint &&
-        (snowdesktop::floating_popup_rules::
-            IsPointOnHostedPopupSurface(
-                desktopPoint,
-                floatingPopupCollectionRegion_,
-                floatingPopupLuaPanelRegion_) ||
+        (snowdesktop::floating_popup_rules::ContainsHostedPopupPoint(
+                floatingPopupCollectionRegion_, desktopPoint) ||
+            (floatingPopupModalRegion_ ? PtInRect(&floatingPopupLuaPanelRegion_, desktopPoint) != FALSE :
+                (IsLuaPanelHostedByFloatingWindow() && IsPointOccludedByLuaWidgetPanel(desktopPoint))) ||
             snowdesktop::floating_popup_rules::ContainsHostedPopupPoint(
                 floatingStackIndicatorRegion_, desktopPoint));
     HWND targetWindow = snowdesktop::private_pointer::WindowAtPoint(screenPoint);
@@ -484,7 +510,7 @@ RECT DesktopApp::CalculateFloatingPopupWindowBounds() const
             RECT panel = GetCollectionPopupRect(*popup);
             if (const auto* motion = GetCollectionPopupResizeTransition())
                 panel = motion->ReservedPanel(panel);
-            bounds = InflateCopy(panel, 6);
+            bounds = InflateCopy(panel, kPopupSurfacePadding);
         }
     }
     if (IsLuaPanelHostedByFloatingWindow())
@@ -493,7 +519,7 @@ RECT DesktopApp::CalculateFloatingPopupWindowBounds() const
         if (luaWidgetPanelRequest_.modal && hwnd_ && IsWindow(hwnd_))
             GetClientRect(hwnd_, &panelBounds);
         else
-            panelBounds = InflateCopy(GetLuaWidgetPanelReservedRect(), 6);
+            panelBounds = InflateCopy(GetLuaWidgetPanelReservedRect(), kPopupSurfacePadding);
         bounds = UnionRects(bounds, panelBounds);
     }
     return bounds;
@@ -962,7 +988,8 @@ bool DesktopApp::RenderFloatingPopupCompositionFrame()
         // The fan has no snapshot overlay. While its host is visible, reuse the
         // transparent DComp layer and draw the moving scene on its sRGB buffer.
         // The surrounding frame still publishes the matching glass with it.
-        if (collection && UsesCollectionPopupFan(*collection) && popupAnimation_.IsAnimating() &&
+        if (collection && UsesCollectionPopupFan(*collection) &&
+            (popupAnimation_.IsAnimating() || popupFanFoldToken_) &&
             IsWindowVisible(floatingPopupHwnd_) && backdrop.HasSrgbContent(srgbKey) &&
             floatingPopupSurfaces_.Content() && !retireCollection && !retireLuaPanel &&
             !popupAnimationOverlay_.active && !IsLuaPanelHostedByFloatingWindow())
@@ -1012,7 +1039,7 @@ bool DesktopApp::RenderFloatingPopupCompositionFrame()
     }
     else
     {
-        const RECT indicator = InflateCopy(floatingStackIndicatorRegion_, 6);
+        const RECT indicator = InflateCopy(floatingStackIndicatorRegion_, kPopupSurfacePadding);
         hr = PrepareFloatingStackIndicatorComposition(
             SIZE{indicator.right - indicator.left, indicator.bottom - indicator.top});
         if (SUCCEEDED(hr))
@@ -1222,7 +1249,9 @@ void DesktopApp::ApplyCollectionPopupBackdropAnimationFrame(bool submit)
         const RECT panel = GetLuaWidgetPanelRect();
         const POINT anchor = GetLuaWidgetPanelAnimationAnchor(panel);
         const auto key = reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_);
-        if (luaWidgetPanelRequest_.barPopupEdge)
+        const bool sliding = luaWidgetPanelRequest_.barPopupEdge &&
+            snowdesktop::animation::RuntimeBarPopupEffect() == snowdesktop::animation::BarSlide;
+        if (sliding && !animatingNatively)
         {
             const POINT offset = GetLuaWidgetPanelSlideOffset(panel);
             const RECT projected = GetLuaWidgetPanelVisualRect();
@@ -1237,7 +1266,7 @@ void DesktopApp::ApplyCollectionPopupBackdropAnimationFrame(bool submit)
             collectionPopupBackdropCompositor_.SetPopupPanelTransform(
                 key, 1.0f, translatedVisible ? 1.0f : 0.0f, anchor, false);
         }
-        else
+        else if (!sliding)
             collectionPopupBackdropCompositor_.SetPopupPanelTransform(
                 key, visual.scale, visual.visible ? visual.opacity : 0.0f, anchor, animatingNatively);
         visible = visible || animatingNatively || visual.visible;
@@ -1316,7 +1345,15 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
             floatingPopupHwnd_);
     }
     RECT samplingOutput{};
-    if (collectionPanel && popup->type == DesktopWidgetType::Collection &&
+    if (ReserveFullPopupOutput(popup != nullptr, IsLuaPanelHostedByFloatingWindow() ? &luaWidgetPanelRequest_ : nullptr))
+    {
+        // The full-output host reserves no interior halo. Keep the glass
+        // helper's filter input and native region on the same output.
+        RECT host{};
+        if (GetWindowRect(floatingPopupHwnd_, &host))
+            samplingOutput = ContainingOutputBounds(host);
+    }
+    else if (collectionPanel && popup->type == DesktopWidgetType::Collection &&
         !popupAnchoredToDock_ && !dockFolderPopupOpen_ &&
         !IsLuaPanelHostedByFloatingWindow() && !IsLuaStackIndicatorVisible())
     {
@@ -1326,8 +1363,12 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
         OffsetRect(&screenContent, virtualLeft_, virtualTop_);
         samplingOutput = ContainingOutputBounds(screenContent);
     }
-    if (!collectionPopupBackdropCompositor_.SetPopupWindowPadding({}, samplingOutput) &&
-        !collectionPopupBackdropCompositor_.SetPopupWindowPadding({}, {}))
+    using Sampling = DesktopBackdropCompositor::PopupSampling;
+    const bool nativeCard = popup && popup->IsProjectedStorage();
+    const auto sampling = nativeCard || (luaGlass && !customDesktopVisible_ && !luaWidgetPanelRequest_.barPopupEdge)
+        ? Sampling::PanelBounds : Sampling::BlurKernel;
+    if (!collectionPopupBackdropCompositor_.SetPopupWindowPadding({}, samplingOutput, sampling) &&
+        !collectionPopupBackdropCompositor_.SetPopupWindowPadding({}, {}, sampling))
     {
         RecoverFloatingPopupCompositionFailure(L"Position popup backdrop", E_FAIL);
         return;
@@ -1363,10 +1404,13 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
         }
     }
     if (luaGlass)
+    {
+        const RECT panel = GetLuaWidgetPanelRect();
         collectionPopupBackdropCompositor_.AddPanel(
-            GetLuaWidgetPanelRect(), kLuaWidgetPanelCornerRadius,
+            panel, static_cast<float>(luaWidgetPanelRequest_.CornerRadius(panel)),
             std::clamp(luaAppearance.glassBlurRadius, 4.0f, 48.0f),
             reinterpret_cast<std::uintptr_t>(&luaWidgetPanelAnimation_));
+    }
     if (stackGlass)
     {
         collectionPopupBackdropCompositor_.AddPanel(
@@ -1429,12 +1473,19 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
     const bool nextModalRegion =
         IsLuaPanelHostedByFloatingWindow() &&
         luaWidgetPanelRequest_.modal;
+    // Reserve the full travel path once. The compositor clips the moving
+    // scene at the bar and hit testing follows its sampled position.
+    const bool nativeSlide = luaWidgetPanelAnimationCompositorDriven_ &&
+        luaWidgetPanelRequest_.barPopupEdge && luaWidgetPanelAnimation_.IsAnimating() &&
+        snowdesktop::animation::RuntimeBarPopupEffect() == snowdesktop::animation::BarSlide;
     if (IsLuaPanelHostedByFloatingWindow())
     {
         nextLuaPanelRegion = nextModalRegion
-            ? nextBounds : GetLuaWidgetPanelVisualRect();
+            ? nextBounds : nativeSlide ? GetLuaWidgetPanelReservedRect() : GetLuaWidgetPanelVisualRect();
     }
+    const int nextLuaRadius = nextModalRegion || nativeSlide ? 0 : luaWidgetPanelRequest_.CornerRadius(nextLuaPanelRegion);
     const bool regionChanged =
+        nextLuaRadius != floatingPopupLuaPanelRadius_ ||
         !EqualRect(
             &nextCollectionRegion,
             &floatingPopupCollectionRegion_) ||
@@ -1446,10 +1497,9 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
 
     const RECT desktopFrame{
         virtualLeft_, virtualTop_, virtualLeft_ + std::max(1, virtualWidth_), virtualTop_ + std::max(1, virtualHeight_)};
-    RECT coverage = nextBounds;
-    if (!IsRectEmpty(&nextStackRegion))
-        coverage = UnionRects(coverage, InflateCopy(nextStackRegion, 6));
-    RECT windowFrame = ResolveFloatingPopupWindowFrame(desktopFrame, coverage);
+    const bool reserveFullOutput = ReserveFullPopupOutput(IsCollectionPopupHostedByFloatingWindow(),
+        IsLuaPanelHostedByFloatingWindow() ? &luaWidgetPanelRequest_ : nullptr);
+    RECT windowFrame = ResolveFloatingPopupWindowFrame(desktopFrame, nextBounds, nextStackRegion, reserveFullOutput);
     RECT currentWindow{};
     const bool windowKnown = GetWindowRect(floatingPopupHwnd_, &currentWindow) != FALSE;
     // A monitor-local allocation can stay stable; a desktop-wide host must
@@ -1475,6 +1525,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
     floatingPopupContentBounds_ = nextBounds;
     floatingPopupCollectionRegion_ = nextCollectionRegion;
     floatingPopupLuaPanelRegion_ = nextLuaPanelRegion;
+    floatingPopupLuaPanelRadius_ = nextLuaRadius;
     floatingStackIndicatorRegion_ = nextStackRegion;
     floatingPopupModalRegion_ = nextModalRegion;
 
@@ -1560,7 +1611,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             18.f * GetCollectionPopupLayoutMetrics(*popup).scale : 18.f);
         appendRegion(
             floatingPopupLuaPanelRegion_,
-            floatingPopupModalRegion_ ? 0.f : kLuaWidgetPanelCornerRadius);
+            static_cast<float>(floatingPopupLuaPanelRadius_));
         if (!IsRectEmpty(&floatingStackIndicatorRegion_))
             appendRegion(floatingStackIndicatorRegion_,
                 static_cast<float>(ScaleWidgetCu(12.0f, luaStackIndicator_.scale)));
@@ -1604,12 +1655,15 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
         }
         const MenuHostZOrderSnapshot menuZOrderBefore =
             CaptureMenuHostZOrder(floatingPopupHwnd_);
-        const BOOL positioned = SetWindowPos(
-            floatingPopupHwnd_,
-            topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
-            0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE |
-                SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        BOOL positioned;
+        {
+            const snowdesktop::diagnostics::window_order::LayerChange layerTrace(
+                topmost ? L"popup-show-topmost" : L"popup-show-ordinary", floatingPopupHwnd_,
+                nullptr, collectionPopupBackdropCompositor_.PopupBackdropWindow());
+            positioned = SetWindowPos(
+                floatingPopupHwnd_, topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
         TraceMenuHostZOrderTransition(
             positioned
                 ? L"reveal-set-window-pos"
@@ -1623,6 +1677,11 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             return;
         }
         ApplyCollectionPopupBackdropAnimationFrame();
+        // The native desktop has no desktop render pass to repair a separated
+        // popup pair. Keep the live glass directly behind its content at reveal.
+        if (!customDesktopVisible_ && IsLuaPanelHostedByFloatingWindow() &&
+            collectionPopupBackdropCompositor_.IsAvailable())
+            ApplyFloatingPopupLayerPolicy();
         if (topmost && !floatingPopupModalRegion_)
             snowdesktop::NativeTooltip::RestackHoveredAbove(floatingPopupHwnd_);
         snowdesktop::performance::Value("popup", "host.width", {}, windowWidth);
@@ -1799,6 +1858,8 @@ POINT DesktopApp::FloatingPopupClientToDesktop(
 LRESULT DesktopApp::HandleFloatingPopupMessage(
     HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
+    // The control window closes both surfaces after the broadcast.
+    if (msg == WM_DISPLAYCHANGE) return 0;
     if (!snowdesktop::private_pointer::MessageAllowed(hwnd, msg, wp, lp)) return 0;
     ObserveDesktopTouch(hwnd, msg, wp, lp);
     const snowdesktop::UiImmediatePresentationScope immediatePresentation;
@@ -1903,6 +1964,14 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
         UpdateFloatingPopupWindowBounds(true);
         return 0;
     case WM_NCHITTEST:
+        if (luaWidgetPanelAnimationCompositorDriven_ && luaWidgetPanelRequest_.barPopupEdge &&
+            !floatingPopupModalRegion_ && snowdesktop::animation::RuntimeBarPopupEffect() == snowdesktop::animation::BarSlide)
+        {
+            POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            if (ScreenToClient(hwnd_, &point) && !PtInRect(&floatingStackIndicatorRegion_, point) &&
+                !PtInRect(&floatingPopupCollectionRegion_, point) && !IsPointOccludedByLuaWidgetPanel(point))
+                return HTTRANSPARENT;
+        }
         return ShouldShowFloatingPopupWindow()
             ? HTCLIENT : HTTRANSPARENT;
     case WM_SETCURSOR:
@@ -1985,15 +2054,18 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
                     const bool onFloatingPopup = IsSameWindowTree(floatingPopupHwnd_, hit) ||
                         collectionPopupBackdropCompositor_.IsBackdropWindow(hit);
                     const auto& dock = luaStackIndicator_.dockAnchor;
-                    const bool dockBridge = dock && PtInRect(&luaStackIndicator_.bridge, point);
+                    const HWND nativeOwner = !customDesktopVisible_ && nativeWidgets_ && !dock
+                        ? nativeWidgets_->WindowFor(luaStackIndicator_.stackId) : nullptr;
+                    const bool onNative = nativeOwner && hit == nativeOwner;
+                    const bool onBridge = (dock || nativeOwner) && PtInRect(&luaStackIndicator_.bridge, point);
                     const bool onDock = dock && IsSameWindowTree(dock->owner, hit);
-                    if (!onDesktop && !onFloatingPopup && !onDock && !dockBridge) HideLuaStackIndicator();
+                    if (!onDesktop && !onFloatingPopup && !onDock && !onNative && !onBridge) HideLuaStackIndicator();
                     else
                     {
                         const size_t owner = FindWidgetIndexById(luaStackIndicator_.stackId);
                         const RECT frame = owner < widgets_.size() ? GetStandaloneWidgetFrameRect(widgets_[owner]) : RECT{};
                         const bool onOwner = dock ? onDock && PtInRect(&dock->bounds, point) :
-                            onDesktop && PtInRect(&frame, point) && HitTestStandaloneWidgetIndex(point) == owner;
+                            PtInRect(&frame, point) && (onNative || (onDesktop && HitTestStandaloneWidgetIndex(point) == owner));
                         const bool onIndicator = PtInRect(&luaStackIndicator_.bounds, point) ||
                             PtInRect(&luaStackIndicator_.bridge, point);
                         const RECT cursor{point.x, point.y, point.x + 1, point.y + 1};
@@ -2098,10 +2170,6 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
     case WM_DPICHANGED:
         // Placement and regions use physical pixels from display topology.
         InvalidateFloatingPopupWindow(false);
-        return 0;
-    case WM_DISPLAYCHANGE:
-        CloseCollectionPopup(false);
-        CloseLuaWidgetPanel(L"", "display-change");
         return 0;
     case WM_CLOSE:
         CloseCollectionPopup(false);

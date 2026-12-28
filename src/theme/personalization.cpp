@@ -166,6 +166,8 @@ bool LoadPersonalization(
     if (documentParsed)
         if (const auto* gradient = document.Find("panelGradient"))
             if (!snowdesktop::DecodePanelGradient(*gradient, s.panelGradient)) return false;
+    if (ReadDoubleField(text, "nativeWidgetScale", v) && std::isfinite(v))
+        s.nativeWidgetScale = static_cast<float>(std::max(1.0, v));
     if (ReadDoubleField(text, "barHeight", v)) s.barHeight = (float)v;
     if (ReadDoubleField(text, "categorizedTabHeight", v))
     {
@@ -340,6 +342,7 @@ bool SavePersonalization(const wchar_t* path, const PersonalizationSettings& s)
          << ",\n";
     file << "  \"gradientEndA\": " << s.gradientEndA << ",\n";
     file << "  \"panelGradient\": " << snowdesktop::EncodePanelGradient(s.panelGradient) << ",\n";
+    file << "  \"nativeWidgetScale\": " << std::max(1.f, s.nativeWidgetScale) << ",\n";
     file << "  \"barHeight\": " << s.barHeight << ",\n";
     file << "  \"scrollableTitleBarOnTop\": "
          << (s.scrollableTitleBarOnTop ? "true" : "false") << ",\n";

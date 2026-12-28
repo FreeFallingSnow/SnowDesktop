@@ -67,14 +67,15 @@ static bool IsFilesystemFolder(const DesktopItem& item)
  * @return 分类 ID 字符串，可能为 "folders"、"videos"、"images"、"documents"、
  *         "archives"、"audio"、自定义分类 ID 或 "others"。
  */
-static std::wstring FileCategoryIdForItem(const DesktopItem& item, const CategorySettings& settings)
+static std::wstring FileCategoryIdForItem(const DesktopItem& item, const CategorySettings& settings,
+    std::wstring* directoryCategory = nullptr)
 {
     const auto namespaceCategory = snowdesktop::category_collection_rules::
         DesktopNamespaceCategory(item, IsCategoryRuleEnabled(settings, L"programs"));
     if (!namespaceCategory.empty()) return namespaceCategory;
     const std::wstring ext = DesktopItemExtensionUpper(item);
     if (IsFilesystemFolder(item))
-        return IsCategoryRuleEnabled(settings, L"folders") ? L"folders" : L"others";
+        return CategoryIdForDirectory(settings, directoryCategory);
     std::wstring categoryId = CategoryIdForItemType(settings, ext, item.shortcutTarget);
     if (!categoryId.empty())
         return categoryId;
@@ -187,6 +188,7 @@ void FileCategories::EnsureCategorySnapshot() const
     categorySnapshot_.sourceKeys = data_->itemKeys;
 
     std::unordered_set<std::wstring> seen;
+    std::wstring directoryCategory;
     auto& allKeys = categorySnapshot_.keysByCategory[L"all"];
     for (const auto& rawKey : data_->itemKeys)
     {
@@ -197,7 +199,7 @@ void FileCategories::EnsureCategorySnapshot() const
         std::wstring key = ToUpperInvariant(item.layoutKey);
         if (!seen.insert(key).second) continue;
         allKeys.push_back(key);
-        categorySnapshot_.keysByCategory[FileCategoryIdForItem(item, app_->GetCategorySettings())].push_back(key);
+        categorySnapshot_.keysByCategory[FileCategoryIdForItem(item, app_->GetCategorySettings(), &directoryCategory)].push_back(key);
     }
 
     if (data_->dateHeaders)
@@ -205,29 +207,13 @@ void FileCategories::EnsureCategorySnapshot() const
         for (auto& pair : categorySnapshot_.keysByCategory)
         {
             std::vector<std::wstring>& keys = pair.second;
-            if (data_->contentSortColumn ==
-                snowdesktop::list_detail_rules::Column::None)
-            {
-                std::stable_sort(keys.begin(), keys.end(),
-                    [this](const std::wstring& a,
-                           const std::wstring& b) {
-                        const size_t ia = app_->FindItemIndexByKey(a);
-                        const size_t ib = app_->FindItemIndexByKey(b);
-                        if (ia >= app_->GetDesktopItems().size() ||
-                            ib >= app_->GetDesktopItems().size())
-                            return _wcsicmp(a.c_str(), b.c_str()) < 0;
-                        return _wcsicmp(
-                            app_->GetDesktopItems()[ia].name.c_str(),
-                            app_->GetDesktopItems()[ib].name.c_str()) < 0;
-                    });
-            }
             std::stable_sort(keys.begin(), keys.end(),
                 [this](const std::wstring& a, const std::wstring& b) -> bool
                 {
                     size_t ia = app_->FindItemIndexByKey(a);
                     size_t ib = app_->FindItemIndexByKey(b);
                     if (ia == static_cast<size_t>(-1) || ib == static_cast<size_t>(-1))
-                        return _wcsicmp(a.c_str(), b.c_str()) < 0;
+                        return ia < ib;
                     const DesktopItem& itemA = app_->GetDesktopItems()[ia];
                     const DesktopItem& itemB = app_->GetDesktopItems()[ib];
                     std::wstring groupA = FileCategoryIdForItemByDate(itemA);
@@ -235,15 +221,13 @@ void FileCategories::EnsureCategorySnapshot() const
                     const auto& dateOrder = FileCategoryOrderByDate();
                     auto posA = std::find(dateOrder.begin(), dateOrder.end(), groupA);
                     auto posB = std::find(dateOrder.begin(), dateOrder.end(), groupB);
+                    const bool ascending = data_->dateSortAscending;
                     if (posA != posB)
-                    {
-                        const bool reverseGroups =
-                            data_->contentSortColumn ==
-                                snowdesktop::list_detail_rules::Column::Modified &&
-                            data_->contentSortAscending;
-                        return reverseGroups ? posA > posB : posA < posB;
-                    }
-                    return false;
+                        return ascending ? posA > posB : posA < posB;
+                    if (!itemA.modifiedTime || !itemB.modifiedTime)
+                        return itemA.modifiedTime.has_value() && !itemB.modifiedTime;
+                    const auto comparison = CompareFileTime(&*itemA.modifiedTime, &*itemB.modifiedTime);
+                    return ascending ? comparison < 0 : comparison > 0;
                 });
         }
     }
@@ -674,12 +658,15 @@ void FileCategories::ApplyMarqueeSelection(const RECT& contentRect)
 
     const auto& keys = GetSearchResultKeys();
     const int scroll = GetScrollOffset();
+    const auto& pending = PendingFileLayout();
     for (size_t i = 0; i < keys.size(); ++i)
     {
+        const auto position = pending.Member(i);
+        if (!position) continue;
         size_t itemIndex = app_->FindItemIndexByKey(keys[i]);
         if (itemIndex == static_cast<size_t>(-1))
             continue;
-        RECT itemRect = FileCategoryItemRect(this, i);
+        RECT itemRect = FileCategoryItemRect(this, *position);
         OffsetRect(&itemRect, 0, scroll);
         app_->GetDesktopItems()[itemIndex].selected =
             RectsIntersect(itemRect, contentRect);
@@ -768,7 +755,7 @@ static snowdesktop::widget_item_layout::Layout FileCategoryLocalLayout(
         content, widget->IsPopupHosted()
             ? snowdesktop::collection_popup_layout::ResolveGridColumnCount(
                 content.right - content.left, metrics.minimumGridWidth)
-            : std::max(1, data->gridSpan.columns), 0,
+            : std::max(1, data->ViewSpan().columns), 0,
         metrics.minimumGridWidth, metrics.minimumGridHeight,
         spacing);
 }
@@ -1208,7 +1195,7 @@ void FileCategories::DrawContent(ID2D1DeviceContext* context, RECT body)
         app_->DrawPlaceholderIcon(context, -1,
             snowdesktop::ResolveCenteredIconRect(bounds,
                 std::min(Cu(40.0f), static_cast<int>(std::min(
-                    bounds.right - bounds.left, bounds.bottom - bounds.top)))), 1.0f);
+                    bounds.right - bounds.left, bounds.bottom - bounds.top)))), MemberIconOpacity());
         return;
     }
 

@@ -24,6 +24,8 @@
 #include "dock_genie_rules.h"
 #include "dock_window_shared_thumbnail.h"
 
+namespace snowdesktop::dock_window_rules { class ActivationIntent; }
+
 enum class DockWindowTransitionDirection
 {
     Minimize,
@@ -133,7 +135,8 @@ public:
     bool StartRestore(
         HWND sourceWindow, RECT dockRect,
         RestoreCallback restoreCallback,
-        HWND keepBelowWindow = nullptr);
+        HWND keepBelowWindow = nullptr,
+        snowdesktop::dock_window_rules::ActivationIntent* intent = nullptr);
     static constexpr int DesktopEdgeSlideEffect = 5;
     inline static constexpr wchar_t DesktopDockStackReadyProperty[] = L"SnowDesktop.Dock.DesktopStackReady";
     using DesktopSlideDestinationProvider = std::function<
@@ -199,7 +202,8 @@ private:
     struct RemoteAnimation;
     AnimationPreferences AnimationPreferencesFor(const RECT& anchor) const;
     std::function<AnimationPreferences(const RECT&)> animationPreferencesProvider_;
-    bool StartHelperAnimation(HWND source, RECT anchor, HWND below, bool restore, RestoreCallback callback = {});
+    bool StartHelperAnimation(HWND source, RECT anchor, HWND below, bool restore, RestoreCallback callback = {},
+        snowdesktop::dock_window_rules::ActivationIntent* intent = nullptr);
     bool helperRouting_ = false;
     std::shared_ptr<RemoteAnimation> remoteAnimation_;
     friend struct DockWindowTransitionTestAccess;

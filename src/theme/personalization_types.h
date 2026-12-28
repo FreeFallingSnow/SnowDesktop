@@ -146,6 +146,7 @@ struct PersonalizationSettings
     snowdesktop::PanelGradient panelGradient;
 
     /** @brief 独立的组件底栏高度，不属于主题预设。 */
+    float nativeWidgetScale = 100.0f; // Percent on top of monitor DPI.
     float barHeight = 24.0f;
 
     /**

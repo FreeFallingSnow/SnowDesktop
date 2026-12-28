@@ -28,7 +28,7 @@ local function playlistFixture()
         {handle="b",kind="file",name="Hidden.flac"},{handle="c",kind="file",name="ALPHA piano.flac"},
         {handle="d",kind="file",name="海边 散步.mp3"},{handle="e",kind="file",name="Alpha studio.mp3"}}) -- l10n-allow: Chinese filename fixture verifies Unicode search.
     f.model={player=p,source="local",panelKind="playlist"}
-    widget={hasFeature=function() return true end,hasPermission=function() return true end,
+    widget={hasPermission=function() return true end,
         invalidate=function() end,theme=function() return {contentTheme=0} end}
     ui={metrics=function() return {layoutRowHeight=28} end}
     layout={contentHeight=function() return 360 end}
@@ -118,7 +118,7 @@ return {
         local model={player=p,source="system",beforeLocal=function()
             assert(#calls==0);attempted=attempted+1;error("pause rejected")
         end}
-        local host={available=function() return true end,persist=function() end}
+        local host={persist=function() end}
         assert(localPlayback.playTrack(model,p.tracks[1].key,host))
         assert(model.source=="local" and attempted==1 and #calls==1)
         assert(localPlayback.select(model,"local",host) and attempted==1)
@@ -127,19 +127,18 @@ return {
         local p,calls=fixture()
         local model={player=p,source="system"}
         local persisted
-        local host={available=function() return true end,persist=function(source)
+        local host={persist=function(source)
             assert(#calls==0);persisted=source
         end}
         assert(localPlayback.playTrack(model,p.tracks[2].key,host))
         assert(model.source=="local" and persisted=="local" and p.index==2 and p.playingTask)
         assert(#calls==1)
     end,
-    ["stale library keys and missing capabilities preserve the system source without starting audio"] = function()
+    ["stale library keys preserve the system source without starting audio"] = function()
         local p,calls=fixture()
         local model={player=p,source="system"}
-        local host={available=function() return false end,persist=function() error("must not persist") end}
+        local host={persist=function() error("must not persist") end}
         assert(not localPlayback.playTrack(model,"removed",host))
-        assert(not localPlayback.playTrack(model,p.tracks[1].key,host))
         assert(model.source=="system" and #calls==0 and not p.playingTask)
     end,
     ["playlist insertion uses item midpoints and matches final move indices"] = function()
@@ -169,7 +168,7 @@ return {
         p:complete({taskId=playId,ok=true,value={playbackId="owned"}})
         local model={player=p,source="local"}
         local persisted
-        assert(localPlayback.select(model,"system",{available=function() return true end,
+        assert(localPlayback.select(model,"system",{
             persist=function(source)
                 assert(p.playbackId==nil and calls[#calls].name=="audio.stop")
                 assert(calls[#calls].args.playbackId=="owned")
@@ -182,19 +181,11 @@ return {
         p:play(1)
         local playId=p.playingTask
         local model={player=p,source="local"}
-        localPlayback.select(model,"system",{available=function() return true end,persist=function() end})
+        localPlayback.select(model,"system",{persist=function() end})
         assert(canceled[1]==playId)
         p:complete({taskId=playId,ok=true,value={playbackId="late"}})
         assert(p.playbackId==nil and calls[#calls].name=="audio.stop")
         assert(calls[#calls].args.playbackId=="late" and model.source=="system")
-    end,
-    ["unavailable local capabilities preserve the existing system source"] = function()
-        local stopped,persisted=0,0
-        local model={source="system",player={stop=function() stopped=stopped+1 end}}
-        local host={available=function() return false end,persist=function() persisted=persisted+1 end}
-        assert(not localPlayback.select(model,"local",host))
-        assert(localPlayback.select(model,"system",host))
-        assert(model.source=="system" and stopped==0 and persisted==0)
     end,
     ["reordering or removing another item keeps the playing local track"] = function()
         local p,calls,savedCanceled,saved=fixture()

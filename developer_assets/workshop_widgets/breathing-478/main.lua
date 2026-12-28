@@ -120,8 +120,7 @@ local function readAccent()
     return math.max(0, math.min(MAX_COLOR, value))
 end
 
-local CENTER_TEXT = widget.hasFeature("draw.text.inkAlignment") and
-    { x = "center", y = "center" } or nil
+local CENTER_TEXT = { x = "center", y = "center" }
 
 local function inkBounds(text, size, bold)
     local metrics = draw.measureText(text, size, 0, bold)

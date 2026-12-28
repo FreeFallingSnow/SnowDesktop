@@ -141,6 +141,7 @@ struct LuaWidgetMenuItem
     std::string surface = "desktop";
     snowdesktop::widget_runtime::InteractionValue contextValue;
     std::uint64_t runtimeToken = 0;
+    std::uint64_t floatingGeneration = 0;
     HMONITOR barMonitor = nullptr;
     std::vector<LuaWidgetMenuItem> children; ///< 子菜单；仅叶子项投递动作
 };
@@ -647,6 +648,18 @@ public:
     void InvokeClick(const std::wstring& widgetId, int x, int y);
 
     /**
+     * @brief 收起已展开的 view.select，可跳过即将处理本次点击的组件与表面
+     */
+    bool DismissExpandedSelects(const std::wstring& keepWidgetId = std::wstring(),
+        std::string_view keepSurface = {}, std::string_view keepTargetKey = {},
+        int x = 0, int y = 0, int button = 1,
+        std::optional<std::chrono::steady_clock::time_point> openedBefore = std::nullopt,
+        HMONITOR keepMonitor = nullptr);
+    bool DismissExpandedSelectsAt(const std::wstring& widgetId,
+        std::string_view surface, int x, int y, int button = 1, HMONITOR monitor = nullptr,
+        std::optional<std::chrono::steady_clock::time_point> openedBefore = std::nullopt);
+
+    /**
      * @brief 触发小部件的鼠标事件回调
      * @param widgetId 小部件实例 ID
      * @param callbackName 回调函数名称
@@ -656,7 +669,7 @@ public:
      * @param delta 滚轮滚动量
      */
     void InvokeMouseEvent(const std::wstring& widgetId, const char* callbackName, int x, int y,
-        int button = 0, int delta = 0);
+        int button = 0, int delta = 0, std::string_view explicitSurface = {});
     bool HasFileDropTarget(const std::wstring& widgetId, int x, int y) const;
     using FileDropTarget = snowdesktop::widget_runtime::WidgetFileDropTarget;
     std::optional<FileDropTarget> CaptureFileDropTarget(
@@ -1225,7 +1238,7 @@ public:
      * @param theme 主题配置
      */
     void SetWidgetTheme(const std::wstring& widgetId, const LuaWidgetTheme& theme);
-    void SetPanelTheme(const PersonalizationSettings& appearance);
+    void SetPanelTheme(const PersonalizationSettings& appearance, int cornerRadius, bool floating = false);
 
     /** Store host layout context for one widget without mutating an active
      * callback belonging to another widget. The context is also applied to a
@@ -1244,6 +1257,17 @@ public:
     LuaWidgetContextState RuntimeGetWidgetContextState(
         const std::wstring& widgetId) const;
     void RuntimeOpenWidgetSettings(const std::wstring& widgetId);
+    int RuntimeFloatingLua(lua_State* state, std::string_view operation, int idIndex = 1);
+    void SetFloatingWake(std::function<void()> wake) { floatingWake_ = std::move(wake); }
+    bool BeginDesktopFloatingDrag(const std::wstring& widgetId, int x, int y);
+    const LuaFloatingPanel* GetFloating(const std::wstring& id, std::string_view surface,
+        std::uint64_t generation) const;
+    void ReportFloating(const std::wstring& id, const std::string& surface,
+        const snowdesktop::widget_runtime::FloatingWindow& actual,
+        const char* action = nullptr, const char* reason = nullptr, std::string_view key = {},
+        const snowdesktop::widget_runtime::FloatingDrop* drop = nullptr);
+    bool FloatingHasInput(const std::wstring& id, std::string_view surface) const;
+    void CancelFloatingPress(const std::wstring& id, std::string_view surface);
     void RuntimeOpenWidgetPanel(LuaWidgetPanelRequest request);
     void RuntimeOpenWidgetDialog(LuaWidgetPanelRequest request);
     bool RuntimeOpenWidgetPopover(LuaWidgetPanelRequest request);
@@ -1296,7 +1320,7 @@ public:
     bool RuntimeCancelTimer(const std::wstring& widgetId,
         std::uint64_t ownerToken, const std::string& name);
     std::string RuntimeRequestAnimationFrame(
-        const std::wstring& widgetId, const std::string& name);
+        const std::wstring& widgetId, const std::string& name, int delayMs = 0);
     bool RuntimeCancelAnimationFrame(
         const std::wstring& widgetId, const std::string& name);
     int RuntimeHttpRequest(const std::wstring& widgetId, HttpRequestOptions options);
@@ -1645,7 +1669,7 @@ private:
     double hostAnimationDurationScale_ = 1.0;
     int hostAnimationFrameLimit_ = 0;
 
-    std::optional<LuaWidgetTheme> panelTheme_;
+    std::optional<LuaWidgetTheme> panelTheme_, floatingTheme_;
     D2DState* d2dState_ = nullptr;                     ///< Direct2D 渲染状态管理对象指针
     ComPtr<ID2D1DeviceContext> d2dContext_;            ///< Direct2D 设备上下文
     ComPtr<IDWriteFactory> dwriteFactory_;             ///< DirectWrite 工厂接口
@@ -1776,6 +1800,13 @@ private:
         trustedGestureState_;
     const snowdesktop::widget_runtime::HostInputSubmitFocusScope*
         hostInputSubmitFocus_ = nullptr;
+    std::function<void()> floatingWake_;
+    struct FloatingDragGesture
+    {
+        lua_State* source = nullptr;
+        bool openedCompanion = false;
+    } floatingDrag_;
+    std::uint64_t nextFloatingGeneration_ = 0;
     std::uint64_t nextWidgetRuntimeToken_ = 0;
     std::unique_ptr<snowdesktop::widget_runtime::WidgetSharedWork> sharedWork_;
     bool sharedWorkWakePending_ = false;

@@ -5,17 +5,17 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.19.0",
+  "minHostVersion": "1.0.21.0",
   "author": "SnowDesktop",
   "license": "MIT",
   "name": "Magpie Dashboard",
   "nameKey": "lua_widget.magpie_dashboard.name",
-  "version": "1.5.13",
+  "version": "1.5.29",
   "description": "View Magpie quotas, usage, and routing on your desktop.",
   "descriptionKey": "lua_widget.magpie_dashboard.description",
   "defaultSize": {
-    "columns": 5,
-    "rows": 2
+    "rows": 3,
+    "aspectRatio": 0.7931034482758621
   },
   "minSize": {
     "columns": 2,
@@ -23,6 +23,14 @@
   },
   "previewData": {
     "variants": [
+      {
+        "id": "quota",
+        "title": "Quotas",
+        "titleKey": "lua_widget.magpie_dashboard.quota",
+        "storage": {
+          "overviewMode": "quota"
+        }
+      },
       {
         "id": "usage",
         "title": "Usage",
@@ -38,24 +46,6 @@
         "storage": {
           "overviewMode": "routing"
         }
-      },
-      {
-        "id": "compact",
-        "title": "Compact",
-        "titleKey": "lua_widget.magpie_dashboard.compact_size",
-        "size": {
-          "columns": 2,
-          "rows": 2
-        }
-      },
-      {
-        "id": "wide",
-        "title": "Wide",
-        "titleKey": "lua_widget.magpie_dashboard.wide_size",
-        "size": {
-          "columns": 6,
-          "rows": 2
-        }
       }
     ]
   },
@@ -63,6 +53,7 @@
     "network.internet"
   ],
   "requiredFeatures": [
+    "animation.frame",
     "draw.advanced",
     "draw.immediate",
     "draw.text.inkAlignment",
@@ -102,7 +93,13 @@
     "view.tree.core",
     "widget.context",
     "widget.panel",
-    "widget.popover"
+    "widget.popover",
+    "settings.dynamicOptions",
+    "settings.multiSelect.countCondition",
+    "widget.bar",
+    "widget.panel.options",
+    "settings.groups",
+    "widget.size.aspectRatio"
   ],
   "locales": {
     "en-US": {
@@ -111,7 +108,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "Hide provider name",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "Available when all selected items belong to one account. Rotation across accounts shows provider names.",
       "lua_widget.magpie_dashboard.bar_back": "Back to details",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "Open Bar accounts from the Dock or status bar. Select one to keep it fixed or several to rotate.",
       "lua_widget.magpie_dashboard.name": "Magpie Dashboard",
       "lua_widget.magpie_dashboard.description": "View Magpie quotas, usage, and routing on your desktop.",
       "lua_widget.magpie_dashboard.quota": "Quotas",
@@ -167,8 +163,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "Lasts through the reset at this pace",
       "lua_widget.magpie_dashboard.details": "Details",
       "lua_widget.magpie_dashboard.close": "Close",
-      "lua_widget.magpie_dashboard.compact_size": "Compact",
-      "lua_widget.magpie_dashboard.wide_size": "Wide",
       "lua_widget.magpie_dashboard.pace_delta": "Remaining gap",
       "lua_widget.magpie_dashboard.points_value": "{0} percentage points",
       "lua_widget.magpie_dashboard.readout_tokens": "Tokens today",
@@ -194,7 +188,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock and status bar",
       "lua_widget.magpie_dashboard.settings_advanced": "Advanced",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Actual remaining",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Even-pace remaining"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Even-pace remaining",
+      "lua_widget.magpie_dashboard.heatmap_title": "Usage heatmap",
+      "lua_widget.magpie_dashboard.heatmap_loading": "Loading…",
+      "lua_widget.magpie_dashboard.heatmap_less": "Less",
+      "lua_widget.magpie_dashboard.heatmap_more": "More",
+      "lua_widget.magpie_dashboard.heatmap_months": "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "Mon|Tue|Wed|Thu|Fri|Sat|Sun"
     },
     "zh-CN": {
       "lua_widget.magpie_dashboard.bar_accounts": "栏位账户",
@@ -202,7 +202,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "隐藏供应商名称",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "所选项目属于同一个账户时可用。跨账户轮播时显示供应商名称。",
       "lua_widget.magpie_dashboard.bar_back": "返回详情",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "点击 Dock 或状态栏中的组件，在「栏位账户」里勾选。勾一个固定显示，勾多个按间隔轮播。",
       "lua_widget.magpie_dashboard.name": "Magpie 面板",
       "lua_widget.magpie_dashboard.description": "在桌面查看 Magpie 的额度、用量和路由。",
       "lua_widget.magpie_dashboard.quota": "额度",
@@ -258,8 +257,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "按当前速度可用至重置",
       "lua_widget.magpie_dashboard.details": "详情",
       "lua_widget.magpie_dashboard.close": "关闭",
-      "lua_widget.magpie_dashboard.compact_size": "紧凑",
-      "lua_widget.magpie_dashboard.wide_size": "宽版",
       "lua_widget.magpie_dashboard.pace_delta": "剩余偏差",
       "lua_widget.magpie_dashboard.points_value": "{0} 个百分点",
       "lua_widget.magpie_dashboard.readout_tokens": "今日 Token",
@@ -285,7 +282,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock 和状态区",
       "lua_widget.magpie_dashboard.settings_advanced": "高级设置",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "实际剩余",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "匀速应剩"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "匀速应剩",
+      "lua_widget.magpie_dashboard.heatmap_title": "用量热力图",
+      "lua_widget.magpie_dashboard.heatmap_loading": "加载中…",
+      "lua_widget.magpie_dashboard.heatmap_less": "少",
+      "lua_widget.magpie_dashboard.heatmap_more": "多",
+      "lua_widget.magpie_dashboard.heatmap_months": "1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "周一|周二|周三|周四|周五|周六|周日"
     },
     "zh-TW": {
       "lua_widget.magpie_dashboard.bar_accounts": "欄位帳戶",
@@ -293,7 +296,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "隱藏供應商名稱",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "所選項目屬於同一個帳戶時可用。跨帳戶輪播時顯示供應商名稱。",
       "lua_widget.magpie_dashboard.bar_back": "返回詳細資料",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "點選 Dock 或狀態列中的元件，再到「欄位帳戶」勾選。勾一個固定顯示，勾多個依間隔輪播。",
       "lua_widget.magpie_dashboard.name": "Magpie 面板",
       "lua_widget.magpie_dashboard.description": "在桌面查看 Magpie 的額度、用量和路由。",
       "lua_widget.magpie_dashboard.quota": "額度",
@@ -349,8 +351,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "按目前速度可用至重設",
       "lua_widget.magpie_dashboard.details": "詳情",
       "lua_widget.magpie_dashboard.close": "關閉",
-      "lua_widget.magpie_dashboard.compact_size": "精簡",
-      "lua_widget.magpie_dashboard.wide_size": "寬版",
       "lua_widget.magpie_dashboard.pace_delta": "剩餘偏差",
       "lua_widget.magpie_dashboard.points_value": "{0} 個百分點",
       "lua_widget.magpie_dashboard.readout_tokens": "今日 Token",
@@ -376,7 +376,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock 和狀態列",
       "lua_widget.magpie_dashboard.settings_advanced": "進階設定",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "實際剩餘",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "均速應剩"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "均速應剩",
+      "lua_widget.magpie_dashboard.heatmap_title": "用量熱力圖",
+      "lua_widget.magpie_dashboard.heatmap_loading": "載入中…",
+      "lua_widget.magpie_dashboard.heatmap_less": "少",
+      "lua_widget.magpie_dashboard.heatmap_more": "多",
+      "lua_widget.magpie_dashboard.heatmap_months": "1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "週一|週二|週三|週四|週五|週六|週日"
     },
     "de-DE": {
       "lua_widget.magpie_dashboard.bar_accounts": "Leistenkonten",
@@ -384,7 +390,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "Anbieternamen ausblenden",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "Verfügbar, wenn alle ausgewählten Einträge zu einem Konto gehören. Beim Wechsel zwischen Konten bleiben Anbieternamen sichtbar.",
       "lua_widget.magpie_dashboard.bar_back": "Zurück zu den Details",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "Öffne die Leistenkonten im Dock oder in der Statusleiste. Wähle ein Konto für eine feste Anzeige oder mehrere für den Wechsel.",
       "lua_widget.magpie_dashboard.name": "Magpie-Übersicht",
       "lua_widget.magpie_dashboard.description": "Kontingente, Nutzung und Routing von Magpie auf dem Desktop anzeigen.",
       "lua_widget.magpie_dashboard.quota": "Limits",
@@ -440,8 +445,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "Reicht bei diesem Tempo bis zur Erneuerung",
       "lua_widget.magpie_dashboard.details": "Details",
       "lua_widget.magpie_dashboard.close": "Schließen",
-      "lua_widget.magpie_dashboard.compact_size": "Kompakt",
-      "lua_widget.magpie_dashboard.wide_size": "Breit",
       "lua_widget.magpie_dashboard.pace_delta": "Restabweichung",
       "lua_widget.magpie_dashboard.points_value": "{0} Prozentpunkte",
       "lua_widget.magpie_dashboard.readout_tokens": "Token heute",
@@ -467,7 +470,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock und Statusleiste",
       "lua_widget.magpie_dashboard.settings_advanced": "Erweitert",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Tatsächlicher Rest",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Rest bei Solltempo"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Rest bei Solltempo",
+      "lua_widget.magpie_dashboard.heatmap_title": "Nutzungs-Heatmap",
+      "lua_widget.magpie_dashboard.heatmap_loading": "Wird geladen…",
+      "lua_widget.magpie_dashboard.heatmap_less": "Weniger",
+      "lua_widget.magpie_dashboard.heatmap_more": "Mehr",
+      "lua_widget.magpie_dashboard.heatmap_months": "Jan|Feb|Mär|Apr|Mai|Jun|Jul|Aug|Sep|Okt|Nov|Dez",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "Mo|Di|Mi|Do|Fr|Sa|So"
     },
     "es-419": {
       "lua_widget.magpie_dashboard.bar_accounts": "Cuentas de la barra",
@@ -475,7 +484,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "Ocultar el nombre del proveedor",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "Disponible cuando todos los elementos seleccionados pertenecen a una cuenta. Al alternar entre cuentas se muestran los proveedores.",
       "lua_widget.magpie_dashboard.bar_back": "Volver a los detalles",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "Abre Cuentas de la barra desde el Dock o la barra de estado. Marca una cuenta para fijarla o varias para alternarlas.",
       "lua_widget.magpie_dashboard.name": "Panel de Magpie",
       "lua_widget.magpie_dashboard.description": "Consulta las cuotas, el uso y las rutas de Magpie en el escritorio.",
       "lua_widget.magpie_dashboard.quota": "Cuotas",
@@ -531,8 +539,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "A este ritmo dura hasta el reinicio",
       "lua_widget.magpie_dashboard.details": "Detalles",
       "lua_widget.magpie_dashboard.close": "Cerrar",
-      "lua_widget.magpie_dashboard.compact_size": "Compacto",
-      "lua_widget.magpie_dashboard.wide_size": "Ancho",
       "lua_widget.magpie_dashboard.pace_delta": "Desviación restante",
       "lua_widget.magpie_dashboard.points_value": "{0} puntos porcentuales",
       "lua_widget.magpie_dashboard.readout_tokens": "Tokens de hoy",
@@ -558,7 +564,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock y barra de estado",
       "lua_widget.magpie_dashboard.settings_advanced": "Avanzado",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Restante real",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Restante a ritmo uniforme"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Restante a ritmo uniforme",
+      "lua_widget.magpie_dashboard.heatmap_title": "Mapa de calor de uso",
+      "lua_widget.magpie_dashboard.heatmap_loading": "Cargando…",
+      "lua_widget.magpie_dashboard.heatmap_less": "Menos",
+      "lua_widget.magpie_dashboard.heatmap_more": "Más",
+      "lua_widget.magpie_dashboard.heatmap_months": "ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "lun|mar|mié|jue|vie|sáb|dom"
     },
     "es-ES": {
       "lua_widget.magpie_dashboard.bar_accounts": "Cuentas de la barra",
@@ -566,7 +578,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "Ocultar el nombre del proveedor",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "Disponible cuando todos los elementos seleccionados pertenecen a una cuenta. Al alternar entre cuentas se muestran los proveedores.",
       "lua_widget.magpie_dashboard.bar_back": "Volver a los detalles",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "Abre Cuentas de la barra desde el Dock o la barra de estado. Selecciona una cuenta para fijarla o varias para alternarlas.",
       "lua_widget.magpie_dashboard.name": "Panel de Magpie",
       "lua_widget.magpie_dashboard.description": "Consulta las cuotas, el uso y las rutas de Magpie en el escritorio.",
       "lua_widget.magpie_dashboard.quota": "Cuotas",
@@ -622,8 +633,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "A este ritmo dura hasta el restablecimiento",
       "lua_widget.magpie_dashboard.details": "Detalles",
       "lua_widget.magpie_dashboard.close": "Cerrar",
-      "lua_widget.magpie_dashboard.compact_size": "Compacto",
-      "lua_widget.magpie_dashboard.wide_size": "Ancho",
       "lua_widget.magpie_dashboard.pace_delta": "Desviación restante",
       "lua_widget.magpie_dashboard.points_value": "{0} puntos porcentuales",
       "lua_widget.magpie_dashboard.readout_tokens": "Tokens de hoy",
@@ -649,7 +658,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock y barra de estado",
       "lua_widget.magpie_dashboard.settings_advanced": "Avanzado",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Restante real",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Restante a ritmo uniforme"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Restante a ritmo uniforme",
+      "lua_widget.magpie_dashboard.heatmap_title": "Mapa de calor de uso",
+      "lua_widget.magpie_dashboard.heatmap_loading": "Cargando…",
+      "lua_widget.magpie_dashboard.heatmap_less": "Menos",
+      "lua_widget.magpie_dashboard.heatmap_more": "Más",
+      "lua_widget.magpie_dashboard.heatmap_months": "ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "lun|mar|mié|jue|vie|sáb|dom"
     },
     "fr-FR": {
       "lua_widget.magpie_dashboard.bar_accounts": "Comptes de la barre",
@@ -657,7 +672,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "Masquer le nom du fournisseur",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "Disponible si tous les éléments sélectionnés appartiennent au même compte. Le défilement entre comptes affiche le nom des fournisseurs.",
       "lua_widget.magpie_dashboard.bar_back": "Retour aux détails",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "Ouvrez Comptes de la barre depuis le Dock ou la barre d’état. Cochez un compte pour le garder affiché ou plusieurs pour les faire défiler.",
       "lua_widget.magpie_dashboard.name": "Tableau de bord Magpie",
       "lua_widget.magpie_dashboard.description": "Consultez les quotas, l’utilisation et le routage de Magpie sur le bureau.",
       "lua_widget.magpie_dashboard.quota": "Quotas",
@@ -713,8 +727,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "À ce rythme, le quota tient jusqu’à la réinitialisation",
       "lua_widget.magpie_dashboard.details": "Détails",
       "lua_widget.magpie_dashboard.close": "Fermer",
-      "lua_widget.magpie_dashboard.compact_size": "Compact",
-      "lua_widget.magpie_dashboard.wide_size": "Large",
       "lua_widget.magpie_dashboard.pace_delta": "Écart du reste",
       "lua_widget.magpie_dashboard.points_value": "{0} points de pourcentage",
       "lua_widget.magpie_dashboard.readout_tokens": "Jetons du jour",
@@ -740,7 +752,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock et barre d’état",
       "lua_widget.magpie_dashboard.settings_advanced": "Avancé",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Reste réel",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Reste au rythme régulier"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Reste au rythme régulier",
+      "lua_widget.magpie_dashboard.heatmap_title": "Carte thermique d’utilisation",
+      "lua_widget.magpie_dashboard.heatmap_loading": "Chargement…",
+      "lua_widget.magpie_dashboard.heatmap_less": "Moins",
+      "lua_widget.magpie_dashboard.heatmap_more": "Plus",
+      "lua_widget.magpie_dashboard.heatmap_months": "janv.|févr.|mars|avr.|mai|juin|juil.|août|sept.|oct.|nov.|déc.",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "lun|mar|mer|jeu|ven|sam|dim"
     },
     "ja-JP": {
       "lua_widget.magpie_dashboard.bar_accounts": "バーのアカウント",
@@ -748,7 +766,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "プロバイダー名を非表示",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "選択項目が同じアカウントに属する場合に使えます。異なるアカウントを切り替える場合はプロバイダー名を表示します。",
       "lua_widget.magpie_dashboard.bar_back": "詳細に戻る",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "Dock またはステータスバーから「バーのアカウント」を開きます。1 件を選ぶと固定表示し、複数を選ぶと順番に表示します。",
       "lua_widget.magpie_dashboard.name": "Magpie ダッシュボード",
       "lua_widget.magpie_dashboard.description": "Magpie の割り当て、使用量、ルーティングをデスクトップで確認します。",
       "lua_widget.magpie_dashboard.quota": "割り当て",
@@ -804,8 +821,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "このペースならリセットまで利用できます",
       "lua_widget.magpie_dashboard.details": "詳細",
       "lua_widget.magpie_dashboard.close": "閉じる",
-      "lua_widget.magpie_dashboard.compact_size": "コンパクト",
-      "lua_widget.magpie_dashboard.wide_size": "横長",
       "lua_widget.magpie_dashboard.pace_delta": "残量差",
       "lua_widget.magpie_dashboard.points_value": "{0} ポイント",
       "lua_widget.magpie_dashboard.readout_tokens": "今日のトークン",
@@ -831,7 +846,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock とステータスバー",
       "lua_widget.magpie_dashboard.settings_advanced": "詳細設定",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "実際の残量",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "均等消費時の残量"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "均等消費時の残量",
+      "lua_widget.magpie_dashboard.heatmap_title": "使用量ヒートマップ",
+      "lua_widget.magpie_dashboard.heatmap_loading": "読み込み中…",
+      "lua_widget.magpie_dashboard.heatmap_less": "少",
+      "lua_widget.magpie_dashboard.heatmap_more": "多",
+      "lua_widget.magpie_dashboard.heatmap_months": "1月|2月|3月|4月|5月|6月|7月|8月|9月|10月|11月|12月",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "月|火|水|木|金|土|日"
     },
     "ko-KR": {
       "lua_widget.magpie_dashboard.bar_accounts": "표시줄 계정",
@@ -839,7 +860,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "공급자 이름 숨기기",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "선택한 항목이 모두 같은 계정에 속할 때 사용할 수 있습니다. 계정을 전환할 때는 공급자 이름을 표시합니다.",
       "lua_widget.magpie_dashboard.bar_back": "상세 정보로 돌아가기",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "Dock 또는 상태 표시줄에서 ‘표시줄 계정’을 여세요. 하나를 선택하면 고정되고, 여러 개를 선택하면 순서대로 표시됩니다.",
       "lua_widget.magpie_dashboard.name": "Magpie 대시보드",
       "lua_widget.magpie_dashboard.description": "데스크톱에서 Magpie의 한도, 사용량, 라우팅을 확인합니다.",
       "lua_widget.magpie_dashboard.quota": "한도",
@@ -895,8 +915,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "현재 속도면 초기화까지 사용할 수 있습니다",
       "lua_widget.magpie_dashboard.details": "상세",
       "lua_widget.magpie_dashboard.close": "닫기",
-      "lua_widget.magpie_dashboard.compact_size": "작게",
-      "lua_widget.magpie_dashboard.wide_size": "넓게",
       "lua_widget.magpie_dashboard.pace_delta": "잔여량 차이",
       "lua_widget.magpie_dashboard.points_value": "{0} 퍼센트포인트",
       "lua_widget.magpie_dashboard.readout_tokens": "오늘 토큰",
@@ -922,7 +940,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock 및 상태 표시줄",
       "lua_widget.magpie_dashboard.settings_advanced": "고급 설정",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "실제 잔여량",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "균등 소비 시 잔여량"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "균등 소비 시 잔여량",
+      "lua_widget.magpie_dashboard.heatmap_title": "사용량 히트맵",
+      "lua_widget.magpie_dashboard.heatmap_loading": "불러오는 중…",
+      "lua_widget.magpie_dashboard.heatmap_less": "적음",
+      "lua_widget.magpie_dashboard.heatmap_more": "많음",
+      "lua_widget.magpie_dashboard.heatmap_months": "1월|2월|3월|4월|5월|6월|7월|8월|9월|10월|11월|12월",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "월|화|수|목|금|토|일"
     },
     "pt-BR": {
       "lua_widget.magpie_dashboard.bar_accounts": "Contas da barra",
@@ -930,7 +954,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "Ocultar o nome do provedor",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "Disponível quando todos os itens selecionados pertencem à mesma conta. Ao alternar entre contas, os nomes dos provedores são exibidos.",
       "lua_widget.magpie_dashboard.bar_back": "Voltar aos detalhes",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "Abra Contas da barra pelo Dock ou pela barra de status. Selecione uma conta para fixá-la ou várias para alternar entre elas.",
       "lua_widget.magpie_dashboard.name": "Painel do Magpie",
       "lua_widget.magpie_dashboard.description": "Veja cotas, uso e rotas do Magpie na área de trabalho.",
       "lua_widget.magpie_dashboard.quota": "Cotas",
@@ -986,8 +1009,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "Neste ritmo, a cota dura até a redefinição",
       "lua_widget.magpie_dashboard.details": "Detalhes",
       "lua_widget.magpie_dashboard.close": "Fechar",
-      "lua_widget.magpie_dashboard.compact_size": "Compacto",
-      "lua_widget.magpie_dashboard.wide_size": "Largo",
       "lua_widget.magpie_dashboard.pace_delta": "Desvio do restante",
       "lua_widget.magpie_dashboard.points_value": "{0} pontos percentuais",
       "lua_widget.magpie_dashboard.readout_tokens": "Tokens de hoje",
@@ -1013,7 +1034,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock e barra de status",
       "lua_widget.magpie_dashboard.settings_advanced": "Avançado",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Restante real",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Restante em ritmo uniforme"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Restante em ritmo uniforme",
+      "lua_widget.magpie_dashboard.heatmap_title": "Mapa de calor de uso",
+      "lua_widget.magpie_dashboard.heatmap_loading": "Carregando…",
+      "lua_widget.magpie_dashboard.heatmap_less": "Menos",
+      "lua_widget.magpie_dashboard.heatmap_more": "Mais",
+      "lua_widget.magpie_dashboard.heatmap_months": "jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "seg|ter|qua|qui|sex|sáb|dom"
     },
     "ru-RU": {
       "lua_widget.magpie_dashboard.bar_accounts": "Бар счетов",
@@ -1021,7 +1048,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "Название Провайдера",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "Доступно, когда все выбранные предметы принадлежат одному счету.Вертание через счета показывает имена поставщиков.",
       "lua_widget.magpie_dashboard.bar_back": "Вернуться к деталям",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "Открытая лента счета из Dock или ленты состояния. Выберите одну, чтобы держать ее фиксированной или несколько, чтобы поворачиваться.",
       "lua_widget.magpie_dashboard.name": "Панель Magpie",
       "lua_widget.magpie_dashboard.description": "Показывает квоты Magpie, использование и маршрутизацию прямо на рабочем столе.",
       "lua_widget.magpie_dashboard.quota": "квоты",
@@ -1077,8 +1103,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "Продолжается через реставрацию в этом темпе",
       "lua_widget.magpie_dashboard.details": "Подробности",
       "lua_widget.magpie_dashboard.close": "Закрыть",
-      "lua_widget.magpie_dashboard.compact_size": "компактный",
-      "lua_widget.magpie_dashboard.wide_size": "Широкий",
       "lua_widget.magpie_dashboard.pace_delta": "Продолжение разрыва",
       "lua_widget.magpie_dashboard.points_value": "{0} процентных пунктов",
       "lua_widget.magpie_dashboard.readout_tokens": "Токенты сегодня",
@@ -1104,7 +1128,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock и статус бар",
       "lua_widget.magpie_dashboard.settings_advanced": "передовой",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Актуальные остатки",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "До сих пор остается мир"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "До сих пор остается мир",
+      "lua_widget.magpie_dashboard.heatmap_title": "Тепловая карта использования",
+      "lua_widget.magpie_dashboard.heatmap_loading": "Загрузка…",
+      "lua_widget.magpie_dashboard.heatmap_less": "Меньше",
+      "lua_widget.magpie_dashboard.heatmap_more": "Больше",
+      "lua_widget.magpie_dashboard.heatmap_months": "янв|фев|мар|апр|май|июн|июл|авг|сен|окт|ноя|дек",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "Пн|Вт|Ср|Чт|Пт|Сб|Вс"
     },
     "pl-PL": {
       "lua_widget.magpie_dashboard.bar_accounts": "Rachunki barowe",
@@ -1112,7 +1142,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "Ukryj nazwę dostawcy",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "Dostępne, gdy wszystkie wybrane elementy należą do jednego konta.",
       "lua_widget.magpie_dashboard.bar_back": "Powrót do szczegółów",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "Otwórz pasek konta z paska Dock lub paska stanu. Wybierz jeden, aby utrzymać go stałym lub kilka do obrotu.",
       "lua_widget.magpie_dashboard.name": "Panel Magpie",
       "lua_widget.magpie_dashboard.description": "Pokazuje limity, użycie i kierowanie ruchu Magpie bezpośrednio na pulpicie.",
       "lua_widget.magpie_dashboard.quota": "kwoty",
@@ -1168,8 +1197,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "Przejdź przez reset w tym tempie",
       "lua_widget.magpie_dashboard.details": "Szczegóły",
       "lua_widget.magpie_dashboard.close": "Zamknij",
-      "lua_widget.magpie_dashboard.compact_size": "Kompakt",
-      "lua_widget.magpie_dashboard.wide_size": "Wielki",
       "lua_widget.magpie_dashboard.pace_delta": "utrzymanie odległości",
       "lua_widget.magpie_dashboard.points_value": "{0} punktów procentowych",
       "lua_widget.magpie_dashboard.readout_tokens": "TOKEN DZIEŃ",
@@ -1195,7 +1222,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock i pasek stanu",
       "lua_widget.magpie_dashboard.settings_advanced": "zaawansowany",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "aktualne pozostawanie",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Pokój nadal pozostaje"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Pokój nadal pozostaje",
+      "lua_widget.magpie_dashboard.heatmap_title": "Mapa ciepła użycia",
+      "lua_widget.magpie_dashboard.heatmap_loading": "Wczytywanie…",
+      "lua_widget.magpie_dashboard.heatmap_less": "Mniej",
+      "lua_widget.magpie_dashboard.heatmap_more": "Więcej",
+      "lua_widget.magpie_dashboard.heatmap_months": "sty|lut|mar|kwi|maj|cze|lip|sie|wrz|paź|lis|gru",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "Pon|Wt|Śr|Czw|Pt|Sob|Ndz"
     },
     "tr-TR": {
       "lua_widget.magpie_dashboard.bar_accounts": "Bar hesapları",
@@ -1203,7 +1236,6 @@
       "lua_widget.magpie_dashboard.bar_hide_name": "Sağlayıcı adını gizle",
       "lua_widget.magpie_dashboard.bar_hide_name_help": "Seçilen tüm öğeler tek bir hesaba ait olduğunda kullanılabilir. Hesaplar arasında döndürme, sağlayıcı adlarını gösterir.",
       "lua_widget.magpie_dashboard.bar_back": "Ayrıntılara geri dön",
-      "lua_widget.magpie_dashboard.bar_accounts_help": "Dock veya durum çubuğundan Bar hesaplarını aç. Sabit tutmak için birini veya döndürmek için birkaçını seçin.",
       "lua_widget.magpie_dashboard.name": "Magpie Paneli",
       "lua_widget.magpie_dashboard.description": "Magpie kotalarını, kullanımını ve yönlendirmelerini masaüstünde gösterir.",
       "lua_widget.magpie_dashboard.quota": "Kontas",
@@ -1259,8 +1291,6 @@
       "lua_widget.magpie_dashboard.lasts_until_reset": "Bu hızda sıfırlama ile sürer",
       "lua_widget.magpie_dashboard.details": "Ayrıntılar",
       "lua_widget.magpie_dashboard.close": "Kapat",
-      "lua_widget.magpie_dashboard.compact_size": "Kompakt",
-      "lua_widget.magpie_dashboard.wide_size": "Geniş",
       "lua_widget.magpie_dashboard.pace_delta": "Kalan boşluk",
       "lua_widget.magpie_dashboard.points_value": "{0} yüzde puan",
       "lua_widget.magpie_dashboard.readout_tokens": "Token'lar bugün",
@@ -1286,7 +1316,13 @@
       "lua_widget.magpie_dashboard.settings_bars": "Dock ve durum çubuğu",
       "lua_widget.magpie_dashboard.settings_advanced": "Gelişmiş",
       "lua_widget.magpie_dashboard.pace_actual_remaining": "Gerçek kalan",
-      "lua_widget.magpie_dashboard.pace_even_remaining": "Çift pasif kalan"
+      "lua_widget.magpie_dashboard.pace_even_remaining": "Çift pasif kalan",
+      "lua_widget.magpie_dashboard.heatmap_title": "Kullanım ısı haritası",
+      "lua_widget.magpie_dashboard.heatmap_loading": "Yükleniyor…",
+      "lua_widget.magpie_dashboard.heatmap_less": "Az",
+      "lua_widget.magpie_dashboard.heatmap_more": "Çok",
+      "lua_widget.magpie_dashboard.heatmap_months": "Oca|Şub|Mar|Nis|May|Haz|Tem|Ağu|Eyl|Eki|Kas|Ara",
+      "lua_widget.magpie_dashboard.heatmap_weekdays": "Pzt|Sal|Çar|Per|Cum|Cmt|Paz"
     }
   },
   "preview": "workshop-preview.png",
@@ -1296,10 +1332,5 @@
     "previews/routing.png",
     "previews/dock-tooltip.png"
   ],
-  "optionalFeatures": [
-    "settings.dynamicOptions",
-    "settings.multiSelect.countCondition",
-    "widget.bar",
-    "widget.panel.options"
-  ]
+  "optionalFeatures": []
 }

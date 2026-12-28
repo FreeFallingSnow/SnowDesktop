@@ -80,6 +80,13 @@ function M.orderKey(id)
     return string.format("%016x", hash)
 end
 
+function M.selectedAccount(model, key)
+    if not key then return nil end
+    for _, account in ipairs(model.slots.quota.data or {}) do
+        if M.orderKey(account.id) == key then return account end
+    end
+end
+
 function M.accounts(model)
     local accounts = model.slots.quota.data or {}
     if #model.accountOrder == 0 then return accounts end
@@ -98,6 +105,16 @@ function M.accounts(model)
     return ordered
 end
 
+-- Keep room for headings, balances and tooltips within the 512-node view.
+-- Large lists retain every account, with full charts for the selected one.
+function M.compactQuotas(accounts)
+    local sections = 0
+    for _, account in ipairs(accounts) do
+        sections = sections + math.max(1, #account.windows + (account.balanceTrend and 1 or 0))
+    end
+    return sections > 12
+end
+
 function M.accountNames(model)
     local accounts, ranks, counts, names = model.slots.quota.data or {}, {}, {}, {}
     for _, account in ipairs(accounts) do counts[account.name] = (counts[account.name] or 0) + 1 end
@@ -111,8 +128,7 @@ end
 
 function M.accountPage(model, requested, size)
     local accounts = M.accounts(model)
-    size = size or 5
-    local group = math.max(1, math.min(requested or model.quotaGroup, math.ceil(#accounts / size)))
+    local group = math.max(1, math.min(requested, math.ceil(#accounts / size)))
     local first, last = (group - 1) * size + 1, math.min(group * size, #accounts)
     local page = {}
     for index = first, last do page[#page + 1] = accounts[index] end
@@ -125,10 +141,27 @@ function M.window(account)
     end
 end
 
-function M.quota(account, model, now, window)
+function M.curve(account, model, index)
+    local curves = model.curves[account.id]
+    return type(curves) == "table" and curves[index] or nil
+end
+
+function M.paceHint(window, used, expected, delta)
+    local signed = M.signedPoints(delta)
+    return M.windowTitle(window) .. " · " .. l10n.tr("lua_widget.magpie_dashboard.pace_summary",
+        M.number(100 - used, 1) .. "%", M.number(100 - expected, 1) .. "%")
+        .. "\n" .. l10n.tr("lua_widget.magpie_dashboard.pace_delta") .. " · " .. M.pointsLabel(signed)
+end
+
+function M.quota(account, model, now, window, index)
     window = window or M.window(account)
     if not window or window.left == nil or not window.chartable then return nil end
-    local prepared = model.curves[account.id]
+    if not index then
+        for position, item in ipairs(account.windows) do
+            if item == window then index = position break end
+        end
+    end
+    local prepared = index and M.curve(account, model, index)
     local history = model.slots.history.data
     local windows = history and history[account.historyId or account.id]
     local records = windows and windows[window.historyLabel]
@@ -144,8 +177,8 @@ function M.quota(account, model, now, window)
 end
 
 function M.pace(account, model, now)
-    for _, window in ipairs(account.windows) do
-        local _, used, even, delta = M.quota(account, model, now, window)
+    for index, window in ipairs(account.windows) do
+        local _, used, even, delta = M.quota(account, model, now, window, index)
         if delta then return window, used, even, delta end
     end
 end

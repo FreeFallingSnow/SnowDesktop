@@ -5,6 +5,7 @@
 #include "widget/packages/widget_package.h"
 #include "widget/data/widget_data_subscription_lua.h"
 #include "widget/data/widget_resource_lua.h"
+#include "widget/runtime/widget_rive_lua.h"
 #include "widget/data/widget_system_lua.h"
 #include "widget/data/widget_gpu_lua.h"
 #include "widget/runtime/widget_calendar_lua.h"
@@ -198,6 +199,9 @@ void WidgetEngine::RegisterDrawAPI(lua_State* L)
     using snowdesktop::widget_runtime::lua_DrawGlyph;
     using snowdesktop::widget_runtime::lua_ResourceExists;
     using snowdesktop::widget_runtime::lua_ResourceAudio;
+    using snowdesktop::widget_runtime::lua_ResourceRive;
+    using snowdesktop::widget_runtime::lua_AnimationCreate;
+    using snowdesktop::widget_runtime::lua_DrawAnimation;
 
     using snowdesktop::widget_runtime::lua_LayoutWidth;
     using snowdesktop::widget_runtime::lua_LayoutHeight;

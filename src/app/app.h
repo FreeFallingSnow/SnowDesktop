@@ -77,6 +77,10 @@
 #include "icons/large_icon_motion.h"
 class SettingsWindow;
 class WidgetEngine;
+class LuaFloatingWindows;
+class NativeWidgetLayer;
+namespace snowdesktop::right_drag_actions { struct Choice; }
+namespace snowdesktop::widget_runtime { struct WidgetSurfacePaint; }
 struct LuaCollectionSource;
 struct LuaWidgetMenuItem;
 struct LuaApplicationCatalogSnapshot;
@@ -102,6 +106,7 @@ namespace winui { struct LayoutRestorePayload; }
 }
 namespace snowdesktop::quick_navigation { struct State; }
 namespace snowdesktop::dock_process_discovery { struct Snapshot; }
+namespace snowdesktop::dock_window_rules { class ActivationIntent; }
 namespace snowdesktop::usage_guide { enum class Topic; }
 namespace snowdesktop { struct QuickNavigationEverythingSearchResult; }
 namespace snowdesktop { class ExplorerRecoveryOverlay; }
@@ -460,7 +465,8 @@ private:
     /** @brief 重置桌面窗口相关的 D2D/DComp 资源（窗口尺寸变化或设备丢失时调用）。 */
     void ResetDesktopWindowResources();
     /** @brief 将覆盖窗口附加到指定的桌面宿主窗口。 @param host 桌面宿主窗口句柄 */
-    void AttachWindowToDesktopHost(HWND host);
+    bool AttachWindowToDesktopHost(HWND host);
+    bool ShowAttachedDesktop(int showCommand);
     /** @brief 创建独立键盘输入窗口。 @param host 桌面宿主窗口句柄 @return 成功返回 true */
     bool CreateDesktopInputWindow(HWND host);
     /** @brief 将键盘输入窗口附加到桌面宿主并放置到不可见区域。 @param host 桌面宿主窗口句柄 */
@@ -528,7 +534,7 @@ private:
     bool ExplorerRecoveryActive() const noexcept;
     void SyncStatusBarWhenDesktopReady();
     /** @brief 捕获当前活动显示器拓扑的稳定签名。 */
-    std::wstring CaptureDisplayTopologySignature() const;
+    std::wstring CaptureDisplayTopologySignature(std::wstring* monitorLayout = nullptr) const;
     /** @brief 防抖调度一次显示器拓扑复查。 */
     void ScheduleDisplayTopologyRefresh();
     /** @brief 轮询显示拓扑及桌面窗口覆盖范围，必要时调度刷新。 */
@@ -670,7 +676,7 @@ private:
     bool CanMoveBarWidgetToDesktopPage() const;
     bool CanAppendPageDuringDrag() const;
     bool UpdateDragPageCreationHover(POINT point);
-    void AppendPageFromDragEdge();
+    void HandleDragPageDwell();
     /** @brief 按当前指针位置和翻页边界重新计算热边悬停。 */
     void RefreshPageNavHotEdgeHoverAt(POINT point);
     /** @brief 使拖拽静态场景缓存失效，下次拖拽时重建缓存。 */
@@ -754,9 +760,9 @@ private:
      * @param clientPoint 当前鼠标客户端坐标
      * @return 拖拽会话仍可继续时返回 true
      */
-    bool UpdateDragPageNavigation(POINT clientPoint);
+    bool UpdateDragPageNavigation(POINT clientPoint, bool dwell = false);
     /** @brief 更新组件拖拽期间的热边反馈和延迟翻页。 */
-    void UpdateWidgetDragPageNavigation(POINT clientPoint);
+    void UpdateWidgetDragPageNavigation(POINT clientPoint, bool dwell = false);
 
     // ── Data ────────────────────────────────────────────────
     /** @brief 从 Explorer 加载桌面项数据（IShellFolder 枚举）。 */
@@ -768,6 +774,7 @@ private:
         snowdesktop::shell_refresh::Snapshot* snapshot = nullptr);
     void RequestShellRefresh();
     void RequestFolderRefresh(const std::vector<std::wstring>& paths);
+    void RequestMappedFolderRead(const std::wstring& path);
     void SyncFolderChangeNotifications();
     bool BindLibraryContentFolder(DesktopWidget& widget, const std::wstring& path, bool remember,
         bool inactivePreview = false);
@@ -810,7 +817,7 @@ private:
     /** @brief 为目标显示器上的 Dock 预留工作区并计算各自绘制区域。 */
     void ApplyDockWorkAreaReservation();
     void SyncStatusBar();
-    void HandleStatusBarPointerPressed();
+    void HandleStatusBarPointerPressed(bool widgetHit);
     void ActivateStatusBar(snowdesktop::StatusBarAction action, HWND owner, RECT anchor);
     struct StatusBarActivationHold;
     void ContinueStatusBarActivation(snowdesktop::StatusBarAction action, HWND owner, RECT anchor,
@@ -919,6 +926,7 @@ private:
         const RECT& desktopBounds, bool pendingFile);
     void PresentDragPreviewWindow(RECT contentBounds, bool pendingFile);
     void SyncDragPreviewWindow();
+    void SetNativeWidgetDropPreview(RECT screen = {}, bool stack = false);
     // Tray pointer capture reuses the desktop/Dock presentation window without
     // manufacturing an Item or starting a desktop/OLE drag session.
     bool BeginTrayDragPreview(HWND captureOwner, const snowdesktop::tray::Icon& icon,
@@ -928,9 +936,12 @@ private:
     void SyncTrayDragPreviewWindow();
     bool RenderTrayDragPreviewFrame();
     void ApplyDragPreviewLayerPolicy();
+    bool NativeLandingPreviewActive() const;
+    HWND LowestDesktopBandApplicationWindow() const;
+    bool IsOtherApplicationAtPoint(POINT screenPoint) const;
     bool IsDragPresentationOnlyWindow(HWND window) const;
     HWND ResolveWindowBelowDragPreviewAt(
-        POINT screenPoint) const;
+        POINT screenPoint, HWND draggedInput = nullptr) const;
     void PrepareDockBackdropForDragTransition();
     bool CreateFloatingDockWindow(PersistentDockHost& host);
     void DestroyFloatingDockWindow();
@@ -1029,6 +1040,7 @@ private:
     HWND ResolveDockSemanticForegroundWindow();
     void ToggleFloatingDock();
     void ApplyFloatingDockHotkey();
+    void SetNativeExternalDragReveal(bool active);
     void UnregisterFloatingDockHotkey();
     bool StartFloatingDockEdgeSwipeMouseMonitor();
     void StopFloatingDockEdgeSwipeMouseMonitor();
@@ -1147,8 +1159,17 @@ private:
         std::optional<DockEntrySection> section, std::optional<std::uint64_t> selectionRevision,
         HMONITOR monitor = nullptr);
     bool IsDockContentWidget(const DesktopWidget& widget) const;
-    bool IsDockDragSource(const DragSourceList& sources) const;
+    bool UsesWidgetContentStorage(const DesktopWidget& widget) const;
+    std::unordered_set<std::wstring> StoredDesktopIconKeys() const;
+    bool NativeStorageActive() const noexcept
+    {
+        return generalSettings_.nativeStorageWidgetsEnabled && !customDesktopVisible_ &&
+            !generalSettings_.softwareDesktopEnabled;
+    }
+    bool IsStoredDragSource(const DragSourceList& sources) const;
     bool IsDockFileDrag(const DragSourceList& sources) const;
+    bool CanReturnDesktopIcons(const DragSourceList& sources) const;
+    bool ReturnDesktopIcons(const DragSourceList& sources, POINT screenPoint);
     bool IsNativeDockDropAt(POINT point, const DragSourceList& sources) const;
     std::wstring NativeDockDropHint(POINT point, DWORD modifiers) const;
     void PlaceNativeDropIcons(std::vector<std::wstring> paths, POINT screenPoint);
@@ -1157,8 +1178,10 @@ private:
     void ContinueDockContentMigration();
     std::wstring ActiveDesktopContentDirectory() const;
     bool RecoverDesktopContentReferences(bool completeRead);
-    bool UpdateDesktopContentAddress(const std::wstring& oldKey, const std::wstring& destination);
-    void RebindDesktopContentPath(const std::wstring& oldKey, const std::wstring& destination);
+    bool UpdateDesktopContentAddress(const std::wstring& oldKey, const std::wstring& destination,
+        bool& usageChanged);
+    void RebindDesktopContentPath(const std::wstring& oldKey, const std::wstring& destination, bool& usageChanged,
+        std::optional<std::string> capturedIdentity = std::nullopt);
     void FollowDesktopFileMoves(const snowdesktop::ShellFileOperationResult& result);
     bool IsStoredDesktopContentPath(const std::wstring& path) const;
     using DockMiddleClickEntry = std::pair<DockEntryType, std::wstring>;
@@ -1219,7 +1242,9 @@ private:
         bool responsive = false;
     };
     DockWindowActivationOutcome RequestDockWindowActivation(
-        HWND target, bool wasMinimized);
+        HWND target, bool wasMinimized, bool continuingRestore = false);
+    bool StartDockRestore(HWND target, RECT anchor, HWND keepBelow);
+    void ObserveDockActivationSelection(HWND window, DWORD eventTime, bool press);
     DockWindowActivationOutcome ActivateDockWindowAfterShow(
         HWND target, bool wasMinimized);
     void BeginDockWindowActivationObservation(
@@ -1462,6 +1487,7 @@ private:
     /** @brief 应用软件桌面启用状态，并可选择持久化到通用设置。 */
     void SetSoftwareDesktopEnabled(bool enabled, bool persist);
     void SetSoftwareDesktopPresentation(bool enabled);
+    void RetireDesktopSurfaceInput(bool includeStorage);
     void RevealSoftwareDesktopForDockDrag(POINT clientPoint);
     void RestoreDesktopAfterDockDrag();
     /** @brief 根据全局继承或快捷搜索覆盖项解析并应用主题。 */
@@ -1808,6 +1834,12 @@ private:
     int HitTestItem(POINT pt) const;
     /** @brief 判断组件或其分组子组件中是否包含选中的文件。 */
     bool HasSelectedFilesInWidget(size_t widgetIndex) const;
+    bool WidgetPlacementDragActive() const noexcept
+    {
+        return widgetAction_ == WidgetAction::Move || barWidgetPointer_.dragging ||
+            (!customDesktopVisible_ && barWidgetDesktopPreview_) ||
+            (NativeStorageActive() && nativeExternalDragReveal_);
+    }
     bool ShouldRevealWidgetContents(const DesktopWidget& widget, size_t widgetIndex,
         bool pointerInside, bool additionalRetention = false) const;
     bool IsWidgetPrivacyActive(const DesktopWidget& widget, const RECT& frame, POINT pointer) const;
@@ -1832,6 +1864,8 @@ private:
     void OnMouseLeave();
     /** @brief 处理鼠标左键按下消息。 @param wp WPARAM @param lp LPARAM */
     void OnLeftButtonDown(WPARAM wp, LPARAM lp, UINT message = WM_LBUTTONDOWN);
+    /** @brief 按桌面坐标收起展开选择器，保留该点所属组件的选中目标。 */
+    void DismissExpandedSelectsForPointer(POINT pt);
     /** @brief 清理弹窗临时按下项及所有指向它的交互裸指针。 */
     void ClearPopupMouseDownItem();
     /** @brief 处理鼠标左键释放消息。 @param wp WPARAM @param point 完整客户端坐标 */
@@ -1848,6 +1882,10 @@ private:
     void OnRightButtonUp(LPARAM lp);
     int PointerGestureVirtualKey() const;
     using RightDragMenuPresenter = std::function<UINT(HMENU, POINT, HWND)>;
+    UINT ShowRightDragChoices(std::span<const snowdesktop::right_drag_actions::Choice> choices,
+        DesktopWidgetType sourceType, POINT screenPoint, bool externalMapping,
+        const RightDragMenuPresenter& presentMenu = {});
+    bool RouteNativeStorageRightDrop(size_t index, POINT screen);
     bool ChooseRightDragDropAction(POINT point, DWORD& keyState,
         DWORD allowedEffects, bool externalSource,
         const RightDragMenuPresenter& presentMenu = {}, bool externalContent = false);
@@ -2025,6 +2063,7 @@ private:
     /** @brief 判断当前捕获状态是否属于待启动或进行中的框选手势。 */
     bool IsMarqueePointerGesturePendingOrActive() const;
     /** @brief 按当前鼠标位置更新框选矩形及命中状态。 */
+    void RememberMarqueeSelection(const std::vector<SelectionController::Target>& targets);
     void UpdateMarqueeSelection(POINT current);
     /**
      * @brief 处理翻页导航按钮的点击事件。
@@ -2077,7 +2116,7 @@ private:
     // ── Context menus ───────────────────────────────────────
     /** @brief 显示桌面背景上下文菜单。 @param screenPoint 屏幕坐标 */
     void ShowBackgroundContextMenu(POINT screenPoint);
-    enum class AddWidgetSurface { Dock, StatusBar, MergedBar };
+    enum class AddWidgetSurface { Dock, StatusBar, MergedBar, NativeDesktop, NativeTray };
     /** @brief 显示精简的“添加组件”菜单。 @param screenPoint 菜单锚点 */
     void ShowAddWidgetMenu(POINT screenPoint);
     void AppendBarAddWidgetMenu(HMENU menu);
@@ -2087,10 +2126,11 @@ private:
         std::function<void()>& applyWidget, snowdesktop::modern_menu::ExitReason* exitReason,
         const std::function<void(snowdesktop::modern_menu::Options&)>& configure,
         const snowdesktop::shell_extensions::Request* shellRequest = nullptr,
-        const std::function<void(UINT, std::vector<snowdesktop::modern_menu::Item>&)>& prepareSubmenu = {});
+        const std::function<void(UINT, std::vector<snowdesktop::modern_menu::Item>&)>& prepareSubmenu = {},
+        const RECT* capturedTraySurface = nullptr);
     snowdesktop::component_preview::Model BuildAddWidgetMenuPreview(
         UINT command, const std::wstring& packageId = {},
-        std::optional<snowdesktop::WidgetBarPosition> barTarget = std::nullopt);
+        std::optional<snowdesktop::WidgetBarPosition> barTarget = std::nullopt, bool native = false);
     std::wstring ApplyWidgetPreviewSettings(POINT screenPoint,
         const snowdesktop::component_preview::ApplySettings& settings);
     bool DeferBarWidgetPreviewApply(POINT screenPoint,
@@ -2323,9 +2363,10 @@ private:
     void RestoreDesktopWindowLayer();
     /** @brief 按当前可见性和原生菜单会话统一应用悬浮 Dock 层级。 */
     void ApplyFloatingDockLayerPolicy();
-    void ScheduleReservedLayerCheck(bool retry = false);
+    void ScheduleReservedLayerCheck(snowdesktop::UiScheduleToken retryOf = 0);
     void ScheduleReservedLayerSettleCheck(unsigned sample = 0);
-    bool RepairReservedLayers(HMONITOR monitor = nullptr, bool reenterBand = false);
+    bool RepairReservedLayers(HMONITOR monitor = nullptr,
+        snowdesktop::window_observation::ReservedLayerPass pass = {});
     void ApplyFloatingDockLayerPolicy(
         PersistentDockHost& host);
     bool ShouldKeepFloatingPopupTopmostForShellMenu() const;
@@ -2761,7 +2802,8 @@ private:
     /** @brief 将通用 Shell 文件操作请求加入独立 STA 队列。 */
     bool QueueShellFileOperation(
         snowdesktop::ShellFileOperationRequest request,
-        FileOperationCompletion completion);
+        FileOperationCompletion completion,
+        std::function<void()> readOutputsOnWorker = {});
     bool DispatchMaterializedFileOperation(snowdesktop::ShellFileOperationRequest request,
         FileOperationCompletion completion, bool synchronously);
     bool QueueFileDeletion(std::vector<std::wstring> paths, bool permanentDelete,
@@ -2989,9 +3031,10 @@ private:
     RECT GetLuaWidgetPanelRect() const;
     bool IsPointOccludedByLuaWidgetPanel(POINT point) const;
     RECT GetLuaWidgetPanelReservedRect() const;
-    static constexpr float kLuaWidgetPanelCornerRadius = 18.0f;
+    bool LuaWidgetPanelContains(const RECT& panel, POINT point) const;
     POINT GetLuaWidgetPanelAnimationAnchor(const RECT& panel) const;
     RECT GetLuaWidgetPanelSlideViewport(RECT panel) const;
+    POINT GetLuaWidgetPanelSlideTravel(const RECT& panel) const;
     POINT GetLuaWidgetPanelSlideOffset(const RECT& panel) const;
     RECT GetLuaWidgetPanelVisualRect() const;
     RECT GetLuaWidgetPanelContentRect() const;
@@ -3187,6 +3230,7 @@ private:
     bool StartCollectionPopupCompositionAnimation();
     void ContinueCollectionPopupSwitch();
     bool StartLuaWidgetPanelCompositionAnimation();
+    bool TryStartLuaWidgetPanelCompositionAnimation(bool sliding);
     void DrawDockEntry(ID2D1DeviceContext* ctx, const DockEntry& entry, RECT rect, int state,
         int requestedIconSize = 0, const DesktopWidget* widgetSource = nullptr,
         snowdesktop::WidgetPreviewScene* previewScene = nullptr, HMONITOR dockMonitor = nullptr);
@@ -3199,7 +3243,7 @@ private:
         D2D1_COLOR_F fill, D2D1_COLOR_F border, float strokeWidth, std::uintptr_t ownerKey = 0,
         bool roundedRectangle = false, float opacity = 1.0f);
     void DrawPrivacyFaIcon(ID2D1DeviceContext* ctx, RECT rect, bool directory,
-        bool useBitmap = true);
+        bool useBitmap = true, float opacity = 1.0f);
     bool DrawDockControlBackground(ID2D1DeviceContext* ctx, RECT rect, int state,
         bool forceWhiteStyle = false, std::uintptr_t ownerKey = 0, HMONITOR dockMonitor = nullptr,
         bool titleGroup = false, float opacity = 1.0f);
@@ -3488,6 +3532,13 @@ private:
     bool CommitWidgetPairDrop(size_t sourceIndex, size_t targetIndex,
         snowdesktop::widget_pair_drop::Action action, std::wstring_view sourceGroupId = {});
     snowdesktop::widget_pair_drag::Source GetWidgetPairDragSource() const;
+    snowdesktop::widget_pair_drop::Action ResolveWidgetPairAction(
+        const snowdesktop::widget_pair_drag::Source& source, size_t target, int mods, std::wstring& hint) const;
+    size_t MovingWidgetIndex() const;
+    void UpdateWidgetGroupPlacement(size_t group, POINT point);
+    void SetWidgetDockPlacement(DockContainer* dock, size_t insertion = 0);
+    bool RouteNativeStoragePlacement(size_t index, POINT screen, bool commit, bool explicitMove = false);
+    bool ReturnNativeStorageWidget(POINT point, RECT* preview);
     bool UpdateWidgetPairDragHint(POINT point, int mods);
     bool TryCommitWidgetPairDragDrop(POINT point, int mods);
     void DissolveSingleItemWidgetGroups();
@@ -3609,7 +3660,11 @@ private:
         const RECT& popup, size_t index, const FolderEntry* pendingFile = nullptr) const;
     bool HitTestCollectionPopupItem(const RECT& popup, size_t index, POINT point) const;
     bool HitTestCollectionPopupFanScroll(const RECT& popup, POINT point) const;
-    void ShowAllCollectionPopupItems();
+    bool StartCollectionPopupFanFold(std::function<void()> complete);
+    void CancelCollectionPopupFanFold();
+    // True when the caller must wait for the panel before using its layout.
+    bool ShowAllCollectionPopupItems(std::function<void()> resume = {});
+    void ExpandCollectionPopupFan();
     double GetCollectionPopupFanScrollOffset(const RECT& popup) const;
     bool IsCollectionPopupFanItemVisible(const RECT& popup, size_t index) const;
     void ScrollCollectionPopupFan(double amount);
@@ -4127,13 +4182,35 @@ private:
     snowdesktop::UiScheduleToken statusBarActivationToken_ = 0;
     snowdesktop::TaskViewTransitionGuard statusBarTaskViewTransition_;
     std::shared_ptr<std::uint64_t> statusBarActivationGeneration_ = std::make_shared<std::uint64_t>(0);
+    std::weak_ptr<StatusBarActivationHold> pendingInputMethodSelection_;
     HMONITOR statusBarActivationMonitor_ = nullptr;
     HMONITOR statusBarMenuMonitor_ = nullptr;
     HWND statusBarMenuOwner_ = nullptr;
     snowdesktop::StatusBarAction statusBarMenuAction_ = snowdesktop::StatusBarAction::None;
     HMONITOR statusBarQuickNavigationMonitor_ = nullptr;
     std::unique_ptr<snowdesktop::SystemPanel> systemPanel_;
+    void InitializeLuaFloatingWindows();
+    void RefreshNativeWidgets();
+    bool IsNativeStorageCard(const DesktopWidget& widget) const;
+    std::vector<snowdesktop::PageLayoutEntry> CaptureNativeWidgetPages() const;
+    WidgetContainer* NativeStorageContainer(const std::wstring& id) const;
+    HWND nativeStorageInput_ = nullptr; // Scoped source for desktop capture and context menus.
+    LRESULT HandleNativeStorageInput(HWND window, const std::wstring& id,
+        UINT message, WPARAM keys, LPARAM parameter, POINT screen);
+    void InvalidateNativeStorageAt(POINT point);
+    void ProjectNativeStorage(std::span<const snowdesktop::native_widgets::Item> items);
+    void ProjectNativeStorageItem(DesktopWidget& widget, const snowdesktop::native_widgets::Item* view);
+    void DrawNativeStorage(const snowdesktop::native_widgets::Item& item,
+        ID2D1DeviceContext* context, POINT offset, snowdesktop::widget_runtime::WidgetSurfacePaint* paint);
+    bool MoveWidgetToNativeDesktop(const std::wstring& id, POINT screen,
+        const snowdesktop::lua_stack::MemberDrag* member, bool automatic = false, RECT* preview = nullptr);
+    bool CanDropBarWidgetOnNativeDesktop(POINT screen) const;
+    std::wstring NativeWidgetStackTarget(const std::wstring& source, POINT screen,
+        const snowdesktop::lua_stack::MemberDrag* member) const;
+    std::shared_ptr<NativeWidgetLayer> nativeWidgets_;
+    std::function<bool(UINT)> AppendFloatingMenu(HMENU menu, const std::wstring& widgetId);
     std::unique_ptr<WidgetEngine> widgetEngine_;
+    std::shared_ptr<LuaFloatingWindows> luaFloatingWindows_;
     std::unique_ptr<snowdesktop::widget_runtime::IWidgetSettingsBackend>
         widgetSettingsBackend_;
     std::unique_ptr<snowdesktop::widget_runtime::WidgetSettingsService>
@@ -4269,6 +4346,16 @@ private:
     std::wstring desktopContentManagedDirectory_;
     std::unordered_map<std::wstring, std::string> desktopContentFileIdentities_;
     bool dockContentMigrationInFlight_ = false;
+    // A pending layout write may be superseded by a later edit. Only the
+    // matching durable snapshot may release its prepared file moves.
+    struct DesktopContentCheckpoint
+    {
+        enum class Outcome { Pending, Saved, Failed, Superseded };
+        std::uint64_t revision = 0;
+        Outcome outcome = Outcome::Pending;
+        std::function<void(Outcome)> complete;
+    };
+    DesktopContentCheckpoint desktopContentCheckpoint_;
     std::uint64_t nextDesktopContentCheck_ = 0;
     // Folder classification participates in Dock layout, hit-testing and
     // painting. Resolving a .lnk uses Shell COM and querying a system folder
@@ -4293,6 +4380,8 @@ private:
         snowdesktop::dock_window_rules::DockWindowActivationObservation;
     std::unordered_map<HWND, DockWindowActivationObservation>
         dockWindowActivationObservations_;
+    // Only pending callbacks and the retry timer keep an intent alive.
+    std::weak_ptr<snowdesktop::dock_window_rules::ActivationIntent> dockActivationIntent_;
     snowdesktop::UiScheduleToken
         dockWindowActivationObservationToken_ = 0;
     std::unique_ptr<DockWindowPreview> dockWindowPreview_;
@@ -4378,6 +4467,7 @@ private:
     bool systemTaskbarTaskViewActive_ = false;
     UINT systemTaskbarTaskViewStateMsg_ = 0;
     std::vector<RECT> dockAreas_;
+    std::vector<std::pair<HMONITOR, size_t>> dockAreaTargets_;
     std::unique_ptr<snowdesktop::DockAppBars> dockAppBars_;
     std::vector<std::pair<RECT, UINT>> dockReservedAreas_; // Excludes the AppBar's own reservation.
     std::unordered_map<HMONITOR, BarMonitorRole> barMonitorRoles_;
@@ -4404,6 +4494,7 @@ private:
         static_cast<size_t>(-1);
     std::unordered_map<std::wstring, LayoutRecord> layoutRecords_;
     std::unordered_map<std::wstring, bool> settingsIconVisibility_;
+    std::unordered_map<std::wstring, GridSpan> nativePageGrids_;
     std::unordered_map<std::wstring, int> savedPageColumns_;
     std::unordered_map<std::wstring, int> savedPageRows_;
     std::unordered_map<std::wstring, std::wstring> savedPageNames_;
@@ -4443,6 +4534,9 @@ private:
     float listRowSpacingScale_ = 1.0f;
     bool contentSpacingPreviewActive_ = false;
     float itemIconSizeScale_ = kDefaultItemIconSizeScale;
+    float desktopIconOpacity_ = 1.0f;
+    float exposedWidgetIconOpacity_ = 1.0f;
+    bool iconAppearancePreviewActive_ = false;
     bool itemIconSizePreviewActive_ = false;
     float itemFontSizeCu_ = kDefaultItemFontSizeCu;
     bool itemFontSizePreviewActive_ = false;
@@ -4573,6 +4667,7 @@ private:
     UINT floatingDockPointerButtonsDown_ = 0;
     snowdesktop::floating_dock_rules::WindowActionOutsidePress floatingDockOutsidePress_;
     snowdesktop::floating_dock_rules::ExternalPointerDrag floatingDockExternalPointerDrag_;
+    bool nativeExternalDragReveal_ = false;
     DockContainer* floatingDockContainer_ = nullptr;
     HMONITOR floatingDockMonitor_ = nullptr;
     RECT floatingDockHoverHandoffRect_{};
@@ -4655,6 +4750,8 @@ private:
     ComPtr<IDCompositionVisual2> dragPreviewDcompVisual_;
     ComPtr<IDCompositionSurface> dragPreviewDcompSurface_;
     RECT dragPreviewContentBounds_{};
+    RECT nativeWidgetDropPreview_{};
+    bool nativeWidgetStackPreview_ = false;
     RECT dragPreviewWindowBounds_{};
     bool dragPreviewWindowBoundsValid_ = false;
     UINT dragPreviewCompWidth_ = 0;
@@ -4681,6 +4778,7 @@ private:
     RECT floatingPopupContentBounds_{};
     RECT floatingPopupCollectionRegion_{};
     RECT floatingPopupLuaPanelRegion_{};
+    int floatingPopupLuaPanelRadius_ = 0;
     RECT floatingStackIndicatorRegion_{};
     bool floatingPopupModalRegion_ = false;
     bool floatingPopupCompositionPaintInProgress_ = false;
@@ -4756,8 +4854,10 @@ private:
     snowdesktop::DesktopPassthroughIndicator desktopPassthroughIndicator_;
     snowdesktop::DesktopModifierPassthrough desktopModifierPassthrough_;
     bool updatingDisplayTopology_ = false;
+    snowdesktop::display_topology_refresh::RefreshDebounce displayTopologyDebounce_;
     bool displayTopologyWindowSyncPending_ = false;
     std::wstring displayTopologySignature_;
+    std::wstring settledMonitorLayout_;
     std::unordered_set<std::wstring> displayTopologyHiddenPageIds_;
     /** @} */
 
@@ -4799,6 +4899,7 @@ private:
     bool marqueeDockFolderPopup_ = false;
     POINT marqueeAnchorPoint_{};
     int marqueeInitialScrollOffset_ = 0;
+    std::unordered_set<std::wstring> marqueeInitialKeys_;
     size_t pendingCtrlToggleDesktopIndex_ = static_cast<size_t>(-1);
     size_t pendingCtrlToggleWidgetIndex_ = static_cast<size_t>(-1);
     Item*  pendingCtrlToggleWidgetItem_ = nullptr;
@@ -4913,6 +5014,8 @@ private:
     snowdesktop::widget_composition_layer_rules::WidgetDragFeedbackState
         presentedWidgetDragFeedback_{};
     bool widgetPreviewOccupied_ = false;
+    // Native cards own capture outside the software desktop's pointer session.
+    std::wstring nativeStorageDragId_;
     bool widgetDockTarget_ = false;
     DockContainer* widgetDockTargetContainer_ = nullptr;
     size_t widgetDockInsertIndex_ = 0;
@@ -4993,6 +5096,8 @@ private:
     std::unordered_map<std::wstring, std::optional<std::wstring>> searchDropHandoffPaths_;
     std::unordered_map<std::wstring, std::optional<FILE_ID_INFO>> searchDropDirectoryIds_;
     DWORD ExternalFileDropPreferredEffect(POINT point) const;
+    bool BeginSystemIconDrop(IDataObject* dataObject, POINT point, DWORD allowed);
+    DWORD UpdateSystemIconDrop(POINT point, DWORD keys, DWORD allowed, bool commit);
     HRESULT HandleOleDragEnter(IDataObject* dataObject,
         DWORD keyState, POINTL point, DWORD* effect) override;
     HRESULT HandleOleDragOver(
@@ -5303,6 +5408,8 @@ private:
     int popupScrollOffset_ = 0;
     // Per-open presentation only; never persisted over the object's preference.
     bool popupFanShowAll_ = false;
+    snowdesktop::UiScheduleToken popupFanFoldToken_ = 0;
+    float popupFanFoldProgress_ = 0.0f;
     bool popupFanActionFocused_ = false;
     snowdesktop::collection_popup_layout::FanScrollState popupFanScroll_;
     snowdesktop::UiScheduleToken popupFanScrollFrameToken_ = 0;

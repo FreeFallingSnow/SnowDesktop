@@ -4,6 +4,7 @@
 #include "status_bar_input_method_profiles.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
+#include <atomic>
 #include <cstring>
 #include "system/tray/tray_icon_pixels.h"
 #include <shellapi.h>
@@ -38,6 +39,7 @@ constexpr CLSID kInputSwitch{0xb9bc2a50, 0x43c3, 0x41aa, {0xa0, 0x86, 0x5d, 0xb1
 // IMM's scalar query commands, omitted from current public imm.h. Keep them
 // local to this compatibility boundary; unsuccessful queries remain unknown.
 constexpr WPARAM kGetConversionMode = 0x0001, kGetOpenStatus = 0x0005;
+constexpr ULONGLONG kProfileSettleMs = 96;
 
 struct Apartment
 {
@@ -148,7 +150,7 @@ std::optional<ProfileIcon> ProfileImage(const TF_INPUTPROCESSORPROFILE& profile)
     }
     return image;
 }
-Snapshot Read(detail::ProfileReader& profiles, Snapshot result)
+Snapshot Read(detail::ProfileReader& profiles, Snapshot result, const TF_INPUTPROCESSORPROFILE& active)
 {
     if (!result.layout || result.menuActive) return {};
     const LANGID language = LOWORD(reinterpret_cast<ULONG_PTR>(result.layout));
@@ -165,9 +167,7 @@ Snapshot Read(detail::ProfileReader& profiles, Snapshot result)
         result.description = imeName;
     // TSF input programs may share a language/HKL. Prefer the active profile's
     // own name so the layout button is distinct from the IME conversion mode.
-    TF_INPUTPROCESSORPROFILE active{};
-    if (profiles.Active(active) == S_OK &&
-        active.langid == language)
+    if (active.dwProfileType && active.langid == language)
     {
         result.profileKnown = true;
         if (active.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR)
@@ -257,6 +257,40 @@ TargetCallbacks WindowsTargetCallbacks()
     result.trace = TraceTarget;
     return result;
 }
+TargetCallbacks SelectedModeTargetCallbacks(const Snapshot& target, const TF_INPUTPROCESSORPROFILE& selected)
+{
+    // A successful selection only submits a request. Wait for the actual TIP
+    // on the restored target before toggling its mode, even for a shared HKL.
+    auto callbacks = WindowsTargetCallbacks();
+    callbacks.desktop = [] { return Snapshot{}; };
+    // The new TIP can reset conversion mode shortly after TSF publishes its
+    // identity. Require a stable run of samples before sending a single click.
+    // The scheduler and the final posted check share the same observation.
+    struct Observation
+    {
+        Apartment apartment;
+        detail::ProfileReader profiles;
+        std::optional<ULONGLONG> activeSince;
+    };
+    const auto observation = std::make_shared<Observation>();
+    callbacks.valid = [target, selected, observation](const Snapshot& observed) {
+        auto& since = observation->activeSince;
+        TF_INPUTPROCESSORPROFILE active{};
+        if (selected.dwProfileType != TF_PROFILETYPE_INPUTPROCESSOR ||
+            !SameTarget(target, observed) ||
+            LOWORD(reinterpret_cast<ULONG_PTR>(observed.layout)) != selected.langid ||
+            FAILED(observation->apartment.result) || observation->profiles.Active(active) != S_OK ||
+            !SameProfile(active, selected) || !SameTarget(target, Target()))
+        {
+            since.reset();
+            return false;
+        }
+        const auto now = GetTickCount64();
+        if (!since) since = now;
+        return now - *since >= kProfileSettleMs;
+    };
+    return callbacks;
+}
 Selection CaptureSelection(const Snapshot& target)
 {
     Selection result;
@@ -312,6 +346,12 @@ Selection CaptureSelection(const Snapshot& target)
         static_cast<void*>(target.focus), target.thread);
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::System, message);
     return result;
+}
+bool MenuAvailable(const std::vector<Choice>& choices, HKL layout)
+{
+    return std::any_of(choices.begin(), choices.end(), [](const auto& choice) {
+        return choice.selected && choice.profile.dwProfileType == TF_PROFILETYPE_INPUTPROCESSOR;
+    }) || (layout && ImmIsIME(layout));
 }
 HRESULT Select(const Selection& selection, const Choice& choice)
 {
@@ -391,32 +431,82 @@ HRESULT Select(const Selection& selection, const Choice& choice)
 
 struct Service::Impl
 {
+    static constexpr DWORD idleIntervalMs = 1000;
     mutable std::mutex mutex;
     std::condition_variable_any wake;
     Snapshot snapshot;
+    TF_INPUTPROCESSORPROFILE activeProfile{};
+    HKL activeLayout = nullptr;
+    std::uint64_t selectionRequest = 0;
+    std::uint64_t sampledRequest = 0;
+    ULONGLONG modeReadUntil = 0;
+    ULONGLONG modeReadAt = 0;
+    ULONGLONG pickerReadUntil = 0;
     detail::DisplayCache display;
     std::shared_ptr<NativeState> native;
     std::wstring nativeModeName = native_menu::ModeButtonName();
     std::wstring nativeLayoutName = native_menu::LayoutButtonName();
     struct ContextRequest { ULONGLONG deadline; Snapshot target; bool layoutPanel = false; };
     std::optional<ContextRequest> contextRequest;
+    struct ModeRequest
+    {
+        Snapshot target;
+        std::wstring shown;
+        ULONGLONG deadline = GetTickCount64() + 250;
+        std::atomic<ModeAction> action{ModeAction::Wait};
+
+        bool Matches(const Snapshot& current) const
+        {
+            return !current.menuActive && detail::Matches(target, current.foreground,
+                current.thread, current.layout, current.focus);
+        }
+
+        ModeAction Resolve(const Snapshot& observed, const Snapshot& sample,
+            ULONGLONG started, ULONGLONG stableAt) const
+        {
+            if (!Matches(observed) || GetTickCount64() >= deadline) return ModeAction::Cancel;
+            // A TIP can restore its own mode just after TSF reports the
+            // new profile, even when the keyboard layout hasn't changed.
+            if (started < stableAt) return ModeAction::Wait;
+            // ClickImeModeItem only flips. Don't reverse a Windows change
+            // to the requested mode. Unknown conversion data is inconclusive.
+            if (Matches(sample) && !sample.label.empty() && sample.label != shown)
+                return ModeAction::Satisfied;
+            return ModeAction::Toggle;
+        }
+    };
+    std::shared_ptr<ModeRequest> modeRequest;
     // Declared last so shutdown joins before its state/mutex are destroyed.
     std::jthread worker{[this](std::stop_token stop) {
-        Apartment apartment{COINIT_MULTITHREADED};
-        // Destruction releases the interfaces before this thread uninitializes COM.
-        detail::ProfileReader profiles;
         Snapshot previousTarget;
         ULONGLONG nextIdleRead = 0;
-        constexpr DWORD idleIntervalMs = 1000;
+        ULONGLONG nextModeRead = 0;
+        ULONGLONG stableAt = 0;
+        std::uint64_t confirmingRequest = 0;
         while (!stop.stop_requested())
         {
             std::optional<ContextRequest> request;
+            std::shared_ptr<ModeRequest> mode;
+            bool samplePending = false;
+            bool pickerActive = false;
+            bool confirmOpening = false;
+            std::uint64_t selection = 0;
             {
                 std::lock_guard lock(mutex);
                 request = std::exchange(contextRequest, {});
+                mode = modeRequest;
+                selection = selectionRequest;
+                const auto tick = GetTickCount64();
+                const bool readBack = modeReadAt && tick >= modeReadAt;
+                if (readBack) modeReadAt = 0;
+                samplePending = mode || readBack || selection != sampledRequest ||
+                    (tick < modeReadUntil && tick >= nextModeRead);
+                pickerActive = tick < pickerReadUntil;
             }
             if (request && !stop.stop_requested())
             {
+                // The Shell UI Automation client needs a windowless MTA.
+                Apartment apartment{COINIT_MULTITHREADED};
                 HRESULT hr = apartment.result;
                 if (SUCCEEDED(hr))
                 {
@@ -434,23 +524,81 @@ struct Service::Impl
             LASTINPUTINFO input{sizeof(input)};
             const bool recentlyActive = !GetLastInputInfo(&input) || GetTickCount() - input.dwTime < idleIntervalMs;
             const auto now = GetTickCount64();
-            if (request || recentlyActive || target != previousTarget || now >= nextIdleRead)
+            const bool readMode = request || samplePending || target != previousTarget ||
+                (recentlyActive && now >= nextModeRead) || now >= nextIdleRead;
+            if (readMode || pickerActive)
             {
                 // Identical HKLs can have different TSF profiles and IME
                 // conversion modes. Keep periodic readback for programmatic
                 // switches while input and focus are still.
+                if (target != previousTarget) stableAt = now + kProfileSettleMs;
                 previousTarget = target;
-                nextIdleRead = now + idleIntervalMs;
+                bool publishSnapshot = readMode;
                 Snapshot next;
+                TF_INPUTPROCESSORPROFILE active{};
                 {
                     performance::Scope trace("shared.status_bar", "input_method.sample");
-                    try { next = Read(profiles, std::move(target)); } catch (...) { /* Unavailable, never stale. */ }
+                    // The UI thread's TSF manager can lag until the panel gains
+                    // focus. Read on an independent STA and release both TSF
+                    // interfaces before the next sample, even for the same HKL.
+                    Apartment apartment;
+                    detail::ProfileReader profiles;
+                    if (SUCCEEDED(apartment.result) && target.layout && !target.menuActive)
+                        profiles.Active(active);
+                    // A click may beat Windows publishing the new TIP. If we
+                    // still see the previous TIP, confirm it once BEFORE the
+                    // picker draws. A new identity can be used immediately.
+                    {
+                        std::lock_guard lock(mutex);
+                        if (selection != selectionRequest) continue;
+                        const bool changed = activeProfile.dwProfileType && active.dwProfileType &&
+                            active.langid == LOWORD(reinterpret_cast<ULONG_PTR>(target.layout)) &&
+                            !SameProfile(activeProfile, active);
+                        if (changed || (!activeProfile.dwProfileType && active.dwProfileType))
+                            stableAt = GetTickCount64() + kProfileSettleMs;
+                        publishSnapshot = publishSnapshot || changed;
+                        confirmOpening = selection != sampledRequest && selection != confirmingRequest && !changed;
+                        if (confirmOpening) confirmingRequest = selection;
+                        else
+                        {
+                            sampledRequest = selection;
+                            activeProfile = active;
+                            activeLayout = target.layout;
+                        }
+                    }
+                    if (!confirmOpening && publishSnapshot && SUCCEEDED(apartment.result))
+                    {
+                        nextIdleRead = now + idleIntervalMs;
+                        nextModeRead = now + 200;
+                        try { next = Read(profiles, std::move(target), active); } catch (...) { /* Unavailable, never stale. */ }
+                    }
                 }
                 std::lock_guard lock(mutex);
-                snapshot = std::move(next);
+                if (!confirmOpening && publishSnapshot && selection == selectionRequest)
+                {
+                    snapshot = std::move(next);
+                    // A sample begun before the click cannot decide that click.
+                    if (mode && mode == modeRequest)
+                    {
+                        const auto decision = mode->Resolve(previousTarget, snapshot, now, stableAt);
+                        if (decision != ModeAction::Wait)
+                        {
+                            mode->action = decision;
+                            modeRequest.reset();
+                        }
+                    }
+                }
             }
             std::unique_lock lock(mutex);
-            wake.wait_for(lock, stop, std::chrono::milliseconds(200), [this] { return contextRequest.has_value(); });
+            const auto tick = GetTickCount64();
+            ULONGLONG delay = confirmOpening ? 80 : tick < pickerReadUntil ? 32 : 200;
+            if (mode && mode == modeRequest && !confirmOpening)
+                delay = (std::min)(delay, stableAt > tick ? stableAt - tick : 1ULL);
+            if (modeReadAt) delay = (std::min)(delay, modeReadAt > tick ? modeReadAt - tick : 1ULL);
+            wake.wait_for(lock, stop, std::chrono::milliseconds(delay), [this, selection, &mode, readAt = modeReadAt] {
+                return contextRequest.has_value() || selectionRequest != selection || modeReadAt != readAt ||
+                    (modeRequest && modeRequest != mode);
+            });
         }
     }};
 };
@@ -462,6 +610,62 @@ Snapshot Service::Current() const
     std::lock_guard lock(impl_->mutex);
     return impl_->display.Get(impl_->snapshot, current,
         current.menuActive || modern_menu::ActiveRootWindow() != nullptr);
+}
+std::function<ModeAction()> Service::PrepareModeToggle(const std::wstring& shown)
+{
+    const auto target = Target();
+    if (!target.focus || target.menuActive || !ValidTarget(target) ||
+        PRIMARYLANGID(LOWORD(reinterpret_cast<ULONG_PTR>(target.layout))) != LANG_CHINESE ||
+        (shown != L"中" && shown != L"英")) return {}; // l10n-allow: intrinsic Chinese IME mode symbols
+    auto mode = std::make_shared<Impl::ModeRequest>();
+    mode->target = target;
+    mode->shown = shown;
+    {
+        std::lock_guard lock(impl_->mutex);
+        impl_->modeRequest = mode;
+        impl_->wake.notify_one();
+    }
+    // Only the ticket survives a bar rebuild. The posted action checks the
+    // original focus again without keeping the service or its worker alive.
+    return [mode, cancelled = false]() mutable {
+        cancelled = cancelled || GetTickCount64() >= mode->deadline || !mode->Matches(Target());
+        if (cancelled) return ModeAction::Cancel;
+        return mode->action.load();
+    };
+}
+void Service::RequestSelectionSample()
+{
+    std::lock_guard lock(impl_->mutex);
+    ++impl_->selectionRequest;
+    impl_->pickerReadUntil = GetTickCount64() + 250;
+    impl_->wake.notify_one();
+}
+bool Service::SelectionSampleReady() const
+{
+    std::lock_guard lock(impl_->mutex);
+    return impl_->sampledRequest == impl_->selectionRequest;
+}
+void Service::RefreshSelection(std::vector<Choice>& choices, bool& menuAvailable) const
+{
+    // A sample that started before this opening (including a rapid reopen)
+    // must never replace the picker's initial selection.
+    TF_INPUTPROCESSORPROFILE active{};
+    HKL layout = nullptr;
+    {
+        std::lock_guard lock(impl_->mutex);
+        // Only the open picker keeps fast identity sampling alive. IME mode
+        // reads keep their usual cadence, including foreign-window messages.
+        impl_->pickerReadUntil = GetTickCount64() + 150;
+        if (impl_->sampledRequest != impl_->selectionRequest || !impl_->activeProfile.dwProfileType ||
+            impl_->activeProfile.langid != LOWORD(reinterpret_cast<ULONG_PTR>(impl_->activeLayout))) return;
+        active = impl_->activeProfile;
+        layout = impl_->activeLayout;
+    }
+    if (std::any_of(choices.begin(), choices.end(), [&](const auto& choice) {
+        return choice.selected && SameProfile(choice.profile, active);
+    })) return;
+    for (auto& choice : choices) choice.selected = SameProfile(choice.profile, active);
+    menuAvailable = MenuAvailable(choices, layout);
 }
 HRESULT Service::Show(RECT anchor, bool context, bool layoutPanel)
 {
@@ -476,6 +680,16 @@ HRESULT Service::Show(RECT anchor, bool context, bool layoutPanel)
         impl_->contextRequest = Impl::ContextRequest{GetTickCount64() + 1500, Target(), layoutPanel};
         impl_->wake.notify_one();
         return S_OK; // Queued, not a claim that the popup has been displayed.
+    }
+    if (!context && !layoutPanel)
+    {
+        // The pre-click sample just reset the regular 200 ms cadence.
+        // Read back once after dispatch, even if Windows reports idle input.
+        std::lock_guard lock(impl_->mutex);
+        const auto now = GetTickCount64();
+        impl_->modeReadUntil = now + Impl::idleIntervalMs;
+        impl_->modeReadAt = now + 32;
+        impl_->wake.notify_one();
     }
     if (!impl_->native) impl_->native = std::make_shared<NativeState>();
     // Retain native state for the whole call. No Service/Impl access may follow
@@ -505,9 +719,9 @@ HRESULT Service::Show(RECT anchor, bool context, bool layoutPanel)
     // conversion mode, right opens the active IME's own menu on both OS versions.
     auto hr = layoutPanel ? picker->ShowInputSwitch(&anchor) :
         picker->ClickImeModeItem(context ? 1 : 0, point, &anchor);
-    // A plain keyboard layout may have no IME mode item. Keep its language
-    // picker available without synthesizing a key or changing input mode.
-    if (!layoutPanel && (hr == S_FALSE || hr == E_NOTIMPL))
+    // A missing context menu can fall back to the language picker. A mode
+    // click must never open a different system surface on a stale indicator.
+    if (context && !layoutPanel && (hr == S_FALSE || hr == E_NOTIMPL))
         hr = picker->ShowInputSwitch(&anchor);
     if (FAILED(hr) && native->picker.Get() == picker.Get())
         native->picker.Reset(); // Allow recovery after Shell restart.

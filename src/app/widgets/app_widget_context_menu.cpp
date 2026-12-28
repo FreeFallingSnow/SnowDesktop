@@ -2,6 +2,7 @@
 #include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "native_widget_layer.h"
 #include "lua_stack_switch_menu.h"
 #include "widgets/collection_renderer_binding.h"
 #include "common/l10n.h"
@@ -14,7 +15,7 @@
 #include "app/menus/background_menu_order.h"
 #include "platform/demo_collection_rules.h"
 #include "layout/collection_popup_layout.h"
-#include "layout/collection_titleless_rules.h"
+#include "widget/runtime/widget_item_layout.h"
 #include "layout/list_detail_rules.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "ui/menu/modern_menu_input.h"
@@ -757,7 +758,7 @@ void DesktopApp::ShowWidgetContextMenu(
     const auto boundRendererId = widget.collectionRendererId;
     const auto menuWidgetType = widget.type;
     const bool dockIconMenu = ((dockRenameAnchor.has_value() && widget.gridCell.pageId == kDockPageId) ||
-        (snowdesktop::single_cell_widget::IsSingleCell(widget) && widget.singleCellIconMode)) &&
+        snowdesktop::single_cell_widget::IsIconMode(widget)) &&
         (widget.type == DesktopWidgetType::Collection || widget.type == DesktopWidgetType::FileCategories ||
          widget.type == DesktopWidgetType::CollectionGroup || widget.type == DesktopWidgetType::FileGroup ||
          widget.type == DesktopWidgetType::FolderMapping);
@@ -827,8 +828,7 @@ void DesktopApp::ShowWidgetContextMenu(
         }
     }
     const auto& contentView = *ResolveWidgetContentViewData(&widgets_[widgetIndex]);
-    const auto clipboardTarget = CaptureWidgetPasteDestination(
-        contentView.type == DesktopWidgetType::FileGroup ? effectiveSource : contentView);
+    const auto clipboardTarget = CaptureWidgetPasteDestination(widget);
     const auto* luaContent = ResolveLuaWidgetContent(&widget);
     const std::wstring luaWidgetId = luaContent ? luaContent->id : L"";
     snowdesktop::widget::CollectionMenuVisibility collectionMenu;
@@ -873,10 +873,17 @@ void DesktopApp::ShowWidgetContextMenu(
         }
     }
     namespace menuContract = snowdesktop::right_click_contract;
+    const bool floating = snowdesktop::widget_runtime::IsFloatingSurface(luaSurface);
     const auto luaMenuScope = menuContract::ResolveLuaWidgetMenuScope(
-        menuContract::HasLuaElementMenuAction(luaMenuItems));
-    const bool luaElementMenu = luaMenuScope == menuContract::LuaWidgetMenuScope::Element;
-    if (clipboardTarget && !luaElementMenu) AppendClipboardMenuActions(menu);
+        menuContract::HasLuaElementMenuAction(luaMenuItems), floating);
+    const bool showWidgetCommands = luaMenuScope == menuContract::LuaWidgetMenuScope::Widget;
+    if (floating && luaMenuItems.empty())
+    {
+        DestroyMenu(menu);
+        ClearMenuIcons();
+        return;
+    }
+    if (clipboardTarget && showWidgetCommands) AppendClipboardMenuActions(menu);
     const auto statusLabel = [](const wchar_t* title,
                                 const wchar_t* status) {
         std::wstring label = title;
@@ -1019,10 +1026,11 @@ void DesktopApp::ShowWidgetContextMenu(
         AppendMenuW(menu, MF_STRING, kContextPopupFan, label.c_str());
     };
     std::vector<LuaWidgetMenuItem> luaMenuActions;
+    std::function<bool(UINT)> floatingCommand;
     std::vector<std::unique_ptr<MenuIconEntry>> luaRefreshIcons;
     HMENU demoCategoryMenu = nullptr;
 
-    if (!luaElementMenu && collectionMenu.singleCellDisplay &&
+    if (showWidgetCommands && !widget.IsProjectedStorage() && collectionMenu.singleCellDisplay &&
         snowdesktop::single_cell_widget::IsSingleCell(widget) && widget.gridCell.pageId != kDockPageId)
     {
         const auto label = statusLabel(_LW("app.interact.single_cell_display"),
@@ -1033,7 +1041,10 @@ void DesktopApp::ShowWidgetContextMenu(
             snowdesktop::menu_fluent_glyphs::kCollection);
     }
 
-    if (widget.type == DesktopWidgetType::Collection && !luaElementMenu)
+    const bool expandedCollection = widget.type == DesktopWidgetType::Collection &&
+        !snowdesktop::widget_item_layout::IsCompactCollectionSpan(
+            widget.ViewSpan().columns, widget.ViewSpan().rows);
+    if (widget.type == DesktopWidgetType::Collection && showWidgetCommands)
     {
         AppendMenuW(menu, MF_STRING, kContextWidgetOpen, _LW("app.interact.open_all"));
         appendFanToggle();
@@ -1070,24 +1081,25 @@ void DesktopApp::ShowWidgetContextMenu(
                     _LW("app.demo_category.icon_category"));
             }
         }
-        const bool compactCollection =
-            widget.gridSpan.columns <= 1 && widget.gridSpan.rows <= 1;
-        if (collectionMenu.displayMode && !compactCollection)
+        if (collectionMenu.displayMode && expandedCollection)
         {
             AppendMenuW(menu, MF_STRING,
                 kContextWidgetToggleCollectionMode,
                 collectionModeLabel.c_str());
         }
-        appendContentView();
-        appendDetailsMenu();
+        if (!snowdesktop::storage_title_bar::IsTitlelessScroll(widget))
+        {
+            appendContentView();
+            appendDetailsMenu();
+        }
     }
-    else if (!luaElementMenu && widget.type == DesktopWidgetType::CollectionGroup)
+    else if (showWidgetCommands && widget.type == DesktopWidgetType::CollectionGroup)
     {
         appendContentView();
         appendDetailsMenu();
         appendFilterToggle(kContextWidgetToggleSearchBox, searchVisibilityLabel);
     }
-    else if (!luaElementMenu && widget.type == DesktopWidgetType::FileGroup)
+    else if (showWidgetCommands && widget.type == DesktopWidgetType::FileGroup)
     {
         if (effectiveSource.type ==
             DesktopWidgetType::FileCategories)
@@ -1120,7 +1132,7 @@ void DesktopApp::ShowWidgetContextMenu(
                 _LW("app.menu.more_options"));
         }
     }
-    else if (!luaElementMenu && widget.type == DesktopWidgetType::FileCategories)
+    else if (showWidgetCommands && widget.type == DesktopWidgetType::FileCategories)
     {
         AppendShellNewSubmenu(menu, newItemDirectory);
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1132,7 +1144,7 @@ void DesktopApp::ShowWidgetContextMenu(
         appendFilterToggle(kContextWidgetToggleSearchBox, searchVisibilityLabel);
         appendFilterToggle(kContextWidgetToggleDateGroup, dateVisibilityLabel);
     }
-    else if (!luaElementMenu && widget.type == DesktopWidgetType::FolderMapping)
+    else if (showWidgetCommands && widget.type == DesktopWidgetType::FolderMapping)
     {
         AppendMenuW(menu, MF_STRING, kContextWidgetOpenFolder, _LW("app.interact.open_folder"));
         appendFanToggle();
@@ -1146,7 +1158,7 @@ void DesktopApp::ShowWidgetContextMenu(
     }
     if (!luaWidgetId.empty() && widgetEngine_)
     {
-        if (!luaElementMenu)
+        if (showWidgetCommands)
         {
             AppendWidgetContextMenuQuickAction(menu, kContextWidgetEdit,
                 _LW("app.interact.detailed_settings"), L"\uF6A9");
@@ -1157,6 +1169,7 @@ void DesktopApp::ShowWidgetContextMenu(
             ClearMenuIcons();
             return;
         }
+        if (showWidgetCommands) floatingCommand = AppendFloatingMenu(menu, luaWidgetId);
         if (menuContract::ShouldOfferComponentPanelShortcut(luaMenuScope))
         {
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1166,20 +1179,25 @@ void DesktopApp::ShowWidgetContextMenu(
     }
 
     HMENU sortMenu = nullptr;
-    if (!luaElementMenu && (widget.type == DesktopWidgetType::FileCategories ||
+    if (showWidgetCommands && (widget.type == DesktopWidgetType::FileCategories ||
         widget.type == DesktopWidgetType::FolderMapping ||
         widget.type == DesktopWidgetType::Collection ||
         widget.type == DesktopWidgetType::CollectionGroup ||
         widget.type == DesktopWidgetType::FileGroup))
     {
         sortMenu = snowdesktop::sort_menu::Create(
-            [](const char* key) { return _LW(key); });
+            [](const char* key) { return _LW(key); }, contentView.dateHeaders, contentView.dateSortAscending);
         if (sortMenu)
             AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(sortMenu), _LW("app.menu.sort_by"));
     }
 
     const auto& visibilityOwner = stackOwner < widgets_.size() ? widgets_[stackOwner] : widget;
-    const UINT hoverToggleCommand = visibilityOwner.showOnHoverOnly
+    const bool nativeStorage = visibilityOwner.IsProjectedStorage();
+    const bool nativeLayer = visibilityOwner.barPlacement.Native() || nativeStorage;
+    const bool canLock = !floating && visibilityOwner.gridCell.pageId != kDockPageId &&
+        (nativeLayer || !visibilityOwner.barPlacement.ReplacesDesktop()) && !IsGroupedWidget(visibilityOwner);
+    const bool lockRequested = !(nativeStorage ? visibilityOwner.nativeStorageLocked : visibilityOwner.positionLocked);
+    const UINT hoverToggleCommand = visibilityOwner.ViewHoverOnly()
         ? kContextWidgetShowOnHoverOff
         : kContextWidgetShowOnHoverOn;
     const UINT keepToggleCommand = visibilityOwner.keepWhenDesktopHidden
@@ -1189,16 +1207,11 @@ void DesktopApp::ShowWidgetContextMenu(
         ? kContextWidgetPrivacyModeOff
         : kContextWidgetPrivacyModeOn;
     const bool showLargeFolderTitlelessOption =
-        collectionMenu.largeFolderTitleless && widget.type == DesktopWidgetType::Collection &&
-        snowdesktop::collection_titleless_rules::
-            IsLargeFolderMode(
-                widget.scrollContainerMode,
-                widget.gridSpan.columns,
-                widget.gridSpan.rows);
+        collectionMenu.largeFolderTitleless && expandedCollection;
     const bool showExpandOnHoverOption = collectionMenu.expandOnHover && snowdesktop::storage_title_bar::UsesTop(
         widget, CurrentPersonalization().scrollableTitleBarOnTop);
     snowdesktop::LuaStackSwitchMenu stackSwitch;
-    if (!luaElementMenu)
+    if (showWidgetCommands)
     {
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         if (CanRenameWidget(widget))
@@ -1216,7 +1229,7 @@ void DesktopApp::ShowWidgetContextMenu(
             return label;
         };
         const std::wstring hoverLabel = toggleLabel(
-            _LW("app.interact.hover_only"), visibilityOwner.showOnHoverOnly);
+            _LW("app.interact.hover_only"), visibilityOwner.ViewHoverOnly());
         const std::wstring keepLabel = toggleLabel(
             _LW("app.interact.keep_when_hidden"),
             visibilityOwner.keepWhenDesktopHidden);
@@ -1224,11 +1237,11 @@ void DesktopApp::ShowWidgetContextMenu(
         if (showExpandOnHoverOption)
         {
             const std::wstring expandLabel = toggleLabel(
-                _LW("app.interact.expand_on_hover"), widget.titleBarExpandOnHover);
+                _LW("app.interact.expand_on_hover"), widget.ViewExpandOnHover());
             AppendMenuW(menu, MF_STRING, kContextWidgetToggleExpandOnHover,
                 expandLabel.c_str());
         }
-        AppendMenuW(menu, MF_STRING, keepToggleCommand, keepLabel.c_str());
+        if (!nativeLayer) AppendMenuW(menu, MF_STRING, keepToggleCommand, keepLabel.c_str());
         if (widget.type == DesktopWidgetType::Collection ||
             widget.type == DesktopWidgetType::FileCategories ||
             widget.type == DesktopWidgetType::FolderMapping ||
@@ -1239,6 +1252,13 @@ void DesktopApp::ShowWidgetContextMenu(
                 _LW("app.interact.privacy_mode"), widget.privacyMode);
             AppendMenuW(menu, MF_STRING,
                 privacyToggleCommand, privacyLabel.c_str());
+        }
+        if (canLock)
+        {
+            const auto lockLabel = toggleLabel(
+                _LW("app.interact.lock_widget"), !lockRequested);
+            AppendMenuW(menu, MF_STRING, kContextWidgetToggleLock, lockLabel.c_str());
+            setFluentIcon(menu, kContextWidgetToggleLock, snowdesktop::menu_fluent_glyphs::kPin);
         }
         if (showLargeFolderTitlelessOption)
         {
@@ -1323,7 +1343,7 @@ void DesktopApp::ShowWidgetContextMenu(
         setFluentIcon(menu,
             reinterpret_cast<UINT_PTR>(demoCategoryMenu), L"\uF18B");
 
-    if (dockIconMenu && !luaElementMenu)
+    if (dockIconMenu && showWidgetCommands)
     {
         const auto iconMenu = CreatePopupMenu();
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -1362,7 +1382,7 @@ void DesktopApp::ShowWidgetContextMenu(
         if (!isExternalForeground(menuReturnForeground))
             menuReturnForeground = nullptr;
     }
-    RestoreInteractionInputFocus();
+    if (!nativeLayer) RestoreInteractionInputFocus();
     snowdesktop::shell_extensions::Request shellRequest;
     if (effectiveSourceIndex < widgets_.size() &&
         widgets_[effectiveSourceIndex].type == DesktopWidgetType::FolderMapping &&
@@ -1492,17 +1512,60 @@ void DesktopApp::ShowWidgetContextMenu(
                 luaMenuActions, luaRefreshIcons, items)) return closeMenu();
         return true;
     };
-    if (!luaElementMenu) snowdesktop::background_menu_order::Mark(menu);
+    const bool nativeMenu = nativeLayer && !floating;
+    if (nativeMenu)
+    {
+        if (GetMenuItemCount(menu) > 0) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendBarAddWidgetMenu(menu);
+        AppendMenuW(menu, MF_STRING, kContextSettingsCommand, _LW("app.menu.settings"));
+        SetMenuItemIcon(menu, kContextSettingsCommand, L"\uF013",
+            MenuIconFont::BuiltinFluentFromLegacy, snowdesktop::menu_icon::BuiltinIcon::Settings);
+    }
+    if (showWidgetCommands) snowdesktop::background_menu_order::Mark(menu);
+    std::function<void()> applyNativeWidget;
     std::function<void()> applyDockMenu;
-    const UINT command = dockRenameAnchor && widget.gridCell.pageId == kDockPageId
+    const UINT command = nativeMenu
+        ? ShowBarWidgetContextMenu(menu, screenPoint, controlHwnd_ ? controlHwnd_ : hwnd_,
+            AddWidgetSurface::NativeDesktop, MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST),
+            false, applyMenuCommand, applyNativeWidget, nullptr, {}, &shellRequest, prepareSubmenu)
+        : dockRenameAnchor && widget.gridCell.pageId == kDockPageId
         ? ShowDockItemContextMenu(menu, screenPoint, hwnd_, applyDockMenu,
             applyMenuCommand, &shellRequest, prepareSubmenu)
-        : ShowModernMenu(menu, screenPoint, hwnd_, dockRenameAnchor.has_value(), false, nullptr,
+        : ShowModernMenu(menu, screenPoint, nativeLayer ? controlHwnd_ : hwnd_, dockRenameAnchor.has_value(), false, nullptr,
             applyMenuCommand, {}, {}, &shellRequest, {}, false, 0, 0, prepareSubmenu);
     const bool touchMenuCommand = snowdesktop::modern_menu::ConsumeTouchCommand(command);
     DestroyMenu(menu);
     ClearMenuIcons();
 
+    if (applyNativeWidget) return applyNativeWidget();
+    if (nativeMenu && command == kContextSettingsCommand)
+    {
+        ShowSettingsWindow();
+        return;
+    }
+    if (nativeMenu && (command == kContextWidgetShowOnHoverOn || command == kContextWidgetShowOnHoverOff))
+    {
+        const auto index = FindWidgetIndexById(stackMenuId.empty() ? menuWidgetId : stackMenuId);
+        if (index < widgets_.size() && (widgets_[index].barPlacement.Native() || widgets_[index].IsProjectedStorage()))
+        {
+            widgets_[index].ViewHoverOnly() = command == kContextWidgetShowOnHoverOn;
+            RefreshNativeWidgets();
+            RequestLayoutSave();
+        }
+        return;
+    }
+    if (nativeLayer && command == kContextWidgetToggleLock && canLock)
+    {
+        const auto index = FindWidgetIndexById(stackMenuId.empty() ? menuWidgetId : stackMenuId);
+        if (index >= widgets_.size() || (!widgets_[index].barPlacement.Native() && !widgets_[index].IsProjectedStorage())) return;
+        auto& frame = widgets_[index];
+        if (frame.IsProjectedStorage()) frame.nativeStorageLocked = lockRequested;
+        else frame.positionLocked = lockRequested;
+        RequestLayoutSave();
+        RefreshNativeWidgets();
+        return;
+    }
+    if (floatingCommand && floatingCommand(command)) return;
     if (command == kReleaseCollectionRenderer)
     {
         const auto owner = FindWidgetIndexById(menuWidgetId);
@@ -1514,23 +1577,6 @@ void DesktopApp::ShowWidgetContextMenu(
             const auto packageId = widgets_[child].packageId;
             DeleteWidgetFromContextMenu(boundRendererId, packageId, DesktopWidgetType::LuaScript, screenPoint);
             return;
-        }
-        std::unordered_set<std::wstring> occupied;
-        const auto stack = snowdesktop::lua_stack::Owner(widgets_, menuWidgetId);
-        if (stack < widgets_.size() ? widgets_[stack].id != stackMenuId : !stackMenuId.empty()) return;
-        const auto releasedIndex = stack < widgets_.size() ? owner : child;
-        GridSpan span = widgets_[releasedIndex].gridSpan;
-        const GridCell preferred = widgets_[child].gridCell;
-        auto landing = FindFileGroupReleaseLanding(releasedIndex, preferred, occupied, &span);
-        if (!landing)
-        {
-            GridCell freeCell;
-            if (!FindDockReturnCell(occupied, preferred.pageId, 0, span, freeCell))
-            {
-                MessageBeep(MB_ICONWARNING);
-                return;
-            }
-            landing = freeCell;
         }
         if (GetOpenPopupWidget() == &widgets_[owner] ||
             (dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == menuWidgetId) ||
@@ -1548,6 +1594,72 @@ void DesktopApp::ShowWidgetContextMenu(
         auto& renderer = widgets_[liveChild];
         const auto liveStack = snowdesktop::lua_stack::Owner(widgets_, collection.id);
         if (liveStack < widgets_.size() ? widgets_[liveStack].id != stackMenuId : !stackMenuId.empty()) return;
+        if (nativeLayer)
+        {
+            if (!NativeStorageActive() || !nativeWidgets_ || !collection.IsProjectedStorage()) return;
+            // Releasing a face in a stack leaves the Lua widget in the stack.
+            // The shared collection keeps its grid placement in both cases.
+            const bool stacked = liveStack < widgets_.size();
+            auto released = stacked ? collection : renderer;
+            released.nativePlacement = {};
+            released.selected = false;
+            if (stacked)
+            {
+                const auto& wrapper = widgets_[liveStack];
+                if (!wrapper.barPlacement.Native() ||
+                    std::ranges::find(wrapper.childWidgetIds, collection.id) == wrapper.childWidgetIds.end() ||
+                    std::ranges::find(wrapper.childWidgetIds, renderer.id) != wrapper.childWidgetIds.end()) return;
+                released.nativeStorageSpan = wrapper.gridSpan;
+                released.nativeStorageHidden = false;
+                released.collectionRendererId.clear();
+            }
+            else
+            {
+                released.barPlacement = {};
+                released.barPlacement.position = snowdesktop::WidgetBarPosition::NativeDesktop;
+                released.gridCell = {};
+                released.gridSpan = collection.NativeSpan();
+            }
+            ConfigureWidgetGridLimits(released);
+            if (!nativeWidgets_->Add(released, screenPoint))
+            {
+                MessageBeep(MB_ICONWARNING);
+                return;
+            }
+            if (stacked)
+            {
+                auto& wrapper = widgets_[liveStack];
+                *std::ranges::find(wrapper.childWidgetIds, collection.id) = renderer.id;
+                if (wrapper.activeCategoryId == collection.id) wrapper.activeCategoryId = renderer.id;
+                renderer.gridSpan = wrapper.gridSpan;
+                renderer.gridCell = {};
+                renderer.barPlacement = {};
+                collection.nativeStorageSpan = released.nativeStorageSpan;
+                collection.nativeStorageHidden = false;
+                collection.nativePlacement = released.nativePlacement;
+            }
+            else renderer = std::move(released);
+            collection.collectionRendererId.clear();
+            if (widgetEngine_) widgetEngine_->UnloadWidget(boundRendererId);
+            LayoutItems();
+            RequestLayoutSave();
+            return;
+        }
+        std::unordered_set<std::wstring> occupied;
+        const auto releasedIndex = liveStack < widgets_.size() ? liveOwner : liveChild;
+        GridSpan span = widgets_[releasedIndex].gridSpan;
+        const GridCell preferred = renderer.gridCell;
+        auto landing = FindFileGroupReleaseLanding(releasedIndex, preferred, occupied, &span);
+        if (!landing)
+        {
+            GridCell freeCell;
+            if (!FindDockReturnCell(occupied, preferred.pageId, 0, span, freeCell))
+            {
+                MessageBeep(MB_ICONWARNING);
+                return;
+            }
+            landing = freeCell;
+        }
         const DesktopWidget* retainedFrame = nullptr;
         if (liveStack < widgets_.size())
         {
@@ -1564,10 +1676,13 @@ void DesktopApp::ShowWidgetContextMenu(
             retainedFrame = &collection;
         if (retainedFrame)
         {
+            const bool parkedLock = renderer.positionLocked;
             renderer.gridCell = retainedFrame->gridCell;
             renderer.gridSpan = retainedFrame->gridSpan;
+            renderer.positionLocked = retainedFrame->positionLocked;
             collection.gridCell = *landing;
             collection.gridSpan = span;
+            collection.positionLocked = parkedLock;
         }
         else
         {
@@ -1625,7 +1740,7 @@ void DesktopApp::ShowWidgetContextMenu(
         return;
     }
 
-    if (command == kContextWidgetOpenComponentPanel && luaElementMenu)
+    if (command == kContextWidgetOpenComponentPanel && menuContract::ShouldOfferComponentPanelShortcut(luaMenuScope))
     {
         RestoreDesktopWindowLayer();
         ShowWidgetContextMenu(screenPoint, currentLuaOwner(),
@@ -1640,12 +1755,13 @@ void DesktopApp::ShowWidgetContextMenu(
         // surface (for example the logical-slot picker), which must keep the
         // focus it establishes.
         RestoreDesktopWindowLayer();
-        RestoreInteractionInputFocus();
+        if (!nativeLayer) RestoreInteractionInputFocus();
         size_t itemIndex = static_cast<size_t>(command - kContextLuaWidgetMenuFirst);
         if (itemIndex < luaMenuActions.size() && widgetEngine_ && currentLuaOwner() < widgets_.size())
         {
             widgetEngine_->InvokeMenu(luaWidgetId, luaMenuActions[itemIndex]);
-            InvalidateRect(hwnd_, nullptr, FALSE);
+            if (nativeLayer) RefreshNativeWidgets();
+            else if (!floating) InvalidateRect(hwnd_, nullptr, FALSE);
         }
         return;
     }
@@ -1654,6 +1770,11 @@ void DesktopApp::ShowWidgetContextMenu(
     {
         const bool touch = !snowdesktop::private_pointer::Active() &&
             snowdesktop::touch_input::IsCurrentTouchInput();
+        if (nativeLayer)
+        {
+            SelectLuaStackMember(stackMenuId, *member);
+            return;
+        }
         RestoreDesktopWindowLayer();
         RestoreInteractionInputFocus();
         if (SelectLuaStackMember(stackMenuId, *member))
@@ -1689,6 +1810,7 @@ void DesktopApp::ShowWidgetContextMenu(
     switch (command)
     {
     case kContextWidgetToggleSingleCellMode:
+        if (widgets_[widgetIndex].IsProjectedStorage()) break;
         SelectWidgetOnly(widgetIndex);
         (void)applyNativeSettings(snowdesktop::control::Object({{"singleCellIconMode", snowdesktop::control::Boolean(!widgets_[widgetIndex].singleCellIconMode)}}));
         break;
@@ -1788,6 +1910,15 @@ void DesktopApp::ShowWidgetContextMenu(
             if (exitRequested_ || reloading_ || renameController_.IsActive() ||
                 HasActiveContextMenuSession() || index >= widgets_.size() || !CanRenameWidget(widgets_[index]))
                 return;
+            if (ResolveLuaWidgetFrameOwner(widgets_[index]).barPlacement.Native())
+            {
+                if (customDesktopVisible_ || !nativeWidgets_ || !nativeWidgets_->WindowFor(menuWidgetId)) return;
+                const auto anchor = GetStandaloneWidgetMoveHandleRect(widgets_[index]);
+                renameController_.BeginWidget(index);
+                if (!BeginAdjacentRename(widgets_[index].title, anchor, -1, RenameAnchorSide::Below))
+                    renameController_.Reset();
+                return;
+            }
             SelectWidgetOnly(index);
             BeginRenameSelected(dockRenameAnchor);
         };
@@ -1832,18 +1963,18 @@ void DesktopApp::ShowWidgetContextMenu(
     case kContextWidgetShowOnHoverOn:
         if (snowdesktop::single_cell_widget::Supports(menuWidgetType))
         { (void)applyNativeSettings(snowdesktop::control::Object({{"showOnHoverOnly", snowdesktop::control::Boolean(true)}})); break; }
-        const_cast<DesktopWidget&>(ResolveLuaWidgetFrameOwner(widgets_[widgetIndex])).showOnHoverOnly = true;
+        const_cast<DesktopWidget&>(ResolveLuaWidgetFrameOwner(widgets_[widgetIndex])).ViewHoverOnly() = true;
         SaveLayoutSlots();
         InvalidateRect(hwnd_, nullptr, TRUE);
         break;
     case kContextWidgetToggleExpandOnHover:
         if (snowdesktop::single_cell_widget::Supports(menuWidgetType))
-        { (void)applyNativeSettings(snowdesktop::control::Object({{"titleBarExpandOnHover", snowdesktop::control::Boolean(!widgets_[widgetIndex].titleBarExpandOnHover)}})); break; }
+        { (void)applyNativeSettings(snowdesktop::control::Object({{"titleBarExpandOnHover", snowdesktop::control::Boolean(!widgets_[widgetIndex].ViewExpandOnHover())}})); break; }
         if (snowdesktop::storage_title_bar::UsesTop(widgets_[widgetIndex],
                 CurrentPersonalization().scrollableTitleBarOnTop))
         {
             auto& target = widgets_[widgetIndex];
-            target.titleBarExpandOnHover = !target.titleBarExpandOnHover;
+            target.ViewExpandOnHover() = !target.ViewExpandOnHover();
             UpdateWidgetHoverExpansion(lastMousePoint_);
             SaveLayoutSlots();
             InvalidateDragStaticScene();
@@ -1853,7 +1984,7 @@ void DesktopApp::ShowWidgetContextMenu(
     case kContextWidgetShowOnHoverOff:
         if (snowdesktop::single_cell_widget::Supports(menuWidgetType))
         { (void)applyNativeSettings(snowdesktop::control::Object({{"showOnHoverOnly", snowdesktop::control::Boolean(false)}})); break; }
-        const_cast<DesktopWidget&>(ResolveLuaWidgetFrameOwner(widgets_[widgetIndex])).showOnHoverOnly = false;
+        const_cast<DesktopWidget&>(ResolveLuaWidgetFrameOwner(widgets_[widgetIndex])).ViewHoverOnly() = false;
         SaveLayoutSlots();
         InvalidateRect(hwnd_, nullptr, TRUE);
         break;
@@ -1871,6 +2002,32 @@ void DesktopApp::ShowWidgetContextMenu(
         SaveLayoutSlots();
         InvalidateRect(hwnd_, nullptr, TRUE);
         break;
+    case kContextWidgetToggleLock:
+    {
+        if (!canLock) break;
+        const auto index = FindWidgetIndexById(stackMenuId.empty() ? menuWidgetId : stackMenuId);
+        if (index >= widgets_.size()) break;
+        auto& frame = widgets_[index];
+        if (frame.gridCell.pageId == kDockPageId || frame.barPlacement.ReplacesDesktop() ||
+            IsGroupedWidget(frame) || frame.positionLocked == lockRequested) break;
+        if (snowdesktop::single_cell_widget::Supports(frame.type))
+        {
+            (void)applyNativeSettings(snowdesktop::control::Object({
+                {"positionLocked", snowdesktop::control::Boolean(lockRequested)}}));
+            break;
+        }
+        const auto frameId = frame.id;
+        frame.positionLocked = lockRequested;
+        const bool saved = SaveLayoutSlots();
+        const auto live = FindWidgetIndexById(frameId);
+        if (live >= widgets_.size()) break;
+        if (!saved) widgets_[live].positionLocked = !lockRequested;
+        InvalidateDragStaticScene();
+        const auto* active = ResolveDesktopStackMember(widgets_[live]);
+        const auto& surface = active && SupportsStorageRenderer(active->type) ? *active : widgets_[live];
+        if (!QueueDesktopWidgetComposition(surface.id)) InvalidateRect(hwnd_, &surface.bounds, FALSE);
+        break;
+    }
     case kContextWidgetPrivacyModeOn:
         (void)applyNativeSettings(snowdesktop::control::Object({{"privacyMode", snowdesktop::control::Boolean(true)}}));
         break;

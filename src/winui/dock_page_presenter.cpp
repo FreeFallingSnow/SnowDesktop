@@ -386,6 +386,8 @@ struct DockPagePresenter::Impl
     muxc::ToggleSwitch singleClickLaunchItems{nullptr};
     muxc::ToggleSwitch freeItemOrder{nullptr};
     std::unique_ptr<ApplicationRulesEditor> fullscreenEditor;
+    std::unique_ptr<ApplicationRulesEditor> maximizedApps;
+    muxc::Expander maximizedAppsSection{nullptr};
     muxc::Button startIconChoose, startIconRestore, searchIconChoose, searchIconRestore, startIconBeautify, searchIconBeautify;
     SettingRow startIconRow, searchIconRow;
     muxc::InfoBar iconStatus;
@@ -864,17 +866,17 @@ struct DockPagePresenter::Impl
         InitializeContinuousControl(frequentItemCount,
             ContinuousField::FrequentItemCount, 1.0, 8.0, 1.0);
         // Floating shortcut mode/hotkey is rendered once by General.
+        const auto runningApplications = [this] {
+            if (!actions.invokeHost) return std::vector<DockFullscreenApplication>{};
+            SettingsHostActions::Request request;
+            request.action = SettingsHostActions::Action::GetDockRunningApplications;
+            auto result = actions.invokeHost(generation, request);
+            return result.Succeeded() ? std::move(result.dockApplications)
+                : std::vector<DockFullscreenApplication>{};
+        };
         fullscreenEditor = std::make_unique<ApplicationRulesEditor>(
             ApplicationRulesEditor::Kind::DockFullscreen,
-            [this](std::string_view key) { return L(key, L""); },
-            [this] {
-                if (!actions.invokeHost) return std::vector<DockFullscreenApplication>{};
-                SettingsHostActions::Request request;
-                request.action = SettingsHostActions::Action::GetDockRunningApplications;
-                auto result = actions.invokeHost(generation, request);
-                return result.Succeeded() ? std::move(result.dockApplications)
-                    : std::vector<DockFullscreenApplication>{};
-            },
+            [this](std::string_view key) { return L(key, L""); }, runningApplications,
             [this](const std::wstring& path, std::optional<DockFullscreenPolicy> policy) {
                 EmitDock(SettingsUpdateMode::PreviewAndCommit, [path, policy](DockSettings& settings) {
                     ApplicationRulesEditor::SetDockRule(settings.fullscreenExceptions, path, policy);
@@ -901,6 +903,15 @@ struct DockPagePresenter::Impl
         reserveScreenSpaceRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         behaviorCard.content.Children().Append(allowDesktopContentOverlapRow.root);
         behaviorCard.content.Children().Append(reserveScreenSpaceRow.root);
+        maximizedApps = std::make_unique<ApplicationRulesEditor>(
+            ApplicationRulesEditor::Kind::DockMaximized,
+            [this](std::string_view key) { return L(key, L""); }, runningApplications,
+            [this](const std::wstring& path, std::optional<DockFullscreenPolicy> policy) {
+                EmitDock(SettingsUpdateMode::PreviewAndCommit, [path, adding = policy.has_value()](DockSettings& settings) {
+                    ApplicationRulesEditor::SetPath(settings.maximizedAppExceptions, path, adding);
+                });
+            });
+        maximizedAppsSection = maximizedApps->AppendTo(behaviorCard.content);
         blurReservedSpaceRow.Initialize(blurReservedSpaceToggle);
         blurReservedSpaceRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         behaviorCard.content.Children().Append(blurReservedSpaceRow.root);
@@ -2079,6 +2090,7 @@ struct DockPagePresenter::Impl
         freeItemOrder.IsOn(settings.freeItemOrder);
         floatingShortcutToggle.IsOn(settings.floatingShortcutMode);
         fullscreenEditor->Apply(settings.fullscreenPolicy, settings.fullscreenExceptions);
+        maximizedApps->Apply(settings.maximizedAppExceptions);
         trayEditor->Update(settings);
         floatingEdgeSwipeToggle.IsOn(
             snowdesktop::dock_settings_rules::
@@ -2179,6 +2191,9 @@ struct DockPagePresenter::Impl
         homeSizeRow.SetEnabled(dockEnabled && barAvailability.dockOnLastMonitor && !barAvailability.allDockMerged);
         reserveScreenSpaceRow.SetEnabled(dockEnabled &&
             !showOnlyWhenSummonedToggle.IsOn() && !spaceReservedByStatusBar);
+        const bool showExceptions = barAvailability.dockExceptions == BarExceptionAccess::Available;
+        maximizedAppsSection.Visibility(showExceptions ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        maximizedApps->SetAvailability(active, dockEnabled && showExceptions);
         blurReservedSpaceRow.SetEnabled(dockEnabled &&
             layoutCombo.SelectedIndex() == 0 && reserveScreenSpaceToggle.IsOn() &&
             !showOnlyWhenSummonedToggle.IsOn() && !spaceReservedByStatusBar);
@@ -2846,6 +2861,7 @@ struct DockPagePresenter::Impl
         muxa::AutomationProperties::SetName(minimizeWindowsIntoApplicationIcon,
             minimizeWindowsIntoApplicationIconRow.label.Text());
         fullscreenEditor->RefreshText();
+        maximizedApps->RefreshText();
         trayEditor->RefreshText();
         allowDesktopContentOverlapRow.SetText(
             L("settings.dock.allowDesktopContentOverlap",
@@ -3247,12 +3263,22 @@ struct DockPagePresenter::Impl
             return edgeRevealTarget();
         if (id == "dock.suppressSystemTaskbar") return taskbarMode;
         if (id == "dock.reserveScreenSpace" || id == "dock.allowDesktopContentOverlap" ||
-            id == "dock.blurReservedSpace")
+            id == "dock.blurReservedSpace" || id == "dock.maximizedAppExceptions")
         {
+            if (id == "dock.maximizedAppExceptions")
+            {
+                if (barAvailability.dockExceptions == BarExceptionAccess::Available)
+                    return dockTarget(maximizedApps->FocusTarget(false));
+                if (barAvailability.dockExceptions == BarExceptionAccess::MonitorOverride)
+                    return dockTarget(prerequisiteTarget(monitorOverrides->Content(), "dependency",
+                        L("settings.bar.monitorOverrides", L"")));
+            }
             if (showOnlyWhenSummonedToggle.IsOn())
                 return dockTarget(prerequisiteTarget(showOnlyWhenSummonedToggle, "disable", showOnlyWhenSummonedRow.label.Text().c_str()));
             if (spaceReservedByStatusBar)
                 return dockTarget(prerequisiteTarget(layoutCombo, "dependency", layoutRow.label.Text().c_str()));
+            if (id == "dock.maximizedAppExceptions")
+                return dockTarget(prerequisiteTarget(reserveScreenSpaceToggle, "enable", reserveScreenSpaceRow.label.Text().c_str()));
             if (id == "dock.blurReservedSpace")
             {
                 if (layoutCombo.SelectedIndex() != 0)
@@ -3434,6 +3460,7 @@ struct DockPagePresenter::Impl
             singleClickLaunchItems.Toggled(singleClickLaunchItemsToken);
             freeItemOrder.Toggled(freeItemOrderToken);
             fullscreenEditor.reset();
+            maximizedApps.reset();
             trayEditor.reset();
             showWindowsButtonToggle.Toggled(showWindowsButtonToken);
             startMenuKeepTaskbarHiddenToggle.Toggled(startMenuKeepTaskbarHiddenToken);
@@ -3618,6 +3645,8 @@ void DockPagePresenter::Activate() noexcept
         try
         {
             impl_->fullscreenEditor->SetAvailability(true, impl_->dockEnabledToggle.IsOn());
+            impl_->maximizedApps->SetAvailability(true, impl_->dockEnabledToggle.IsOn() &&
+                impl_->maximizedAppsSection.Visibility() == mux::Visibility::Visible);
             impl_->runtimeTimer.Start();
             impl_->RefreshTaskbarRuntimeState();
             impl_->monitorOverrides->Refresh();
@@ -3654,6 +3683,7 @@ void DockPagePresenter::Deactivate() noexcept
     impl_->active = false;
     impl_->confirmationGate->active = false;
     impl_->fullscreenEditor->SetAvailability(false, impl_->dockEnabledToggle.IsOn());
+    impl_->maximizedApps->SetAvailability(false, false);
     impl_->StopCardHighlights();
     try { impl_->runtimeTimer.Stop(); } catch (...) {}
 }

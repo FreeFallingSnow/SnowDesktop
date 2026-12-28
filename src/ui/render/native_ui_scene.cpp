@@ -1,4 +1,5 @@
 #include "native_ui_scene.h"
+#include "tray_icon_sampling.h"
 #include "d2d_color_text.h"
 #include "app_font.h"
 #include "common/utils.h"
@@ -481,9 +482,30 @@ HRESULT Draw(ID2D1DeviceContext* dc, IDWriteFactory* factory, const Scene& scene
                 const auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED));
                 if (SUCCEEDED(dc->CreateBitmap(D2D1::SizeU(n.image->width,n.image->height),n.image->pixels.data(),n.image->stride,props,&bitmap)))
                 {
-                    const float side = n.role == Role::Image ? (std::min)(r.right-r.left,r.bottom-r.top) : 20;
-                    const float left = (r.left+r.right-side)/2, top=(r.top+r.bottom-side)/2;
-                    dc->DrawBitmap(bitmap.Get(),{left,top,left+side,top+side},n.enabled?1.f:.4f);
+                    const float opacity = n.enabled ? 1.f : .4f;
+                    if (n.role == Role::Icon && n.id.starts_with("tray:"))
+                    {
+                        // Panel units are scaled and translated onto a 96-DPI surface.
+                        D2D1_MATRIX_3X2_F transform{};
+                        dc->GetTransform(&transform);
+                        if (transform._11 > 0.f && transform._22 > 0.f)
+                        {
+                            const float widthPx = tray_icon_sampling::SidePixels(transform._11);
+                            const float heightPx = tray_icon_sampling::SidePixels(transform._22);
+                            const float x = std::round(((r.left + r.right) * transform._11 - widthPx) / 2 + transform._31) - transform._31;
+                            const float y = std::round(((r.top + r.bottom) * transform._22 - heightPx) / 2 + transform._32) - transform._32;
+                            const auto destination = D2D1::RectF(x / transform._11, y / transform._22,
+                                (x + widthPx) / transform._11, (y + heightPx) / transform._22);
+                            const auto mode = tray_icon_sampling::Mode(n.image->width, n.image->height, widthPx, heightPx);
+                            dc->DrawBitmap(bitmap.Get(), &destination, opacity, mode, nullptr, nullptr);
+                        }
+                    }
+                    else
+                    {
+                        const float side = n.role == Role::Image ? (std::min)(r.right-r.left,r.bottom-r.top) : 20.f;
+                        const float left = (r.left+r.right-side)/2, top=(r.top+r.bottom-side)/2;
+                        dc->DrawBitmap(bitmap.Get(),{left,top,left+side,top+side},opacity);
+                    }
                 }
             }
             else if (!n.glyph.empty())

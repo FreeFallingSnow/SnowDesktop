@@ -48,6 +48,7 @@ struct Selection
     std::vector<Choice> choices;
 };
 Selection CaptureSelection(const Snapshot& target);
+bool MenuAvailable(const std::vector<Choice>& choices, HKL layout);
 HRESULT Select(const Selection&, const Choice&);
 
 // A live target is separate from the last successful display sample. No cached
@@ -69,6 +70,7 @@ struct TargetCallbacks
     std::function<double()> nowMilliseconds = UiAnimationScheduler::MonotonicMilliseconds;
 };
 TargetCallbacks WindowsTargetCallbacks();
+TargetCallbacks SelectedModeTargetCallbacks(const Snapshot& target, const TF_INPUTPROCESSORPROFILE& selected);
 
 // nullopt acquires a target before showing the panel; a supplied snapshot
 // restores that target after closing it. Keep Windows message processing alive
@@ -235,6 +237,8 @@ private:
 };
 }
 
+enum class ModeAction { Wait, Toggle, Satisfied, Cancel };
+
 // Internal to the status bar. One bounded background sampler for every monitor;
 // no reading composition text, global input hooks or cross-thread input attachment.
 // Construct, Current, Show and destruction are called on the owning UI thread.
@@ -246,6 +250,10 @@ public:
     Service(const Service&) = delete;
     Service& operator=(const Service&) = delete;
     Snapshot Current() const;
+    std::function<ModeAction()> PrepareModeToggle(const std::wstring& shown);
+    void RequestSelectionSample();
+    bool SelectionSampleReady() const;
+    void RefreshSelection(std::vector<Choice>& choices, bool& menuAvailable) const;
     HRESULT Show(RECT anchor, bool context, bool layoutPanel = false);
 private:
     struct Impl;

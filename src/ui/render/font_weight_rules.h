@@ -16,6 +16,11 @@ inline constexpr double ToPercent(int weight) noexcept
     return weight * 100.0 / kDefaultWeight;
 }
 
+inline int DisplayPercent(int weight) noexcept
+{
+    return static_cast<int>(std::lround(ToPercent(weight)));
+}
+
 inline int FromPercent(double percent) noexcept
 {
     if (!std::isfinite(percent)) return kDefaultWeight;

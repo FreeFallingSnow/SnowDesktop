@@ -124,11 +124,17 @@ function M.prepare(window, records, now, readPoint)
     }
 end
 
+local blankPixels
+
 -- Draw the reference over the full cycle, and shade only the interval
 -- covered by readings. The transparent tail carries the reference alone.
 function M.rgba(curve)
-    local pixels = {}
-    local clear = string.char(0, 0, 0, 0)
+    if not blankPixels then
+        blankPixels = {}
+        local clear = string.char(0, 0, 0, 0)
+        for i = 1, width * height do blankPixels[i] = clear end
+    end
+    local pixels = table.move(blankPixels, 1, width * height, 1, {})
     local solid = string.char(51, 109, 252, 255)
     local dashed = string.char(112, 151, 255, 190)
     local ahead = string.char(43, 173, 121, 63)
@@ -176,9 +182,7 @@ function M.rgba(curve)
         end
         previousY = y
     end
-    local rgba = {}
-    for i = 1, width * height do rgba[i] = pixels[i] or clear end
-    return table.concat(rgba)
+    return table.concat(pixels)
 end
 
 return M

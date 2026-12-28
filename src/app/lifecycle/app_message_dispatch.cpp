@@ -1,8 +1,10 @@
+#include "app/widgets/native_widget_layer.h"
 #include "ui/input/private_pointer.h"
 #include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/touch_input.h"
 #include "ui/input/touch_simulator.h"
 #include "app/app.h"
+#include "widgets/single_cell_widget_rules.h"
 #include "app/input/grid_preview_shortcut.h"
 #include "widget/view/widget_surface_renderer.h"
 #include "app/navigation/quick_navigation_state.h"
@@ -27,7 +29,9 @@
 #include "layout/layout_scroll_save_rules.h"
 #include "layout/page_navigation_rules.h"
 #include "desktop/desktop_hover_rules.h"
+#include "dock/floating_dock_rules.h"
 #include "app/shell/shell_change_notification.h"
+#include "app/shell/display_change_dispatch.h"
 #include "desktop/desktop_keyboard_rules.h"
 #include "desktop/desktop_source.h"
 #include "drag_drop/drag_input_rules.h"
@@ -174,12 +178,35 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (floatingPopupHwnd_) InvalidateRect(floatingPopupHwnd_, nullptr, FALSE);
         return 0;
     }
+    if (msg >= 0xC000 && msg == snowdesktop::taskbar_hook::show_desktop::SyncOrderMessage())
+    {
+        if (nativeWidgets_)
+        {
+            nativeWidgets_->ReconcileShowDesktopProtection(
+                snowdesktop::dock_minimize::CurrentShowDesktopAction(hwnd));
+            nativeWidgets_->SyncDesktopOrder();
+        }
+        return 0;
+    }
+    if (msg >= 0xC000 && msg == snowdesktop::taskbar_hook::show_desktop::ProtectOrderMessage())
+    {
+        if (nativeWidgets_ && !IsClassicSystemTaskbar())
+            nativeWidgets_->ProtectShowDesktopOrder(
+                snowdesktop::dock_minimize::CurrentShowDesktopAction(hwnd));
+        return 0;
+    }
+    if (msg >= 0xC000 && msg == snowdesktop::taskbar_hook::show_desktop::ReleaseOrderMessage())
+    {
+        if (nativeWidgets_) nativeWidgets_->EndShowDesktopProtection();
+        return 0;
+    }
     if (msg >= 0xC000 && (msg == snowdesktop::taskbar_hook::show_desktop::PrepareMessage() ||
         msg == snowdesktop::taskbar_hook::show_desktop::PrepareMinimizeAllMessage()))
     {
         namespace show = snowdesktop::taskbar_hook::show_desktop;
         namespace minimize = snowdesktop::dock_minimize;
         const bool minimizeAll = msg == show::PrepareMinimizeAllMessage();
+        if (nativeWidgets_) nativeWidgets_->CheckOrder();
         const auto enabledProperty = minimizeAll ? minimize::kMinimizeAllEnabledProperty : minimize::kShowDesktopSlideEnabledProperty;
         const HWND taskbar = reinterpret_cast<HWND>(wp);
         if (!taskbar || taskbar != FindWindowW(L"Shell_TrayWnd", nullptr) ||
@@ -191,15 +218,68 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const DWORD deadline = static_cast<DWORD>(lp);
         if (!minimize::RequestIsCurrent(deadline, GetTickCount())) return 0;
         minimize::ArmGroupAction(hwnd, minimizeAll);
+        const DWORD action = minimizeAll ? minimize::CurrentMinimizeAllAction(hwnd) : minimize::CurrentShowDesktopAction(hwnd);
+        // A Show Desktop request can arrive without a foreground change.
+        // Defer the native order check until after this synchronous Shell call.
+        if (!minimizeAll) ScheduleReservedLayerCheck();
         // On an empty classic desktop Explorer still raises WorkerW, but no
-        // application will send MINIMIZESTART to protect the Dock.
-        if (!minimizeAll && IsClassicSystemTaskbar() && generalSettings_.dockEnabled &&
-            floatingDockHostActive_)
+        // application will send MINIMIZESTART to protect the Dock or native
+        // desktop widgets.
+        const bool classicShowDesktop = !minimizeAll && IsClassicSystemTaskbar();
+        const bool protectDock = classicShowDesktop && generalSettings_.dockEnabled &&
+            floatingDockHostActive_;
+        const bool protectNativeWidgets = classicShowDesktop && nativeWidgets_ &&
+            nativeWidgets_->HasPresentedWindows();
+        if (protectDock || protectNativeWidgets)
         {
             dockSystemMinimizeStartedTick_.store(GetTickCount64());
             UpdateSystemShowDesktopLayerGuard(true);
+            // Explorer can cover the Dock before its desktop takes focus.
+            // A persistent Dock can be visible on the native desktop too.
+            // Check each host below before computing the animation boundary.
+            if (protectDock && action && !systemShowDesktopLayerGuardActive_ && !desktopPassthroughActive_)
+            {
+                constexpr auto timeout = snowdesktop::floating_dock_rules::kSystemShowDesktopEvidenceWindowMs;
+                const auto cleanup = uiAnimationScheduler_.ScheduleOnce(static_cast<UINT>(timeout),
+                    [this, action](snowdesktop::UiScheduleToken) {
+                        if (exitRequested_) return;
+                        // WorkerW can already be in front while its WinEvent
+                        // still waits behind the scheduler. Hand off first.
+                        if (!systemShowDesktopLayerGuardActive_ &&
+                            std::ranges::any_of(persistentDockHosts_, [action](const auto& host) {
+                                return host && host->preparingShowDesktopAction == action;
+                            }))
+                            UpdateSystemShowDesktopLayerGuard();
+                        for (const auto& host : persistentDockHosts_)
+                        {
+                            if (!host || host->preparingShowDesktopAction != action) continue;
+                            host->preparingShowDesktopAction = 0;
+                            ApplyFloatingDockLayerPolicy(*host);
+                        }
+                    });
+                if (cleanup)
+                {
+                    for (const auto& host : persistentDockHosts_)
+                    {
+                        if (!host || !host->active || !IsWindowVisible(host->hwnd) ||
+                            !ShouldShowPersistentDockHost(*host)) continue;
+                        host->preparingShowDesktopAction = action;
+                        ApplyFloatingDockLayerPolicy(*host);
+                    }
+                }
+            }
+            // The guard may never start if focus does not reach the desktop.
+            // Release the native topmost protection at the same evidence window.
+            if (protectNativeWidgets && action && !systemShowDesktopLayerGuardActive_)
+            {
+                constexpr auto timeout = snowdesktop::floating_dock_rules::kSystemShowDesktopEvidenceWindowMs;
+                uiAnimationScheduler_.ScheduleOnce(static_cast<UINT>(timeout),
+                    [this, action](snowdesktop::UiScheduleToken) {
+                        if (exitRequested_ || systemShowDesktopLayerGuardActive_) return;
+                        if (nativeWidgets_) nativeWidgets_->EndShowDesktopProtection(action);
+                    });
+            }
         }
-        const DWORD action = minimizeAll ? minimize::CurrentMinimizeAllAction(hwnd) : minimize::CurrentShowDesktopAction(hwnd);
         const bool slideToEdge = !minimizeAll && generalSettings_.nativeWindowSlideAnimationEnabled;
         if (minimizeAll)
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
@@ -235,7 +315,26 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         const bool localPrepared = windowEdgeReveal_->StartShellMinimizeBatch(deadline, action, slideToEdge,
             d2dDevice_.Get(), dcompDevice_.Get(), helper ? groupBegin : LARGE_INTEGER{}, dockBoundary,
             deferDockStack);
-        if (!helper) return localPrepared;
+        const auto protectTransition = [&] {
+            if (!minimizeAll && action && nativeWidgets_ &&
+                nativeWidgets_->HasPresentedWindows())
+            {
+                // On both taskbars the first edge image starts at its source.
+                // Align it before raising widgets and before Explorer can cover
+                // the ordinary band. The scheduler still owns the start clock.
+                if (slideToEdge && localPrepared && !deferDockStack)
+                    windowEdgeReveal_->AlignOutgoingDockStack(deadline, action);
+                if (classicShowDesktop)
+                    nativeWidgets_->BeginShowDesktopProtection(action);
+                else
+                    nativeWidgets_->ProtectShowDesktopOrder(action);
+            }
+        };
+        if (!helper)
+        {
+            protectTransition();
+            return localPrepared;
+        }
 
         // Both exchanges share Explorer's original deadline.
         const bool helperPrepared = helper->Wait(minimize::RemainingRequestTime(deadline, GetTickCount()));
@@ -257,23 +356,30 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
             helperPrepared ? L"Show Desktop: administrator window batch prepared" :
                 L"Show Desktop: administrator window batch fell back", DiagnosticLogLevel::Debug);
+        protectTransition();
         return localPrepared || helperPrepared;
     }
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::RequestMessage())
         return HandleDockExternalMinimize(reinterpret_cast<HWND>(wp), static_cast<DWORD>(lp)) ? 1 : 0;
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::RestoreRequestMessage())
     {
+        namespace minimize = snowdesktop::dock_minimize;
         const HWND window = reinterpret_cast<HWND>(wp);
-        const DWORD showDesktop = snowdesktop::dock_minimize::CurrentShowDesktopAction(hwnd);
-        return showDesktop && windowEdgeReveal_ &&
-            GetPropW(hwnd, snowdesktop::dock_minimize::kShowDesktopSlideEnabledProperty) &&
-            snowdesktop::taskbar_hook::show_desktop::HasObserver(hwnd) &&
-            dockExternalMinimize_ && dockExternalMinimize_->OwnsTarget(window) &&
-            !reloading_ && !graphicsDeviceRecovery_.Pending() && !dragSession_.HasContext() &&
-            (!dockWindowTransition_ || !dockWindowTransition_->IsActiveFor(window)) &&
-            windowEdgeReveal_->Start(window, snowdesktop::WindowEdgeReveal::Phase::BeforeRestore,
-                static_cast<DWORD>(lp), showDesktop, d2dDevice_.Get(), dcompDevice_.Get(),
-                generalSettings_.nativeWindowSlideAnimationEnabled);
+        if (minimize::EdgeRestoreHandoff::Active()) return minimize::kRetryEdgeRestore;
+        const DWORD showDesktop = minimize::CurrentShowDesktopAction(hwnd);
+        if (!showDesktop || !windowEdgeReveal_ || !GetPropW(hwnd, minimize::kShowDesktopSlideEnabledProperty) ||
+            !snowdesktop::taskbar_hook::show_desktop::HasObserver(hwnd) ||
+            !dockExternalMinimize_ || !dockExternalMinimize_->OwnsTarget(window) ||
+            reloading_ || graphicsDeviceRecovery_.Pending() || dragSession_.HasContext() ||
+            (dockWindowTransition_ && dockWindowTransition_->IsActiveFor(window)))
+            return 0;
+        const DWORD deadline = static_cast<DWORD>(lp);
+        const bool slide = generalSettings_.nativeWindowSlideAnimationEnabled;
+        const minimize::EdgeRestoreHandoff handoff(hwnd, window, deadline,
+            slide && IsClassicSystemTaskbar() && IsIconic(window) &&
+            minimize::EdgeRestoreWorkDeadline(deadline, GetTickCount()));
+        return windowEdgeReveal_->Start(window, snowdesktop::WindowEdgeReveal::Phase::BeforeRestore,
+            deadline, showDesktop, d2dDevice_.Get(), dcompDevice_.Get(), slide);
     }
     if (msg >= 0xC000 && msg == snowdesktop::dock_minimize::CancelMessage())
     {
@@ -481,7 +587,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             if (luaPanelOccludesPoint && luaWidgetPanelAnimation_.IsInteractive())
             {
                 const RECT content = GetLuaWidgetPanelContentRect();
-                if (PtInRect(&content, point))
+                if (PtInRect(&content, point) && LuaWidgetPanelContains(GetLuaWidgetPanelRect(), point))
                 {
                     const std::string cursor =
                         widgetEngine_->InteractionCursorAt(
@@ -583,11 +689,13 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             !dragSession_.IsActive() && !dragDropController_.IsTransportActive() &&
             std::ranges::any_of(gridPages_, [&](const auto& page) { return PtInRect(&page.bounds, pt); }))
         {
+            DismissExpandedSelectsForPointer(pt);
             HandleDesktopGameModeMaskClick(pt);
             return 0;
         }
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))
         {
+            DismissExpandedSelectsForPointer(pt);
             // Hidden wallpaper bypasses the regular outside-click routing.
             if (nativeMenuSession_)
                 DismissActiveContextMenuForPopupTransition();
@@ -603,7 +711,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 luaWidgetPanelAnimation_.IsInteractive() && luaWidgetPanelRequest_.dismissOnOutside)
             {
                 const RECT panel = GetLuaWidgetPanelRect();
-                if (!PtInRect(&panel, pt))
+                if (!LuaWidgetPanelContains(panel, pt))
                     CloseLuaWidgetPanel(luaWidgetPanelRequest_.widgetId, "outside");
             }
             if (!(wp & MK_CONTROL))
@@ -626,6 +734,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_MBUTTONDBLCLK:
     {
         const POINT pt{ GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        DismissExpandedSelectsForPointer(pt);
         if (hwnd == hwnd_ && BeginWindowEdgeRevealPress(pt, wp)) return 0;
         if (desktopIconsHidden_ && !IsPointOnRetainedElement(pt))
             return 0;
@@ -913,7 +1022,11 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_RBUTTONDOWN:
     case WM_RBUTTONDBLCLK:
-        if (IsPointInUsageGuide({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)})) return 0;
+        if (IsPointInUsageGuide({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}))
+        {
+            DismissExpandedSelectsForPointer({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+            return 0;
+        }
         OnRightButtonDown(nullptr, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
         return 0;
     case WM_CONTEXTMENU:
@@ -977,7 +1090,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             luaWidgetPanelAnimation_.IsInteractive())
         {
             const RECT content = GetLuaWidgetPanelContentRect();
-            if (PtInRect(&content, pt) && widgetEngine_)
+            if (PtInRect(&content, pt) && widgetEngine_ && LuaWidgetPanelContains(GetLuaWidgetPanelRect(), pt))
             {
                 const std::string& surface =
                     luaWidgetPanelRequest_.surface;
@@ -1335,7 +1448,7 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         {
             auto* wc = dynamic_cast<WidgetContainer*>(it->get());
             if (!wc) continue;
-            if (wc->GetWidgetData() && wc->GetWidgetData()->singleCellIconMode &&
+            if (wc->GetWidgetData() && snowdesktop::single_cell_widget::IsIconMode(*wc->GetWidgetData()) &&
                 wc->IsSingleCellDesktopPoint(pt) && wc->HitTestWidget(pt) != WidgetHit::None)
             {
                 OnLeftButtonDown(wp, lp);
@@ -1621,32 +1734,31 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_SETTINGCHANGE:
     {
-        ApplyAnimationPreferences(true);
-        InvalidateDragHintRaster();
+        namespace change = snowdesktop::display_change;
         const wchar_t* settingArea =
             reinterpret_cast<const wchar_t*>(lp);
-        const bool traySettings = settingArea &&
-            _wcsicmp(settingArea, L"TraySettings") == 0;
-        const bool immersiveColor = settingArea &&
-            _wcsicmp(settingArea, L"ImmersiveColorSet") == 0;
-
-        if (!traySettings && !immersiveColor)
+        // The top-level control window owns environment refresh.
+        if (settingArea && _wcsicmp(settingArea, L"Environment") == 0) return 0;
+        const LONG settings = change::Settings(settingArea);
+        LONG work = change::Animation;
+        InvalidateDragHintRaster();
+        if (settings & change::ImmersiveColor) work |= change::DockAppearance;
+        if (settings == change::Animation)
+        {
             ScheduleDisplayTopologyRefresh();
-        if (immersiveColor)
-            ApplyPersistentDockHostAppearance();
+            if (wp != SPI_SETWORKAREA) work |= change::ReloadDesktop;
+        }
+        // Explorer can forward the same broadcast to its embedded child.
+        // Never run Shell queries or a full reload inside that callback.
+        change::Queue(controlHwnd_, work);
         InvalidateRect(hwnd_, nullptr, FALSE);
-        // Explorer also broadcasts this message for view options such as
-        // "Hidden items". Theme and taskbar notifications do not change the
-        // desktop namespace, so avoid a synchronous full item reload for them.
-        if (!traySettings && !immersiveColor && wp != SPI_SETWORKAREA)
-            ReloadItems(false);
         return 0;
     }
     case WM_FONTCHANGE:
     case WM_THEMECHANGED:
         InvalidateDragHintRaster();
         if (msg == WM_THEMECHANGED)
-            ApplyPersistentDockHostAppearance();
+            snowdesktop::display_change::Queue(controlHwnd_, snowdesktop::display_change::DockAppearance);
         InvalidateRect(hwnd_, nullptr, FALSE);
         return 0;
     case kBackgroundShellReadyMessage:

@@ -50,6 +50,8 @@ inline bool ContainsAuthorAction(const modern_menu::Item& item)
 
 inline Position Resolve(const modern_menu::Item& item)
 {
+    if (item.command == kContextBarAddWidgetMenu && item.builtinIcon == menu_icon::BuiltinIcon::Widgets)
+        return {Group::Manage, 25};
     if (item.command == kContextDockSettingsSubmenu) return {Group::Dock, 0};
     if (item.inlineAction && item.inlineGroup == kPageNavigationHeading)
         return {Group::Pages, 10};
@@ -84,6 +86,7 @@ inline Position Resolve(const modern_menu::Item& item)
     case kContextWidgetKeepWhenHiddenOff: return {Group::Behavior, 20};
     case kContextWidgetPrivacyModeOn:
     case kContextWidgetPrivacyModeOff: return {Group::Behavior, 30};
+    case kContextWidgetToggleLock: return {Group::Behavior, 40};
     case kContextWindowsDisplaySettings: return {Group::WindowsSettings, 0};
     case kContextWindowsPersonalization: return {Group::WindowsSettings, 10};
     case kContextWidgetEdit:

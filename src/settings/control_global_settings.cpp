@@ -17,6 +17,7 @@
 #include "control_global_settings.h"
 #include "control_settings_search.h"
 #include "control_settings_values.h"
+#include "layout/item_layout_rules.h"
 #include "layout/layout_spacing_rules.h"
 #include <cstring>
 
@@ -58,6 +59,7 @@ void Enrich(Value& schema, const std::string& path)
                 "windowPinBorderG", "windowPinBorderB", "windowPinBorderOpacity"}) Range(schema, key, 0, 1);
         Range(schema, "widgetBorderWidth", .5, 4); Range(schema, "widgetEdgeHighlightWidth", .5, 4);
         Range(schema, "glassBlurRadius", 4, 48); Range(schema, "barHeight", 16, 48);
+        ReadOnly(schema, "nativeWidgetScale", "Legacy default for unconfigured Windows display roles. Use pages.nativePages and update the corresponding page grid.");
         Range(schema, "categorizedTabHeight", 24, 48); Range(schema, "luaWidgetContentRowHeight", 18, 48);
         Range(schema, "cornerRadius", 0, 100); Range(schema, "windowPinBorderWidth", 1, 20);
         Range(schema, "popupHoverDelayMs", 100, 3000); Range(schema, "tabHoverDelayMs", 100, 3000);
@@ -139,6 +141,7 @@ void Enrich(Value& schema, const std::string& path)
     if (path == "general")
     {
         Choices(schema, "animationMode", {0, 1, 2}); Choices(schema, "popupAnimationEffect", {0, 1, 2});
+        Choices(schema, "barPopupAnimationEffect", {animation::NoEffect, animation::Fade, animation::Scale, animation::BarSlide});
         Choices(schema, "contextMenuSubmenuEffect",
             {animation::submenu_effect::Off, animation::submenu_effect::Slide, animation::submenu_effect::Fade});
         Choices(schema, "widgetHoverExpandEffect", {0, 1});
@@ -180,6 +183,10 @@ void Enrich(Value& schema, const std::string& path)
             if (field->firstOnlyLabel) Choices(schema, field->key, {0, 1, 2, 3, 4});
             else Choices(schema, field->key, {0, 1, 2});
         }
+    if (path == "general.statusBar.summonOnlyWhenMaximizedApps" || path == "dock.maximizedAppExceptions")
+        schema.object["maxItems"] = Number(static_cast<double>(StatusBarSettings::MaxApplications));
+    if (path == "general.statusBar.summonOnlyWhenMaximizedApps[]" || path == "dock.maximizedAppExceptions[]")
+        schema.object["maxLength"] = Number(32767);
     if (path == "general.statusBar.trayPanels")
         schema.object["maxItems"] = Number(kMaxTrayPanelId);
     if (path == "general.statusBar.itemMonitorVisibility")
@@ -200,7 +207,14 @@ void Enrich(Value& schema, const std::string& path)
         Range(schema, "iconSpacingScale", layout_spacing_rules::kMinimumScale, layout_spacing_rules::kMaximumScale);
         Range(schema, "scrollingIconSpacingYScale", layout_spacing_rules::kMinimumScale, layout_spacing_rules::kMaximumRowSpacingScale);
         Range(schema, "listRowSpacingScale", layout_spacing_rules::kMinimumScale, layout_spacing_rules::kMaximumRowSpacingScale);
-        Range(schema, "itemIconSizeScale", kMinimumItemIconSizeScale, kMaximumItemIconSizeScale);
+        Range(schema, "itemIconSizeScale", kMinimumItemIconSizePercent / 100.0,
+            kMaximumItemIconSizePercent / 100.0);
+        Range(schema, "iconOpacity", 0.1, 1.0);
+        Range(schema, "exposedWidgetIconOpacity", 0.1, 1.0);
+        Range(schema, "titleOpacity", 0.1, 1.0);
+        Range(schema, "titleShadowStrength", 0.0, 1.0);
+        Range(schema, "exposedWidgetTitleOpacity", 0.1, 1.0);
+        Range(schema, "exposedWidgetTitleShadowStrength", 0.0, 1.0);
         for (const auto* key : {"itemFontSizeCu", "listItemFontSizeCu", "fanTitleFontSizeCu"}) Range(schema, key, kMinimumItemFontSizeCu, kMaximumItemFontSizeCu);
         Range(schema, "itemFontWeight", font_weight_rules::kMinimumWeight, font_weight_rules::kMaximumWeight);
         Choices(schema, "desktopTitleLines", {1, 2}); Choices(schema, "largeFolderTitleLines", {1, 2}); Choices(schema, "scrollingTitleLines", {1, 2});
@@ -278,6 +292,11 @@ void StripReadOnly(Value& value, const Value& schema)
 Value Values(const SettingsValues& values, const Target& target)
 {
     auto result = ToValue(values);
+    // Return the editor's exact hundredths, including when clients reuse a
+    // settings.get result in settings.update.
+    if (target.kind == "global" || target.kind == "desktop")
+        result.object.at("desktop").object.at("itemIconSizeScale") =
+            Number(item_layout_rules::IconSizePercent(values.desktop.itemIconSizeScale) / 100.0);
     return target.kind == "global" ? result : result.object.at(target.kind);
 }
 Value Schema(const Target& target)
@@ -497,6 +516,9 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
     ValidatePatch(changes, schema, target.kind == "global" ? "" : target.kind);
     Value allChanges = target.kind == "global" ? changes : Object({{target.kind, changes}});
     auto candidate = current->values; PatchValue(candidate, allChanges);
+    if (const auto* desktop = allChanges.Find("desktop"); desktop && desktop->Find("itemIconSizeScale"))
+        candidate.desktop.itemIconSizeScale =
+            item_layout_rules::IconSizePercent(candidate.desktop.itemIconSizeScale) / 100.0f;
     if (const auto* dock = allChanges.Find("dock"); dock && dock->Find("monitorScope"))
         candidate.dock.monitorVisibility = kDefaultBarMonitorVisibility;
     if (const auto* general = allChanges.Find("general"))
@@ -534,12 +556,15 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
     result.object.emplace("message", String(values_detail::Utf8(outcome.message)));
     result.object.emplace("completedDomains", Number(static_cast<unsigned>(outcome.completedDomains)));
     result.object.emplace("failedDomains", Number(static_cast<unsigned>(outcome.failedDomains)));
+    const auto* generalChanges = allChanges.Find("general");
+    const bool storageChanged = generalChanges &&
+        (generalChanges->Find("nativeStorageWidgetsEnabled") || generalChanges->Find("dockContentStorageEnabled"));
     result.object.emplace("effects", Object({{"restartRequired", Boolean(allChanges.Find("general") && allChanges.Find("general")->Find("font"))},
-        {"systemChangesMayBeAsynchronous", Boolean(allChanges.Find("dock") != nullptr)},
+        {"systemChangesMayBeAsynchronous", Boolean(storageChanged || allChanges.Find("dock") != nullptr)},
         {"desktopPresentationMayChange", Boolean(allChanges.Find("general") &&
-            (allChanges.Find("general")->Find("softwareDesktopEnabled") || allChanges.Find("general")->Find("demoModeEnabled") ||
+            (storageChanged || allChanges.Find("general")->Find("softwareDesktopEnabled") || allChanges.Find("general")->Find("demoModeEnabled") ||
              allChanges.Find("general")->Find("dockEnabled")))},
-        {"collectionMembershipMayChange", Boolean(allChanges.Find("category") != nullptr)}}));
+        {"collectionMembershipMayChange", Boolean(storageChanged || allChanges.Find("category") != nullptr)}}));
     return result;
 }
 }

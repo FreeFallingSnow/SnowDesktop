@@ -5,10 +5,10 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.14.0",
+  "minHostVersion": "1.0.20.0",
   "author": "SnowDesktop Workshop Lab",
   "license": "GPL-3.0-only",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "name": "Single Monitor",
   "nameKey": "monitor.name",
   "description": "A focused instrument for CPU, GPU, memory, VRAM, battery, disk, or network.",
@@ -800,9 +800,7 @@
     "ui.semanticMetrics.rowUnit",
     "draw.marqueeText",
     "widget.creationPresets",
-    "widget.size.aspectRatio"
-  ],
-  "optionalFeatures": [
+    "widget.size.aspectRatio",
     "settings.permissionByValue",
     "draw.text.inkAlignment",
     "interaction.contextMenu.keepOpen",
@@ -823,6 +821,7 @@
     "draw.textInkMetrics",
     "data.system.storage.io"
   ],
+  "optionalFeatures": [],
   "preview": "workshop-preview.png",
   "previewGallery": [
     "previews/zh-CN.png",

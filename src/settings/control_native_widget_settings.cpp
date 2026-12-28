@@ -19,23 +19,24 @@ struct BooleanField
     const char* description;
 };
 constexpr BooleanField kBooleans[]{
-    {"showOnHoverOnly", &NativeWidgetConfiguration::showOnHoverOnly, "Conceals the component until the mouse enters its hover area. On a touchscreen, tap its area to select and reveal the component, or tap elsewhere to clear the selection. Global hover visibility animation preferences affect the transition."},
+    {"showOnHoverOnly", &NativeWidgetConfiguration::showOnHoverOnly, "Conceals the component until the mouse enters its hover area. On a touchscreen, tap its area to select and reveal the component, or tap elsewhere to clear the selection. Global hover visibility animation preferences affect the transition. This value is saved separately for the Windows desktop when placement.nativeDesktop.projected is true and for the software desktop otherwise."},
     {"keepWhenDesktopHidden", &NativeWidgetConfiguration::keepWhenDesktopHidden, "Keeps this component eligible for display when SnowDesktop hides desktop icons."},
+    {"positionLocked", &NativeWidgetConfiguration::positionLocked, "Prevents pointer moves and resizing of this desktop widget, hides its drag handles and shows a hint on attempted moves. Content stays interactive. Applies to the Windows desktop placement when placement.nativeDesktop.projected is true and to the software desktop otherwise. Each placement has its own lock. Turn off to restore dragging. Stack members follow the stack's lock. Explicit placement operations remain available."},
     {"privacyMode", &NativeWidgetConfiguration::privacyMode, "Shows privacy placeholders when the component is idle. Hovering, selecting the component or its items, or keeping it engaged through its context menu, keyboard navigation, a preview, or a drag temporarily reveals the actual content. A selected component panel has a blue outline."},
-    {"singleCellIconMode", &NativeWidgetConfiguration::singleCellIconMode, "Uses the compact icon presentation for an eligible one-cell desktop component. Availability depends on the current span and page."},
-    {"scrollContainerMode", &NativeWidgetConfiguration::scrollContainerMode, "Changes an expanded collection from a fixed grid of slots into a scrollable viewport. The layout is rebuilt and the scroll position resets. listMode chooses list versus grid within the scrolling viewport."},
-    {"largeFolderTitleless", &NativeWidgetConfiguration::largeFolderTitleless, "Hides member titles in a non-scrolling expanded collection and uses the tighter titleless grid. Available only for a collection larger than one cell with scrollContainerMode off."},
-    {"titleBarCollapsed", &NativeWidgetConfiguration::titleBarCollapsed, "Collapses an eligible top title bar to its compact presentation. Applying this resets any current hover expansion."},
-    {"titleBarExpandOnHover", &NativeWidgetConfiguration::titleBarExpandOnHover, "Allows the collapsed top title bar to expand on hover. The option is available when the component uses top title chrome."},
+    {"singleCellIconMode", &NativeWidgetConfiguration::singleCellIconMode, "Uses an icon for a standalone one-cell component on the software desktop. Windows desktop cards always use the compact preview and keep this software preference when switching desktops."},
+    {"scrollContainerMode", &NativeWidgetConfiguration::scrollContainerMode, "Makes an expanded collection scroll vertically and resets scrolling. With largeFolderTitleless on, each wheel notch moves one row in the fixed grid. Rows stay aligned without edge fading. Otherwise listMode chooses list or grid."},
+    {"largeFolderTitleless", &NativeWidgetConfiguration::largeFolderTitleless, "Uses the full frame of a multi-cell collection for the same dense icon grid in fixed and scrolling modes. Hides member labels, the title bar and view controls. Hover over an icon for its name. List and title bar preferences are preserved. Resizing preserves the scrolling mode even through a single-cell preview. Changing this setting resets scrolling."},
+    {"titleBarCollapsed", &NativeWidgetConfiguration::titleBarCollapsed, "Collapses an eligible top title bar to its compact presentation. Applying this resets any current hover expansion. This value is saved separately for the Windows desktop when placement.nativeDesktop.projected is true and for the software desktop otherwise."},
+    {"titleBarExpandOnHover", &NativeWidgetConfiguration::titleBarExpandOnHover, "Allows the collapsed top title bar to expand on hover. The option is available when the component uses top title chrome. This value is saved separately for the Windows desktop when placement.nativeDesktop.projected is true and for the software desktop otherwise."},
     {"showSearchBox", &NativeWidgetConfiguration::showSearchBox, "Shows the component's search control and enables set-search on a live scrolling presentation. Turning this off clears the live search query."},
-    {"listMode", &NativeWidgetConfiguration::listMode, "Uses list rows instead of icons in the applicable scrolling content view. A group edits its active child. Changing the view resets scrolling."},
+    {"listMode", &NativeWidgetConfiguration::listMode, "Uses list rows in the applicable scrolling content view and resets scrolling. A group edits its active child. In a titleless scrolling collection this only saves the normal view preference and leaves the dense grid and scroll position unchanged."},
     {"detailShowModified", &NativeWidgetConfiguration::detailShowModified, "Shows modification time in the single-column detailed list. Enabling it uses one list column and may normalize saved metadata dividers."},
     {"detailShowType", &NativeWidgetConfiguration::detailShowType, "Shows file type in the single-column detailed list. Enabling it uses one list column and may normalize saved metadata dividers."},
     {"detailShowSize", &NativeWidgetConfiguration::detailShowSize, "Shows file size in the single-column detailed list. Enabling it uses one list column and may normalize saved metadata dividers."},
-    {"dateHeaders", &NativeWidgetConfiguration::dateHeaders, "Groups visible entries under date headings in supported file views. Filtering by search can change how those headings appear."},
+    {"dateHeaders", &NativeWidgetConfiguration::dateHeaders, "Groups entries by modification time, newest first when enabled. Only modified sorting is available until disabled, when the previous order returns. Filtering by search can change how those headings appear."},
     {"showFileCategories", &NativeWidgetConfiguration::showFileCategories, "Shows the file category controls in a supported file view. In a group, the effective content settings apply to its active source."},
     {"fanPopup", &NativeWidgetConfiguration::fanPopup, "Prefers a fan for eligible collections and folder mappings on the top or bottom Dock when there is room. The left and right Dock use the saved grid or list view and retain this preference for horizontal Docks."},
-    {"sortAscending", &NativeWidgetConfiguration::sortAscending, "Sorts the effective content owner in ascending order for the selected sortColumn. Folder mappings use their own folder sort state."},
+    {"sortAscending", &NativeWidgetConfiguration::sortAscending, "Sorts the effective content owner in ascending order for the selected sortColumn. With dateHeaders enabled this changes both groups and entries for this session only. Folder mappings use their own folder sort state."},
     {"autoCollect", &NativeWidgetConfiguration::autoCollect, "Automatically collects eligible desktop items into the effective File Categories source. Category ownership is enforced across competing components, and applying this can change collection membership immediately."}};
 struct PositionField
 {
@@ -57,7 +58,7 @@ const char* GuidanceFor(std::string_view key)
     if (key == "title") return "Sets the displayed title on the component owner. Reset it to restore the generated source or type title.";
     if (key == "demoIconCategory") return "Selects fixture content for an eligible collection in demo mode when demo identity assets are available.";
     if (key == "listColumns") return "Sets the number of parallel list columns in the active content view. A value above one disables metadata columns.";
-    if (key == "sortColumn") return "Sorts the effective content by the selected file attribute. This can reorder collection entries, while folder mappings update their own folder sorting.";
+    if (key == "sortColumn") return "Sorts the effective content by the selected file attribute. Only modified is accepted with dateHeaders enabled. This can reorder collection entries, while folder mappings update their own folder sorting.";
     if (key == "autoCollectCategoryIds") return "Chooses which configured category IDs this File Categories source can collect. Changing the selection can immediately move eligible desktop items and affects category ownership across sources.";
     if (key == "activeCategoryId") return "Selects the visible category or group child. For groups, set it in a separate request, then read the new revision and effective child before editing child settings.";
     if (key == "contentCategoryId") return "Selects a category inside the active file-group source. Use the current contentCategoryIds and read the active child first.";
@@ -224,6 +225,14 @@ NativeWidgetSettingsPatch ParseNativeWidgetSettingsPatch(const NativeWidgetSetti
         }
         else if (key == "autoCollectCategoryIds") patch.values.autoCollectCategoryIds = StringArray(value, state.categoryIds);
         else if (key == "categoryTabOrder") patch.values.categoryTabOrder = StringArray(value, state.categoryTabIds);
+    }
+    if (patch.values.dateHeaders)
+    {
+        if (Contains(patch.keys, "sortColumn") && patch.values.sortColumn != "modified")
+            Invalid("Date groups only support sorting by modification time");
+        patch.values.sortColumn = "modified";
+        if (!state.values.dateHeaders && !Contains(patch.keys, "sortAscending"))
+            patch.values.sortAscending = false;
     }
     if (Contains(patch.keys, "activeCategoryId") && (state.type == "collection-group" || state.type == "file-group") &&
         std::any_of(patch.keys.begin(), patch.keys.end(), [](const auto& key) { return ContentKey(key) || key == "contentCategoryId" || key == "categoryTabOrder"; }))

@@ -32,7 +32,7 @@ void DesktopApp::ToggleWidgetCollapsed(size_t widgetIndex)
     // is still folded in the saved layout, so this pins it open.
     const auto state = CaptureNativeWidgetSettings(widget.id);
     const auto patch = snowdesktop::control_settings::ParseNativeWidgetSettingsPatch(state,
-        snowdesktop::control::Object({{"titleBarCollapsed", snowdesktop::control::Boolean(!widget.titleBarCollapsed)}}));
+        snowdesktop::control::Object({{"titleBarCollapsed", snowdesktop::control::Boolean(!widget.ViewCollapsed())}}));
     if (!ApplyNativeWidgetSettings(state, patch)) MessageBeep(MB_ICONWARNING);
 }
 
@@ -105,6 +105,7 @@ void DesktopApp::EnterWidget()
         if (auto* group = GetGroupPopupView())
             if (auto* first = group->GetMemberItem(0))
             {
+                group->SetSearchFocused(false);
                 first->SetSelected(true);
                 ScrollWidgetToMember(static_cast<size_t>(foundIdx), 0);
                 InvalidateRect(hwnd_, nullptr, FALSE);
@@ -223,6 +224,7 @@ void DesktopApp::EnterWidget()
                     hwnd_, nullptr, FALSE);
                 return;
             }
+            group->SetSearchFocused(false);
             item->SetSelected(true);
             keyboardNavMemberIndex_ = 0;
             keyboardNavCollectionGroupTabs_ = false;

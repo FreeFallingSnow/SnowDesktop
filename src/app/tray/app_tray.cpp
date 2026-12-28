@@ -1,9 +1,13 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
+#include "ui/input/private_pointer.h"
 #include "app/menus/tray_context_menu_placement.h"
+#include "app/popup/popup_window_pair_z_order.h"
 #include "desktop_icon_visibility_menu.h"
 #include "desktop/desktop_icon_settings.h"
 #include "common/l10n.h"
 #include "common/utils.h"
+#include "diagnostics/window_order_log.h"
 #include "dock/dock_settings.h"
 #include "platform/operation_feedback.h"
 #include "settings/general_settings.h"
@@ -28,6 +32,7 @@ constexpr UINT kTrayArrangeNativeDesktopByColumns = 40017;
 constexpr UINT kTrayArrangeNativeDesktopStartNewLine = 40018;
 constexpr UINT kTrayClearNativeDesktopLayout = 40019;
 constexpr UINT kTrayArrangeNativeDesktopSplitRows = 40020;
+constexpr UINT kMoveOverflowToPrimary = 52000;
 
 constexpr wchar_t kArrangeStartNewLineGlyph[] = L"\uE132"; // arrow_wrap_20_regular
 
@@ -134,8 +139,8 @@ void DesktopApp::OnTrayCallback(LPARAM lParam)
         ShowTrayMenu(pt);
         break;
     }
-    case TrayCallbackAction::ReloadItems:
-        ReloadItems();
+    case TrayCallbackAction::ShowSettings:
+        ShowSettingsWindow();
         break;
     case TrayCallbackAction::RestartApplication:
         (void)RequestRestart();
@@ -152,10 +157,13 @@ void DesktopApp::OnTrayCallback(LPARAM lParam)
 void DesktopApp::ShowTrayMenu(POINT screenPoint)
 {
     // Capture the anchor before SetForegroundWindow can close the flyout.
-    const auto trayRow = systemPanel_
+    // The virtual pointer has no shell tray surface. Using the unrelated
+    // window under it as an exclusion rectangle can collapse the menu.
+    const bool privateAnchor = snowdesktop::private_pointer::Active();
+    const auto trayRow = !privateAnchor && systemPanel_
         ? systemPanel_->TrayRowAtPoint(screenPoint) : std::nullopt;
     RECT traySurface{};
-    const bool hasTraySurface = !trayRow && CaptureTraySurfaceAtPoint(screenPoint, traySurface);
+    const bool hasTraySurface = !privateAnchor && !trayRow && CaptureTraySurfaceAtPoint(screenPoint, traySurface);
     PrepareMenuIconsForPoint(screenPoint);
     HMENU menu = CreatePopupMenu();
     if (!menu) { ClearMenuIcons(); return; }
@@ -202,9 +210,18 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
             { kTrayDesktopIconControlPanel, kDesktopIconClsidControlPanel, _LW("app.interact.control_panel") },
             { kTrayDesktopIconRecycleBin, kDesktopIconClsidRecycleBin, _LW("app.interact.recycle_bin") },
         };
+        const auto stored = StoredDesktopIconKeys();
         for (const auto& s : items)
-            addVisibility(iconMenu, s.cmd, ToUpperInvariant(s.clsid), s.label,
-                IsVisibleByDesktopIconSettings(s.clsid, settingsIconVisibility_));
+        {
+            // Explorer hides these on our behalf. A visibility toggle would
+            // duplicate the icon without returning it from its current owner.
+            if (stored.contains(ToUpperInvariant(s.clsid)))
+                AppendMenuW(iconMenu, MF_STRING | MF_GRAYED, s.cmd,
+                    statusLabel(s.label, _LW("app.interact.desktop_icon_collected")).c_str());
+            else
+                addVisibility(iconMenu, s.cmd, ToUpperInvariant(s.clsid), s.label,
+                    IsVisibleByDesktopIconSettings(s.clsid, settingsIconVisibility_));
+        }
 
         // The menu only needs value metadata; PIDLs stay with the read cache.
         for (const auto& source : trayNamespaceRegistrations_)
@@ -265,6 +282,46 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
                          : _LW("app.interact.software_desktop"));
         AppendMenuW(menu, MF_STRING, kTrayToggleDesktopMode,
             modeLabel.c_str());
+    }
+    std::vector<std::wstring> overflowIds;
+    if (offerNativeArrange && widgetEngine_)
+    {
+        const bool canAdd = desktopItemsReady_ && !layoutReload_.Pending() && !ExplorerRecoveryActive() && !gameMode_.active;
+        AppendBarAddWidgetMenu(menu);
+        if (!canAdd) EnableMenuItem(menu, kContextBarAddWidgetMenu, MF_BYCOMMAND | MF_GRAYED);
+        if (nativeWidgets_)
+        {
+            const auto overflow = nativeWidgets_->Overflow();
+            HMENU entries = overflow.empty() ? nullptr : CreatePopupMenu();
+            if (entries)
+            {
+                for (const auto& item : overflow)
+                {
+                    const auto owner = FindWidgetIndexById(item.id);
+                    const bool storage = owner < widgets_.size() && SupportsStorageRenderer(widgets_[owner].type);
+                    const auto index = storage ? owner : FindWidgetIndexById(item.contentId);
+                    if (index >= widgets_.size()) continue;
+                    const auto& active = widgets_[index];
+                    const auto page = item.page;
+                    const auto source = _LFW("app.grid.page_label", page ? std::to_wstring(page) : L"—");
+                    const auto& title = active.title.empty() ? active.packageId : active.title;
+                    const auto label = storage && active.nativeStorageHidden
+                        ? _LFW("app.interact.restore_native_storage", title)
+                        : _LFW("app.interact.move_widget_to_primary", source, title);
+                    const auto commandId = kMoveOverflowToPrimary + static_cast<UINT>(overflowIds.size());
+                    if (!AppendMenuW(entries, MF_STRING | (canAdd && item.canMove ? MF_ENABLED : MF_GRAYED),
+                        commandId, label.c_str())) continue;
+                    overflowIds.push_back(item.id);
+                    SetMenuItemIcon(entries, commandId, snowdesktop::menu_fluent_glyphs::kWindowsDisplaySettings,
+                        MenuIconFont::FluentRegular);
+                }
+                const auto id = reinterpret_cast<UINT_PTR>(entries);
+                if (overflowIds.empty() || !AppendMenuW(menu, MF_POPUP, id, _LW("app.interact.overflow_widgets")))
+                    DestroyMenu(entries);
+                else SetMenuItemIcon(menu, id, snowdesktop::menu_fluent_glyphs::kBarDisplayScope,
+                    MenuIconFont::FluentRegular);
+            }
+        }
     }
     if (offerNativeArrange)
     {
@@ -330,7 +387,7 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
     SetMenuItemIcon(menu, kTrayRestartCommand, L"");
     SetMenuItemIcon(menu, kTrayExitCommand, L"");
     HWND menuOwner = controlHwnd_ ? controlHwnd_ : hwnd_;
-    SetForegroundWindow(menuOwner);
+    if (!snowdesktop::private_pointer::Active()) SetForegroundWindow(menuOwner);
     const DesktopIconRefreshMenuScope refreshMenuScope;
     const HWND previousNativeArrangeMenu = nativeDesktopArrangeMenu_;
     const auto keepOpen = [&](UINT choice, auto& items) {
@@ -381,6 +438,7 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         const auto found = visibilityRows.find(choice);
         if (found == visibilityRows.end()) return false;
         auto& row = found->second;
+        if (StoredDesktopIconKeys().contains(row.clsid)) return true;
         const bool visible = IsVisibleByDesktopIconSettings(row.clsid, settingsIconVisibility_);
         if (!snowdesktop::shell_item_visibility::CommitDesktopIconVisibility(
                 row.clsid, !visible, settingsIconVisibility_, WriteDesktopIconRegistryValue))
@@ -396,19 +454,48 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         RequestShellRefresh();
         return true;
     };
-    const UINT command = trayRow
-        ? ShowModernMenu(menu, screenPoint, menuOwner, [&, row = *trayRow](auto& options) {
-            snowdesktop::tray_context_menu::ConfigureTrayRowMenu(options, screenPoint, row);
-            options.onCommand = keepOpen;
-        })
-        : ShowModernMenu(menu, screenPoint, menuOwner, false, true,
-            hasTraySurface ? &traySurface : nullptr, keepOpen);
+    const auto configure = [&](snowdesktop::modern_menu::Options& options) {
+        if (trayRow)
+        {
+            const auto& anchor = *trayRow;
+            snowdesktop::tray_context_menu::ConfigureTrayRowMenu(options, screenPoint, anchor.row);
+            // Keep the existing Dock floor. If the panel overtakes it, the
+            // menu loop must also restore the menu above that actual HWND.
+            options.zOrderFloor = [dockFloor = options.zOrderFloor, panel = anchor.panel]() -> HWND {
+                const HWND dock = dockFloor ? dockFloor() : nullptr;
+                if (!IsWindowVisible(panel) || GetWindowThreadProcessId(panel, nullptr) != GetCurrentThreadId())
+                    return dock;
+                return dock && snowdesktop::popup_window_pair_z_order::IsAbove(dock, panel) ? dock : panel;
+            };
+            snowdesktop::diagnostics::window_order::ObserveTrayMenu(options.eventPump, anchor.panel);
+        }
+    };
+    std::function<void()> applyWidget;
+    const UINT command = offerNativeArrange && widgetEngine_
+        ? ShowBarWidgetContextMenu(menu, screenPoint, menuOwner,
+            (trayRow || privateAnchor) ? AddWidgetSurface::NativeDesktop : AddWidgetSurface::NativeTray,
+            MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST), false, keepOpen, applyWidget,
+            nullptr, configure, nullptr, {}, hasTraySurface ? &traySurface : nullptr)
+        : ShowModernMenu(menu, screenPoint, menuOwner, false, !trayRow && !privateAnchor,
+            hasTraySurface ? &traySurface : nullptr, keepOpen, {}, {}, nullptr, {}, false, 0, 0,
+            {}, false, nullptr, configure);
 
     nativeDesktopArrangeMenu_ = previousNativeArrangeMenu;
     DestroyMenu(menu);
     ClearMenuIcons();
     RestoreDesktopWindowLayer();
 
+    if (offerNativeArrange && !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled)
+    {
+        if (applyWidget) return applyWidget();
+        if (command >= kMoveOverflowToPrimary && command - kMoveOverflowToPrimary < overflowIds.size())
+        {
+            const auto index = FindWidgetIndexById(overflowIds[command - kMoveOverflowToPrimary]);
+            if (nativeWidgets_ && index < widgets_.size() && desktopItemsReady_ && !layoutReload_.Pending())
+                nativeWidgets_->MoveOverflowToPrimary(widgets_[index]);
+            return;
+        }
+    }
     switch (command)
     {
     case kTrayToggleDesktopMode:

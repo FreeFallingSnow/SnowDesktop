@@ -129,7 +129,7 @@ struct Engine
             (pointer.Available() ? Mask(Capability::PointerObservation) : 0u) |
             (animation.Available() ? Mask(Capability::MinimizeAnimation) |
                 Mask(Capability::ShowDesktopAnimation) | Mask(Capability::ShowDesktopLayerOrder) |
-                Mask(Capability::ShowDesktopStagedDock) : 0u);
+                Mask(Capability::ShowDesktopStagedDock) | Mask(Capability::HostRestoreActivation) : 0u);
     }
     protocol::Response Execute(const protocol::Request& request, const protocol::ShowDesktopPreparation& preparation)
     {
@@ -213,14 +213,16 @@ struct Engine
             if (request.animation.identity.window != request.target.window ||
                 request.animation.identity.process != request.target.process || request.animation.identity.thread != request.target.thread)
             { response.error = ERROR_INVALID_DATA; break; }
-            response.succeeded = animation.Start(request.animation, request.command == protocol::Command::StartRestore);
+            response.succeeded = animation.Start(request);
             if (!response.succeeded)
             {
                 // Once accepted by the helper, preserve the user's native
                 // minimize/restore intent even if the shared image is unavailable.
-                response.succeeded = request.command == protocol::Command::StartMinimize
-                    ? PostMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE, 0)
-                    : ShowWindowAsync(window, SW_RESTORE);
+                if (request.command == protocol::Command::StartMinimize)
+                    response.succeeded = PostMessageW(window, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+                else if (protocol::Current(request.target))
+                    response.succeeded = !IsIconic(window) ||
+                        ShowWindowAsync(window, request.targetCount ? SW_SHOWNOACTIVATE : SW_RESTORE);
             }
             break;
         case protocol::Command::CancelAnimation: case protocol::Command::CompleteAnimation:

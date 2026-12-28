@@ -282,6 +282,8 @@ public:
     std::wstring GetDragHint(Slot* slot, HitRegion region,
         const std::vector<Item*>& sourceItems, Container* origin, int mods) const override;
     void DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion region) override;
+    bool DrawDateGroupDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion region,
+        const RECT* popupContent = nullptr);
     virtual float GetDropInsertionPad(Slot* slot, HitRegion region);
     bool NeedsShellReloadAfterDrop() const override { return true; }
 
@@ -329,6 +331,7 @@ public:
     float GetCellScale() const override;
     bool IsHosted() const { return hostedFrameActive_; }
     bool IsPopupHosted() const { return popupFrameActive_; }
+    float MemberIconOpacity() const;
 
 protected:
     HitRegion HitTestDragInDesktopFrame(POINT pt, Slot*& slot);
@@ -689,6 +692,8 @@ public:
     int GetMemberColumnCount() const override;
     Item* GetSlotItem(size_t idx) const override;
 
+    int GetScrollOffset() const override;
+    int WheelScrollDistance(int delta);
     int  GetMaxScrollOffset() const override;
     int  GetTotalContentHeight() const override;
     int  GetVisibleContentHeight() const override;
@@ -704,6 +709,7 @@ public:
     RECT PresentedSlotBounds(size_t index, RECT modelBounds) const override;
 
 private:
+    int wheelRemainder_ = 0;
     RECT GetThumbnailIconRect(RECT rect) const;
     void DrawThumbnail(ID2D1DeviceContext* context, const DesktopItem& item,
         RECT rect, bool selected) const;

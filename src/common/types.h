@@ -15,6 +15,7 @@
 #include "layout/folder_sort_types.h"
 #include "layout/list_detail_types.h"
 #include "widget/runtime/widget_bar_placement.h"
+#include "layout/native_widget_layout.h"
 
 #include <cstdint>
 #include <memory>
@@ -32,6 +33,14 @@ enum class IconState : uint8_t {
     Loading,
     IconReady,
     FullQuality
+};
+
+// Only meaningful for a successful refinement of the current file version.
+// A native 32px resource can satisfy a 64px request without being enlarged.
+struct IconRefinement
+{
+    std::uint16_t requestedSize = 0;
+    bool thumbnail = false; // Includes Shell folder previews as well as media.
 };
 
 // ── Grid Layout Types ──────────────────────
@@ -221,6 +230,7 @@ struct DesktopItem
     bool iconIsMediaThumbnail = false;
     bool isCut = false;
     IconState iconState = IconState::Loading;
+    IconRefinement iconRefinement;
 
     DesktopItem() = default;
 
@@ -249,7 +259,8 @@ struct DesktopItem
           shortcutTarget(std::move(other.shortcutTarget)),
           iconIsMediaThumbnail(other.iconIsMediaThumbnail),
           isCut(other.isCut),
-          iconState(other.iconState)
+          iconState(other.iconState),
+          iconRefinement(other.iconRefinement)
     {
         other.iconBitmap = nullptr;
         other.iconBitmapSize = {};
@@ -289,6 +300,7 @@ struct DesktopItem
             iconIsMediaThumbnail = other.iconIsMediaThumbnail;
             isCut = other.isCut;
             iconState = other.iconState;
+            iconRefinement = other.iconRefinement;
             other.iconBitmap = nullptr;
             other.iconBitmapSize = {};
         }
@@ -331,6 +343,7 @@ struct FolderEntry
     snowdesktop::category_collection_rules::ShortcutTarget shortcutTarget;
     bool iconIsMediaThumbnail = false;
     IconState iconState = IconState::Loading;
+    IconRefinement iconRefinement;
 
     FolderEntry() = default;
 
@@ -357,7 +370,8 @@ struct FolderEntry
           isApplicationShortcut(other.isApplicationShortcut),
           shortcutTarget(other.shortcutTarget),
           iconIsMediaThumbnail(other.iconIsMediaThumbnail),
-          iconState(other.iconState)
+          iconState(other.iconState),
+          iconRefinement(other.iconRefinement)
     {
         if (other.iconBitmap != nullptr)
         {
@@ -392,6 +406,7 @@ struct FolderEntry
             shortcutTarget = other.shortcutTarget;
             iconIsMediaThumbnail = other.iconIsMediaThumbnail;
             iconState = other.iconState;
+            iconRefinement = other.iconRefinement;
             if (other.iconBitmap != nullptr)
             {
                 iconBitmap = CopyFolderEntryBitmap(other.iconBitmap, iconBitmapSize);
@@ -450,7 +465,8 @@ public:
           isApplicationShortcut(other.isApplicationShortcut),
           shortcutTarget(std::move(other.shortcutTarget)),
           iconIsMediaThumbnail(other.iconIsMediaThumbnail),
-          iconState(other.iconState)
+          iconState(other.iconState),
+          iconRefinement(other.iconRefinement)
     {
         other.iconBitmap = nullptr;
         other.iconBitmapSize = {};
@@ -482,6 +498,7 @@ public:
             shortcutTarget = std::move(other.shortcutTarget);
             iconIsMediaThumbnail = other.iconIsMediaThumbnail;
             iconState = other.iconState;
+            iconRefinement = other.iconRefinement;
             other.iconBitmap = nullptr;
             other.iconBitmapSize = {};
         }
@@ -544,6 +561,27 @@ struct DesktopWidget
     GridSpan gridSpan;
     GridSpan minGridSpan{ 1, 1 };
     snowdesktop::WidgetBarPlacement barPlacement;
+    snowdesktop::native_widgets::Placement nativePlacement;
+    // Storage components share an ID and members. Their software grid is
+    // always authoritative for grid occupancy, even when Windows is visible.
+    // A native return has no software drop coordinate. This hint never reserves cells.
+    GridCell dockReturnCell;
+    GridSpan nativeStorageSpan{0, 0};
+    bool nativeStorageLocked = false;
+    bool nativeStorageHidden = false;
+    bool nativeStorageHoverOnly = false;
+    bool nativeStorageCollapsed = false;
+    bool nativeStorageExpandOnHover = false;
+    GridSpan projectedStorageSpan{0, 0}; // Runtime only. Never persisted as the software span.
+    bool IsProjectedStorage() const noexcept { return projectedStorageSpan.columns > 0; }
+    GridSpan ViewSpan() const noexcept { return IsProjectedStorage() ? projectedStorageSpan : gridSpan; }
+    GridSpan NativeSpan() const noexcept { return nativeStorageSpan.columns > 0 ? nativeStorageSpan : gridSpan; }
+    bool ViewHoverOnly() const noexcept { return IsProjectedStorage() ? nativeStorageHoverOnly : showOnHoverOnly; }
+    bool& ViewHoverOnly() noexcept { return IsProjectedStorage() ? nativeStorageHoverOnly : showOnHoverOnly; }
+    bool ViewCollapsed() const noexcept { return IsProjectedStorage() ? nativeStorageCollapsed : titleBarCollapsed; }
+    bool& ViewCollapsed() noexcept { return IsProjectedStorage() ? nativeStorageCollapsed : titleBarCollapsed; }
+    bool ViewExpandOnHover() const noexcept { return IsProjectedStorage() ? nativeStorageExpandOnHover : titleBarExpandOnHover; }
+    bool& ViewExpandOnHover() noexcept { return IsProjectedStorage() ? nativeStorageExpandOnHover : titleBarExpandOnHover; }
     GridSpan maxGridSpan{ 0, 0 }; // 0 means unrestricted (up to the current grid page)
     RECT bounds{};
     float cellScale = 1.0f; // Runtime layout cache; recalculated by LayoutItems().
@@ -592,6 +630,7 @@ struct DesktopWidget
     bool showOnHoverOnly = false;
     bool keepWhenDesktopHidden = false;
     bool privacyMode = false;
+    bool positionLocked = false;
     bool scrollContainerMode = false;
     // Applies only to a standalone 1x1 native storage widget.
     bool singleCellIconMode = false;
@@ -600,6 +639,7 @@ struct DesktopWidget
     bool largeFolderTitleless = false;
     bool userRenamed = false; // Compatibility mirror of !customTitle.empty().
     bool dateHeaders = false;
+    bool dateSortAscending = false; // Session-only, independent of the ungrouped order.
     bool showFileCategories = false;
     bool showSearchBox = false;
     std::vector<std::wstring> itemKeys;
@@ -695,6 +735,7 @@ struct DockEntry
     bool showSearchBox = false;
     bool showFileCategories = false;
     bool dateHeaders = false;
+    bool dateSortAscending = false; // Session-only, independent of the ungrouped order.
     std::vector<std::wstring> categoryTabOrder;
     bool detailShowModified = false;
     bool detailShowType = false;

@@ -417,6 +417,7 @@ bool DesktopApp::IsCollectionPopupFanItemVisible(const RECT& popup, size_t index
 
 void DesktopApp::ResetCollectionPopupFanScroll()
 {
+    CancelCollectionPopupFanFold();
     if (popupFanScrollFrameToken_) uiAnimationScheduler_.Cancel(popupFanScrollFrameToken_);
     popupFanScrollFrameToken_ = 0;
     popupFanScroll_ = {};
@@ -444,25 +445,24 @@ void DesktopApp::EnsureCollectionPopupFanItemVisible(size_t index)
     if (!widget || !UsesCollectionPopupFan(*widget) || index >= GetPopupItemCount(*widget)) return;
     const size_t visible = GetCollectionPopupFanVisibleCount(popupRect_);
     const double current = GetCollectionPopupFanScrollOffset(popupRect_);
-    const double position = static_cast<double>(index);
+    const auto& pending = FileDropMemberLayout(*widget, nullptr);
+    const auto member = pending.Member(index);
+    if (!member) return;
+    const double position = static_cast<double>(*member);
     double target = current;
     if (position < current) target = position;
     else if (position > current + static_cast<double>(visible) - 1)
         target = position - static_cast<double>(visible) + 1;
     popupFanScroll_.MoveTo(target, snowdesktop::collection_popup_layout::FanMaximumScroll(
-        GetPopupItemCount(*widget), visible),
+        pending.Count(GetPopupItemCount(*widget)), visible),
         snowdesktop::UiAnimationScheduler::MonotonicMilliseconds(), 0);
 }
 
-void DesktopApp::ShowAllCollectionPopupItems()
+bool DesktopApp::ShowAllCollectionPopupItems(std::function<void()> resume)
 {
-    if (GetGroupPopupView()) return;
+    if (GetGroupPopupView()) return false;
     const auto* widget = GetOpenPopupWidget();
-    if (!widget || !UsesCollectionPopupFan(*widget) || GetPopupItemCount(*widget) == 0) return;
-    const RECT previousBounds = popupRect_;
-    // This is a change of the same popup, not an outside click. Retire queued
-    // hook notifications against the old fan before its hit region shrinks.
-    AdvanceFloatingPopupContentGeneration();
+    if (!widget || !UsesCollectionPopupFan(*widget) || GetPopupItemCount(*widget) == 0) return false;
     if (handlingFloatingPopupInput_)
     {
         // The Dock's timer also samples physical presses. Consume this handled
@@ -473,6 +473,23 @@ void DesktopApp::ShowAllCollectionPopupItems()
             (floatingDockPointerButtonsDown_ & ~leftButtonBit) |
             ((state & 0x8000) ? leftButtonBit : 0);
     }
+    if (StartCollectionPopupFanFold([this, resume = std::move(resume)] {
+            ExpandCollectionPopupFan();
+            if (resume && popupFanShowAll_ && IsCollectionPopupInteractive()) resume();
+        })) return true;
+    ExpandCollectionPopupFan();
+    return false;
+}
+
+void DesktopApp::ExpandCollectionPopupFan()
+{
+    if (GetGroupPopupView()) return;
+    const auto* widget = GetOpenPopupWidget();
+    if (!widget || !UsesCollectionPopupFan(*widget) || GetPopupItemCount(*widget) == 0) return;
+    const RECT previousBounds = popupRect_;
+    // This is a change of the same popup, not an outside click. Retire queued
+    // hook notifications against the old fan before its hit region shrinks.
+    AdvanceFloatingPopupContentGeneration();
     ResetCollectionPopupAnimationCache();
     ResetCollectionPopupFanScroll();
     popupFanShowAll_ = true;
@@ -1022,7 +1039,7 @@ RECT DesktopApp::GetCollectionPopupItemRect(const RECT& popup, size_t linearInde
         return snowdesktop::collection_popup_layout::FanItemBounds(
             GetCollectionPopupFanItem(popup, linearIndex));
     }
-    if (!pendingLandingCaches_.empty())
+    if (!pendingLandingCaches_.empty() || !fileRemovalVisibility_.empty())
         if (const auto* widget = GetOpenPopupWidget())
         {
             const auto* view = GetHostedFolderMappingPopupView(popup);
@@ -1146,11 +1163,15 @@ RECT DesktopApp::GetCollectionPopupItemTextRect(
     if (widget && UsesCollectionPopupFan(*widget))
     {
         const RECT popup = GetCollectionPopupRect(*widget);
+        const auto& pending = FileDropMemberLayout(*widget, nullptr);
+        const size_t count = GetPopupItemCount(*widget);
         const auto range = layout::FanVisibleRange(
             GetCollectionPopupFanScrollOffset(popup), GetCollectionPopupFanVisibleCount(popup),
-            GetPopupItemCount(*widget));
-        for (size_t i = range.first; i < range.end; ++i)
+            pending.Count(count));
+        const auto [first, end] = pending.ModelRange({range.first, range.end}, count);
+        for (size_t i = first; i < end; ++i)
         {
+            if (!IsCollectionPopupFanItemVisible(popup, i)) continue;
             const auto item = GetCollectionPopupFanItem(popup, i);
             const RECT bounds = layout::FanItemBounds(item);
             if (EqualRect(&bounds, &itemRect))

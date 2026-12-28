@@ -400,17 +400,6 @@ inline RECT FanHandoffBounds(const FanItem& item, const Metrics& metrics)
 }
 
 
-inline FanLine FanInsertionLine(const FanItem& item, const Metrics& metrics,
-    bool rootAbove, bool after)
-{
-    const float y = item.center.y + FanRowHeight(metrics) * 0.5f *
-        (rootAbove ? 1.0f : -1.0f) * (after ? 1.0f : -1.0f);
-    return {RotateFanPoint({static_cast<float>(std::min(item.icon.left, item.label.left)), y},
-                item.center, item.angle),
-        RotateFanPoint({static_cast<float>(std::max(item.icon.right, item.label.right)), y},
-                item.center, item.angle)};
-}
-
 inline bool FanIsAfterInsertion(const FanItem& item, POINT point, bool rootAbove)
 {
     const auto local = RotateFanPoint({static_cast<float>(point.x), static_cast<float>(point.y)},
@@ -446,6 +435,8 @@ inline FanItem ResolveFanItem(const Metrics& metrics, const RECT& popup,
         static_cast<int>(std::round(position * FanRowHeight(metrics)));
     const int y = rootAbove ? popup.top + fromRoot : popup.bottom - fromRoot;
     FanItem result;
+    result.position = position;
+    result.mirrored = mirrored;
     result.center = {static_cast<float>(x), static_cast<float>(y)};
     result.angle = 14.0f * t * (mirrored ? -1.0f : 1.0f) * (rootAbove ? -1.0f : 1.0f);
     result.icon = {x - halfIcon, y - halfIcon, x + halfIcon, y + halfIcon};
@@ -458,6 +449,19 @@ inline FanItem ResolveFanItem(const Metrics& metrics, const RECT& popup,
         : RECT{result.icon.left - gap - width, y - halfLabel,
             result.icon.left - gap, y + halfLabel};
     return result;
+}
+
+inline FanLine FanInsertionLine(const FanItem& item, const RECT& popup, const Metrics& metrics,
+    bool rootAbove, bool after)
+{
+    // Sample the curve at the gap, so "after i" and "before i+1" share
+    // a single pose even when the two labels have different widths.
+    const double gap = item.position + (after ? 0.5 : -0.5);
+    const auto pose = ResolveFanItem(metrics, popup, gap, rootAbove, item.mirrored);
+    const float length = static_cast<float>(ScaleDimension(196, metrics.scale));
+    const float left = item.mirrored ? static_cast<float>(pose.icon.left) : static_cast<float>(pose.icon.right) - length;
+    return {RotateFanPoint({left, pose.center.y}, pose.center, pose.angle),
+        RotateFanPoint({left + length, pose.center.y}, pose.center, pose.angle)};
 }
 
 inline double FanMaximumScroll(std::size_t count, std::size_t visible)

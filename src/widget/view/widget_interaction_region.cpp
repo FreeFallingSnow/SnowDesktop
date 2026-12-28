@@ -98,7 +98,7 @@ bool IsSupportedEvent(std::string_view eventName) noexcept
 {
     return eventName == "pointerEnter" || eventName == "pointerLeave" ||
         eventName == "pointerDown" || eventName == "pointerUp" ||
-        eventName == "pointerMove" || eventName == "click" ||
+        eventName == "pointerMove" || eventName == "click" || eventName == "dragStart" ||
         eventName == "doubleClick" || eventName == "fileDrop" || eventName == "wheel" ||
         eventName == "contextMenu" || eventName == "keyDown" ||
         eventName == "keyUp" || eventName == "change" ||
@@ -439,6 +439,17 @@ InteractionHoverTransition WidgetInteractionRegions::CommitFrame()
     active_ = std::move(staging_);
     staging_.clear();
     if (semanticSetChanged) ++generation_;
+    std::unordered_map<std::string, Clock::time_point> expandedSince;
+    const auto openedAt = Clock::now();
+    for (const auto& region : active_)
+    {
+        if (!region.enabled || !region.hasExpandedProposal || !region.expanded)
+            continue;
+        const auto previous = expandedSince_.find(region.key);
+        expandedSince.emplace(region.key,
+            previous != expandedSince_.end() ? previous->second : openedAt);
+    }
+    expandedSince_ = std::move(expandedSince);
 
     if (!ContainsKey(pressedKey_))
     {
@@ -885,6 +896,33 @@ const InteractionRegion* WidgetInteractionRegions::ExpandedSelectForFocus(
         parent->expanded ? parent : nullptr;
 }
 
+std::vector<std::string>
+WidgetInteractionRegions::ExpandedSelectKeysOutside(
+    std::string_view targetKey,
+    std::optional<Clock::time_point> openedBefore) const
+{
+    const InteractionRegion* target = targetKey.empty()
+        ? nullptr : Find(targetKey);
+    std::vector<std::string> result;
+    for (const auto& region : active_)
+    {
+        if (!region.enabled || !region.hasExpandedProposal ||
+            !region.expanded || targetKey == region.key)
+            continue;
+        if (openedBefore)
+        {
+            const auto openedAt = expandedSince_.find(region.key);
+            if (openedAt == expandedSince_.end() || openedAt->second > *openedBefore)
+                continue;
+        }
+        if (target &&
+            target->keyboardNavigationGroup == region.key)
+            continue;
+        result.push_back(region.key);
+    }
+    return result;
+}
+
 std::optional<std::string> WidgetInteractionRegions::SelectKeyboardTarget(
     std::string_view current, int direction, bool endpoint) const
 {
@@ -1052,9 +1090,15 @@ void WidgetInteractionRegions::Reset() noexcept
     frameOpen_ = false;
     pointerKnown_ = false;
     hoveredKey_.clear();
+    expandedSince_.clear();
     CancelPointerPress();
     retiredHoverRegion_.reset();
     ++generation_;
+}
+
+void WidgetInteractionRegions::ForgetExpandedSelects() noexcept
+{
+    expandedSince_.clear();
 }
 
 const InteractionRegion* WidgetInteractionRegions::HitTest(

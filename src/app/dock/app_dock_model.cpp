@@ -277,11 +277,9 @@ void DesktopApp::LoadDockUsageStats()
 
 void DesktopApp::SaveDockUsageStats() const
 {
-    snowdesktop::dock_usage::Save(GetDataFilePath(L"SnowDesktop.dock-usage.json"), dockUsageStats_,
-        [this](const std::wstring& key) {
-            const size_t index = FindItemIndexByKey(key);
-            return index < items_.size() && IsDockUsageEligibleItem(items_[index]);
-        });
+    // Shell enumeration can lag a completed move or be temporarily incomplete.
+    // Filter candidates when displaying them, never prune history from that snapshot.
+    snowdesktop::dock_usage::Save(GetDataFilePath(L"SnowDesktop.dock-usage.json"), dockUsageStats_);
 }
 
 bool DesktopApp::IsDockUsageEligibleItem(const DesktopItem& item) const
@@ -376,7 +374,7 @@ void DesktopApp::RecordDockItemUsage(size_t itemIndex)
     if (key.empty()) return;
 
     DockUsageRecord& record = dockUsageStats_[key];
-    record.launchCount = std::min(record.launchCount + 1, std::numeric_limits<int>::max());
+    if (record.launchCount < std::numeric_limits<int>::max()) ++record.launchCount;
     const std::time_t now = std::time(nullptr);
     record.lastUsed = now > 0
         ? static_cast<int>(std::min<std::time_t>(now, std::numeric_limits<int>::max()))

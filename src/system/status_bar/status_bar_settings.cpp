@@ -3,6 +3,8 @@
 #include "theme/surface_theme.h"
 #include "system/controls/system_quick_controls.h"
 #include "common/json_value.h"
+#include "common/utils.h"
+#include "dock/dock_fullscreen_policy.h"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -29,6 +31,7 @@ void NormalizeStatusBarSettings(StatusBarSettings& value)
         value.position = DockPosition::Top;
     value.monitorScope = static_cast<DockMonitorScope>(std::clamp(static_cast<int>(value.monitorScope), 0, 2));
     value.edgeRevealGesture = value.edgeRevealGesture == 0 ? 0 : 1;
+    dock_fullscreen::NormalizeApplications(value.summonOnlyWhenMaximizedApps, StatusBarSettings::MaxApplications);
     value.scale = std::isfinite(value.scale) ? std::clamp(value.scale, .75f, 3.0f) : 1.0f;
     for (auto* monitor : {&value.lastMonitorOverride, &value.otherMonitorOverride})
     {
@@ -259,6 +262,15 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
                 else list.push_back(item.string);
         }
     };
+    if (const auto* apps = input.Find("summonOnlyWhenMaximizedApps"))
+    {
+        if (!apps->IsArray() || apps->array.size() > StatusBarSettings::MaxApplications) return false;
+        for (const auto& path : apps->array)
+        {
+            if (!path.IsString() || path.string.size() > 32767 * 3) return false;
+            value.summonOnlyWhenMaximizedApps.push_back(Utf8ToWide(path.string));
+        }
+    }
     readList(input, "pinnedTrayItems", value.pinnedTrayItems);
     readList(input, "trayOrder", value.trayOrder);
     if (const auto* horizontal = input.Find("trayHorizontalScroll"))
@@ -370,6 +382,12 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
         }
         text << ']';
     };
+    if (!value.summonOnlyWhenMaximizedApps.empty())
+    {
+        std::vector<std::string> apps;
+        for (const auto& path : value.summonOnlyWhenMaximizedApps) apps.push_back(WideToUtf8(path));
+        writeList("summonOnlyWhenMaximizedApps", apps);
+    }
     writeList("pinnedTrayItems", value.pinnedTrayItems);
     writeList("trayOrder", value.trayOrder);
     text << ",\"trayHorizontalScroll\":" << (value.trayHorizontalScroll ? "true" : "false")

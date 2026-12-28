@@ -7,8 +7,6 @@ namespace snowdesktop::desktop_layer_recovery
 enum class Status { Unchanged, Deferred, Restored, Failed };
 enum class InputTarget { Unknown, Overlay, Explorer };
 
-inline constexpr wchar_t kClassicPresentationClass[] = L"SnowDesktopClassicPresentationHost";
-
 struct Conditions
 {
     bool customDesktopVisible = false;
@@ -45,62 +43,41 @@ inline bool IsHostReady(HWND host, HWND desktopView, DWORD explorerProcessId) no
             WindowProcessId(desktopView) == explorerProcessId));
 }
 
+// Classic Explorer transfers the entire DefView tree between Progman and
+// WorkerW on Show Desktop. A child of the view follows without SetParent.
+// Keep the sibling placement for layered views and partial desktop areas.
+inline HWND OverlayParent(HWND host, HWND view) noexcept
+{
+    if (!host || !view || (GetWindowLongPtrW(host, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) ||
+        (GetWindowLongPtrW(view, GWL_EXSTYLE) & WS_EX_LAYERED) ||
+        !(GetWindowLongPtrW(view, GWL_STYLE) & WS_VISIBLE) ||
+        GetAncestor(view, GA_PARENT) != host || WindowProcessId(view) != WindowProcessId(host))
+        return host;
+
+    RECT area{}, bounds{};
+    return GetWindowRect(host, &area) && GetWindowRect(view, &bounds) &&
+        !IsRectEmpty(&area) && EqualRect(&area, &bounds) ? view : host;
+}
+
+inline HWND OverlayParent(HWND host) noexcept
+{
+    return host ? OverlayParent(host, FindWindowExW(host, nullptr, L"SHELLDLL_DefView", nullptr)) : nullptr;
+}
+
+inline bool HasChildStyle(HWND render) noexcept
+{
+    return (GetWindowLongPtrW(render, GWL_STYLE) & (WS_CHILD | WS_POPUP)) == WS_CHILD;
+}
+
+inline bool IsOverlayAttachedToHost(HWND render, HWND host) noexcept
+{
+    return render && host && host != GetDesktopWindow() &&
+        GetAncestor(render, GA_PARENT) == host && HasChildStyle(render);
+}
+
 inline bool IsOverlayVisibleOnHost(HWND render, HWND host) noexcept
 {
-    return render && host && GetAncestor(render, GA_PARENT) == host &&
-        IsWindowVisible(render);
-}
-
-inline HWND ClassicPresentationHost(HWND render) noexcept
-{
-    const HWND parent = render ? GetAncestor(render, GA_PARENT) : nullptr;
-    wchar_t name[64]{};
-    return parent && WindowProcessId(parent) == GetCurrentProcessId() &&
-        GetClassNameW(parent, name, 64) && lstrcmpW(name, kClassicPresentationClass) == 0
-        ? parent : nullptr;
-}
-
-inline HWND PresentationParent(HWND render, HWND shellHost) noexcept
-{
-    const HWND presentation = ClassicPresentationHost(render);
-    const DWORD shellProcess = WindowProcessId(shellHost);
-    return presentation && shellProcess && WindowProcessId(GetWindow(presentation, GW_OWNER)) == shellProcess
-        ? presentation : shellHost;
-}
-
-inline void ShowOverlay(HWND render, int command) noexcept
-{
-    const HWND presentation = ClassicPresentationHost(render);
-    if (command == SW_HIDE && presentation && IsWindowVisible(presentation))
-        ShowWindow(presentation, SW_HIDE);
-    ShowWindow(render, command);
-    if (command != SW_HIDE && presentation && !IsWindowVisible(presentation))
-        ShowWindow(presentation, SW_SHOWNOACTIVATE);
-}
-
-inline HWND FindClassicDesktopWorker(HWND shellHost, const RECT& bounds) noexcept
-{
-    const DWORD explorer = WindowProcessId(shellHost);
-    if (!explorer) return nullptr;
-
-    HWND match = nullptr;
-    bool ambiguous = false;
-    for (HWND worker = nullptr; (worker = FindWindowExW(nullptr, worker, L"WorkerW", nullptr));)
-    {
-        if (WindowProcessId(worker) != explorer || GetWindow(worker, GW_OWNER) ||
-            !(GetWindowLongPtrW(worker, GWL_STYLE) & WS_POPUP) ||
-            !(GetWindowLongPtrW(worker, GWL_EXSTYLE) & WS_EX_TOOLWINDOW))
-            continue;
-        RECT area{};
-        if (!GetWindowRect(worker, &area) || !EqualRect(&area, &bounds)) continue;
-        // The live DefView parent identifies the desktop even if another
-        // desktop-sized WorkerW coexists while Explorer is starting.
-        if (worker == shellHost && FindWindowExW(worker, nullptr, L"SHELLDLL_DefView", nullptr))
-            return worker;
-        if (match) ambiguous = true;
-        match = worker;
-    }
-    return ambiguous ? nullptr : match;
+    return IsOverlayAttachedToHost(render, host) && IsWindowVisible(render);
 }
 
 // Synchronize an existing visible child without reapplying its styles or Z order.
@@ -155,38 +132,21 @@ inline bool IsAbove(HWND window, HWND sibling) noexcept
     return false;
 }
 
-// Keep the desktop below the restored source and its animation before either
-// is exposed. Never move the application, break the pair or reorder Explorer.
-inline void PlaceClassicDesktopBelowRestore(HWND source, HWND image) noexcept
-{
-    const HWND presentation = FindWindowW(kClassicPresentationClass, nullptr);
-    if (!presentation || GetWindowThreadProcessId(presentation, nullptr) != GetCurrentThreadId() ||
-        !IsWindowVisible(presentation) || !source || !image || IsIconic(source) ||
-        GetWindow(source, GW_HWNDNEXT) != image || !IsAbove(presentation, source))
-        return;
-
-    const HWND worker = GetWindow(presentation, GW_OWNER);
-    const HWND shell = GetShellWindow();
-    if (!worker || !shell || WindowProcessId(worker) != WindowProcessId(shell)) return;
-    if ((IsWindowVisible(worker) && !IsAbove(image, worker)) ||
-        (IsWindowVisible(shell) && !IsAbove(image, shell)))
-        return;
-    SetWindowPos(presentation, image, 0, 0, 0, 0,
-        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-}
-
 inline InputTarget ProbeInputTarget(HWND render, HWND host, HWND desktopView, POINT point) noexcept
 {
+    const HWND parent = OverlayParent(host, desktopView);
     RECT bounds{};
-    if (!desktopView || !IsOverlayVisibleOnHost(render, host) ||
+    if (!desktopView || !IsOverlayVisibleOnHost(render, parent) ||
         !IsWindowEnabled(render) || !IsWindowVisible(desktopView) ||
-        GetAncestor(desktopView, GA_PARENT) != host || !IsAbove(render, desktopView) ||
+        GetAncestor(desktopView, GA_PARENT) != host ||
+        (parent != desktopView && !IsAbove(render, desktopView)) ||
         !GetWindowRect(render, &bounds) || !PtInRect(&bounds, point))
         return InputTarget::Unknown;
 
     const HWND hit = WindowFromPoint(point);
     if (hit == render || IsChild(render, hit)) return InputTarget::Overlay;
-    if (hit == desktopView || IsChild(desktopView, hit)) return InputTarget::Explorer;
+    if (hit == desktopView || (IsChild(desktopView, hit) &&
+        WindowProcessId(hit) == WindowProcessId(desktopView))) return InputTarget::Explorer;
     return InputTarget::Unknown;
 }
 

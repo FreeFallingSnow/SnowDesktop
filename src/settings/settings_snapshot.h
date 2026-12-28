@@ -23,6 +23,7 @@ struct SettingsDomainRevisions
     std::uint64_t general = 0;
     std::uint64_t category = 0;
     std::uint64_t desktop = 0;
+    bool operator==(const SettingsDomainRevisions&) const = default;
 };
 
 struct DesktopContentMigrationStatus

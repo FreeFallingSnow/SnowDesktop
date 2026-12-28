@@ -2,14 +2,18 @@
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
+#include "dock/dock_appbar.h"
+#include "dock/maximized_app_rules.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/window_order_log.h"
 #include "settings/animation_settings.h"
 #include "app/dock/persistent_dock_host.h"
 #include "app/dock/dock_platform_helpers.h"
 #include "app/dock/dock_taskbar_diagnostics.h"
 #include "app/lifecycle/startup_diagnostics.h"
 #include "app/popup/popup_window_pair_z_order.h"
+#include "app/popup/reserved_layer_repair.h"
 #include "diagnostics/performance_trace.h"
 #include "platform/window_peek_policy.h"
 #include "ui/render/composition_motion_curve.h"
@@ -126,7 +130,8 @@ bool DesktopApp::IsPersistentDockHostEffectivelyFloating(
 bool DesktopApp::PersistentDockHost::ShouldKeepReservedFloatingLayer() const
 {
     const auto settings = owner->DockLayoutForMonitor(monitor);
-    return settings.reserveScreenSpace && owner->generalSettings_.dockEnabled &&
+    return owner->dockAppBars_ && owner->dockAppBars_->ReservesSpace(monitor) &&
+        owner->generalSettings_.dockEnabled &&
         !owner->desktopStartupPresentationPending_ && !owner->ExplorerRecoveryActive() &&
         container && !container->IsMergedWithStatusBar() &&
         snowdesktop::floating_dock_rules::ShouldShowPersistentDockHost(
@@ -164,11 +169,12 @@ bool DesktopApp::IsPersistentDockDesktopBandOccluded(
     if (!host.active || !host.hwnd || !IsWindow(host.hwnd) ||
         !host.monitor || !host.container)
         return false;
-    // A fullscreen source on this monitor always covers the desktop band.
+    // Reserved Docks never slide for occlusion, even while the Shell is
+    // negotiating the strip. Fullscreen layer placement is independent.
+    if (dockAppBars_ && dockAppBars_->ReservesSpace(host.monitor))
+        return false;
     if (RecheckFullscreenSource(host.monitor))
         return true;
-    if (host.ShouldKeepReservedFloatingLayer())
-        return false;
     // The magnification hit area can extend past both ends of an edge-attached
     // panel. Occlusion is based on the resting panel that the window can cover.
     RECT dockScreen = host.container->GetBounds();
@@ -180,34 +186,7 @@ bool DesktopApp::IsPersistentDockDesktopBandOccluded(
             reinterpret_cast<POINT*>(&dockScreen), 2);
     else
         OffsetRect(&dockScreen, virtualLeft_, virtualTop_);
-    // The desktop-band pair sits below ordinary applications, so any
-    // maximized application on this monitor that does not avoid the Dock
-    // covers it completely. Recognized at summon/dismissal moments only,
-    // with the cheap zoom test ahead of the per-window task queries.
-    struct OcclusionScan
-    {
-        HMONITOR monitor = nullptr;
-        const RECT* dockScreen = nullptr;
-        bool occluded = false;
-    } scan{host.monitor, &dockScreen};
-    EnumWindows([](HWND window, LPARAM parameter) -> BOOL
-    {
-        auto& scan = *reinterpret_cast<OcclusionScan*>(parameter);
-        if (IsZoomed(window) &&
-            MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) == scan.monitor)
-        {
-            RECT bounds{};
-            if (GetWindowRect(window, &bounds) && IsDockTaskWindow(window) &&
-                snowdesktop::floating_dock_rules::
-                    MaximizedWindowCoversDock(bounds, *scan.dockScreen))
-            {
-                scan.occluded = true;
-                return FALSE;
-            }
-        }
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&scan));
-    return scan.occluded;
+    return snowdesktop::MaximizedApplicationCovers(host.monitor, dockScreen);
 }
 
 bool DesktopApp::EnterOccludedFloatingPresentation(
@@ -226,8 +205,7 @@ bool DesktopApp::EnterOccludedFloatingPresentation(
         return false;
     if (!IsPersistentDockDesktopBandOccluded(host))
     {
-        // The covering window is already gone at this recognition moment:
-        // end an active session so the ordinary instant path takes over.
+        // Return to the ordinary layer policy when the Dock is no longer occluded.
         if (host.occludedFloatingPresentation)
         {
             host.occludedFloatingPresentation = false;
@@ -609,6 +587,7 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
     if (host.updatingMergedPresentation) return;
     if (ExplorerRecoveryActive())
     {
+        host.deferredDesktopReturn = false;
         host.updatingMergedPresentation = true;
         ResetMergedDockPresentation(host);
         host.backdrop.HidePopupWindowPair(host.hwnd);
@@ -629,7 +608,14 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
         }
     } promotionInput{*this, host.hwnd};
     const bool merged = host.container && host.container->IsMergedWithStatusBar();
-    if (host.occludedFloatingPresentation && (merged || DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned))
+    const auto layout = DockLayoutForMonitor(host.monitor);
+    if (host.deferredDesktopReturn && (merged || layout.showOnlyWhenSummoned ||
+        IsPersistentDockHostEffectivelyFloating(host) || host.ShouldKeepReservedFloatingLayer()))
+        host.deferredDesktopReturn = false;
+    bool returningToDesktop = host.deferredDesktopReturn;
+    // A reservation can be enabled during a reveal or collapse.
+    if (host.occludedFloatingPresentation && (merged || layout.showOnlyWhenSummoned ||
+        (dockAppBars_ && dockAppBars_->ReservesSpace(host.monitor))))
     {
         host.occludedFloatingPresentation = false;
         ResetMergedDockPresentation(host);
@@ -641,14 +627,15 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
     // pass. The still-visible dismissal entry is excluded on purpose: its
     // collapse animation has not started yet.
     if (host.occludedFloatingPresentation && !merged &&
-        !DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned &&
+        !layout.showOnlyWhenSummoned &&
         !IsPersistentDockHostEffectivelyFloating(host) &&
         !host.mergedAnimation.IsAnimating() && !IsWindowVisible(host.hwnd))
     {
+        returningToDesktop = true;
         host.occludedFloatingPresentation = false;
         ResetMergedDockPresentation(host);
     }
-    if (merged || DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned ||
+    if (merged || layout.showOnlyWhenSummoned ||
         host.occludedFloatingPresentation)
     {
         host.updatingMergedPresentation = true;
@@ -668,7 +655,7 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
         // its collapse animates from the visible pose; a session already
         // presenting never re-hides its revealed frame.
         if (host.occludedFloatingPresentation && !merged &&
-            !DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned &&
+            !layout.showOnlyWhenSummoned &&
             IsPersistentDockHostEffectivelyFloating(host) &&
             !host.mergedPresentation.visible && IsWindowVisible(host.hwnd))
         {
@@ -680,7 +667,7 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
             // visible pose so its collapse animates away; every other
             // activation starts hidden for the reveal.
             if (host.occludedFloatingPresentation && !merged &&
-                !DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned && IsWindowVisible(host.hwnd))
+                !layout.showOnlyWhenSummoned && IsWindowVisible(host.hwnd))
                 host.mergedAnimation.ShowImmediately();
             else
                 host.mergedAnimation.ResetHidden();
@@ -779,6 +766,7 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
             return;
         // A synchronous collapse has no timer to return the window pair to
         // its regular desktop presentation. Do so before leaving this pass.
+        returningToDesktop = true;
         host.occludedFloatingPresentation = false;
     }
     if (host.mergedPresentationActive) ResetMergedDockPresentation(host);
@@ -787,6 +775,7 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
         ShouldShowPersistentDockHost(host);
     if (!shouldShow)
     {
+        host.deferredDesktopReturn = false;
         if (host.container && host.container->IsMergedWithStatusBar() &&
             MonitorFromRect(&dockWindowPreviewAnchorScreen_, MONITOR_DEFAULTTONULL) == host.monitor)
             HideDockWindowPreview();
@@ -799,7 +788,25 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
         return;
     }
 
+    // A failed demotion can leave a non-topmost Dock above the covering app.
+    // A nested policy call also has no result until the outer placement ends.
+    const auto deferCoveredReturn = [&] {
+        if (!returningToDesktop || host.hiddenForFullscreenLayer || host.topmostLayerExpected ||
+            (!host.desktopLayerRestorePending && !dockWindowTransitionLayerUpdateActive_))
+            return false;
+        // The user may have summoned the Dock again or removed the cover.
+        if (IsPersistentDockHostEffectivelyFloating(host) || !IsPersistentDockDesktopBandOccluded(host))
+            return false;
+        if (!host.deferredDesktopReturn)
+            WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock,
+                L"Dock desktop return deferred: covered, placement unconfirmed", DiagnosticLogLevel::Debug);
+        host.deferredDesktopReturn = true;
+        if (IsWindowVisible(host.hwnd)) host.backdrop.HidePopupWindowPair(host.hwnd);
+        return true;
+    };
     ApplyFloatingDockLayerPolicy(host);
+    if (deferCoveredReturn()) return;
+    host.deferredDesktopReturn = false;
     // Desktop/floating transitions keep the pair visible and only change its
     // Z-order band. Avoid issuing a redundant SHOWWINDOW transaction, which
     // can make DWM re-evaluate the native backdrop source for one frame.
@@ -809,8 +816,12 @@ void DesktopApp::UpdatePersistentDockHostVisibility(
         host.backdrop.ShowPopupWindowPair(host.hwnd);
     else
         ShowWindow(host.hwnd, SW_SHOWNOACTIVATE);
-    if (dockWindowTransition_ && dockWindowTransition_->GetPresentationWindow())
+    // Showing the HWNDs can change their order after the hidden placement.
+    if (returningToDesktop || (dockWindowTransition_ && dockWindowTransition_->GetPresentationWindow()))
+    {
         ApplyFloatingDockLayerPolicy(host);
+        deferCoveredReturn();
+    }
 }
 
 bool DesktopApp::PersistentDockHost::StartCompositionSlide(
@@ -1370,6 +1381,8 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
         // Create the hidden host in its eventual Z-order band. Desktop mode
         // must never transiently enter the topmost band during first layout;
         // promoted mode remains topmost so a no-activate popup is not buried.
+        const snowdesktop::diagnostics::window_order::LayerChange layerTrace(
+            floatingLayerTopmost ? L"dock-init-topmost" : L"dock-init-ordinary", dockHostHwnd, nullptr);
         SetWindowPos(
             dockHostHwnd,
             floatingLayerTopmost
@@ -1441,18 +1454,22 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
     }
     if (firstReveal)
     {
-        SetWindowPos(
-            dockHostHwnd,
-            floatingLayerTopmost
-                ? HWND_TOPMOST : HWND_NOTOPMOST,
-            0, 0, 0, 0,
-            SWP_NOMOVE | SWP_NOSIZE |
-                SWP_NOACTIVATE);
+        {
+            const snowdesktop::diagnostics::window_order::LayerChange layerTrace(
+                floatingLayerTopmost ? L"dock-show-topmost" : L"dock-show-ordinary",
+                dockHostHwnd, nullptr, floatingDockBackdropCompositor_.PopupBackdropWindow());
+            if (floatingLayerTopmost)
+                snowdesktop::reserved_layer::PlaceTopmost(
+                    dockHostHwnd, merged ? nullptr : &floatingDockBackdropCompositor_, true);
+            else
+                SetWindowPos(dockHostHwnd, HWND_NOTOPMOST,
+                    0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
         RECT loggedRect{};
         GetWindowRect(dockHostHwnd, &loggedRect);
         wchar_t message[224]{};
         wsprintfW(message,
-            L"Floating Dock shown rect=(%ld,%ld)-(%ld,%ld) exStyle=0x%08X topmost=%d",
+            L"Floating Dock geometry prepared rect=(%ld,%ld)-(%ld,%ld) exStyle=0x%08X topmost=%d",
             loggedRect.left, loggedRect.top,
             loggedRect.right, loggedRect.bottom,
             static_cast<unsigned>(GetWindowLongPtrW(

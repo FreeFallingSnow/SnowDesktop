@@ -118,6 +118,11 @@ struct AnimationPerformancePagePresenter::Impl
             {L10N_KEY("settings.animation.option.off"),
              L10N_KEY("settings.animation.option.fade"),
              L10N_KEY("settings.animation.option.scale")});
+        AddChoice(barPopup, desktopCard, "barPopup", "animation.barPopup", animation::BarSlide,
+            {L10N_KEY("settings.animation.option.off"),
+             L10N_KEY("settings.animation.option.fade"),
+             L10N_KEY("settings.animation.option.scale"),
+             L10N_KEY("settings.animation.barPopup.slide")});
         AddChoice(submenuEntrance, desktopCard, "submenuEntrance", "animation.submenuEntrance",
             animation::DefaultSubmenuEffectForCurrentWindows(),
             {L10N_KEY("settings.animation.option.off"),
@@ -153,6 +158,7 @@ struct AnimationPerformancePagePresenter::Impl
         speedCard.content.Children().Append(presenter_controls::SettingsDisclosureRow(speedDisclosure));
         HookGeneral(mode, &GeneralSettings::animationMode);
         HookGeneral(popup, &GeneralSettings::popupAnimationEffect);
+        HookGeneral(barPopup, &GeneralSettings::barPopupAnimationEffect);
         HookGeneral(widgetHoverExpand, &GeneralSettings::widgetHoverExpandEffect);
         HookGeneral(widgetHoverVisibility, &GeneralSettings::widgetHoverVisibilityEffect);
         HookGeneral(speed, &GeneralSettings::animationSpeed);
@@ -263,7 +269,7 @@ struct AnimationPerformancePagePresenter::Impl
         HookGeneral(frameLimit, &GeneralSettings::animationFrameLimit, true);
         AddSwitch(energySaver, performanceCard, "energySaver", &GeneralSettings::animationEnergySaver, true);
         AddSwitch(onBattery, performanceCard, "onBattery", &GeneralSettings::animationOnBattery, false);
-        for (const auto* choice : {&mode, &popup, &submenuEntrance, &widgetHoverExpand, &widgetHoverVisibility,
+        for (const auto* choice : {&mode, &popup, &barPopup, &submenuEntrance, &widgetHoverExpand, &widgetHoverVisibility,
             &speed, &nativeWindowSlide, &hover, &launch, &window, &frameLimit})
             presenter_controls::StyleSettingsSubrow(choice->row.root,
                 choice == &mode || choice == &speed || choice == &popup ||
@@ -280,7 +286,7 @@ struct AnimationPerformancePagePresenter::Impl
     muxc::StackPanel root{nullptr};
     Card modeCard, speedCard, desktopCard, widgetCard, dockCard, dockOverview, performanceCard;
     muxc::ContentControl dockHost;
-    Choice mode, popup, submenuEntrance, widgetHoverExpand, widgetHoverVisibility, speed, nativeWindowSlide, hover, launch, window, frameLimit;
+    Choice mode, popup, barPopup, submenuEntrance, widgetHoverExpand, widgetHoverVisibility, speed, nativeWindowSlide, hover, launch, window, frameLimit;
     std::array<Choice, animation::kSpeedOverrideMembers.size()> speedOverrides;
     muxc::Expander speedDisclosure;
     Switch energySaver, onBattery;
@@ -430,7 +436,7 @@ struct AnimationPerformancePagePresenter::Impl
 
     void UpdateEnabled()
     {
-        for (const auto* choice : {&mode, &popup, &submenuEntrance, &widgetHoverExpand, &widgetHoverVisibility,
+        for (const auto* choice : {&mode, &popup, &barPopup, &submenuEntrance, &widgetHoverExpand, &widgetHoverVisibility,
             &speed, &nativeWindowSlide, &hover, &launch, &window, &frameLimit})
         {
             const int selected = choice->combo.SelectedIndex();
@@ -442,6 +448,7 @@ struct AnimationPerformancePagePresenter::Impl
 
         const bool enabled = mode.combo.SelectedIndex() != animation::Disabled;
         popup.row.SetEnabled(enabled);
+        barPopup.row.SetEnabled(enabled);
         widgetHoverExpand.row.SetEnabled(enabled);
         widgetHoverVisibility.row.SetEnabled(enabled);
         speed.row.SetEnabled(enabled);
@@ -481,11 +488,11 @@ struct AnimationPerformancePagePresenter::Impl
         widgetCard.title.Text(L("settings.animation.widgets"));
         dockOverview.title.Text(L("settings.animation.dock"));
         performanceCard.title.Text(L("settings.animation.performance"));
-        for (auto* choice : {&mode, &popup, &submenuEntrance, &widgetHoverExpand, &widgetHoverVisibility,
+        for (auto* choice : {&mode, &popup, &barPopup, &submenuEntrance, &widgetHoverExpand, &widgetHoverVisibility,
             &speed, &nativeWindowSlide, &hover, &launch, &window, &frameLimit})
         {
             const bool needsHelp = choice == &speed || choice == &window || choice == &frameLimit ||
-                choice == &submenuEntrance || choice == &widgetHoverExpand ||
+                choice == &barPopup || choice == &submenuEntrance || choice == &widgetHoverExpand ||
                 choice == &widgetHoverVisibility || choice == &nativeWindowSlide;
             LocalizeChoice(*choice, choice == &speed ? L("settings.animation.speed.description")
                 : needsHelp ? L(choice->key + ".description") : std::wstring{});
@@ -528,6 +535,7 @@ struct AnimationPerformancePagePresenter::Impl
             windowModuleAllowed = general.runtimeModules.Allows(runtime_modules::Module::WindowMinimize);
             mode.combo.SelectedIndex(animation::NormalizeMode(general.animationMode));
             popup.combo.SelectedIndex(animation::NormalizePopupEffect(general.popupAnimationEffect));
+            barPopup.combo.SelectedIndex(animation::NormalizeBarPopupEffect(general.barPopupAnimationEffect));
             submenuEntrance.combo.SelectedIndex(animation::NormalizeSubmenuEffect(general.contextMenuSubmenuEffect));
             widgetHoverExpand.combo.SelectedIndex(animation::NormalizeWidgetHoverEffect(general.widgetHoverExpandEffect));
             widgetHoverVisibility.combo.SelectedIndex(animation::NormalizeWidgetHoverEffect(general.widgetHoverVisibilityEffect));
@@ -610,7 +618,7 @@ void AnimationPerformancePagePresenter::Deactivate() noexcept { impl_->Deactivat
 void AnimationPerformancePagePresenter::Close() noexcept { if (impl_) impl_->Close(); }
 void AnimationPerformancePagePresenter::RegisterFocusTargets(const FocusRegistrar& registrar) const
 {
-    for (const auto* choice : {&impl_->mode, &impl_->popup, &impl_->submenuEntrance, &impl_->speed,
+    for (const auto* choice : {&impl_->mode, &impl_->popup, &impl_->barPopup, &impl_->submenuEntrance, &impl_->speed,
         &impl_->widgetHoverExpand, &impl_->widgetHoverVisibility,
         &impl_->nativeWindowSlide, &impl_->hover, &impl_->launch, &impl_->window, &impl_->frameLimit})
         registrar(choice->focusId, choice->combo);

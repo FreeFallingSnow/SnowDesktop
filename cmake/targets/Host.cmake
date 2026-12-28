@@ -83,7 +83,7 @@ function(snowdesktop_configure_host target)
         SnowDesktopLua SnowDesktopEverything SnowDesktopPinyinData
         SnowDesktopSearchVisibility
         comctl32 d2d1 d3d11 dbghelp dcomp dwmapi dwrite dxgi dxguid gdi32 msimg32
-        advapi32 bcrypt crypt32 delayimp hid imm32 iphlpapi mfuuid ole32 oleacc oleaut32 pdh propsys runtimeobject shcore shell32 shlwapi uiautomationcore urlmon user32 windowsapp windowscodecs uuid winhttp ws2_32 xmllite
+        advapi32 bcrypt crypt32 delayimp hid imm32 iphlpapi mfuuid ole32 oleacc oleaut32 pdh propsys runtimeobject shcore shell32 shlwapi uiautomationcore urlmon user32 userenv windowsapp windowscodecs uuid winhttp ws2_32 xmllite
         version wbemuuid taskschd wtsapi32
     )
 
@@ -108,6 +108,10 @@ function(snowdesktop_configure_host target)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/libical/LICENSE.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/libical-NOTICE.txt"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/third_party/rive/LICENSE" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/RiveNative-LICENSE.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/third_party/rive/runtime-LICENSE" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/RiveRuntime-LICENSE.txt"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/libical/LICENSES/MPL-2.0.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/libical-LICENSE.txt"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/qrcodegen/LICENSE.txt" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/qrcodegen-LICENSE.txt"
@@ -118,3 +122,21 @@ function(snowdesktop_configure_host target)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/html2md/COPYING" "$<TARGET_FILE_DIR:SnowDesktop>/licenses/html2md-LICENSE.txt")
 endfunction()
+
+# Isolate CLR and vendor sensor failures from the desktop process.
+find_program(THERMAL_DOTNET dotnet REQUIRED)
+file(READ "${CMAKE_SOURCE_DIR}/version.json" thermal_version_json)
+string(JSON thermal_version GET "${thermal_version_json}" version)
+set(thermal_src "${CMAKE_SOURCE_DIR}/src/system/thermal")
+set(thermal_out "${CMAKE_BINARY_DIR}/$<CONFIG>/thermal")
+add_custom_command(OUTPUT "${thermal_out}/SnowDesktop.Thermal.exe"
+    COMMAND "${THERMAL_DOTNET}" build "${thermal_src}/SnowDesktop.Thermal.csproj"
+        -c "$<CONFIG>" -o "${thermal_out}" "-p:Version=${thermal_version}"
+        "-p:BaseIntermediateOutputPath=${CMAKE_BINARY_DIR}/thermal-obj/$<CONFIG>/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/third_party/librehardwaremonitor/LICENSE" "${thermal_out}/LICENSE"
+    DEPENDS "${thermal_src}/SnowDesktop.Thermal.csproj" "${thermal_src}/Monitor.cs" "${thermal_src}/Authorization.cs"
+        "${CMAKE_SOURCE_DIR}/version.json" "${CMAKE_SOURCE_DIR}/third_party/librehardwaremonitor/LICENSE"
+    VERBATIM)
+add_custom_target(SnowDesktopThermal DEPENDS "${thermal_out}/SnowDesktop.Thermal.exe")
+add_dependencies(SnowDesktop SnowDesktopThermal)

@@ -73,6 +73,21 @@ void DesktopApp::TraceDesktopInteraction(const wchar_t* event, HWND subject,
          << L" paintActive=" << compositionPaintInProgress_
          << L" recovery=" << graphicsDeviceRecovery_.Pending()
          << L" panels=" << desktopBackdropCompositor_.PanelCount();
+    if (subject == hwnd_ && (message == WM_LBUTTONDOWN || message == WM_RBUTTONDOWN ||
+        message == WM_LBUTTONDBLCLK))
+    {
+        POINT point{static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
+        if (ClientToScreen(subject, &point))
+        {
+            const HWND hit = WindowFromPoint(point);
+            const HWND root = hit ? GetAncestor(hit, GA_ROOT) : nullptr;
+            DWORD pid = 0;
+            if (root) GetWindowThreadProcessId(root, &pid);
+            line << L" screen=" << point.x << L"," << point.y
+                 << L" hit=" << hit << L" hitRoot=" << root << L" hitRootPid=" << pid
+                 << L" host=" << desktopWindows_.host << L" defView=" << desktopWindows_.defView;
+        }
+    }
     if ((message == WM_WINDOWPOSCHANGING || message == WM_WINDOWPOSCHANGED) && lp)
     {
         const auto& pos = *reinterpret_cast<const WINDOWPOS*>(lp);

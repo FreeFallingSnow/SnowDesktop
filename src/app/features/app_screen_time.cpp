@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "dock/dock_settings.h"
 
 #include "system/screen_time/screen_time_tracker.h"
 #include "data/data_paths.h"
@@ -107,6 +108,12 @@ void DesktopApp::HandleScreenTimePower(WPARAM wp, LPARAM lp)
     DWORD state = 0;
     memcpy(&state, setting->Data, sizeof(state));
     screenTime_->SetDisplayOn(state != 0);
+    if (state == 1)
+    {
+        // A monitor power cycle need not resume the PC or change topology.
+        NotifySystemTaskbarRecovery();
+        systemTaskbarBackdropRefreshTick_ = 0;
+    }
 }
 
 void DesktopApp::HandleScreenTimeSession(WPARAM wp)

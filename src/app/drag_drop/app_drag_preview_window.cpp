@@ -1,4 +1,7 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
+#include "common/utils.h"
+#include "core/desktop.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "dock/dock_window_transition.h"
 #include "common/utils.h"
@@ -7,10 +10,85 @@
 #include "system/tray/tray_service.h"
 #include "app/popup/popup_window_pair_z_order.h"
 #include "widgets/group_tab_drag_preview.h"
+#include "ui/render/placement_preview.h"
+#include <dwmapi.h>
+#include <cwchar>
+#include <iterator>
 
 // Compact top-level DComp surface used only for the custom drag ghost. The
 // desktop, floating Dock and popup surfaces keep rendering drop guidance, but
 // no longer submit a second copy of the dragged item on every pointer move.
+
+namespace
+{
+bool IsDesktopRootWindow(HWND window, HWND desktopRoot)
+{
+    if (!window) return false;
+    if (window == GetDesktopWindow() || (desktopRoot && window == desktopRoot)) return true;
+    wchar_t className[64]{};
+    GetClassNameW(window, className, static_cast<int>(std::size(className)));
+    return _wcsicmp(className, L"Progman") == 0 || _wcsicmp(className, L"WorkerW") == 0 ||
+        _wcsicmp(className, L"#32769") == 0 || _wcsicmp(className, L"SHELLDLL_DefView") == 0 ||
+        _wcsicmp(className, L"SysListView32") == 0;
+}
+
+HWND DesktopRootTopLevel(const DesktopWindows& windows)
+{
+    const HWND host = windows.host && IsWindow(windows.host) ? windows.host : FindDesktopWindows().host;
+    return host && IsWindow(host) ? GetAncestor(host, GA_ROOT) : nullptr;
+}
+
+bool IsOtherProcessApplicationWindow(HWND window)
+{
+    if (!window || !IsWindow(window) || !IsWindowVisible(window) || IsIconic(window) ||
+        GetAncestor(window, GA_ROOT) != window)
+        return false;
+    if (IsDesktopRootWindow(window, nullptr)) return false;
+    DWORD process = 0;
+    if (!GetWindowThreadProcessId(window, &process) || !process || process == GetCurrentProcessId())
+        return false;
+    if ((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0) return false;
+    DWORD cloaked = 0;
+    if (SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
+        return false;
+    return true;
+}
+}
+
+bool DesktopApp::NativeLandingPreviewActive() const
+{
+    return !IsRectEmpty(&nativeWidgetDropPreview_) && dragPreviewItemIndices_.empty() &&
+        !fileDropDrag_.dragging && !trayDragPreview_;
+}
+
+HWND DesktopApp::LowestDesktopBandApplicationWindow() const
+{
+    const HWND desktopRoot = DesktopRootTopLevel(desktopWindows_);
+    HWND lowest = nullptr;
+    for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT))
+    {
+        if (IsDesktopRootWindow(window, desktopRoot)) break;
+        if (!IsOtherProcessApplicationWindow(window)) continue;
+        if ((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0) continue;
+        RECT bounds{};
+        if (!GetWindowRect(window, &bounds) || IsRectEmpty(&bounds)) continue;
+        lowest = window;
+    }
+    return lowest;
+}
+
+bool DesktopApp::IsOtherApplicationAtPoint(POINT screenPoint) const
+{
+    const HWND desktopRoot = DesktopRootTopLevel(desktopWindows_);
+    for (HWND window = GetTopWindow(nullptr); window; window = GetWindow(window, GW_HWNDNEXT))
+    {
+        if (IsDesktopRootWindow(window, desktopRoot)) break;
+        if (!IsOtherProcessApplicationWindow(window)) continue;
+        RECT bounds{};
+        if (GetWindowRect(window, &bounds) && PtInRect(&bounds, screenPoint)) return true;
+    }
+    return false;
+}
 
 bool DesktopApp::CreateDragPreviewWindow()
 {
@@ -52,8 +130,32 @@ void DesktopApp::ResetDragPreviewCompositionResources()
     dragPreviewWindowBoundsValid_ = false;
 }
 
+void DesktopApp::SetNativeWidgetDropPreview(RECT screen, bool stack)
+{
+    if (IsRectEmpty(&screen))
+    {
+        if (!IsRectEmpty(&nativeWidgetDropPreview_)) HideDragPreviewWindow();
+        return;
+    }
+    if (fileDropDrag_.dragging || trayDragPreview_ || (dragSession_.IsActive() &&
+        (!NativeStorageActive() || GetWidgetPairDragSource().widgetIndex >= widgets_.size()))) return;
+    OffsetRect(&screen, -virtualLeft_, -virtualTop_);
+    if (dragPreviewItemIndices_.empty() && EqualRect(&screen, &nativeWidgetDropPreview_) &&
+        stack == nativeWidgetStackPreview_ && IsWindowVisible(dragPreviewHwnd_)) return;
+    if (!dragPreviewItemIndices_.empty() || stack != nativeWidgetStackPreview_ || IsRectEmpty(&nativeWidgetDropPreview_))
+        dragPreviewRenderRevision_ = ~dragSession_.StaticSceneRevision();
+    // A bare destination (including a stack) must never reuse drag items
+    // left over from an earlier desktop, Dock or group-tab preview.
+    dragPreviewItemIndices_.clear();
+    dragPreviewItemBounds_.clear();
+    nativeWidgetStackPreview_ = stack;
+    nativeWidgetDropPreview_ = screen;
+    PresentDragPreviewWindow(screen, false);
+}
+
 void DesktopApp::HideDragPreviewWindow()
 {
+    nativeWidgetDropPreview_ = {};
     if (dragPreviewHwnd_ &&
         IsWindow(dragPreviewHwnd_) &&
         IsWindowVisible(dragPreviewHwnd_))
@@ -79,6 +181,22 @@ void DesktopApp::ApplyDragPreviewLayerPolicy()
                 return false;
         return true;
     };
+    constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    if (NativeLandingPreviewActive())
+    {
+        if (visiblePreview)
+        {
+            const HWND lowest = LowestDesktopBandApplicationWindow();
+            const bool wrongBand =
+                (GetWindowLongPtrW(visiblePreview, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+            if (wrongBand || (lowest && !zOrder::IsAbove(lowest, visiblePreview)))
+                SetWindowPos(visiblePreview, lowest ? lowest : HWND_NOTOPMOST,
+                    0, 0, 0, 0, flags);
+        }
+        if (visibleHint && (!zOrder::IsTopmost(visibleHint) || !aboveHosts(visibleHint)))
+            SetWindowPos(visibleHint, HWND_TOPMOST, 0, 0, 0, 0, flags);
+        return;
+    }
     const bool previewOrdered = !visiblePreview ||
         (zOrder::IsTopmost(visiblePreview) && aboveHosts(visiblePreview));
     const bool hintOrdered = !visibleHint ||
@@ -86,7 +204,6 @@ void DesktopApp::ApplyDragPreviewLayerPolicy()
             (!visiblePreview || zOrder::IsAbove(visibleHint, visiblePreview)) &&
             aboveHosts(visibleHint));
     if (previewOrdered && hintOrdered) return;
-    constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
     // Normalize both bands explicitly, bottom to top. An HWND that is itself
     // crossing the TOPMOST boundary is not a reliable insertion anchor.
     HDWP batch = BeginDeferWindowPos((visibleHint ? 1 : 0) + (visiblePreview ? 1 : 0));
@@ -219,7 +336,24 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
     const auto& dragItems = dragSession_.Items();
     snowdesktop::SystemIconPlaceholderDemand::Paint placeholderPaint(systemIconDemand_,
         snowdesktop::SystemIconPlaceholderDemand::Host::Drag, dragPreviewHwnd_);
-    if (pendingFile)
+    const bool widgetPreview = !pendingFile && !IsRectEmpty(&nativeWidgetDropPreview_);
+    if (widgetPreview)
+    {
+        // This is the destination panel's outer contour. Keep the entire
+        // highlight inside it even for a one-cell widget on a different DPI.
+        const auto monitor = MonitorFromWindow(dragPreviewHwnd_, MONITOR_DEFAULTTONEAREST);
+        const float scale = nativeWidgets_ ? nativeWidgets_->GridFor(monitor).scale : 1.f;
+        const float radius = static_cast<float>(ScaleWidgetCu(CurrentPersonalization().cornerRadius, scale));
+        const float strokeWidth = std::max(1.f, (nativeWidgetStackPreview_ ? 2.5f : 2.f) * scale);
+        const float inset = strokeWidth * .5f;
+        const auto& r = nativeWidgetDropPreview_;
+        const auto outline = D2D1::RectF(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset);
+        DrawD2DRoundedRectangle(context.Get(), outline, std::max(0.f, radius - inset),
+            nativeWidgetStackPreview_ ? snowdesktop::kWidgetStackPlacementFill : D2D1::ColorF(0x459BFF, .2f),
+            nativeWidgetStackPreview_ ? snowdesktop::kWidgetStackPlacementStroke : D2D1::ColorF(0x459BFF, .95f),
+            strokeWidth);
+    }
+    else if (pendingFile)
     {
         const auto& drag = fileDropDrag_;
         const auto appearance = drag.concealed ? nullptr : drag.appearance;
@@ -273,7 +407,7 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
                 context->SetTransform(previous);
             }
         }
-        else if (data && data->largeIcon)
+        else if (data && data->largeIcon && dynamic_cast<DesktopGrid*>(item->GetContainer()))
         {
             const RECT source = dragSession_.ResolveDraggedBounds(itemIndex, item->GetBounds(), dragSession_.CurrentPoint());
             DesktopWidget geometry; geometry.bounds = source; geometry.gridCell = data->gridCell;
@@ -324,6 +458,33 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
 
 void DesktopApp::SyncDragPreviewWindow()
 {
+    RECT tabLanding{};
+    if (NativeStorageActive() && dragSession_.IsActive() &&
+        GetWidgetPairDragSource().widgetIndex < widgets_.size() &&
+        IsNativeDockDropAt(dragSession_.CurrentPoint(), dragSession_.SourceList()))
+    {
+        RECT preview{};
+        if (ReturnNativeStorageWidget(dragSession_.CurrentPoint(), &preview))
+        {
+            const auto& source = dragSession_.SourceList();
+            if (!(source.hasCollectionGroupEntries || source.hasFileGroupSourceLabels) ||
+                !snowdesktop::group_tab_drag_preview::ShouldShowFloatingPreview(dragSession_))
+            {
+                SetNativeWidgetDropPreview(preview);
+                return;
+            }
+            // Reuse the software desktop's retained label bounds and stacking.
+            // Both cues share one scene until the pointer leaves the landing.
+            tabLanding = preview;
+            OffsetRect(&tabLanding, -virtualLeft_, -virtualTop_);
+        }
+    }
+    if (IsRectEmpty(&tabLanding) && !IsRectEmpty(&nativeWidgetDropPreview_))
+    {
+        if (!fileDropDrag_.dragging && !dragSession_.IsActive() && !trayDragPreview_ &&
+            (barWidgetPointer_.dragging || barWidgetDesktopPreview_)) return;
+        HideDragPreviewWindow();
+    }
     if (fileDropDrag_.dragging && !dragSession_.IsActive())
     {
         const auto& drag = fileDropDrag_;
@@ -359,12 +520,12 @@ void DesktopApp::SyncDragPreviewWindow()
         Item* item = dragItems[itemIndex];
         if (!item)
             continue;
-        const RECT itemBounds = item->GetBounds();
-        if (IsRectEmptyRect(itemBounds))
-            continue;
+        // A source slot may disappear while the pointer crosses a popup
+        // or another card. Prefer the bounds retained at drag start.
         const RECT draggedBounds =
-            dragSession_.ResolveDraggedBounds(
-                itemIndex, itemBounds, current);
+            dragSession_.ResolveDraggedBounds(itemIndex, item->GetBounds(), current);
+        if (IsRectEmptyRect(draggedBounds))
+            continue;
         ++validItemCount;
         if (firstValidIndex == dragItems.size())
         {
@@ -392,7 +553,8 @@ void DesktopApp::SyncDragPreviewWindow()
     const auto compactLargeIcon = [&](std::size_t index, RECT bounds) {
         auto* icon = dynamic_cast<DesktopIcon*>(dragItems[index]);
         const auto* data = icon ? icon->GetDesktopItem() : nullptr;
-        if (dragIconsOnly_ || !data || !data->largeIcon) return bounds;
+        if (dragIconsOnly_ || !data || !data->largeIcon ||
+            !dynamic_cast<DesktopGrid*>(icon->GetContainer())) return bounds;
         DesktopWidget geometry; geometry.gridCell = data->gridCell; geometry.bounds = bounds;
         const RECT sourceFrame = GetStandaloneWidgetFrameRect(geometry);
         geometry.bounds = GetGridRect(gridPages_, data->gridCell, {1, 1});
@@ -403,6 +565,12 @@ void DesktopApp::SyncDragPreviewWindow()
     firstValidBounds = compactLargeIcon(firstValidIndex, firstValidBounds);
     primaryBounds = compactLargeIcon(primaryItemIndex, primaryBounds);
 
+    const auto relativeToLanding = [](RECT bounds, RECT landing) {
+        OffsetRect(&bounds, -landing.left, -landing.top);
+        return bounds;
+    };
+    const RECT previousLabel = !IsRectEmpty(&nativeWidgetDropPreview_) && dragPreviewItemBounds_.size() == 1
+        ? relativeToLanding(dragPreviewItemBounds_.front(), nativeWidgetDropPreview_) : RECT{};
     dragPreviewItemIndices_.clear();
     dragPreviewItemBounds_.clear();
     dragPreviewItemIndices_.reserve(
@@ -435,13 +603,12 @@ void DesktopApp::SyncDragPreviewWindow()
             Item* item = dragItems[itemIndex];
             if (!item || itemIndex == primaryItemIndex)
                 continue;
-            const RECT itemBounds = item->GetBounds();
-            if (IsRectEmptyRect(itemBounds))
+            const RECT draggedBounds =
+                dragSession_.ResolveDraggedBounds(itemIndex, item->GetBounds(), current);
+            if (IsRectEmptyRect(draggedBounds))
                 continue;
             secondaryIndices[secondaryCount] = itemIndex;
-            secondaryBounds[secondaryCount] =
-                compactLargeIcon(itemIndex, dragSession_.ResolveDraggedBounds(
-                    itemIndex, itemBounds, current));
+            secondaryBounds[secondaryCount] = compactLargeIcon(itemIndex, draggedBounds);
             ++secondaryCount;
         }
 
@@ -487,6 +654,19 @@ void DesktopApp::SyncDragPreviewWindow()
             contentBounds.bottom, itemBounds.bottom);
     }
 
+    if (!IsRectEmpty(&tabLanding))
+    {
+        // Reuse a translated scene unless snapping changed the label's
+        // position within the outline. Multiple labels share a compact stack.
+        const auto label = relativeToLanding(contentBounds, tabLanding);
+        if (dragPreviewItemBounds_.size() != 1 || !EqualRect(&label, &previousLabel) ||
+            tabLanding.right - tabLanding.left != nativeWidgetDropPreview_.right - nativeWidgetDropPreview_.left ||
+            tabLanding.bottom - tabLanding.top != nativeWidgetDropPreview_.bottom - nativeWidgetDropPreview_.top)
+            dragPreviewRenderRevision_ = ~dragSession_.StaticSceneRevision();
+        nativeWidgetDropPreview_ = tabLanding;
+        nativeWidgetStackPreview_ = false;
+        UnionRect(&contentBounds, &contentBounds, &tabLanding);
+    }
     PresentDragPreviewWindow(contentBounds, false);
 }
 
@@ -522,6 +702,11 @@ void DesktopApp::PresentDragPreviewWindow(RECT contentBounds, bool pendingFile)
     };
     const bool previewWasVisible =
         IsWindowVisible(dragPreviewHwnd_) != FALSE;
+    const bool landing = NativeLandingPreviewActive();
+    const auto landingAnchor = [&] {
+        const HWND lowest = landing ? LowestDesktopBandApplicationWindow() : nullptr;
+        return lowest ? lowest : HWND_NOTOPMOST;
+    };
     if (snowdesktop::drag_visual_rules::
             ShouldApplyPreviewWindowPlacement(
                 previewWasVisible,
@@ -532,6 +717,10 @@ void DesktopApp::PresentDragPreviewWindow(RECT contentBounds, bool pendingFile)
         const auto zOrder = snowdesktop::drag_visual_rules::
             ResolvePreviewWindowZOrderPolicy(
                 previewWasVisible, hintHwnd_ && IsWindowVisible(hintHwnd_) ? hintHwnd_ : nullptr);
+        const HWND insertAfter = landing ? landingAnchor() : zOrder.insertAfter;
+        const UINT orderFlags = landing
+            ? SWP_NOACTIVATE | SWP_NOOWNERZORDER
+            : zOrder.flags;
         const bool placementSizeChanged =
             !dragPreviewWindowBoundsValid_ ||
             dragPreviewWindowBounds_.right -
@@ -540,10 +729,10 @@ void DesktopApp::PresentDragPreviewWindow(RECT contentBounds, bool pendingFile)
             dragPreviewWindowBounds_.bottom -
                     dragPreviewWindowBounds_.top !=
                 static_cast<LONG>(height);
-        const UINT placementFlags = zOrder.flags |
+        const UINT placementFlags = orderFlags |
             (placementSizeChanged ? 0 : SWP_NOSIZE);
         if (!SetWindowPos(
-                dragPreviewHwnd_, zOrder.insertAfter,
+                dragPreviewHwnd_, insertAfter,
                 screenOrigin.x, screenOrigin.y,
                 static_cast<int>(width),
                 static_cast<int>(height),
@@ -592,10 +781,18 @@ void DesktopApp::PresentDragPreviewWindow(RECT contentBounds, bool pendingFile)
     }
     if (!previewWasVisible)
     {
-        const auto policy = snowdesktop::drag_visual_rules::ResolvePreviewWindowZOrderPolicy(false,
-            hintHwnd_ && IsWindowVisible(hintHwnd_) ? hintHwnd_ : nullptr);
-        SetWindowPos(dragPreviewHwnd_, policy.insertAfter, 0, 0, 0, 0,
-            policy.flags | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        if (landing)
+        {
+            SetWindowPos(dragPreviewHwnd_, landingAnchor(), 0, 0, 0, 0,
+                SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        }
+        else
+        {
+            const auto policy = snowdesktop::drag_visual_rules::ResolvePreviewWindowZOrderPolicy(false,
+                hintHwnd_ && IsWindowVisible(hintHwnd_) ? hintHwnd_ : nullptr);
+            SetWindowPos(dragPreviewHwnd_, policy.insertAfter, 0, 0, 0, 0,
+                policy.flags | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        }
         ApplyDragPreviewLayerPolicy();
     }
 }
@@ -764,21 +961,35 @@ bool DesktopApp::IsDragPresentationOnlyWindow(HWND window) const
 }
 
 HWND DesktopApp::ResolveWindowBelowDragPreviewAt(
-    POINT screenPoint) const
+    POINT screenPoint, HWND draggedInput) const
 {
-    const HWND hit = WindowFromPoint(screenPoint);
-    const HWND overlay = hit ? GetAncestor(hit, GA_ROOT) : nullptr;
-    // A hint can overlap the pointer as it moves or when the tip is clamped
-    // to a monitor edge. It must not change the drop target it describes.
-    if (!overlay || (overlay != dragPreviewHwnd_ && overlay != hintHwnd_))
-        return hit;
-
-    for (HWND candidate = GetWindow(overlay, GW_HWNDNEXT);
-         candidate;
-         candidate = GetWindow(candidate, GW_HWNDNEXT))
+    HWND first = nullptr;
+    if (draggedInput)
     {
-        if (!IsWindowVisible(candidate) ||
-            !IsWindowEnabled(candidate))
+        // A captured floating window may have a hole at the grip or be
+        // below another window. Start at the top, not below the source.
+        first = GetTopWindow(nullptr);
+    }
+    else
+    {
+        const HWND hit = WindowFromPoint(screenPoint);
+        const HWND overlay = hit ? GetAncestor(hit, GA_ROOT) : nullptr;
+        // A hint can overlap the pointer as it moves or when the tip is clamped
+        // to a monitor edge. It must not change the drop target it describes.
+        if (!overlay || (overlay != dragPreviewHwnd_ && overlay != hintHwnd_))
+            return hit;
+        first = GetWindow(overlay, GW_HWNDNEXT);
+    }
+
+    // Z order can change during the walk. Fail closed if it never settles.
+    HWND candidate = first;
+    for (unsigned visited = 0; candidate && visited < 4096;
+         ++visited, candidate = GetWindow(candidate, GW_HWNDNEXT))
+    {
+        // The paired visual is already presentation-only. A disabled but
+        // visible window still occludes a floating drop.
+        if (candidate == draggedInput || !IsWindowVisible(candidate) ||
+            (!draggedInput && !IsWindowEnabled(candidate)))
             continue;
         RECT windowRect{};
         if (!GetWindowRect(candidate, &windowRect) ||
@@ -827,6 +1038,8 @@ HWND DesktopApp::ResolveWindowBelowDragPreviewAt(
                         exactRegionType, pointInRegion))
                 continue;
         }
+        if (draggedInput && !IsWindowEnabled(candidate))
+            return nullptr;
         return candidate;
     }
     return nullptr;

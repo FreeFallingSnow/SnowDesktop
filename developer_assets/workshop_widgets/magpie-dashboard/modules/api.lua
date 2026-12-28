@@ -32,18 +32,23 @@ local function timestamp(value)
     local offset = 0
     if zone ~= "Z" then
         local sign, zh, zm = zone:match("^([+-])(%d%d):(%d%d)$")
-        if not sign then return nil end
+        if not sign or tonumber(zh) > 23 or tonumber(zm) > 59 then return nil end
         offset = (tonumber(zh) * 60 + tonumber(zm)) * (sign == "-" and -1 or 1)
     end
+    if fraction ~= "" and not fraction:match("^%.%d+$") then return nil end
     y, m, d = tonumber(y), tonumber(m), tonumber(d)
     if y < 1970 or m < 1 or m > 12 or d < 1 or d > 31 then return nil end
+    local hour, minute, second = tonumber(h), tonumber(mi), tonumber(s)
+    if hour > 23 or minute > 59 or second > 59 then return nil end
+    local dateOk, dateInfo = pcall(calendar.dateInfo, string.format("%04d-%02d-%02d", y, m, d))
+    if not dateOk or type(dateInfo) ~= "table" then return nil end
     if m <= 2 then y = y - 1 end
     local era = math.floor(y / 400)
     local year = y - era * 400
     local month = m + (m > 2 and -3 or 9)
     local days = era * 146097 + year * 365 + math.floor(year / 4) - math.floor(year / 100)
         + math.floor((153 * month + 2) / 5) + d - 1 - 719468
-    local seconds = days * 86400 + tonumber(h) * 3600 + (tonumber(mi) - offset) * 60 + tonumber(s)
+    local seconds = days * 86400 + hour * 3600 + (minute - offset) * 60 + second
     local milliseconds = tonumber((fraction:sub(2) .. "000"):sub(1, 3)) or 0
     return seconds * 1000 + milliseconds
 end
@@ -170,6 +175,20 @@ function M.usageTotals(payload)
     if number(payload.calls) ~= nil then return totals(payload) end
 end
 
+function M.dailyUsage(payload)
+    if type(payload.series) ~= "table" or payload.series == json.null then return nil end
+    local series = {}
+    for _, raw in ipairs(payload.series) do
+        local item = object(raw)
+        local at = timestamp(item.time or item.at)
+        if not at then return nil end
+        local row = totals(item)
+        row.at = at
+        series[#series + 1] = row
+    end
+    return { series = series }
+end
+
 function M.usage(payload)
     local result = M.usageTotals(payload)
     if not result then return nil end
@@ -212,8 +231,9 @@ end
 function M.readResponse(body, reader)
     local ok, advance = pcall(json.parser, body)
     if not ok then return nil end
+    local steps = (reader == M.usage or reader == M.dailyUsage) and 1800 or 900
     return function()
-        local parsed, done, decoded = pcall(advance, 900)
+        local parsed, done, decoded = pcall(advance, steps)
         if not parsed then return true, nil end
         if not done then return false end
         if type(decoded) ~= "table" or decoded == json.null then return true, nil end

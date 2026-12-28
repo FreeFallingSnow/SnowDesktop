@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
 #include "app/dock/persistent_dock_host.h"
 #include "settings/shell_extension_settings.h"
 #include "widget/runtime/widget_engine.h"
@@ -286,6 +287,13 @@ bool DesktopApp::ClearSelection(const DesktopWidget* localWidget)
     }
     bool changed = ClearDesktopSurfaceKeyboardFocus() || keyboardNavVisualFocus_;
     changed |= ClearFolderPreviewHeaderFocus();
+    if (NativeStorageActive() && nativeWidgets_)
+    {
+        // Resolve every previous selection owner before clearing its model.
+        // Input can arrive on a different card, a popup, Dock or Explorer.
+        UpdateWidgetControlSelection(localWidget, [&] { changed |= ClearSelectionModel(localWidget); });
+        return changed;
+    }
     return ClearSelectionModel(localWidget) || changed;
 }
 
@@ -503,6 +511,11 @@ void DesktopApp::UpdateWidgetControlSelection(const DesktopWidget* nextOwner, co
             })) continue;
         popupDamage |= popup == &widget ||
             (refreshPopup && dockFolderPopupOpen_ && dockFolderPopupMappingWidgetId_ == widget.id);
+        if (NativeStorageActive() && nativeWidgets_ && widget.IsProjectedStorage())
+        {
+            nativeWidgets_->Invalidate(widget.id, std::nullopt);
+            continue;
+        }
         if (IsGroupedWidget(widget) || IsRectEmpty(&widget.bounds) ||
             (desktopIconsHidden_ && !widget.keepWhenDesktopHidden)) continue;
         RECT bounds = GetStandaloneWidgetFrameRect(widget);
@@ -893,8 +906,7 @@ void DesktopApp::ClearSelectionOutsideDesktop()
     }
     for (auto& widget : widgets_)
     {
-        if (!widget.singleCellIconMode ||
-            !snowdesktop::single_cell_widget::IsDesktopSingleCell(widget) ||
+        if (!snowdesktop::single_cell_widget::IsIconMode(widget) ||
             IsGroupedWidget(widget))
             widget.selected = false;
         for (auto& entry : widget.folderEntries)
@@ -983,6 +995,14 @@ RECT DesktopApp::GetMarqueeViewportRect() const
         }
     }
     return {};
+}
+
+void DesktopApp::RememberMarqueeSelection(const std::vector<SelectionController::Target>& targets)
+{
+    // Targets may be rebuilt while scrolling or switching views. Retain identities only.
+    for (const auto& target : targets)
+        if (target.selected && *target.selected)
+            marqueeInitialKeys_.insert(target.key);
 }
 
 void DesktopApp::UpdateMarqueeSelection(POINT current)
@@ -1101,6 +1121,14 @@ void DesktopApp::UpdateMarqueeSelection(POINT current)
                 }
             }
         }
+        if (!marqueeInitialKeys_.empty())
+        {
+            const auto targets = popupWidgetIndex_ == marqueeWidgetIndex_
+                ? GetPopupSelectionTargets() : GetWidgetSelectionTargets(marqueeWidgetIndex_);
+            for (const auto& target : targets)
+                if (target.selected && marqueeInitialKeys_.contains(target.key))
+                    *target.selected = true;
+        }
     }
     else
     {
@@ -1115,17 +1143,18 @@ void DesktopApp::UpdateMarqueeSelection(POINT current)
                 continue;
             RECT selectionRect = item->largeIcon ? GetLargeIconFrameRect(*item)
                 : GetItemSelectionRect(item->bounds, false);
-            item->selected = RectsIntersect(selectionRect, marqueeRect_);
+            item->selected = RectsIntersect(selectionRect, marqueeRect_) ||
+                (!marqueeInitialKeys_.empty() && marqueeInitialKeys_.contains(DesktopSelectionKey(*item)));
         }
         for (auto& widget : widgets_)
         {
-            if (!widget.singleCellIconMode ||
-                !snowdesktop::single_cell_widget::IsDesktopSingleCell(widget) ||
+            if (!snowdesktop::single_cell_widget::IsIconMode(widget) ||
                 IsGroupedWidget(widget) || IsRectEmptyRect(widget.bounds) ||
                 (desktopIconsHidden_ && !widget.keepWhenDesktopHidden))
                 continue;
             widget.selected = RectsIntersect(
-                GetItemSelectionRect(widget.bounds, false), marqueeRect_);
+                GetItemSelectionRect(widget.bounds, false), marqueeRect_) ||
+                (!marqueeInitialKeys_.empty() && marqueeInitialKeys_.contains(L"widget:" + widget.id));
         }
     }
 }
@@ -1173,7 +1202,7 @@ bool DesktopApp::SelectWidgetInteractionOwner(const std::wstring& widgetId, bool
     if (collectionGroup < widgets_.size()) index = collectionGroup;
     else if (fileGroup < widgets_.size()) index = fileGroup;
     const auto& owner = ResolveLuaWidgetFrameOwner(widgets_[index]);
-    if (hoverOnly && (!owner.showOnHoverOnly || owner.selected)) return false;
+    if (hoverOnly && (!owner.ViewHoverOnly() || owner.selected)) return false;
     SelectWidgetOnly(index);
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
     return true;

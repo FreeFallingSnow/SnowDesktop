@@ -72,8 +72,10 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     };
     renderingPersistentDockHost_ = &host;
     host.mergedGlassIcons.clear();
-    host.collectingMergedGlass = statusBar_ && host.container &&
-        host.container->IsMergedWithStatusBar() && statusBar_->HasMergedGlassBackdrop(host.monitor);
+    // A hidden host can be rebound and painted before visibility resets the
+    // previous merged slide. Use this frame's layout for target and opacity.
+    const bool merged = host.container && host.container->IsMergedWithStatusBar();
+    host.collectingMergedGlass = statusBar_ && merged && statusBar_->HasMergedGlassBackdrop(host.monitor);
     const auto revision = ++host.presentationRevision;
     const std::wstring diagnosticOwner = snowdesktop::performance::Enabled()
         ? std::to_wstring(reinterpret_cast<UINT_PTR>(host.hwnd)) : std::wstring{};
@@ -157,9 +159,9 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     RECT contentFrame{};
     GetClientRect(host.hwnd, &contentFrame);
     RECT patch{};
-    const bool canPatch = preserveExistingFrame && !replacingSurface && !recoveringBackdrop &&
-        !host.windowRegionPending && !host.compositionRenderRecoveryPending &&
-        !host.presentationMerged && !host.mergedPresentationActive &&
+    const bool reuseDirectSurface = preserveExistingFrame && !replacingSurface && !recoveringBackdrop &&
+        !host.compositionRenderRecoveryPending && !merged && !host.presentationMerged && !host.mergedPresentationActive;
+    const bool canPatch = reuseDirectSurface && !host.windowRegionPending &&
         IntersectRect(&patch, &contentFrame, &requestedDamage) && !EqualRect(&patch, &contentFrame);
     DockContainer::VisualFootprint footprint;
     const bool reuseFootprint = widgetContentPaint && canPatch;
@@ -171,14 +173,14 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     }
     // A pending window region can expose pixels outside the paint damage.
     // Prepare the complete scene before applying the new region.
-    const bool partial = canPatch && !host.windowRegionPending;
-    RECT drawBounds = partial ? patch : contentFrame;
-    OffsetRect(&drawBounds, host.sourceRect.left, host.sourceRect.top);
+    bool partial = canPatch && !host.windowRegionPending;
     const auto srgbKey = reinterpret_cast<std::uintptr_t>(&host);
-    host.liveThumbnails.BeginFrame();
-    host.drawLiveThumbnails = false;
-    drawing_.Reset();
     const auto draw = [&](ID2D1DeviceContext* context, POINT origin) -> HRESULT {
+        RECT drawBounds = partial ? patch : contentFrame;
+        OffsetRect(&drawBounds, host.sourceRect.left, host.sourceRect.top);
+        host.liveThumbnails.BeginFrame();
+        host.drawLiveThumbnails = false;
+        drawing_.Reset();
         context->SetDpi(96.f, 96.f);
         context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
         context->SetTransform(D2D1::Matrix3x2F::Translation(
@@ -243,18 +245,31 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
         return S_OK;
     };
 
+    const auto stageScene = [&] {
+        if (partial)
+        {
+            snowdesktop::performance::Scope patchScope("dock", "floating.paint_damage");
+            if (FAILED(host.backdrop.UpdateSrgbScene(srgbKey, patch, draw))) return false;
+            if (!host.liveThumbnails.AttachmentChangePending()) return true;
+
+            // A retry can attach a live card even during a widget update. Its
+            // transparent cutout and badge can lie entirely outside the patch.
+            // Rebuild the candidate once, before publishing either layer.
+            partial = false;
+            if (stagedBackdrop)
+            {
+                if (!host.backdrop.BeginStagedFrame()) return false;
+                host.backdrop.SetOcclusionRect(guideLocal);
+            }
+        }
+        return host.backdrop.StageSrgbSceneFrame(
+            host.hwnd, srgbKey, contentFrame, d2dDevice_.Get(), draw);
+    };
     bool staged = false;
     renderingFloatingDock_ = true;
     try
     {
-        if (partial)
-        {
-            snowdesktop::performance::Scope patchScope("dock", "floating.paint_damage");
-            staged = SUCCEEDED(host.backdrop.UpdateSrgbScene(srgbKey, patch, draw));
-        }
-        else
-            staged = host.backdrop.StageSrgbSceneFrame(
-                host.hwnd, srgbKey, contentFrame, d2dDevice_.Get(), draw);
+        staged = stageScene();
     }
     catch (...)
     {
@@ -263,7 +278,7 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
     renderingFloatingDock_ = false;
     drawing_.Reset();
     const bool srgbPresented = staged && (partial || host.backdrop.PublishSrgbContent(srgbKey,
-        host.presentationMerged ? host.mergedPresentation.opacity : 1.f));
+        merged && host.presentationMerged ? host.mergedPresentation.opacity : 1.f));
     if (!srgbPresented)
     {
         host.backdropRecoveryPending = true;
@@ -271,53 +286,65 @@ bool DesktopApp::RenderFloatingDockCompositionFrame(
             E_FAIL, preserveExistingFrame && !recoveringBackdrop);
         return false;
     }
-    // Attach the initialized foreground after the sRGB candidate is ready.
-    hr = host.backdrop.SetDirectContentForSrgb(srgbKey, srgbPresented, dcompDevice_.Get(),
-        host.dcompContentVisual.Get(), frameSurface.Get());
-    if (SUCCEEDED(hr))
-        hr = host.liveThumbnails.Publish(*host.dcompVisual.Get(), *host.dcompContentVisual.Get());
-    if (FAILED(hr))
+    // Even a full WUC repaint can reuse the transparent DirectComposition
+    // surface. Avoid a separate commit before the glass masks are applied.
+    // Check after drawing so region and thumbnail changes still get published.
+    const bool sceneOnly = reuseDirectSurface && !host.windowRegionPending &&
+        !compositionCommitPending_ && host.liveThumbnails.Empty();
+    if (!sceneOnly)
     {
-        RecoverFloatingDockCompositionFailure(
-            host, L"SetContent or live thumbnails", hr,
-            preserveExistingFrame && replacingSurface);
-        return false;
+        // Attach the initialized foreground after the sRGB candidate is ready.
+        hr = host.backdrop.SetDirectContentForSrgb(srgbKey, srgbPresented, dcompDevice_.Get(),
+            host.dcompContentVisual.Get(), frameSurface.Get());
+        if (SUCCEEDED(hr))
+            hr = host.liveThumbnails.Publish(*host.dcompVisual.Get(), *host.dcompContentVisual.Get());
+        if (FAILED(hr))
+        {
+            RecoverFloatingDockCompositionFailure(
+                host, L"SetContent or live thumbnails", hr,
+                preserveExistingFrame && replacingSurface);
+            return false;
+        }
+        if (replacingSurface)
+        {
+            RECT client{};
+            GetClientRect(host.hwnd, &client);
+            host.dcompSurface = frameSurface;
+            host.compWidth = static_cast<UINT>(
+                std::max<LONG>(1, client.right - client.left));
+            host.compHeight = static_cast<UINT>(
+                std::max<LONG>(1, client.bottom - client.top));
+        }
+        if (!CommitCompositionAnimationFrame())
+        {
+            RecoverFloatingDockCompositionFailure(
+                host, L"Queue Commit", E_FAIL);
+            return false;
+        }
+        if (!ApplyFloatingDockWindowRegion(host, reuseFootprint ? host.presentedFootprint : footprint))
+        {
+            RecoverFloatingDockCompositionFailure(host, L"Window region", E_FAIL, true);
+            return false;
+        }
+        if (!reuseFootprint)
+            host.presentedFootprint = std::move(footprint);
+        // Both backends now have complete candidate data. Publish from this same
+        // synchronous presentation endpoint, including native/menu message loops;
+        // do not leave content queued until the outer message pump returns.
+        // These independent devices cannot guarantee one common DWM display frame.
+        if (!FlushPendingCompositionCommit()) return false;
+        host.backdrop.OnDirectContentCommitted(dcompDevice_.Get());
     }
-    if (replacingSurface)
-    {
-        RECT client{};
-        GetClientRect(host.hwnd, &client);
-        host.dcompSurface = frameSurface;
-        host.compWidth = static_cast<UINT>(
-            std::max<LONG>(1, client.right - client.left));
-        host.compHeight = static_cast<UINT>(
-            std::max<LONG>(1, client.bottom - client.top));
-    }
-    if (!CommitCompositionAnimationFrame())
-    {
-        RecoverFloatingDockCompositionFailure(
-            host, L"Queue Commit", E_FAIL);
-        return false;
-    }
-    if (!ApplyFloatingDockWindowRegion(host, reuseFootprint ? host.presentedFootprint : footprint))
-    {
-        RecoverFloatingDockCompositionFailure(host, L"Window region", E_FAIL, true);
-        return false;
-    }
-    if (!reuseFootprint)
-        host.presentedFootprint = std::move(footprint);
-    // Both backends now have complete candidate data. Publish from this same
-    // synchronous presentation endpoint, including native/menu message loops;
-    // do not leave content queued until the outer message pump returns.
-    // These independent devices cannot guarantee one common DWM display frame.
-    if (!FlushPendingCompositionCommit()) return false;
-    host.backdrop.OnDirectContentCommitted(dcompDevice_.Get());
     // A widget-only patch changes foreground pixels inside an existing slot. Keep
     // the committed backdrop panels and their icon masks until a scene paint.
     if (stagedBackdrop && !(partial && widgetContentPaint))
     {
         snowdesktop::performance::Scope backdropScope("dock", "floating.backdrop_apply", diagnosticOwner, revision);
-        if (!host.backdrop.ApplyStagedFrame(d2dDevice_.Get()))
+        // Keep an island's glass and its precomposed scene in a single
+        // Composition target. Native DWM thumbnails need the input HWND
+        // between the glass and the scene that decorates them.
+        const bool presentOnBackdrop = host.container && !merged && !host.liveThumbnails.HasAttachedVisuals();
+        if (!host.backdrop.ApplyStagedFrame(d2dDevice_.Get(), presentOnBackdrop))
         {
             std::wstring message = L"Floating Dock backdrop candidate failed: " + host.backdrop.LastError();
             WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Dock, message.c_str(), DiagnosticLogLevel::Warning);
@@ -444,6 +471,8 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
     PersistentDockHost& host,
     HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
+    // The control window dismisses all hosts once, outside the broadcast.
+    if (msg == WM_DISPLAYCHANGE) return 0;
     if (!snowdesktop::private_pointer::MessageAllowed(hwnd, msg, wp, lp)) return 0;
     ObserveDesktopTouch(hwnd, msg, wp, lp);
     if (HandleDockTouch(hwnd, msg, wp, lp) || HandleDesktopTouchEdge(hwnd, msg, wp, lp)) return 0;
@@ -890,9 +919,6 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
         // A cross-monitor handoff changes the reusable HWND's DPI but must not
         // turn that ordinary move into a Dock close.
         InvalidateFloatingDockWindow(host, false);
-        return 0;
-    case WM_DISPLAYCHANGE:
-        CloseAllFloatingDocks();
         return 0;
     case WM_CLOSE:
         CloseFloatingDock(host);

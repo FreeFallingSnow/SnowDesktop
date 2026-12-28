@@ -217,6 +217,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   当前可信用户动作；
 - `widget.panel`、`widget.dialog`、`widget.popover`：对应宿主 surface 的打开和关闭能力；
 - `widget.panel.options`：允许组件覆盖面板顶栏、内容边距和关闭行为，状态栏面板也支持同一组选项。
+- `widget.panel.backgroundPress`：在 `optionalFeatures` 声明后，左键按下面板、对话框或弹出层的宿主标题栏或内容外边距时，对应的 `panel`、`dialog` 或 `popover` 事件会收到 `action="backgroundPress"`。关闭按钮和滚动条不触发该通知。通知不授予可信手势权限。内容区空白仍由组件处理，旧宿主仅支持内容区处理。
   surface 内返回声明式树时还应分别探测 `view.surface.panel/dialog/popover`。
 - `widget.bar`：声明状态栏前景及面板，或在 Dock 两端呈现内容。桌面入口沿用 API v2。
 - `widget.statusBar.optionalPanel`：允许声明省略 `panel` 的状态栏条目。
@@ -415,6 +416,180 @@ return widget.define({
   desktop surface 中已启用、可见命中的元素。调用只在直接可信桌面手势中成功并返回 true；
   支持 `auto/top/bottom/left/right/topStart/topEnd/bottomStart/bottomEnd`，auto 会按当前
   工作区空间选择并最终钳制。标题省略时使用无标题栏紧凑 chrome；默认点击外部或 Escape 关闭。
+
+#### 弹窗和悬浮层圆角
+
+Lua 自绘窗口的 `cornerRadius` 使用**物理像素**，默认 18，接受 0 至 2048 的整数。
+0 表示直角。半径最多为当前外框短边的一半，缩放窗口时会按作者传入的原值重新计算。
+此字段不随显示器 DPI 放大，包括从 Dock 和状态栏打开的面板。外框绘制、毛玻璃和交互边缘使用相同的半径。
+窗口很圆时，注意给靠近角落的按钮留出空间。可在绘制时用 `widget.theme().cornerRadius` 读取半径。
+
+| 调用或声明 | 在 manifest 中声明并探测的可选能力 |
+| --- | --- |
+| `widget.openPanel`、`widget.openDialog`、`widget.openPopover`、`statusBar.panelOptions` | `widget.panel.cornerRadius` |
+| `widget.openFloating`、`widget.updateFloating` | `widget.floating.cornerRadius`，另需 `widget.floating` |
+
+```lua
+-- 在已有的可信操作回调中调用。旧宿主省略新增字段。
+local options = {width=420, height=320}
+if widget.hasFeature("widget.panel.cornerRadius") then
+    options.cornerRadius = 12
+end
+widget.openPanel(options)
+
+-- 已打开的浮层可以单独修改，更新其他选项时保留原半径。
+if widget.hasFeature("widget.floating.cornerRadius") then
+    widget.updateFloating("tools", {cornerRadius=0})
+end
+```
+
+`background="none"` 的浮层保留作者自己的形状和命中区域，生效半径为 0。
+切回 `"popup"` 后恢复先前配置。非法半径在面板选项解析时报告 Lua 错误，在浮层接口返回
+`nil, "invalidOptions"`。不支持上述 feature 的早期宿主可能拒绝带新字段的浮层配置。
+这些选项只影响组件自绘窗口。原生集合、系统菜单和设置窗口仍由宿主管理。
+
+用 `snowwidget capabilities` 检查 `preview.surfaces` 和 `preview.cornerRadius`。
+普通面板、对话框、锚点弹窗的预览名称为 `panel`、`dialog`、`popover`。
+这三种以及 `floating`、`status-panel`、`dock-panel` 都可传 `--corner-radius 12` 模拟带背景的窗口。
+预览直接调用内容回调，不执行开窗操作。状态栏预览会读取 `statusBar.panelOptions.cornerRadius`，
+其余按需显式传入。不要与 `--content-only` 同用。预览返回的 `cornerRadius` 包含最终画布的缩放比例。
+
+### 独立悬浮层
+
+在 manifest 的 `optionalFeatures` 声明 `widget.floating`，使用前调用
+`widget.hasFeature("widget.floating")`。返回声明式视图时还要声明并探测
+`view.surface.floating`，以及用到的视图能力。API 和 schema 仍为 2。
+同一版本的早期宿主也可能没有这两个 feature，可保留原有桌面或 panel 入口作为降级。
+发布依赖该能力的包前，先确认面向用户发布的宿主已支持。
+
+每个实例可同时打开 8 个浮层，宿主共 32 个。ID 为 1 至 128 字节的 UTF-8 字符串，不能含 NUL。
+不同实例可使用相同 ID。浮层不占用普通面板的打开名额，点击外面不会关闭它。
+原弹窗仍遵守自己的外部点击规则。模态对话框期间暂停浮层输入。
+
+切页、隐藏桌面、收起栏入口或鼠标移出仅悬停显示的组件时，已打开的浮层继续显示和接收交互。
+只要还有未关闭的浮层，组件实例就保持运行，定时器不会因桌面入口隐藏而暂停。
+游戏模式会暂时隐藏浮层并取消正在进行的拖动，退出时恢复仍打开的窗口。游戏模式的数据采样限制仍然生效。
+最后一个浮层关闭后，宿主按其余入口的可见性和运行规则决定是否暂停实例。
+用户可从桌面或栏入口的组件总菜单管理各窗口，包括置顶、锁定位置、穿透、复位和关闭。
+只有一个窗口时，在“悬浮层”下直接列出操作。多个窗口时按窗口分组。
+浮层内右键仅展示作者通过 `contextMenu` 和 `menu` 返回的项目。没有可见项就不弹菜单。
+两种 scope 都不会附加组件设置、删除、悬浮层管理、组件面板快捷入口或桌面可见性选项。
+回调可用 `request.surface == "floating"` 和 `context.floatingId` 区分各窗。
+即使窗口完全穿透或不带标题栏，也要给用户保留易发现的组件入口。
+
+| 调用 | 行为 |
+| --- | --- |
+| `widget.openFloating(id, options?)` | 仅新建时需要用户可信操作。重复打开同一 ID 保留现有窗口和选项。 |
+| `widget.updateFloating(id, changes)` | 仅修改传入的配置。拖动中仅允许单独更新下述 `followPoint`，修改普通配置会返回 `nil, "dragging"`。 |
+| `widget.closeFloating(id)` | 异步关闭指定窗口。组件卸载或重载时宿主回收全部所属窗口。 |
+| `widget.floatingInfo(id)` | 返回 `opened/visible/focused/dragging/position/width/height/cornerRadius`。等到 opened 再读实际尺寸。 |
+| `widget.listFloating()` | 当前实例的 ID 数组，排除关闭中的窗口。 |
+| `widget.invalidate({surface="floating", floatingId=id})` | 从定时器或其他表面单独刷新该窗口。 |
+
+写操作返回 true 表示宿主已接收请求。失败返回 nil 和错误码，例如 `gestureRequired`、
+`featureNotDeclared`、`invalidId`、`invalidOptions`、`quotaExceeded`、`closing`、
+`notFound`、`rendering` 或 `hostUnavailable`。不要在绘制回调中开关或修改窗口。
+预览、试加载不创建真实窗口。
+
+| 选项 | 默认值与规则 |
+| --- | --- |
+| `width/height`、`minWidth/minHeight` | 外框默认 320 × 240，最小默认 32 × 32，取值 32 至 2048 DIP。每边最多 4096 像素。放置和调整大小时，外框尺寸以目标显示器的完整屏幕为限。 |
+| `background`、`showHeader`、`title`、`padding` | 默认 `"popup"` 使用弹窗材质，`"none"` 透明。标题栏默认显示，高 40 DIP，默认标题为组件名。内边距默认 12 DIP，允许 0 至 512，须留出内容空间。 |
+| `position` 或 `placement` | 二选一。`position` 与 `floatingInfo` 的位置都相对所在显示器工作区左上角，以 DIP 表示，允许负值。`placement` 支持 `anchor` 取 `center`（默认）、`cursor`、`topLeft/topRight/bottomLeft/bottomRight`。中心和四角按完整屏幕计算，角落默认 `inset=16`，另可传 `offsetX/offsetY`。初次优先鼠标所在屏，偏移均为 DIP。 |
+| `draggable/resizable` | 默认可拖动、不可缩放。标题栏可拖，内容区由作者指定拖动区域。启用缩放后可拖右下角。 |
+| `hitTest` | 默认 `"bounds"` 接收窗口范围内的输入。`"regions"` 仅宿主标题栏、缩放手柄、控件和注册的命中区域接收输入，其余穿透。`"none"` 全窗穿透。透明像素不会自动生成命中区。 |
+| `focus/closeOnEscape` | 默认 `"onClick"` 点击激活，`"none"` 适合宠物。Esc 默认不关闭，设为 true 后可在窗口获得焦点时关闭。 |
+| `scope/opacity` | 可省略 `scope`。`"page"` 和 `"instance"` 均跨页保留，直到关闭或实例卸载。整体不透明度为 0.05 至 1，默认 1。 |
+| `rememberPosition/rememberSize` | 均默认 false。启用后用户拖动或缩放结束时保存，按实例和 ID 在下次打开时恢复。不会在启动时自行开窗。 |
+| `defaultTopmost` | 仅创建时可用，默认 false。声明并探测 `widget.floating.defaultTopmost`。用户可取消置顶，同一窗口再次打开或更新不覆盖用户选择。全屏、模态及隐藏策略仍生效。 |
+| `startDrag` | 仅创建时可用，默认 false。声明并探测 `widget.floating.dragDrop`。在桌面区域的 `dragStart` 动作中接续当前拖动，初始居中于指针，须允许拖动且不能整窗穿透。 |
+| `followerId` | 仅创建且配合 `startDrag=true` 使用。声明并探测 `widget.floating.followDrag`。指向同实例内另一个已创建的浮层。此能力还提供 `placement.anchor="widget"`，以桌面组件中心为起点，优先于记忆位置。 |
+| `placementBounds` | 需要 `widget.floating.placementBounds`。仅用于 `background="none"` 且 `showHeader=false` 的窗口。创建或更新时可传落位包络框，默认使用整个外框。 |
+
+使用 `widget.define` 的 `floating(context, model)` 绘制内容。和事件一样，`context.surface`
+为 `"floating"`，`context.floatingId` 指定窗口。各窗共享实例模型，各自维护内容尺寸、命中、滚动和焦点。
+普通动作的 `event.surface` 和 `event.floatingId` 指明来源。生命周期使用 `event.kind == "floating"`，
+`event.action` 为 `opened/failed/closed/visibilityChanged/focusChanged/dragStart/dragMove/dragEnd/dragCancel/boundsChanged/followMove`。
+拖动与缩放分别用 `reason="move"` 和 `"resize"`。窗口事件本身不授予可信操作。
+在浮层事件中调用 `animation.requestFrame` 时为每个窗口使用独立帧名，隐藏或关闭会取消该窗口待处理的帧。
+
+桌面即时模式可在 `interaction.region` 绑定 `events.dragStart={id="take"}`。
+左键移过系统阈值后派发一次 `kind="action", action="dragStart"`，消耗这次点击。
+不要同时绑定指针捕获、控件或图片拖动。该回调可先创建一个锚在 `widget` 的跟随窗，再创建
+一个 `startDrag=true` 的新窗口。已有 ID 不会重新发起拖动。手势不可延迟或用于其他受限操作。
+松手时，在拖动窗的 `dragEnd` 读取 `dropTargetKey`。命中同实例其他浮层的区域时另有
+`dropFloatingId`，命中桌面区域时只有键。未命中、取消或缩放时都没有这两个字段。
+宿主跳过正在拖动的浮层和鼠标穿透区域，只检查松手点最上层的可见窗口。
+其他应用、任务栏或浮层挡住目标时，拖放不会穿过它们命中下方的区域。
+取消从桌面接续的拖动会关闭新拖动窗，临时道具应在正常松手时自行关闭。
+
+拖动窗与跟随窗在移动中可跨屏或部分移出屏幕。松手先按指针位置判定放置目标，
+再检查仍打开的窗口。包络框完整落在单屏内的窗口保持原位。跨屏时选择包络框覆盖面积最大的屏幕，
+面积相同时优先指针所在屏。完全离屏时选择最近的屏幕。宿主按目标屏幕的 DPI 换算尺寸，
+仅沿越界方向移回完整屏幕内，允许与任务栏、工具栏或 Dock 重叠。需要最终位置时，
+在 `boundsChanged` 后读取 `widget.floatingInfo(id)`。
+
+`placementBounds` 用相对于外框的比例表示，例如 `{left=0.2,top=0.1,right=0.8,bottom=0.9,marginPx=5}`。
+四边默认值分别为 0、0、1、1，须满足 `0 <= left < right <= 1` 和 `0 <= top < bottom <= 1`。
+`marginPx` 是 0 至 4096 的物理像素整数，默认 0。仅越界的轴向内留出此距离，空间不足时优先完整显示包络框。
+宿主按包络框选屏和校正位置，透明留白可以伸出屏幕。此选项不裁剪绘制、不改变命中区域，
+也不在拖动、跟随或逐帧播放时重新定位窗口。更新时整个表一并替换。
+
+跟随窗在拖动期间接收 `followMove`，`offsetX/offsetY` 是目标相对其中心的 DIP 偏移，默认目标为指针。
+跟随仅限可见、可拖动、位置未锁定的原窗口。松手、取消或关闭即停止，同 ID 重建不会接手。
+旧宿主上按能力分别省略这些选项与事件绑定，保留单击操作。
+
+需要跟踪拖动轨迹时，额外声明并探测 `widget.floating.dragMotion`。创建拖动窗时传
+`startDrag=true, followSpeed=290` 即可启用。速度范围 64–1200 DIP/秒，跟随窗会逐步加速，
+接近目标时减速，在距离目标约 45 DIP 处停止。省略时保持原有速度和 56 DIP 间距。
+
+- 拖动窗的 `dragStart` 和合并投递的 `dragMove` 会给出 `dragX/dragY`，单位为相对外框左上角的 DIP。
+  按此处坐标绘制抓手，贴近边缘时允许道具伸出屏幕。只有指针移动时才投递 `dragMove`。
+- `dragMove` 的 `travelX/travelY` 是指针位移，`followMove` 的同名字段是跟随窗实际移动的 DIP 数。
+  跨屏切换时跟随窗位移重置为零。按位移推进步幅，静止时可按需用窗口独立的动画帧。
+- 传有 `followerId` 时，可在本次拖动过程中调用
+  `widget.updateFloating(id, {followPoint={x=48,y=80}})` 指定跟随目标，坐标为当前拖动窗外框内的 DIP。
+  不可混传其他更新项。松手即清除。此调用不移动拖动窗，也不触发重新布局。
+
+即时模式在 `interaction.region` 注册 `dragWindow=true`，声明式模式可在支持该属性的节点上设置。
+按下后超过系统拖动阈值才移动窗口，拖动结束不会再执行点击。输入框、受控控件、捕获指针和图片拖动优先。
+有重叠时使用最上层命中目标，子按钮可单独响应点击。绘制和命中都使用内容区本地坐标。
+下面的示例从同一动作打开工具窗和无背景宠物，使用 `interaction.region`、`view.tree.core`、
+`view.surface.floating` 和 `l10n.basic`，需要提供示例中的翻译键。
+
+```lua
+return widget.define({
+    view = function()
+        return view.button({key="show", label=l10n.tr("show"), action={id="show"}})
+    end,
+    event = function(ctx, model, e)
+        if e.kind ~= "action" or e.id ~= "show" then return end
+        if not widget.hasFeature("widget.floating") then return end
+        if widget.hasFeature("view.surface.floating") then
+            widget.openFloating("tools", {title=l10n.tr("tools"), resizable=true,
+                rememberSize=true, rememberPosition=true})
+        end
+        widget.openFloating("pet", {width=128, height=128, background="none",
+            showHeader=false, padding=0, focus="none", hitTest="regions",
+            placement={anchor="bottomRight", inset=32}})
+    end,
+    floating = function(ctx)
+        if ctx.floatingId == "tools" then
+            return view.text({key="handle", text=l10n.tr("move"), dragWindow=true})
+        end
+        local x, y = layout.width()/2, layout.height()/2
+        local r = math.min(x,y)*0.8
+        draw.circle(x,y,r,0x58BDD0)
+        interaction.region({key="body", dragWindow=true, cursor="hand",
+            shape={type="circle", x=x, y=y, radius=r}})
+    end,
+})
+```
+
+用 `snowwidget capabilities` 检查 `preview.surfaces` 和 `preview.floatingId`。
+`snowwidget preview <包目录> <输出.png> --surface floating --floating-id pet --panel-width 128 --panel-height 128 --content-only`
+直接调用指定 ID 的内容回调，宽高为内容像素。移除 `--content-only` 可查看带背景的预览。
+预览不执行开窗动作、宿主标题栏或鼠标路由，拖动、穿透、焦点及多屏移动需要在桌面检查。
 
 ### `view.tree.core` 声明式视图
 
@@ -692,6 +867,7 @@ end
 `textAlign`；基础样式支持 RGB 前景/背景/边框、边框宽度、圆角、0–1 opacity 及
 hover/pressed 覆盖。按钮 `action` 是 click 简写；events 还支持 pointer enter/leave/
 down/up、doubleClick 和 contextMenu，动作通过 `event.kind == "action"` 投递。
+以下合并规则适用于浮层以外的入口。浮层内始终只显示作者项目，详见“独立悬浮层”。
 `contextMenu` 动作默认 `scope="element"`：命中后菜单只显示该元素返回的操作，不混入组件
 设置、悬浮和移除等总菜单，但宿主会固定追加“打开组件面板”入口，确保组件总菜单始终可达。
 组件总菜单应显式写 `{ id="component.menu", scope="component" }`。只要当前 surface 的任意启用
@@ -1695,6 +1871,7 @@ end
 shape 首版支持 `rect`、`roundedRect` 和 `circle`；cursor 支持 `default`、`hand`、
 `text`、`crosshair`。events 支持 `pointerEnter`、`pointerLeave`、`pointerDown`、
 `pointerUp`、`pointerMove`、`click`、`doubleClick`、`wheel` 和 `contextMenu`。
+桌面即时区域还可按“独立悬浮层”的约定绑定 `dragStart`。
 动作 `value` 会被深拷贝，只允许 nil、布尔、有限数字、字符串、连续数组和字符串键
 对象，限制 8 层、256 个节点和合计 16 KiB 字符串。普通 hover/click 不需要权限。
 
@@ -1800,14 +1977,14 @@ end
 `event.kind == "action"`，其中 `id` 为菜单项 ID，`source == "contextMenu"`，并带
 原 region 的 `targetKey` 与 `value`。动作投递时会核对原组件运行实例和目标。
 `request.scope` 为 `element` 或
-`component`；元素级菜单独立显示，组件级菜单才与 SnowDesktop 的设置、授权、诊断和
+`component`。浮层内两者只显示作者项目。其他入口的元素级菜单独立显示，组件级菜单才与 SnowDesktop 的设置、授权、诊断和
 移除入口合并。该 API 不要求 `ui.contextMenu` 权限；对应 feature 为
 `interaction.region`、`interaction.pointerActions` 和 `interaction.contextMenu`；嵌套菜单另需
 `interaction.contextMenu.submenu`，包内图片另需 `interaction.contextMenu.resourceImage`。
 
 作者可在普通菜单项、子菜单父项或分隔线上设置 `visibleOn`，例如
 `{ id = "item.pin", label = pinTitle, visibleOn = { "statusBar", "dock" } }`。
-列表可包含 `desktop`、`statusBar`、`dock`、`panel`、`dialog` 和 `popover`，每个名称最多出现一次。
+列表可包含 `desktop`、`statusBar`、`dock`、`panel`、`dialog`、`popover` 和 `floating`，每个名称最多出现一次。
 省略时在所有原有位置显示，空列表在所有位置隐藏。父项隐藏时其整组隐藏，宿主也会省略过滤后无选项的子菜单。
 该字段只作用于作者在 `ui.menu` 返回的项目。旧宿主忽略它，需要兼容时可用
 `widget.hasFeature("widget.menuItemVisibility")` 探测，或按回调的 `request.surface` 构造项目列表。
@@ -1950,6 +2127,9 @@ timeline 跨过多个条目时也只分发最新到期值，并额外返回 `val
 ### `animation`
 
 - `animation.requestFrame(id)` 请求一次宿主合并的下一帧事件，成功返回 `(true, nil)`。
+  具备 `animation.frame.delay` 时可传第二个参数 `delayMs`（整数 0–3600000），
+  指定最短等待毫秒数。同名请求采用最早截止时间，省略或传 0 仍请求下一帧。
+  长间隔计时请使用 `time.monotonic()`，事件的 `deltaMs` 仍有上限。
 - `animation.cancelFrame(id)` 取消尚未分发的同名请求；确有请求被取消时返回 `true`。
 
 ID 必须是 1–128 字节有效 UTF-8；同名请求在同一帧内合并，每实例最多同时保留 16 个
@@ -2430,6 +2610,78 @@ local muteTask = task.start("audio.output.setMute", { muted = true })
 构建缺少该 capability 时不得传新参数，应降级为松手提交。此为 API v2 可选增量，
 无需提高 `apiVersion`，不能仅凭 `minHostVersion` 判断支持。
 
+#### Rive 动画（API v2 增量能力）
+
+在 `requiredFeatures` 声明 `animation.rive`，在 `resources` 注册 `.riv`。当前开发构建为
+`1.0.21.0`，同版本早期构建和已发布的公开构建可能没有此能力。旧解析器无法识别该类型。
+社区包应等支持该能力的宿主发布后再发布，并以实际首发版本设置 `minHostVersion`。
+
+```json
+{
+  "requiredFeatures": ["animation.rive"],
+  "resources": {
+    "pet": {"type": "rive", "path": "assets/pet.riv"}
+  }
+}
+```
+
+支持 Rive v7 自包含矢量内容，包括路径、填充、描边、线性及径向渐变、剪裁、骨骼、约束、
+时间轴和状态机。使用普通源覆盖混合。单文件不超过 2 MiB、16384 个对象及 64 个画板。
+使用内嵌 PNG、图像网格或位图蒙皮时，须同时声明
+`"requiredFeatures": ["animation.rive", "animation.rive.imageMesh"]`。每个文件最多包含
+16 张静态 PNG，单边不超过 2048 像素，总计不超过 4194304 像素，每个网格最多 4096 个三角形。
+贴图随 `.riv` 内嵌，沿用原有资源和播放接口。导出时选择嵌入资源并禁用 CDN 引用。
+不支持脚本、着色器、字体、音频和外部资源。
+包校验检查格式和结构，具体画板及动作在创建播放器时由独立工作进程导入。
+
+```lua
+-- 入口求值期间创建。画板、动作及参数名以作者导出的文件为准。
+local asset = resource.rive("pet")
+local actor = assert(animation.create(asset, {
+    artboard = "Kitten", stateMachine = "Play", width = 384, height = 256
+}))
+
+-- 在动作或帧事件中修改参数。需要继续播放时再申请下一帧。
+local function aim(x, y)
+    assert(actor:set({targetX = x, targetY = y, chasing = true}))
+    assert(actor:trigger("bat"))
+    assert(actor:advance(0))
+    animation.requestFrame("pet.play")
+end
+
+local function onFrame(event)
+    if event.kind == "frame" and event.id == "pet.play" then
+        assert(actor:advance(math.min(event.deltaMs, 1000)))
+        if actor:status().active then animation.requestFrame("pet.play") end
+    end
+end
+
+-- 在桌面或浮层绘制回调中读取当前姿态。重复绘制不会推进时间。
+local function paint(x, y)
+    draw.animation(actor, x, y, 192, 128, 1)
+end
+```
+
+| 接口 | 约定 |
+| --- | --- |
+| `resource.rive(name)` | 入口求值时取得清单句柄。`resource.status` 描述资源是否可用，不表示某个动作已经打开。 |
+| `animation.create(asset, options?)` | 仅入口求值时调用。默认使用主画板，先选默认状态机，缺少时选首条时间轴。可指定 `artboard` 和 `stateMachine` 或 `animation`，后两者互斥。透明画布的 `width`、`height` 均为 1 至 1024 的整数像素，默认 256。每个组件实例最多 4 个播放器，每个宿主进程最多 16 个。 |
+| `player:set(values)` | 一次写入最多 32 个有限数值或布尔值。优先解析默认数据模型的属性路径，其次查找同名同类型状态机输入。先核对所有字段，全部有效才写入。 |
+| `player:trigger(name)` | 触发一次数据模型或状态机触发器。调用 `advance(0)` 应用新参数，不额外推进时间。名称和路径最长 127 个 UTF-8 字节。 |
+| `player:advance(deltaMs)` | 在事件中按显式时间步长推进 0 至 1000 毫秒。按需申请 `animation.requestFrame`，使用独立的帧名并遵守减少动态效果设置。 |
+| `player:seek(timeMs)` | 在 0 至 3600000 毫秒之间采样指定时间轴。状态机不支持跳转。可按实际位移与步长计算循环相位，避免脚掌滑动。 |
+| `player:pause()`、`player:resume()` | 暂停期间忽略时间步进，仍可显式定位时间轴。恢复时不会追补暂停时间。 |
+| `player:status()` | 返回 `paused`、`active`、`stateMachine`、`width`、`height`、`artboardWidth`、`artboardHeight`。静止状态机收到新参数后应主动推进一次。 |
+| `draw.animation(player, x, y, width, height, opacity?)` | 只在绘制回调中使用。画板等比居中到透明画布，画布再映射到目标矩形。保持宽高比可避免拉伸。透明度默认 1。使用宿主现有裁剪、变换和层序，命中区域由组件定义。 |
+| `player:close()` | 释放进程和共享画面，可重复调用。回收句柄、卸载和热重载也会释放。 |
+
+播放器不会自行启动定时器。不同表面可绘制同一姿态，由一个表面推进。跨表面更新使用
+`widget.invalidate` 并指定目标表面。隐藏或关闭浮层会取消对应帧请求，恢复可见后按需再次申请。
+预览可以在入口求值时设参并采样固定时刻。绘制期间禁止修改、推进或关闭播放器。
+创建失败返回 `nil, error`，例如 `invalidRive`、`invalidArtboard`、`invalidPlayback`、
+`playerLimit`、`workerUnavailable`。操作成功返回 `true`，失败返回 `nil, error`，
+例如 `invalidInput`、`rendering`、`invalidOperation`、`timeout` 或 `closed`。
+
 #### 组件音频播放（宿主 1.0.12.0 增量能力）
 
 `resource.audio`、`task.audio.playback`、`audio.playback.events` 是独立 feature。
@@ -2819,7 +3071,12 @@ task.start("filesystem.image", { handle = selectedFolder, name = "photo.jpg" })
 `draw.image`、`draw.imageFit`、`view.image`，不得写入 storage。
 最长边默认及最大 2048，可指定 1–2048，保持比例且不放大小图。文件上限 64 MiB、源图最多
 32768×32768 且总像素不超过 64 Mi；WIC 支持的格式按首帧解码，并应用 EXIF 方向。
-GIF/TIFF 不播放动画；WebP 等格式取决于系统解码器。损坏或不支持的文件返回
+默认只读取 GIF/TIFF 首帧。具备 `task.filesystem.image.gif` 时，传入 `animateGif=true`
+可让多帧 GIF 返回按行排列的合成帧图集。此时 `width/height` 为图集尺寸，`maxDimension`
+限制单帧最长边。按 `frameWidth/frameHeight` 用 `draw.imageRegion` 取帧，按
+`frameDelays` 数组（毫秒，低于 20 ms 按 100 ms）自行控制播放与循环。
+图集最大 2048×2048，必要时缩小帧。超过 512 帧、画布超过 8 Mi 像素或累计超过
+256 Mi 像素时回退首帧，静态结果无上述三个帧字段；WebP 等格式取决于系统解码器。损坏或不支持的文件返回
 `imageDecodeFailed`，超尺寸返回 `imageDimensionsInvalid`，打开失败为 `imageOpenFailed`。
 任务受取消、实例销毁、权限撤回和来源句柄约束；禁止跨实例使用图片资源。
 共享运行时图片的 CPU 像素缓存上限 64 MiB，GPU 位图随资源一起淘汰，原有实例/全局数量

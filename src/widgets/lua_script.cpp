@@ -13,6 +13,7 @@
 #include "widget/view/widget_clip_geometry.h"
 #include "widget/view/widget_surface_renderer.h"
 #include "widget_chrome_rules.h"
+#include "lua_stack.h"
 #include "common/types.h"
 #include "app/app.h"
 #include "common/l10n.h"
@@ -212,12 +213,13 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         data_ = app_->ResolveLuaWidgetContent(data_);
         if (!data_) return;
     }
-    const auto& presentation = preview ? *data_ : app_->ResolveLuaWidgetFrameOwner(*data_);
+    const auto& presentation = preview || data_->barPlacement.Native()
+        ? *data_ : app_->ResolveLuaWidgetFrameOwner(*data_);
     recordingPhase.emplace("widget.composition", "state.prepare", data_->id);
     const auto savedPageId = presentation.gridCell.pageId;
     // A stacked collection may retain a placement on another monitor.
     // The projected frame is also the frame used by its desktop surface.
-    const RECT frame = preview ? rect : app_->GetStandaloneWidgetFrameRect(*data_);
+    const RECT frame = preview || data_->barPlacement.Native() ? rect : app_->GetStandaloneWidgetFrameRect(*data_);
     if (IsRectEmptyRect(frame)) return;
 
     const bool selected = presentation.selected || state == 2;
@@ -227,8 +229,13 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         (app_->keyboardNavVisualFocus_ && !app_->keyboardNavInsideWidget_);
     const bool drawFocusOutline = !preview &&
         (ownsPopup || (presentation.selected && retainSelectionOutline));
-    const POINT renderPointer = preview
-        ? GetRenderPointer() : app_->lastMousePoint_;
+    const bool native = !preview && presentation.barPlacement.Native();
+    POINT renderPointer = preview ? GetRenderPointer() : app_->lastMousePoint_;
+    if (native && snowdesktop::private_pointer::CursorPosition(&renderPointer))
+    {
+        renderPointer.x -= app_->virtualLeft_;
+        renderPointer.y -= app_->virtualTop_;
+    }
     const bool touchSelection = !preview && !snowdesktop::touch_input::CanHover() &&
         !snowdesktop::private_pointer::Active();
     const bool hovered = touchSelection ? presentation.selected : PtInRect(&frame, renderPointer) != FALSE;
@@ -245,7 +252,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         const GridPage* preloadPage = preview
             ? FindGridPage(app_->gridPages_, savedPageId)
             : nullptr;
-        if (!preloadPage && !preview)
+        if (!native && !preloadPage && !preview)
         {
             for (const auto& page : app_->gridPages_)
             {
@@ -259,11 +266,11 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
                 preloadPage = FindGridPage(
                     app_->gridPages_, savedPageId);
         }
-        const int preloadCellWidth = preloadPage
+        const int preloadCellWidth = native ? Cu(92.f) : preloadPage
             ? preloadPage->cellWidth
             : std::max(1, static_cast<int>(frame.right - frame.left) /
                   std::max(1, presentation.gridSpan.columns));
-        const int preloadCellHeight = preloadPage
+        const int preloadCellHeight = native ? Cu(92.f) : preloadPage
             ? preloadPage->cellHeight
             : std::max(1, static_cast<int>(frame.bottom - frame.top) /
                   std::max(1, presentation.gridSpan.rows));
@@ -339,7 +346,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         }
     }
 
-    if (engine && widgetOk)
+    if (engine && widgetOk && !native)
     {
         const POINT center = {
             (frame.left + frame.right) / 2,
@@ -481,6 +488,7 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         engine->HasBackgroundLayer(data_->id);
     if (surfacePaint)
     {
+        if (native) surfacePaint->appearance = effectSettings;
         surfacePaint->outline = outline.local;
         surfacePaint->authoredBackground = hasBackgroundLayer;
         surfacePaint->backgroundKnown = !hasBackgroundLayer;
@@ -640,6 +648,13 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         std::wstring action;
         switch (hostState.kind)
         {
+        case WidgetHostStateKind::HostUpdateRequired:
+            title = _LW("app.widget.placeholder.update_title");
+            body = hostState.minimumHostVersion.empty()
+                ? std::wstring(_LW("app.widget.placeholder.feature_required"))
+                : _LFW("settings.widgets.workshop.minimumHostVersion", Utf8ToWide(hostState.minimumHostVersion));
+            action = _LW("app.interact.show_details");
+            break;
         case WidgetHostStateKind::PermissionPending:
             title = _LW("app.widget.placeholder.permission_title");
             body = _LW("app.widget.placeholder.permission_pending");
@@ -713,6 +728,14 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
             titleRect.right,
             actionRect.top - Cu(7.0f),
         };
+        if (!incompatibleSize && hostState.kind == WidgetHostStateKind::HostUpdateRequired &&
+            bodyRect.bottom - bodyRect.top < Cu(25.0f))
+        {
+            // Keep the actionable reason visible even on one-cell widgets.
+            body = std::move(title);
+            title.clear();
+            bodyRect.top = frame.top + Cu(4.0f);
+        }
         if (hostState.kind == WidgetHostStateKind::PackageImageQuotaExceeded &&
             bodyRect.bottom - bodyRect.top < Cu(25.0f))
         {
@@ -803,14 +826,16 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         }
     }
 
-    const bool showBottomBar = snowdesktop::widget_chrome_rules::ShowsBottomBar(
-        data_->showTitle, data_->bottomBarHover, hovered);
-    const bool showResizeHandle =
+    const bool locked = snowdesktop::lua_stack::PositionLocked(app_->widgets_, presentation);
+    const bool showBottomBar = (!locked || !data_->bottomBarHover) &&
+        snowdesktop::widget_chrome_rules::ShowsBottomBar(
+            data_->showTitle, data_->bottomBarHover, hovered);
+    const bool showResizeHandle = !locked &&
         snowdesktop::widget_chrome_rules::ShowsResizeHandle(
             data_->showTitle, data_->bottomBarHover, hovered) &&
         (presentation.type != DesktopWidgetType::LuaStack || presentation.minGridSpan.columns != presentation.maxGridSpan.columns ||
          presentation.minGridSpan.rows != presentation.maxGridSpan.rows);
-    const bool showCompactMoveHandle =
+    const bool showCompactMoveHandle = !locked &&
         snowdesktop::widget_chrome_rules::ShowsCompactMoveHandle(
             data_->showTitle, hovered);
     const auto chromeForeground =

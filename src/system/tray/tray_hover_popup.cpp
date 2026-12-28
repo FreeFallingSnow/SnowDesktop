@@ -1,4 +1,6 @@
 #include "tray_hover_popup.h"
+#include "taskbar_hook/tray_hover_placement.h"
+#include "taskbar_hook/tray_menu_first_show.h"
 #include <algorithm>
 #include <dwmapi.h>
 #include <iterator>
@@ -17,6 +19,13 @@ void StopObserving(HWINEVENTHOOK hook)
     observers.erase(hook);
     UnhookWinEvent(hook);
 }
+
+bool IsQqCard(HWND window, HWND target)
+{
+    return (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_LAYERED) && !GetWindow(window, GW_OWNER) &&
+        GetWindowThreadProcessId(window, nullptr) == GetWindowThreadProcessId(target, nullptr) &&
+        first_show::HasClass(window, L"Chrome_WidgetWin_1");
+}
 }
 
 UINT HoverPopupChangedMessage()
@@ -31,7 +40,7 @@ HoverPopup::~HoverPopup()
 }
 
 void HoverPopup::Watch(HWND receiver, HWND target, DWORD process, RECT iconBounds, RECT row,
-    bool preferAbove, bool firstShowArmed, bool wpsHover)
+    bool preferAbove, Placement placement, bool wpsHover)
 {
     StopWatching();
     DWORD actualProcess = 0;
@@ -44,11 +53,11 @@ void HoverPopup::Watch(HWND receiver, HWND target, DWORD process, RECT iconBound
     started_ = GetTickCount();
     const int dpi = static_cast<int>(GetDpiForWindow(receiver));
     const LONG distance = MulDiv(96, dpi, USER_DEFAULT_SCREEN_DPI);
-    vicinity_ = iconBounds;
+    icon_ = vicinity_ = iconBounds;
     InflateRect(&vicinity_, distance, distance);
     row_ = row;
     preferAbove_ = preferAbove;
-    firstShowArmed_ = firstShowArmed;
+    placement_ = placement;
     wpsHover_ = wpsHover;
     gap_ = MulDiv(6, dpi, USER_DEFAULT_SCREEN_DPI);
     MONITORINFO monitor{sizeof(monitor)};
@@ -126,13 +135,17 @@ bool HoverPopup::IsRepositionablePopup(HWND window) const
     // QQ's card uses a frameless Chromium widget with caption style bits.
     const auto overlay = WS_EX_TOPMOST | WS_EX_LAYERED;
     return ((style & WS_POPUP) && (style & WS_CAPTION) != WS_CAPTION) ||
-        (extended & overlay) == overlay;
+        (extended & overlay) == overlay ||
+        (placement_ == Placement::AnchorQq && IsQqCard(window, target_));
 }
 
 bool HoverPopup::IntersectsAnchor(HWND window) const
 {
     RECT bounds{}, intersection{};
-    return GetWindowRect(window, &bounds) && IntersectRect(&intersection, &bounds, &vicinity_);
+    if (!GetWindowRect(window, &bounds)) return false;
+    return IntersectRect(&intersection, &bounds, &vicinity_) ||
+        (placement_ == Placement::AnchorQq && hover_placement::NearQqIcon(bounds, icon_, workArea_) &&
+            IsQqCard(window, target_));
 }
 
 bool HoverPopup::IsNearAnchor(HWND window) const
@@ -142,7 +155,7 @@ bool HoverPopup::IsNearAnchor(HWND window) const
 
 bool HoverPopup::IsObservedPreview(const Popup& popup) const
 {
-    return IsCandidate(popup.window) && (popup.positionRequested || IntersectsAnchor(popup.window));
+    return IsCandidate(popup.window) && (popup.positionedHeight || IntersectsAnchor(popup.window));
 }
 
 bool HoverPopup::Visible() const
@@ -172,7 +185,7 @@ bool HoverPopup::Covers(HWND window) const
     if (!hook_) return false;
     if (IsNearAnchor(root)) return true;
     return std::any_of(shown_.begin(), shown_.end(), [&](const Popup& popup) {
-        return popup.window == root && popup.positionRequested && IsCandidate(root);
+        return popup.window == root && popup.positionedHeight && IsCandidate(root);
     });
 }
 
@@ -211,31 +224,28 @@ bool HoverPopup::IsActivatingPreviewWindow(HWND window) const
 
 void HoverPopup::AvoidRow(Popup& popup, const RECT& bounds) const
 {
-    RECT overlap{};
-    if (firstShowArmed_ || popup.positionRequested || !IntersectRect(&overlap, &bounds, &row_)) return;
+    if (placement_ == Placement::ObserveOnly) return;
+    const LONG height = bounds.bottom - bounds.top;
+    if (placement_ == Placement::AnchorQq)
+    {
+        if (!hover_placement::NearQqIcon(bounds, icon_, workArea_) || !IsQqCard(popup.window, target_)) return;
+        // A taller list can already be aligned before shrinking back to a
+        // previously corrected height. Allow one request per size transition.
+        if (popup.positionedHeight == height) return;
+        popup.positionedHeight = 0;
+    }
+    else
+    {
+        RECT overlap{};
+        if (!popup.observedShow || popup.positionedHeight || !IntersectRect(&overlap, &bounds, &row_)) return;
+    }
+    const auto offset = hover_placement::RowOffset(bounds, row_, workArea_, gap_, preferAbove_);
+    if ((!offset.x && !offset.y) || !IsRepositionablePopup(popup.window)) return;
     DWORD cloaked = 0;
     if (SUCCEEDED(DwmGetWindowAttribute(popup.window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
         return;
-    const LONG width = bounds.right - bounds.left;
-    const LONG height = bounds.bottom - bounds.top;
-    if (width <= 0 || height <= 0 || width > workArea_.right - workArea_.left ||
-        height > workArea_.bottom - workArea_.top) return;
-
-    const LONG x = std::clamp(bounds.left, workArea_.left, workArea_.right - width);
-    const LONG y = std::clamp(bounds.top, workArea_.top, workArea_.bottom - height);
-    const POINT above{x, row_.top - gap_ - height};
-    const POINT below{x, row_.bottom + gap_};
-    const POINT left{row_.left - gap_ - width, y};
-    const POINT right{row_.right + gap_, y};
-    const std::array positions{preferAbove_ ? above : below, preferAbove_ ? below : above, left, right};
-    const auto position = std::find_if(positions.begin(), positions.end(), [&](POINT point) {
-        return point.x >= workArea_.left && point.x <= workArea_.right - width &&
-            point.y >= workArea_.top && point.y <= workArea_.bottom - height;
-    });
-    if (position == positions.end() || !IsRepositionablePopup(popup.window)) return;
-    // One attempt per show. Apps may reject the request or lay out again.
-    popup.positionRequested = true;
-    SetWindowPos(popup.window, nullptr, position->x, position->y, 0, 0,
+    popup.positionedHeight = height;
+    SetWindowPos(popup.window, nullptr, bounds.left + offset.x, bounds.top + offset.y, 0, 0,
         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
 }
 
@@ -295,6 +305,7 @@ void CALLBACK HoverPopup::OnEvent(HWINEVENTHOOK hook, DWORD event, HWND window,
     const UINT changed = HoverPopupChangedMessage();
     if (changed) PostMessageW(self.receiver_, changed, 0, 0);
     RECT bounds{};
-    if (slot->observedShow && GetWindowRect(window, &bounds)) self.AvoidRow(*slot, bounds);
+    if (!removed && (slot->observedShow || self.placement_ == Placement::AnchorQq) &&
+        GetWindowRect(window, &bounds)) self.AvoidRow(*slot, bounds);
 }
 }

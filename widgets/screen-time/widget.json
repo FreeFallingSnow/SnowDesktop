@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.15.0",
+  "minHostVersion": "1.0.19.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "Screen Time",
   "nameKey": "lua_widget.screen_time.name",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Shows today's foreground app usage.",
   "descriptionKey": "lua_widget.screen_time.description",
   "preview": "preview.png",
@@ -208,9 +208,7 @@
     "l10n.format",
     "lifecycle.event",
     "task.start",
-    "task.system.openSettings"
-  ],
-  "optionalFeatures": [
+    "task.system.openSettings",
     "widget.bar",
     "widget.context",
     "widget.panel",
@@ -220,5 +218,6 @@
     "interaction.keyboard",
     "interaction.tooltip",
     "ui.semanticMetrics.rowUnit"
-  ]
+  ],
+  "optionalFeatures": []
 }

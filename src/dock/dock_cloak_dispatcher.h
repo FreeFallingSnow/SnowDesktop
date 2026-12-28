@@ -35,14 +35,42 @@ inline bool ReadCloakRequest(const COPYDATASTRUCT* data, CloakRequest& request) 
         request.source <= maximum && request.owner <= maximum && request.process <= MAXDWORD && request.token <= maximum &&
         request.requestId && request.requestId <= MAXDWORD && (request.requestId & 3u) == request.cloak;
 }
-inline bool SendCloakDispatchRequest(HWND dispatcher, const CloakRequest& request, DWORD timeout, DWORD_PTR& result) noexcept
+inline bool SendCloakDispatchRequest(HWND dispatcher, const CloakRequest& request, DWORD timeout,
+    DWORD_PTR& result, bool blockReentry = false) noexcept
 {
     COPYDATASTRUCT data{kCloakRequestTag, sizeof(request), const_cast<CloakRequest*>(&request)};
+    // Classic Explorer and the attached desktop need to exchange messages
+    // during restore. A retryable acquisition serializes at the host entry
+    // instead. Releases and all other protected sends remain non-reentrant.
+    const bool retryable = request.cloak == 1 && EdgeRestoreHandoff::Active() &&
+        request.source == reinterpret_cast<UINT_PTR>(EdgeRestoreHandoff::Active());
+    const UINT flags = SMTO_ABORTIFHUNG | (blockReentry && !retryable ? SMTO_BLOCK : SMTO_NORMAL);
     return SendMessageTimeoutW(dispatcher, WM_COPYDATA, static_cast<WPARAM>(request.owner),
-        reinterpret_cast<LPARAM>(&data), SMTO_ABORTIFHUNG, timeout, &result) != 0;
+        reinterpret_cast<LPARAM>(&data), flags, timeout, &result) != 0;
 }
 inline constexpr wchar_t kCloakDispatcherProperty[] = L"SnowDesktop.Dock.CloakDispatcher.v1";
 inline constexpr wchar_t kCloakDispatchMessage[] = L"SnowDesktop.Dock.DispatchCloak.v1";
+// Private to the dispatcher and the matching target-side payload. A
+// dependent observes the frozen request but never executes its command.
+inline constexpr wchar_t kObservedSource[] = L"SnowDesktop.Dock.ObservedSource.v1";
+inline constexpr wchar_t kObservedRequest[] = L"SnowDesktop.Dock.ObservedRequest.v1";
+inline constexpr wchar_t kPropagatedSource[] = L"SnowDesktop.Dock.PropagatedSource.v1";
+inline UINT ObserveCloakMessage() noexcept
+{
+    static const UINT message = RegisterWindowMessageW(L"SnowDesktop.Dock.ObserveCloak.v1");
+    return message;
+}
+
+inline bool OwnedBy(HWND window, HWND source) noexcept
+{
+    // Bound the walk even when an application is changing its owner chain.
+    for (int depth = 0; window && depth < 64; ++depth)
+    {
+        window = GetWindow(window, GW_OWNER);
+        if (window == source) return true;
+    }
+    return false;
+}
 inline constexpr wchar_t kForwardedRequest[] = L"SnowDesktop.Dock.CloakForward.Request.v1";
 inline constexpr wchar_t kForwardedSource[] = L"SnowDesktop.Dock.CloakForward.Source.v1";
 inline constexpr wchar_t kForwardedOwner[] = L"SnowDesktop.Dock.CloakForward.Owner.v1";

@@ -106,6 +106,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::Dock, "dock.lastMonitorUseHomeSize", "settings.bars.homeSize", "settings.bars.homeSize.description"},
     {SettingsPage::StatusBar, "statusBar.mergedBarHeight", "settings.bars.height", "settings.bars.height.description"},
     {SettingsPage::StatusBar, "statusBar.mergedCenterWidthScalePercent", "settings.bars.centerWidth", "settings.bars.centerWidth.description"},
+    {SettingsPage::Dock, "dock.maximizedAppExceptions", "settings.dock.maximizedAppExceptions", "settings.dock.maximizedAppExceptions.description"},
     {SettingsPage::Dock, "dock.reserveScreenSpace", "settings.dock.reserveScreenSpace", "settings.dock.reserveScreenSpace.description"},
     {SettingsPage::Dock, "dock.blurReservedSpace", "settings.dock.blurReservedSpace", "settings.dock.blurReservedSpace.description"},
     {SettingsPage::Taskbar, "taskbar.suppressSystemTaskbar", "settings.dock.suppressTaskbar", "settings.dock.suppressTaskbar.description"},
@@ -115,6 +116,8 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "settings.animation.nativeWindowSlide", "settings.animation.nativeWindowSlide.description"},
     {SettingsPage::AnimationPerformance, "animation.popup",
         "settings.animation.popup", "settings.animation.popup.description"},
+    {SettingsPage::AnimationPerformance, "animation.barPopup",
+        "settings.animation.barPopup", "settings.animation.barPopup.description"},
     {SettingsPage::AnimationPerformance, "animation.submenuEntrance",
         "settings.animation.submenuEntrance", "settings.animation.submenuEntrance.description"},
     {SettingsPage::AnimationPerformance, "animation.widgetHoverExpand",
@@ -155,6 +158,9 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::StatusBar, "statusBar.scale", "statusBar.scale", "settings.nav.statusBar"},
     {SettingsPage::StatusBar, "statusBar.showOnlyWhenSummoned", "settings.dock.showOnlyWhenSummoned",
         "statusBar.showOnlyWhenSummoned.description"},
+    {SettingsPage::StatusBar, "statusBar.reserveScreenSpace", "statusBar.reserveScreenSpace", "statusBar.reserveScreenSpace.description"},
+    {SettingsPage::StatusBar, "statusBar.summonOnlyWhenMaximizedApps", "statusBar.summonOnlyWhenMaximizedApps",
+        "statusBar.summonOnlyWhenMaximizedApps.description"},
     {SettingsPage::StatusBar, "statusBar.edgeRevealGesture", "settings.dock.edgeRevealGesture",
         "settings.dock.visibilityAndSummon"},
     {SettingsPage::StatusBar, "statusBar.theme", "statusBar.defaultAppearance", "settings.nav.statusBar"},
@@ -196,6 +202,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::General, "general.autoStartPriority",
         "app.settings.auto_start_priority", "app.settings.auto_start_priority_description"},
     {SettingsPage::General, "general.windowSupport", "settings.general.windowSupport.title", "settings.general.windowSupport.disabled"},
+    {SettingsPage::General, "general.thermal", "settings.general.thermal.title", "settings.general.thermal.description"},
     {SettingsPage::General, "general.steamRunningStatus", "settings.general.steamRunningStatus", ""},
     {SettingsPage::General, "general.steamRoom", "settings.general.steamRoom", "settings.general.steamRoom.description"},
     {SettingsPage::General, "general.advancedFeatures",
@@ -221,7 +228,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::Calendar, "calendar.feishu", "settings.calendar.feishuLark", "settings.calendar.feishuDeviceSetup"},
     {SettingsPage::ScreenTime, "screenTime.enabled", "settings.screenTime.enabled", "settings.screenTime.enabledHint"},
     {SettingsPage::ScreenTime, "screenTime.clear", "settings.screenTime.clear", "settings.screenTime.enabledHint"},
-    {SettingsPage::ScreenTime, "screenTime.report", "settings.screenTime.page", "settings.screenTime.enabledHint"},
+    {SettingsPage::ScreenTime, "screenTime.report", "settings.search.screenTime.range", "settings.screenTime.enabledHint"},
     {SettingsPage::General, "general.language",
         "settings.general.language",
         "settings.general.language.description"},
@@ -405,6 +412,18 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "app.settings.list_row_spacing", ""},
     {SettingsPage::AppearanceDesktopIcons, "desktop.iconSize",
         "settings.desktop.iconSize", "settings.desktop.iconSize.description"},
+    {SettingsPage::AppearanceDesktopIcons, "desktop.iconOpacity",
+        "settings.desktop.iconOpacity", "settings.desktop.iconOpacity.description"},
+    {SettingsPage::AppearanceDesktopIcons, "desktop.exposedWidgetIconOpacity",
+        "settings.desktop.exposedWidgetIconOpacity", "settings.desktop.exposedWidgetIconOpacity.description"},
+    {SettingsPage::AppearanceDesktopIcons, "desktop.titleOpacity",
+        "settings.desktop.titleOpacity", "settings.desktop.desktopTitleScope"},
+    {SettingsPage::AppearanceDesktopIcons, "desktop.titleShadowStrength",
+        "settings.desktop.titleShadowStrength", "settings.desktop.desktopTitleScope"},
+    {SettingsPage::AppearanceDesktopIcons, "desktop.exposedWidgetTitleOpacity",
+        "settings.desktop.exposedWidgetTitleOpacity", "settings.desktop.widgetTitleScope"},
+    {SettingsPage::AppearanceDesktopIcons, "desktop.exposedWidgetTitleShadowStrength",
+        "settings.desktop.exposedWidgetTitleShadowStrength", "settings.desktop.widgetTitleScope"},
     {SettingsPage::AppearanceDesktopIcons, "desktop.itemFontSize",
         "app.settings.title_font_size",
         "settings.desktop.typography.description"},
@@ -743,6 +762,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "app.settings.widgets_runtime_diagnostics",
         "settings.developer.tools.description"},
     {SettingsPage::DesktopContentStorage, "desktopContentStorage.enabled", "settings.desktopContentStorage.enabled", "settings.desktopContentStorage.description"},
+    {SettingsPage::DesktopContentStorage, "desktopContentStorage.widgets", "settings.desktopContentStorage.widgets", "settings.desktopContentStorage.widgetsDescription"},
     {SettingsPage::DiagnosticLogs, "diagnostic-logs.export", "settings.logs.export.button", "settings.logs.export.description"},
     {SettingsPage::DiagnosticLogs, "debug.logs.all", "settings.debug.logs.all", "settings.debug.logs.description"},
     {SettingsPage::DiagnosticLogs, "debug.logs.runtime", "settings.debug.logs.runtime", "settings.debug.logs.description"},
@@ -860,6 +880,25 @@ inline void PopulateSettingsSearchCatalog(SettingsSearchIndexInput& input,
                 if (definition.descriptionKey[0] != '\0')
                     descriptor.description = L(definition.descriptionKey);
                 descriptor.context = pageContext(descriptor.page);
+                if (std::string_view(definition.labelKey) == "app.settings.hotkey" &&
+                    focus.ends_with(".hotkey"))
+                {
+                    const auto parent = focus.substr(0, focus.size() - 7);
+                    for (const auto& candidate : kStaticSearchDefinitions)
+                    {
+                        if (candidate.page == definition.page && parent == candidate.focusId)
+                        {
+                            descriptor.label += L" · " + L(candidate.labelKey);
+                            break;
+                        }
+                    }
+                }
+                if (descriptor.focusId == "screenTime.report")
+                    descriptor.keywords.push_back(L("settings.screenTime.overview"));
+                if (descriptor.focusId == "general.thermal")
+                    for (const auto* key : {"settings.general.thermal.cpu.title", "settings.general.thermal.gpu.title",
+                             "settings.general.thermal.pawnio.title", "settings.general.thermal.driver"})
+                        descriptor.keywords.push_back(L(key));
                 if (descriptor.focusId == "general.windowSupport")
                     for (const auto* key : {"settings.general.windowSupport.features.pin.title",
                              "settings.general.windowSupport.features.animation.title",

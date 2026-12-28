@@ -1,5 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
+#include "app/widgets/native_widget_layer.h"
+#include "app/widgets/lua_floating_windows.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "widget/runtime/widget_engine.h"
@@ -7,8 +9,10 @@
 #include "ui/input/text_input_window.h"
 #include "settings/settings_window.h"
 #include "app/dock/persistent_dock_host.h"
+#include "dock/dock_stack_indicator.h"
 #include "app_control_runtime.h"
 #include "platform/control/control_elements.h"
+#include "system/panel/system_panel.h"
 #include "ui/menu/menu_control_snapshot.h"
 #include "widget/view/widget_accessibility_snapshot.h"
 #include "app/popup/categorized_popup_scope.h"
@@ -47,8 +51,13 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
     using namespace snowdesktop::control;
     ElementSnapshot result;
     result.coveredSurfaces = {"desktop-items", "native-widget-frames", "native-widget-members",
-        "native-widget-search", "native-widget-buttons-tabs-and-details", "dock-items", "quick-navigation", "lua-accessibility", "modern-menus"};
-    result.pendingSurfaces = {"native-search-result-extra-controls", "popup-extra-controls", "native-status-bar-and-system-panels",
+        "native-widget-search", "native-widget-buttons-tabs-and-details", "dock-items", "dock-widget", "status-bar-widget", "stack-indicator", "quick-navigation", "lua-accessibility", "modern-menus"};
+    result.coveredSurfaces.push_back("status-bar-metric");
+    result.coveredSurfaces.push_back("status-bar-show-desktop");
+    result.coveredSurfaces.push_back("status-bar-input-method");
+    result.coveredSurfaces.push_back("status-bar-input-mode");
+    result.coveredSurfaces.push_back("input-method-panel");
+    result.pendingSurfaces = {"native-search-result-extra-controls", "popup-extra-controls", "other-status-bar-and-system-controls",
         "legacy-system-menus", "settings-floating-popups", "system-dialogs-and-external-applications"};
     const auto screen = [&](RECT rect) { OffsetRect(&rect, virtualLeft_, virtualTop_); return rect; };
     const RECT desktop = screen({0, 0, virtualWidth_, virtualHeight_});
@@ -68,32 +77,76 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 hwnd_, {"hover", "contextMenu", "drop"});
         for (const auto& item : items_oo_)
         {
-            if (dynamic_cast<DesktopIcon*>(item.get()))
+            if (const auto* icon = dynamic_cast<DesktopIcon*>(item.get()))
             {
+                if (desktopIconsHidden_ && (!icon->GetDesktopItem() ||
+                    !IsRetainedLargeIcon(*icon->GetDesktopItem()))) continue;
                 auto& element = add("item/" + ItemKey(*item), {}, "desktop", "item", item->GetTitle(),
                     item->GetBounds(), {0, 0, virtualWidth_, virtualHeight_}, hwnd_,
                     {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
                 element.selected = item->IsSelected();
             }
         }
+    }
+    const bool windowsStorage = NativeStorageActive() && nativeWidgets_;
+    const bool inlinePreview = folderPreview_ && folderPreview_->inlineBounds;
+    HWND popupWindow = inlinePreview ? nullptr : floatingPopupHwnd_;
+    RECT inlineFrame{};
+    if ((generalSettings_.softwareDesktopEnabled && customDesktopVisible_) || windowsStorage)
+    {
         for (const auto& container : containers_)
         {
             auto* widget = dynamic_cast<WidgetContainer*>(container.get());
             if (!widget || !widget->GetWidgetData() ||
                 (IsGroupedWidget(*widget->GetWidgetData()) && !IsPresentedStackStorage(*widget->GetWidgetData()))) continue;
+            if (!windowsStorage && desktopIconsHidden_ && !IsRetainedContainer(widget)) continue;
             const auto* data = widget->GetWidgetData();
-            const std::string root = "widget/" + Key(data->id);
+            if (windowsStorage && (!data->IsProjectedStorage() ||
+                (data->HasCollectionRenderer() && !widget->UsesNativeDragPresentation()))) continue;
+            const auto stack = windowsStorage ? snowdesktop::lua_stack::Owner(widgets_, data->id) : widgets_.size();
+            const auto& owner = stack < widgets_.size() ? widgets_[stack] : *data;
+            const std::string surface = windowsStorage ? "native-desktop-widget" : "widget";
+            const std::string root = surface + "/" + Key(owner.id);
             const RECT frame = widget->GetFrameRect();
-            const auto window = widget->IsPopupHosted() && IsWindow(floatingPopupHwnd_) ? floatingPopupHwnd_ : hwnd_;
-            auto& parent = add(root, {}, "widget", "group", widget->GetTitle(), frame, frame, window,
+            const auto window = widget->IsPopupHosted() && IsWindow(floatingPopupHwnd_) ? floatingPopupHwnd_ :
+                windowsStorage ? nativeWidgets_->WindowFor(owner.id) : hwnd_;
+            if (windowsStorage && (!window || IsRectEmpty(&frame) || !IsWindowVisible(window))) continue;
+            auto& parent = add(root, {}, surface, "group", widget->GetTitle(), frame, frame, window,
                 {"hover", "contextMenu", "scroll", "drop"});
             parent.widgetId = data->id; parent.selected = data->selected; parent.expanded = !widget->IsCollapsed();
+            if (windowsStorage)
+            {
+                parent.nativeControlKey = WideToUtf8(data->id);
+                parent.actions.push_back("click");
+                parent.actions.push_back("doubleClick");
+            }
+            const bool previewActive = GetInlineFolderPreviewData(*data) != nullptr;
+            const bool previewHosted = previewActive || inactiveInlineFolderPreviews_.contains(data->id);
+            if (previewActive)
+            {
+                popupWindow = window;
+                inlineFrame = frame;
+            }
+            if (previewHosted)
+            {
+                const auto title = widget->GetTitleRect();
+                if (!IsRectEmpty(&title))
+                {
+                    auto& exit = add(root + "/preview-exit", root, surface, "button",
+                        _LW("app.folderPreview.title"), title, frame, window, {"click", "hover"});
+                    exit.widgetId = data->id;
+                    exit.nativeControlKey = "preview-exit";
+                }
+            }
             for (const auto& control : widget->GetControlRegions())
             {
+                if (previewHosted && control.hit != WidgetHit::ResizeHandle &&
+                    control.hit != WidgetHit::CollapseToggleBtn && control.hit != WidgetHit::ListToggleBtn &&
+                    control.hit != WidgetHit::DateHeaderToggleBtn && control.hit != WidgetHit::OpenFolderBtn) continue;
                 std::vector<std::string> actions{"click", "hover"};
                 if (control.hit == WidgetHit::MoveHandle) actions = {"drag", "hover", "contextMenu"};
                 if (control.hit == WidgetHit::ResizeHandle || control.role == "separator") actions = {"drag", "hover"};
-                auto& child = add(root + "/" + Key(control.key), root, "widget", control.role, control.name,
+                auto& child = add(root + "/" + Key(control.key), root, surface, control.role, control.name,
                     control.bounds, frame, window, std::move(actions));
                 child.widgetId = data->id; child.nativeControlKey = WideToUtf8(control.key);
                 child.checked = control.checked; child.selected = control.selected;
@@ -111,9 +164,16 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 auto* item = slot->GetItem(); if (!item) continue;
                 const auto key = ItemKey(*item);
                 const auto ordinal = occurrences[key]++;
-                auto& child = add(root + "/member/" + key + "/" + std::to_string(ordinal), root, "widget", "item",
+                auto& child = add(root + "/member/" + key + "/" + std::to_string(ordinal), root, surface, "item",
                     item->GetTitle(), slot->GetBounds(), widget->GetContentViewportRect(), window,
                     {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
+                // A collapsed container can retain its last expanded slots.
+                // Keep their identities, but expose only the rendered area.
+                RECT clipped{}, visible{};
+                const auto screenFrame = screen(frame);
+                const bool intersects = IntersectRect(&clipped, &screenFrame, &child.clip) != FALSE;
+                child.clip = clipped;
+                child.visible = !previewHosted && child.visible && intersects && IntersectRect(&visible, &child.bounds, &clipped);
                 child.selected = item->IsSelected(); child.widgetId = data->id;
             }
         }
@@ -122,8 +182,9 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
     // storage model. Desktop member slots retain their desktop geometry and
     // cannot stand in for these hit targets.
     if (const auto* popup = GetOpenPopupWidget(); popup &&
-        IsCollectionPopupInteractive() && !popupAnimation_.IsAnimating() && IsWindow(floatingPopupHwnd_) && !UsesCollectionPopupFan(*popup))
+        IsCollectionPopupInteractive() && !popupAnimation_.IsAnimating() && IsWindow(popupWindow) && !UsesCollectionPopupFan(*popup))
     {
+        const auto firstPopupElement = result.elements.size();
         const auto root = "popup/" + Key(popup->id);
         ScrollingItemWidget* view = nullptr;
         if (dockFolderPopupOpen_) view = dockFolderPopupContainer_.get();
@@ -138,7 +199,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         const RECT frame = GetCollectionPopupRect(*popup);
         if (view) { const RECT projected = GetCategorizedPopupFrame(frame); view->SetPopupFrame(&projected); }
         auto& parent = add(root, {}, "popup", "pane", popup->title, frame, frame,
-            floatingPopupHwnd_, {"hover", "scroll", "contextMenu", "drop"});
+            popupWindow, {"hover", "scroll", "contextMenu", "drop"});
         parent.widgetId = popup->id; parent.expanded = true;
         const bool group = IsGroupWidgetType(popup->type);
         if (view && UsesCategorizedPopupControls(*popup))
@@ -152,7 +213,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 RECT clipped{};
                 if (!IntersectRect(&clipped, &controls, &control.bounds)) continue;
                 auto& child = add(root + "/" + Key(control.key), root, "popup", control.role,
-                    control.name, control.bounds, controls, floatingPopupHwnd_,
+                    control.name, control.bounds, controls, popupWindow,
                     control.role == "separator" ? std::vector<std::string>{"drag", "hover"} : std::vector<std::string>{"click", "hover"});
                 child.widgetId = popup->id; child.nativeControlKey = WideToUtf8(control.key);
                 child.checked = control.checked; child.selected = control.selected;
@@ -168,7 +229,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                     const auto key = ItemKey(*item);
                     auto& child = add(root + "/member/" + key + "/" + std::to_string(occurrences[key]++), root,
                         "popup", "item", item->GetTitle(), slot->GetBounds(), view->GetContentViewportRect(),
-                        floatingPopupHwnd_, {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
+                        popupWindow, {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
                     child.widgetId = popup->id; child.selected = item->IsSelected();
                 }
             }
@@ -200,17 +261,108 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
                 const auto key = Key(identity);
                 auto& child = add(root + "/member/" + key + "/" + std::to_string(occurrences[key]++), root,
                     "popup", "item", title, GetCollectionPopupItemRect(frame, index), viewport,
-                    floatingPopupHwnd_, {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
+                    popupWindow, {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
                 child.widgetId = popup->id; child.selected = selected;
             }
         }
         if (dockFolderPopupOpen_)
         {
             auto& sort = add(root + "/sort", root, "popup", "button", _LW("app.menu.sort_by"),
-                GetDockFolderPopupSortButtonRect(frame), frame, floatingPopupHwnd_, {"click", "hover"});
+                GetDockFolderPopupSortButtonRect(frame), frame, popupWindow, {"click", "hover"});
             sort.nativeControlKey = "sort"; sort.widgetId = popup->id;
         }
+        if (inlinePreview)
+        {
+            const auto visibleFrame = screen(inlineFrame);
+            for (size_t i = firstPopupElement; i < result.elements.size(); ++i)
+            {
+                auto& element = result.elements[i];
+                RECT clipped{}, visible{};
+                element.visible = element.visible && IntersectRect(&clipped, &element.clip, &visibleFrame) &&
+                    IntersectRect(&visible, &element.bounds, &clipped);
+                element.clip = clipped;
+            }
+        }
         result.coveredSurfaces.push_back("native-storage-popup");
+    }
+    const auto barWidget = [&](const std::wstring& id, HWND window, RECT frame,
+                               const std::string& root, bool dock) {
+        const auto index = FindWidgetIndexById(id);
+        if (index >= widgets_.size()) return;
+        const auto* active = dock ? ResolveDockWidgetContent(widgets_[index]) : ResolveLuaWidgetContent(&widgets_[index]);
+        if (!active) return;
+        auto& element = add(root + "/widget/" + Key(id), root.starts_with("dock/") ? root : "",
+            dock ? "dock-widget" : "status-bar-widget", "button", active->title, frame, frame, window,
+            {"hover", "click", "doubleClick", "contextMenu", "scroll", "drag", "drop"});
+        element.widgetId = active->id;
+        element.nativeControlKey = WideToUtf8(active->id);
+    };
+    if (statusBar_)
+        for (const auto& target : statusBar_->PrivatePointerTargets())
+        {
+            MONITORINFOEXW monitor{}; monitor.cbSize = sizeof(monitor);
+            if (!GetMonitorInfoW(MonitorFromWindow(target.window, MONITOR_DEFAULTTONULL), &monitor)) continue;
+            auto frame = target.screen;
+            OffsetRect(&frame, -virtualLeft_, -virtualTop_);
+            const auto root = "status-bar/" + Key(monitor.szDevice);
+            if (!target.widgetId.empty())
+                barWidget(target.widgetId, target.window, frame, root, target.dock);
+            else if (target.showDesktop)
+                add(root + "/show-desktop", {}, "status-bar-show-desktop", "button",
+                    target.tip, frame, frame, target.window, {"click"}).nativeControlKey = "showDesktop";
+            else if (!target.metricKey.empty())
+            {
+                auto& metric = add(root + "/metric/" + target.metricKey, {}, "status-bar-metric", "button",
+                    target.tip, frame, frame, target.window, {"hover", "click", "contextMenu", "drag", "drop"});
+                metric.nativeControlKey = target.metricKey;
+                metric.value = WideToUtf8(target.value);
+            }
+            else if (!target.value.empty())
+            {
+                auto& mode = add(root + "/input-mode", {}, "status-bar-input-mode", "button",
+                    target.tip, frame, frame, target.window, {"click"});
+                mode.nativeControlKey = "inputMethod";
+                mode.value = WideToUtf8(target.value);
+            }
+            else
+                add(root + "/input-method", {}, "status-bar-input-method", "button",
+                    target.tip, frame, frame, target.window, {"click"}).nativeControlKey = "inputMethodLayout";
+        }
+    if (systemPanel_)
+    {
+        const auto window = systemPanel_->InputMethodWindow();
+        for (const auto& row : systemPanel_->InputMethodRows())
+        {
+            auto frame = row.screen;
+            OffsetRect(&frame, -virtualLeft_, -virtualTop_);
+            auto& item = add("input-method/" + ElementKey(row.key), {}, "input-method-panel", "item",
+                row.name, frame, frame, window, {"click", "scroll"});
+            item.nativeControlKey = row.key;
+            item.value = WideToUtf8(row.language);
+            item.selected = row.selected;
+            item.enabled = row.enabled;
+        }
+    }
+    if (IsLuaStackIndicatorVisible() && IsWindowVisible(floatingPopupHwnd_))
+    {
+        const auto& dots = luaStackIndicator_;
+        const auto& stack = widgets_[FindWidgetIndexById(dots.stackId)];
+        const bool horizontal = dots.dockAnchor && snowdesktop::DockStackIndicatorRunsHorizontally(dots.dockAnchor->edge);
+        for (size_t i = 0; i < dots.visibleCount && dots.first + i < stack.childWidgetIds.size(); ++i)
+        {
+            const auto& id = stack.childWidgetIds[dots.first + i];
+            const auto index = FindWidgetIndexById(id);
+            if (index >= widgets_.size()) continue;
+            RECT bounds = dots.bounds;
+            const int offset = dots.padding + static_cast<int>(i) * dots.pitch;
+            if (horizontal) { bounds.left += offset; bounds.right = bounds.left + dots.pitch; }
+            else { bounds.top += offset; bounds.bottom = bounds.top + dots.pitch; }
+            auto& button = add("stack-indicator/" + Key(dots.stackId) + "/" + Key(id), {},
+                "stack-indicator", "button", widgets_[index].title, bounds, dots.bounds, floatingPopupHwnd_,
+                {"hover", "click", "scroll"});
+            button.widgetId = id;
+            button.selected = stack.activeCategoryId == id;
+        }
     }
     POINT pointer{}; snowdesktop::private_pointer::CursorPosition(&pointer); pointer.x -= virtualLeft_; pointer.y -= virtualTop_;
     for (const auto& host : persistentDockHosts_)
@@ -222,17 +374,22 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         const auto root = "dock/" + Key(monitor.szDevice);
         const auto frame = dock->GetInteractiveBounds();
         add(root, {}, "dock", "toolbar", L"Dock", frame, frame, host->hwnd, {"hover", "scroll", "drop"});
+        for (const auto& widget : dock->VisibleWidgetItems())
+            barWidget(widget.id, host->hwnd, widget.bounds, root, true);
         for (const auto& entry : std::vector<std::pair<std::string, RECT>>{{"start", dock->GetWindowsButtonRect()}, {"search", dock->GetSearchRect()}})
             if (!IsRectEmpty(&entry.second))
                 add(root + "/" + entry.first, root, "dock", "button", entry.first == "start" ? L"Start" : L"Search",
-                    dock->GetElementVisualRect(entry.second, pointer), frame, host->hwnd, {"click", "hover"});
+                    dock->GetElementVisualRect(entry.second, pointer),
+                    entry.first == "start" ? frame : dock->GetSlotInteractionClip(frame, pointer, nullptr),
+                    host->hwnd, {"click", "hover"});
         std::unordered_map<std::string, unsigned> occurrences;
         for (const auto& slot : dock->GetSlots())
         {
             auto* item = slot->GetItem(); if (!item) continue;
             const auto key = ItemKey(*item); const auto ordinal = occurrences[key]++;
             add(root + "/" + key + "/" + std::to_string(ordinal), root, "dock", "button", item->GetTitle(),
-                dock->GetElementVisualRect(slot->GetBounds(), pointer), frame, host->hwnd,
+                dock->GetElementVisualRect(slot->GetBounds(), pointer),
+                dock->GetSlotInteractionClip(frame, pointer, item), host->hwnd,
                 {"click", "doubleClick", "contextMenu", "hover", "drag", "drop"});
         }
     }
@@ -286,25 +443,104 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             }
         }
     }
-    if (widgetEngine_ && generalSettings_.softwareDesktopEnabled && customDesktopVisible_)
+    if (luaFloatingWindows_)
+    {
+        result.coveredSurfaces.push_back("lua-floating");
+        for (const auto& layer : luaFloatingWindows_->InputSurfaces())
+        {
+            auto frame = layer.bounds;
+            OffsetRect(&frame, -virtualLeft_, -virtualTop_);
+            const auto surface = Utf8ToWide(layer.surface.substr(9));
+            auto& element = add("lua-floating/" + Key(layer.id) + "/" + Key(surface), {},
+                "lua-floating", "group", surface, frame, frame, layer.window, {"hover", "click", "contextMenu"});
+            element.widgetId = layer.id;
+            element.nativeControlKey = WideToUtf8(layer.id);
+            if (layer.draggable) element.actions.push_back("drag");
+        }
+    }
+    const bool native = !customDesktopVisible_ && nativeWidgets_;
+    if (native)
+    {
+        result.coveredSurfaces.push_back("native-desktop-widget");
+        for (const auto& owner : widgets_)
+        {
+            if (!owner.barPlacement.Native() && !owner.IsProjectedStorage()) continue;
+            const auto content = FindWidgetIndexById(nativeWidgets_->PresentedContentId(owner.id));
+            if (content >= widgets_.size() || SupportsStorageRenderer(widgets_[content].type)) continue;
+            if (widgets_[content].collectionRenderer && windowsStorage)
+            {
+                const auto& storage = ResolveLuaWidgetFrameOwner(widgets_[content]);
+                const auto* view = NativeStorageContainer(storage.id);
+                if (view && view->UsesNativeDragPresentation()) continue;
+            }
+            const auto* active = &widgets_[content];
+            const auto window = nativeWidgets_->WindowFor(owner.id);
+            const auto bounds = nativeWidgets_->Bounds(owner.id);
+            if (!window || !bounds || !IsWindowVisible(window)) continue;
+            const std::string root = "native-desktop-widget/" + Key(owner.id);
+            auto frame = *bounds;
+            OffsetRect(&frame, -virtualLeft_, -virtualTop_);
+            auto& element = add(root, {}, "native-desktop-widget", "group", active->title, frame, frame, window,
+                {"hover", "click", "doubleClick", "drag", "contextMenu", "scroll", "drop"});
+            element.widgetId = active->id;
+            element.nativeControlKey = WideToUtf8(active->id);
+            if (snowdesktop::lua_stack::PositionLocked(widgets_, owner)) continue;
+            DesktopWidget model;
+            model.type = DesktopWidgetType::LuaScript;
+            model.id = active->id;
+            model.bounds = frame;
+            model.showTitle = active->showTitle;
+            model.cellScale = nativeWidgets_->ScaleFor(owner.id).value_or(1.f);
+            const auto move = model.showTitle ? GetStandaloneWidgetMoveHandleRect(model) :
+                GetStandaloneWidgetCompactMoveHandleRect(model);
+            add(root + "/move", root, "native-desktop-widget", "button", active->title,
+                move, frame, window, {"drag", "hover", "contextMenu"});
+            add(root + "/resize", root, "native-desktop-widget", "separator", active->title,
+                GetStandaloneWidgetResizeHandleRect(model), frame, window, {"drag", "hover"});
+        }
+    }
+    if (IsLuaPanelHostedByFloatingWindow() && luaWidgetPanelAnimation_.IsInteractive() &&
+        floatingPopupHwnd_ && IsWindowVisible(floatingPopupHwnd_))
+    {
+        const auto root = "lua-popup/" + Key(luaWidgetPanelRequest_.widgetId);
+        const auto panel = GetLuaWidgetPanelRect();
+        add(root, {}, "lua-popup", "pane", luaWidgetPanelRequest_.title, panel, panel,
+            floatingPopupHwnd_, {"hover", "click", "scroll", "contextMenu"});
+        const auto close = GetLuaWidgetPanelCloseRect();
+        if (!IsRectEmpty(&close))
+            add(root + "/close", root, "lua-popup", "button", luaWidgetPanelRequest_.title,
+                close, panel, floatingPopupHwnd_, {"hover", "click"});
+        result.coveredSurfaces.push_back("lua-popup");
+    }
+    if (widgetEngine_ && (native || (generalSettings_.softwareDesktopEnabled && customDesktopVisible_)))
     {
         using namespace snowdesktop::widget_runtime;
         for (const auto& widget : widgetEngine_->RuntimeAccessibilitySnapshots())
         {
             if (!widget.error.empty()) continue;
             const auto root = "lua/" + Key(widget.widgetId);
-            add(root, {}, "lua", "group", Utf8ToWide(widget.name), widget.bounds, widget.bounds, hwnd_, {"hover", "contextMenu"});
-            const POINT origin{widget.bounds.left + virtualLeft_, widget.bounds.top + virtualTop_};
+            const auto window = native ? nativeWidgets_->WindowFor(widget.widgetId) : hwnd_;
+            if (!window) continue;
+            RECT frame = widget.bounds;
+            if (native)
+            {
+                auto bounds = nativeWidgets_->Bounds(widget.widgetId);
+                if (!bounds) continue;
+                frame = *bounds;
+                OffsetRect(&frame, -virtualLeft_, -virtualTop_);
+            }
+            add(root, {}, "lua", "group", Utf8ToWide(widget.name), frame, frame, window, {"hover", "contextMenu"});
+            const POINT origin{frame.left + virtualLeft_, frame.top + virtualTop_};
             for (const auto& node : widget.nodes)
             {
                 Element element;
                 element.id = root + "/" + ElementKey(node.semanticId);
                 element.parent = node.parentIndex < widget.nodes.size() ? root + "/" + ElementKey(widget.nodes[node.parentIndex].semanticId) : root;
                 element.surface = "lua"; element.role = node.role; element.name = node.name; element.value = node.valueText;
-                element.bounds = ViewBounds(node.bounds, origin); element.clip = screen(widget.bounds);
+                element.bounds = ViewBounds(node.bounds, origin); element.clip = screen(frame);
                 if (node.clip) { const auto clip = ViewBounds(*node.clip, origin); IntersectRect(&element.clip, &element.clip, &clip); }
                 IntersectRect(&element.clip, &element.clip, &desktop);
-                element.window = hwnd_; element.enabled = node.enabled && !node.busy; element.visible = !node.offscreen;
+                element.window = window; element.enabled = node.enabled && !node.busy; element.visible = !node.offscreen;
                 element.focused = node.focused; element.checked = node.checked; element.expanded = node.expanded;
                 element.password = node.password; element.backend = ElementBackend::Lua; element.widgetId = widget.widgetId; element.nodeKey = node.key;
                 element.actions = {"hover"};

@@ -65,9 +65,40 @@ inline bool MigrateFolderMappingSource(DesktopWidget& widget,
     const std::wstring& source, const std::wstring& destination)
 {
     if (widget.type != DesktopWidgetType::FolderMapping) return false;
-    const bool addressChanged = MigrateDirectoryPath(widget.sourceLibraryAddress, source, destination);
-    if (!MigrateDirectoryPath(widget.sourceFolderPath, source, destination)) return addressChanged;
-    MigrateDirectoryPath(widget.activeLibraryLocation, source, destination);
+    // Popup copies are not part of MigrateReferences. A shortcut may move
+    // without its target, or the target may be a descendant of a moved root.
+    bool changed = MigrateDirectoryPath(widget.sourceDesktopItemKey, source, destination);
+    changed |= MigrateDirectoryPath(widget.sourceLibraryAddress, source, destination);
+    changed |= MigrateDirectoryPath(widget.activeLibraryLocation, source, destination);
+    if (widget.libraryLocations)
+    {
+        auto locations = *widget.libraryLocations;
+        bool moved = MigrateDirectoryPath(locations.definitionPath, source, destination);
+        for (auto& member : locations.members)
+            moved |= MigrateDirectoryPath(member.path, source, destination);
+        if (moved)
+        {
+            widget.libraryLocations = std::make_shared<const item_location::LibraryLocations>(std::move(locations));
+            changed = true;
+        }
+    }
+    decltype(widget.inactiveLibraryFolders) movedFolders;
+    for (auto it = widget.inactiveLibraryFolders.begin(); it != widget.inactiveLibraryFolders.end();)
+    {
+        auto path = it->first;
+        if (!MigrateDirectoryPath(path, source, destination)) { ++it; continue; }
+        CharUpperBuffW(path.data(), static_cast<DWORD>(path.size()));
+        auto node = widget.inactiveLibraryFolders.extract(it++);
+        node.key() = std::move(path);
+        for (auto& entry : node.mapped().entries)
+            MigrateDirectoryPath(entry.fullPath, source, destination);
+        for (auto& key : node.mapped().itemKeys)
+            MigrateDirectoryPath(key, source, destination);
+        movedFolders.insert(std::move(node));
+        changed = true;
+    }
+    widget.inactiveLibraryFolders.merge(movedFolders);
+    if (!MigrateDirectoryPath(widget.sourceFolderPath, source, destination)) return changed;
     for (auto& entry : widget.folderEntries)
         MigrateDirectoryPath(entry.fullPath, source, destination);
     for (auto& key : widget.itemKeys)
@@ -109,6 +140,8 @@ inline MigrationResult MigrateReferences(
                 entry.reference, oldKey, newKey))
         {
             ++result.dockReferences;
+            for (auto& key : entry.folderItemKeys)
+                MigrateDirectoryPath(key, oldKey, newKey);
         }
     }
     return result;
