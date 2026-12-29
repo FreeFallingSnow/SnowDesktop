@@ -1211,8 +1211,9 @@ bool DesktopApp::HandleDockClickRelease(POINT point)
 }
 
 void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
-    bool rightButtonRelease)
+    bool rightButtonRelease, bool* desktopOnlyMove)
 {
+    if (desktopOnlyMove) *desktopOnlyMove = false;
     if (!rightButtonRelease &&
         snowdesktop::modern_menu::IsMouseReplayFromMenuTouch(hwnd_, upPoint)) return;
     const LuaTooltipPressScope tooltipPress(*this);
@@ -1606,6 +1607,13 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     {
         const WidgetAction completedWidgetAction = widgetAction_;
         bool placedOnGrid = false;
+        // The last move and the button-up can be on opposite sides of a Dock
+        // boundary. Preserve both samples before clearing the drag state.
+        const auto hasDockFeedback = [this] {
+            return widgetDockTarget_ || presentedWidgetDragFeedback_.dockTarget ||
+                barWidgetDrop_ || barWidgetDropGuides_.dock || barWidgetRevealHidden_;
+        };
+        bool dockAffected = hasDockFeedback();
         RECT moveDamage{};
         if (completedWidgetAction == WidgetAction::Move)
         {
@@ -1613,6 +1621,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             // key transition with no intervening mouse-move message.
             const auto sampleDrop = [&] {
                 OnMouseMoveAt(wp, upPoint, nullptr, WidgetDragSample::Release);
+                dockAffected = dockAffected || hasDockFeedback();
                 // A bar handoff can still supply its own hint.
                 if (dragTooltip_.Visible()) HideDragHintWindow();
             };
@@ -1692,6 +1701,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                     canCollectionGroup || canFileGroup;
                 DockContainer* dock = canGroup
                     ? nullptr : GetDockContainerAtPoint(upPoint);
+                dockAffected = dockAffected || dock != nullptr;
                 const bool canDock = !canGroup && dock &&
                     snowdesktop::slot_contract::AcceptsSlotDrop(
                         snowdesktop::slot_contract::
@@ -1762,12 +1772,24 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                         // The first drag frame already hid the source child and
                         // removed its glass. Only the optional grid overlay can
                         // have new root pixels at that now-vacant position.
-                        moveDamage = presentedPointerInteractionBounds_;
-                        if (!sourceHidden)
-                            moveDamage = UnionCopy(moveDamage, UnionCopy(oldFrame, oldBounds));
-                        moveDamage = UnionCopy(moveDamage, placed.bounds);
-                        moveDamage = UnionCopy(moveDamage, GetStandaloneWidgetFrameRect(placed));
-                        InflateRect(&moveDamage, 8, 8);
+                        moveDamage = UnionCopy(placed.bounds, GetStandaloneWidgetFrameRect(placed));
+                        if (sourceHidden && IsLuaDesktopSurface(placed))
+                        {
+                            // The last marker already includes its stroke and
+                            // antialiasing margin. Padding it a second time can
+                            // reach the four neighbouring Lua surfaces.
+                            constexpr LONG border = snowdesktop::widget_composition_layer_rules::
+                                kWidgetSurfaceBorderOverdraw;
+                            InflateRect(&moveDamage, border, border);
+                            moveDamage = UnionCopy(moveDamage, presentedPointerInteractionBounds_);
+                        }
+                        else
+                        {
+                            if (!sourceHidden)
+                                moveDamage = UnionCopy(moveDamage, UnionCopy(oldFrame, oldBounds));
+                            moveDamage = UnionCopy(moveDamage, presentedPointerInteractionBounds_);
+                            InflateRect(&moveDamage, 8, 8);
+                        }
                     }
                 }
             }
@@ -1828,6 +1850,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         InvalidateRect(hwnd_, localMove ? &moveDamage : nullptr, FALSE);
         // Submit the settled desktop before dispatch refreshes floating Docks.
         if (placedOnGrid) PresentDesktopPointerUpdate();
+        if (desktopOnlyMove && localMove && !dockAffected)
+            *desktopOnlyMove = true;
         return;
     }
 

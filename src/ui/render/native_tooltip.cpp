@@ -9,6 +9,7 @@
 #include "drag_drop/drag_hint_rules.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/performance_trace.h"
 #include "platform/window_peek_policy.h"
 #include <dcomp.h>
 #include <d2d1_1.h>
@@ -26,6 +27,7 @@ constexpr UINT_PTR kHoverTimer = 1;
 constexpr unsigned kHoverDelay = 400;
 constexpr UINT kRepairFeedbackPresentation = WM_APP + 0x69e;
 constexpr UINT kCheckFeedbackOrder = WM_APP + 0x69f;
+constexpr UINT kReleaseDragSurface = WM_APP + 0x6a0;
 constexpr UINT_PTR kBackdropVisibilitySubclass = 1;
 bool HighContrast()
 {
@@ -141,6 +143,7 @@ struct NativeTooltip::Impl
     bool backdropDirty = true;
     bool dragFeedback = false, menuFeedback = false, hidingWindow = false;
     bool retainFeedback = false, feedbackRepairQueued = false;
+    bool dragSurfaceReleasePending = false;
     HRESULT lastError = S_OK;
     std::shared_ptr<AccessibleState> accessible;
     ComPtr<IRawElementProviderSimple> provider;
@@ -175,6 +178,7 @@ struct NativeTooltip::Impl
     }
     void ReleaseGraphics()
     {
+        dragSurfaceReleasePending = false;
         surface.Reset(); opacityEffect.Reset(); visual.Reset(); target.Reset();
         width = height = 0; paintDirty = true;
         backdrop.Reset();
@@ -187,7 +191,11 @@ struct NativeTooltip::Impl
         const bool wasVisible = std::exchange(visible, false);
         if (wasVisible)
         {
-            backdrop.HidePopupWindowPair(window);
+            {
+                performance::Scope hide("input", "tooltip.hide_window");
+                backdrop.HidePopupWindowPair(window);
+            }
+            performance::Scope notify("input", "tooltip.hide_accessibility");
             if (accessible)
             {
                 std::lock_guard guard(accessible->mutex);
@@ -196,8 +204,13 @@ struct NativeTooltip::Impl
             if (const auto closedProvider = provider; closedProvider && UiaClientsAreListening())
                 UiaRaiseAutomationEvent(closedProvider.Get(), UIA_ToolTipClosedEventId);
         }
-        // No hidden popup keeps a glass composition target alive.
-        backdrop.Reset();
+        // Drag feedback uses an opaque popup without a glass helper. Hide it
+        // and retire input now, but let the drop present before retiring the
+        // sRGB surface. Reuse, teardown or a failed post cancels the handoff.
+        dragSurfaceReleasePending = wasVisible && dragFeedback && window &&
+            !backdrop.PopupBackdropWindow() && !backdrop.IsAvailable() &&
+            PostMessageW(window, kReleaseDragSurface, 0, 0);
+        if (!dragSurfaceReleasePending) backdrop.Reset();
         paintDirty = true;
         hidingWindow = false;
     }
@@ -443,6 +456,7 @@ struct NativeTooltip::Impl
             capture && !KeepsHoverDuringCapture(capture, pointer, hasPointer);
         if (blockedByCapture || (!menuFeedback && inMenu)) { Hide(); return; }
         if (!EnsureWindow()) return;
+        dragSurfaceReleasePending = false;
         MONITORINFO monitor{sizeof(monitor)};
         const auto handle = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
         if (!GetMonitorInfoW(handle, &monitor)) { Hide(); return; }
@@ -593,6 +607,13 @@ struct NativeTooltip::Impl
             return 0;
         case kRepairFeedbackPresentation:
             self->RepairFeedbackPresentation();
+            return 0;
+        case kReleaseDragSurface:
+            if (std::exchange(self->dragSurfaceReleasePending, false) && !self->visible)
+            {
+                performance::Scope release("input", "tooltip.release_surface");
+                self->backdrop.Reset();
+            }
             return 0;
         case WM_SHOWWINDOW:
             if (!wp && !self->hidingWindow && !retained) self->Hide();

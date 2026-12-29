@@ -989,9 +989,23 @@ LRESULT DesktopApp::HandleMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             widgetAction_ == WidgetAction::None &&
             !luaWidgetPanelMouseDown_)
             return 0;
-        OnLeftButtonUpAt(wp, pt);
-        if (!snowdesktop::touch_input::CanHover()) OnMouseLeave();
-        InvalidateFloatingDockWindow(true);
+        bool desktopOnlyMove = false;
+        OnLeftButtonUpAt(wp, pt, false, &desktopOnlyMove);
+        const bool canHover = snowdesktop::touch_input::CanHover();
+        if (!canHover) OnMouseLeave();
+        if (!desktopOnlyMove || !canHover || floatingDockHoverTargetOwner_ ||
+            floatingDockHoverHandoffPending_ || floatingDockPointerPresentPending_ ||
+            dockPressedContainer_)
+            InvalidateFloatingDockWindow(true);
+        else
+        {
+            // Keep synchronous feedback on hosts still reconciling hover or
+            // edge reveal. An idle Dock has no part in a desktop grid move.
+            for (const auto& host : persistentDockHosts_)
+                if (host && (host->passivelyRevealed || host->edgeHoverRequested ||
+                    (host->container && host->container->IsMagnificationAnimating())))
+                    InvalidateFloatingDockWindow(*host, true);
+        }
         return 0;
     }
     case WM_MBUTTONUP:
