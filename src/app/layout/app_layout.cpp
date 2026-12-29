@@ -179,6 +179,7 @@ void DesktopApp::LoadLayoutSlots()
             nativePageGrids_[id] = {*page.columns, *page.rows};
     }
     savedPageIds_.clear();
+    pageIdentities_.clear();
     savedPageNames_.clear();
     savedPageColumns_.clear();
     savedPageRows_.clear();

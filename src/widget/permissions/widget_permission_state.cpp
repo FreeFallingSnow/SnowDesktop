@@ -45,6 +45,12 @@ constexpr std::array kPermissionDescriptors = {
         "app.settings.widgets_permission_audio_output_read" },
     WidgetPermissionDescriptor{ "media.read", PermissionRiskClass::PersonalData,
         "app.settings.widgets_permission_media_read" },
+    WidgetPermissionDescriptor{ "desktop.pages.read",
+        PermissionRiskClass::PersonalData,
+        "app.settings.widgets_permission_desktop_pages_read", true },
+    WidgetPermissionDescriptor{ "desktop.pages.switch",
+        PermissionRiskClass::Modification,
+        "app.settings.widgets_permission_desktop_pages_switch", true },
     WidgetPermissionDescriptor{ "desktop.read",
         PermissionRiskClass::PersonalData,
         "app.settings.widgets_permission_desktop_read" },
@@ -232,6 +238,16 @@ const char* WidgetPermissionLabelLocalizationKey(
     if (permission == "system.read")
         return "app.settings.widgets_permission_system_read";
     return nullptr;
+}
+
+bool RequiresExplicitGrant(std::span<const std::string> permissions) noexcept
+{
+    for (const auto& permission : permissions)
+    {
+        const auto* descriptor = FindWidgetPermissionDescriptor(permission);
+        if (descriptor && descriptor->requiresExplicitGrant) return true;
+    }
+    return false;
 }
 
 bool PermissionRequiresConsent(std::string_view permission) noexcept

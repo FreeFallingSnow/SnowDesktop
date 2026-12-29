@@ -265,6 +265,7 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
     const auto oldPopupTabOrder = dockFolderPopupWidget_.categoryTabOrder;
     const auto oldLastPage = lastMonitorPageId_;
     const auto oldPageRevision = pageMutationRevision_;
+    const auto oldIdentities = pageIdentities_;
     const int oldOffset = pageOffset_;
     const bool oldPending = layoutSavePending_;
     std::unordered_map<std::wstring, std::wstring> searchQueries;
@@ -293,6 +294,8 @@ bool DesktopApp::ApplyNativeWidgetSettings(const snowdesktop::control_settings::
         widgets_ = oldWidgets; dockEntries_ = oldDock; gridPages_ = oldGrid;
         savedPageIds_ = oldIds; savedPageNames_ = oldNames; savedPageColumns_ = oldColumns; savedPageRows_ = oldRows;
         layoutRecords_ = oldRecords; lastMonitorPageId_ = oldLastPage; pageOffset_ = oldOffset; pageMutationRevision_ = oldPageRevision;
+        pageIdentities_ = oldIdentities;
+        PublishDesktopPages();
         dockFolderPopupWidget_.categoryTabOrder = oldPopupTabOrder;
         for (std::size_t i = 0; i < oldItems.size(); ++i)
         {

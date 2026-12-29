@@ -55,6 +55,7 @@ struct LuaDataSubscriptionHandle
     WidgetEngine* engine = nullptr;
     std::uint64_t id = 0;
     bool includeGpuDetails = false;
+    std::uint64_t cachedPagesRevision = 0;
 };
 
 constexpr char kDataSubscriptionHandleMetatable[] =
@@ -769,6 +770,35 @@ static void PushDataSnapshotEnvelope(lua_State* state,
         lua_pushboolean(state, snapshot->filesystemWatchOverflow);
         lua_setfield(state, -2, "overflow");
     }
+    else if (snapshot->topic == "desktop.pages" && snapshot->desktopPages)
+    {
+        const auto& view = *snapshot->desktopPages;
+        const auto number = [state](const char* key, std::uint64_t value) {
+            lua_pushinteger(state, static_cast<lua_Integer>(value));
+            lua_setfield(state, -2, key);
+        };
+        number("revision", snapshot->desktopRevision);
+        number("count", view.pages.size());
+        number("fixedCount", view.fixedCount);
+        number("activeIndex", view.pages.empty() ? 0 : view.activeIndex + 1);
+        lua_createtable(state, static_cast<int>(view.pages.size()), 0);
+        for (std::size_t i = 0; i < view.pages.size(); ++i)
+        {
+            const bool fixed = i < view.fixedCount;
+            const bool active = i == view.activeIndex;
+            lua_createtable(state, 0, 6);
+            setString("id", view.pages[i].id);
+            setString("name", view.pages[i].name);
+            number("index", i + 1);
+            number("displayIndex", fixed ? i + 1 : view.fixedCount + 1);
+            lua_pushboolean(state, fixed);
+            lua_setfield(state, -2, "fixed");
+            lua_pushboolean(state, active);
+            lua_setfield(state, -2, "active");
+            lua_rawseti(state, -2, static_cast<lua_Integer>(i + 1));
+        }
+        lua_setfield(state, -2, "pages");
+    }
     else if (snapshot->topic == "desktop.items" ||
         snapshot->topic == "desktop.selection")
     {
@@ -855,8 +885,22 @@ static int lua_DataSubscriptionValue(lua_State* state)
         PushDataSnapshotEnvelope(state, std::nullopt);
         return 1;
     }
-    PushDataSnapshotEnvelope(
-        state, handle->engine->RuntimeGetDataSnapshot(handle->id, handle->includeGpuDetails), "unsubscribed", handle->includeGpuDetails);
+    const auto snapshot = handle->engine->RuntimeGetDataSnapshot(handle->id, handle->includeGpuDetails);
+    // Size and paint can run many times for the same revision. Cache only
+    // inside this subscription's VM, after checking availability on every read.
+    const bool pages = snapshot && snapshot->available && snapshot->desktopPages;
+    if (pages && handle->cachedPagesRevision == snapshot->desktopRevision)
+    {
+        if (lua_getiuservalue(state, 1, 1) == LUA_TTABLE) return 1;
+        lua_pop(state, 1);
+    }
+    PushDataSnapshotEnvelope(state, snapshot, "unsubscribed", handle->includeGpuDetails);
+    if (pages)
+    {
+        lua_pushvalue(state, -1);
+        lua_setiuservalue(state, 1, 1);
+        handle->cachedPagesRevision = snapshot->desktopRevision;
+    }
     return 1;
 }
 
@@ -929,6 +973,8 @@ static int lua_DataSubscriptionUnsubscribe(lua_State* state)
     if (handle->engine && handle->id != 0)
         removed = handle->engine->RuntimeUnsubscribeData(handle->id);
     handle->id = 0;
+    lua_pushnil(state);
+    lua_setiuservalue(state, 1, 1);
     lua_pushboolean(state, removed);
     return 1;
 }

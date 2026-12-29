@@ -5,6 +5,8 @@
 #include "layout/page_navigation_rules.h"
 #include "layout/page_mapping.h"
 #include "widget/runtime/widget_engine.h"
+#include "widget/packages/widget_package_manager.h"
+#include "common/utils.h"
 #include "widgets/collection_group_rules.h"
 #include "widgets/guide_widget_rules.h"
 #include <commctrl.h>
@@ -265,6 +267,7 @@ bool DesktopApp::CommitPageMutation(const std::function<void()>& change,
     if (!SaveLayoutSlots(false)) return false;
     if (CapturePageLayoutSnapshot().revision != expectedRevision) return false;
     const auto oldIds = savedPageIds_;
+    const auto oldIdentities = pageIdentities_;
     const auto oldNames = savedPageNames_;
     const auto oldColumns = savedPageColumns_;
     const auto oldRows = savedPageRows_;
@@ -301,6 +304,7 @@ bool DesktopApp::CommitPageMutation(const std::function<void()>& change,
         ApplySavedGridDimensions();
     }, [&] { return SaveLayoutSlots(false); }, [&] {
         savedPageIds_ = oldIds;
+        pageIdentities_ = oldIdentities;
         savedPageNames_ = oldNames;
         savedPageColumns_ = oldColumns;
         savedPageRows_ = oldRows;
@@ -332,7 +336,7 @@ bool DesktopApp::CommitPageMutation(const std::function<void()>& change,
     ApplyDockWorkAreaReservation();
     RebuildContainersAndItems();
     LayoutItems();
-    RefreshPageIndicator();
+    PublishDesktopPages();
     RefreshIconBitmapResolution();
     InvalidateDragStaticScene();
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
@@ -399,6 +403,7 @@ snowdesktop::PageLayoutOperationResult DesktopApp::RemovePage(
         for (auto& widget : widgets_)
             if (widget.gridCell.pageId == pageId && widget.type != DesktopWidgetType::Guide)
                 widget.gridCell = {plan.destinationId, 0, 0};
+        pageIdentities_.erase(pageId);
         savedPageIds_.clear();
         for (const auto& page : plan.pages)
         {
@@ -1674,10 +1679,10 @@ void DesktopApp::JumpToPageOffset(int targetOffset)
     RestoreDesktopWindowLayer();
 }
 
-void DesktopApp::RefreshPageIndicator()
+void DesktopApp::PublishDesktopPages()
 {
     if (!widgetEngine_) return;
-    WidgetEngine::PageIndicatorState state;
+    DesktopPagesSnapshot state;
     const auto order = BuildMonitorRenderOrder();
     if (!order.empty() && savedPageIds_.size() >= order.size())
     {
@@ -1689,32 +1694,40 @@ void DesktopApp::RefreshPageIndicator()
             state.mappingRevision = pageMutationRevision_;
             for (const auto index : order)
                 MixPageLayoutHash(state.mappingRevision, gridPages_[index].monitorId);
-            state.pageNames.reserve(savedPageIds_.size());
+            state.pages.reserve(savedPageIds_.size());
             for (const auto& id : savedPageIds_)
             {
                 MixPageLayoutHash(state.mappingRevision, id);
                 const auto found = savedPageNames_.find(id);
-                state.pageNames.push_back(found == savedPageNames_.end() ? L"" : found->second);
+                auto& identity = pageIdentities_[id];
+                if (identity.empty()) identity = snowdesktop::widget::WidgetPackageManager::GenerateUuid();
+                if (identity.empty())
+                {
+                    state = {};
+                    break;
+                }
+                state.pages.push_back({identity, found == savedPageNames_.end() ? "" : WideToUtf8(found->second)});
             }
         }
     }
-    widgetEngine_->SetPageIndicatorState(std::move(state));
+    widgetEngine_->SetDesktopPages(std::move(state));
 }
 
-void DesktopApp::JumpFromPageIndicator(std::size_t index, std::uint64_t revision)
+bool DesktopApp::SwitchDesktopPage(std::size_t index, std::string_view id)
 {
-    // A page switch can hide the originating instance. Finish dispatching its
-    // input event before rebuilding the desktop layout and its hit regions.
-    uiAnimationScheduler_.ScheduleOnce(0, [this, index, revision](auto) {
-        if (exitRequested_ || !widgetEngine_ || widgetEngine_->PageIndicatorRevision() != revision ||
-            !desktopItemsReady_ || layoutReload_.Pending() || pageMutationActive_ ||
-            dragSession_.HasContext() || draggingWidget_ || resizingWidget_ ||
-            widgetAction_ != WidgetAction::None || barWidgetPointer_.dragging ||
-            gridPages_.empty() || index >= savedPageIds_.size() || index < gridPages_.size() - 1 ||
-            !PageIsNavigable(savedPageIds_[index])) return;
-        const int offset = static_cast<int>(index - (gridPages_.size() - 1));
-        if (offset != pageOffset_ && offset <= MaxPageOffset()) JumpToPageOffset(offset);
-    });
+    // Task dispatch runs on the UI thread after the input callback has returned.
+    // Recheck the actual slot as well as the published revision before changing it.
+    if (exitRequested_ || !desktopItemsReady_ || layoutReload_.Pending() || pageMutationActive_ ||
+        displayTopologyWindowSyncPending_ || dragSession_.HasContext() || draggingWidget_ || resizingWidget_ ||
+        widgetAction_ != WidgetAction::None || barWidgetPointer_.dragging ||
+        gridPages_.empty() || index >= savedPageIds_.size() || index < gridPages_.size() - 1 ||
+        !PageIsNavigable(savedPageIds_[index])) return false;
+    const auto current = pageIdentities_.find(savedPageIds_[index]);
+    if (current == pageIdentities_.end() || current->second != id) return false;
+    const int offset = static_cast<int>(index - (gridPages_.size() - 1));
+    if (offset == pageOffset_ || offset > MaxPageOffset()) return false;
+    JumpToPageOffset(offset);
+    return true;
 }
 
 void DesktopApp::AddNewPage(bool notifyFailure, bool appendDuringDrag)
@@ -1910,7 +1923,7 @@ snowdesktop::page_mapping::State DesktopApp::PageMappingState()
     const bool deferPageCleanup = std::ranges::any_of(pendingLandingCaches_,
         [](const auto& cache) { return ReferencesDesktopPage(cache); });
     return {savedPageIds_, savedPageColumns_, savedPageRows_, savedPageNames_, layoutRecords_, widgets_, items_,
-        gridPages_, pageOffset_, lastMonitorPageId_, pageMutationRevision_, displayTopologyHiddenPageIds_, deferPageCleanup};
+        gridPages_, pageOffset_, lastMonitorPageId_, pageMutationRevision_, displayTopologyHiddenPageIds_, deferPageCleanup, &pageIdentities_};
 }
 
 snowdesktop::page_mapping::Services DesktopApp::PageMappingServices()
@@ -1998,7 +2011,7 @@ void DesktopApp::ApplyPageMapping()
     const auto state = PageMappingState();
     if (state.deferPageCleanup) QueueDragPageCleanup(true);
     snowdesktop::page_mapping::Apply(state, PageMappingServices());
-    RefreshPageIndicator();
+    PublishDesktopPages();
 }
 
 /**

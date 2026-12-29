@@ -7,6 +7,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <string>
+#include <utility>
+#include <vector>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -27,6 +30,8 @@ struct State
     std::uint64_t& revision;
     std::unordered_set<std::wstring>& topologyHidden;
     bool deferPageCleanup = false;
+    // Runtime identities follow the logical page, even when its storage slot is renumbered.
+    std::unordered_map<std::wstring, std::string>* identities = nullptr;
 };
 struct Services
 {
@@ -73,6 +78,14 @@ inline void Normalize(State state)
         if (state.topologyHidden.contains(id))
             hidden.insert(mapping.contains(id) ? mapping.at(id) : id);
     state.topologyHidden = std::move(hidden);
+    if (state.identities)
+    {
+        std::unordered_map<std::wstring, std::string> remapped;
+        for (const auto& id : state.ids)
+            if (auto it = state.identities->find(id); it != state.identities->end())
+                remapped.emplace(mapping.contains(id) ? mapping.at(id) : id, std::move(it->second));
+        *state.identities = std::move(remapped);
+    }
     for (auto& id : state.ids) if (mapping.contains(id)) id = mapping[id];
     std::unordered_map<std::wstring, LayoutRecord> records;
     for (auto& [key, record] : state.records)
@@ -97,8 +110,15 @@ inline void Prune(State state, const Services& services)
 {
     services.refreshOwnership();
     if (state.deferPageCleanup) return;
+    const auto previousCount = state.ids.size();
     state.offset = page_navigation_rules::PruneEmptyPages(state.ids, state.columns, state.rows, state.pages.size(), services.ready(),
         [&](const auto& id) { return Navigable(state, id, services); }, state.offset);
+    // Drop removed slots before Pad can reuse the same number.
+    if (state.identities && previousCount != state.ids.size())
+    {
+        const std::unordered_set<std::wstring> live(state.ids.begin(), state.ids.end());
+        std::erase_if(*state.identities, [&](const auto& entry) { return !live.contains(entry.first); });
+    }
     std::erase_if(state.names, [&](const auto& entry) { return std::ranges::find(state.ids, entry.first) == state.ids.end(); });
     std::erase_if(state.topologyHidden, [&](const auto& id) { return std::ranges::find(state.ids, id) == state.ids.end(); });
 }

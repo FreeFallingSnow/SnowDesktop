@@ -39,6 +39,20 @@ LuaWidgetDataSnapshot BuildPreviewDataSnapshot(const DataSubscriptionSnapshot& b
     if (snowdesktop::widget_runtime::IsSystemControlDataTopic(result.topic))
         result.systemControl = snowdesktop::widget_runtime::PreviewSystemControlData(
             result.topic, previewState == LuaWidgetPreviewDataState::Empty);
+    if (result.topic == "desktop.pages")
+    {
+        auto pages = std::make_shared<DesktopPagesSnapshot>();
+        if (previewState != LuaWidgetPreviewDataState::Empty)
+        {
+            pages->fixedCount = 2;
+            pages->activeIndex = 3;
+            for (int i = 1; i <= 5; ++i)
+                pages->pages.push_back({"preview-" + std::to_string(i), {}});
+        }
+        result.desktopPages = std::move(pages);
+        result.desktopRevision = 1;
+        return result;
+    }
     if (previewState == LuaWidgetPreviewDataState::Empty &&
         result.topic != "calendar.events")
     {

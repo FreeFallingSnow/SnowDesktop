@@ -119,6 +119,9 @@ PermissionGrantSnapshot WidgetPermissionBroker::Evaluate(
             declaredPermissions.push_back(permission);
 
     PermissionGrantSnapshot result;
+    // Legacy implicit grants predate these scopes, regardless of package origin.
+    if (state == PermissionDecisionState::LegacyImplicit && RequiresExplicitGrant(declaredPermissions))
+        state = PermissionDecisionState::Pending;
     // A stale decision from an older package version must not keep blocking a
     // package after the author removes every permission and domain. There is
     // nothing the user can authorize in that state.

@@ -145,7 +145,8 @@ private:
         package.selected = package.active;
         package.enabled = registry.IsEnabled(package.manifest.id) &&
             (builtin || package.active);
-        if ((development || !package.manifest.nativeHelpers.empty()) &&
+        if ((development || !package.manifest.nativeHelpers.empty() ||
+                RequiresExplicitGrant(DeclaredPermissions(package.manifest))) &&
             package.permissionState == PermissionDecisionState::LegacyImplicit &&
             !PermissionsRequiringConsent(DeclaredPermissions(package.manifest)).empty())
         {
@@ -227,6 +228,13 @@ private:
                     DeclaredPermissions(package.manifest);
                 package.grantedNetworkDomains =
                     package.manifest.networkDomains;
+            }
+            if (package.permissionState == PermissionDecisionState::LegacyImplicit &&
+                RequiresExplicitGrant(DeclaredPermissions(package.manifest)))
+            {
+                package.permissionState = PermissionDecisionState::Pending;
+                package.grantedPermissions.clear();
+                package.grantedNetworkDomains.clear();
             }
             packages->push_back(std::move(package));
         }

@@ -1746,10 +1746,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                 snowdesktop::SettingsPage::ScreenTime, "screenTime.enabled"));
             return true;
         });
-        widgetEngine_->SetPageIndicatorJump([this](std::size_t index, std::uint64_t revision) {
-            JumpFromPageIndicator(index, revision);
+        widgetEngine_->SetDesktopPageSwitch([this](std::size_t index, std::string_view id) {
+            return SwitchDesktopPage(index, id);
         });
-        RefreshPageIndicator();
+        PublishDesktopPages();
         widgetEngine_->SetDesktopRevealCallback([this](const std::wstring& path) {
             return LuaRevealPath(path);
         });

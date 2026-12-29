@@ -6,6 +6,7 @@
 #include "widget/authoring/widget_author_permissions.h"
 #include "widget/authoring/widget_author_test.h"
 #include "widget/api/widget_api_contract_json.h"
+#include "widget/api/widget_api_registry.h"
 #include "widget/api/widget_panel_options.h"
 #include "widget/api/widget_system_contract_json.h"
 #include "widget/api/widget_view_contract_json.h"
@@ -759,7 +760,15 @@ int wmain(int argc, wchar_t** argv)
             << "},\"recommendedSchemaVersion\":2,"
                "\"recommendedApiVersion\":2,"
                "\"executableSchemaVersions\":[2],"
-               "\"executableApiVersions\":[2],"
+               "\"executableApiVersions\":[2],\"hostFeatures\":[";
+        bool first = true;
+        for (const auto feature : snowdesktop::widget_api::HostFeatures())
+        {
+            if (!first) std::cout << ',';
+            first = false;
+            std::cout << JsonEscape(feature);
+        }
+        std::cout << "],"
                "\"gpuDiagnostics\":{\"schemaVersion\":1,\"format\":\"jsonl\"},"
                "\"performanceProfile\":{\"schemaVersion\":1,\"backend\":\"perfetto\",\"processRole\":\"widget-preview\",\"maxSeconds\":60,\"workloads\":[\"idle\",\"redraw\"],\"moduleFiltering\":true,\"inputSampling\":true,\"modules\":[\"resource\",\"lua\",\"task\",\"frame\",\"input\",\"dock\",\"popup\",\"layout\",\"render\",\"icon\",\"cache\"]},"
                "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\",\"floating\",\"panel\",\"dialog\",\"popover\"],\"floatingId\":true,\"cornerRadius\":true,\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"panelDimensions\":true,\"timeMs\":true},"

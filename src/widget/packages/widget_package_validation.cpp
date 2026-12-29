@@ -982,6 +982,17 @@ bool WidgetPackageValidator::ReadManifest(
                 "required and optional permissions must be unique: " +
                     permission);
     }
+    const auto checkPageScope = [&](const char* feature, const char* permission) {
+        const auto declared = [&](const auto& features) {
+            return std::ranges::find(features, feature) != features.end();
+        };
+        if ((declared(manifest.requiredFeatures) || declared(manifest.optionalFeatures)) &&
+            !uniquePermissions.contains(permission))
+            report.Add(ValidationSeverity::Error, "manifest.permission", manifestPath,
+                std::string(feature) + " requires permission " + permission);
+    };
+    checkPageScope("data.desktop.pages", "desktop.pages.read");
+    checkPageScope("task.desktop.pages.switch", "desktop.pages.switch");
     if (!manifest.networkDomains.empty() &&
         !uniquePermissions.contains("network.http") &&
         !uniquePermissions.contains("network.internet"))

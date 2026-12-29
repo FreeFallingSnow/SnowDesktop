@@ -171,7 +171,34 @@ __declspec(noinline) int StartTaskWithDeferredError(lua_State* state,
     const std::string taskName(name);
     std::unordered_map<std::string, std::string> arguments;
 
-    if (taskName == "multiplayer.send")
+    if (taskName == "desktop.pages.switch")
+    {
+        if (!hasArguments) return PushTaskStartError(state, "task.start: desktop.pages.switch requires pageId and revision");
+        lua_pushnil(state);
+        while (lua_next(state, 2) != 0)
+        {
+            if (lua_type(state, -2) != LUA_TSTRING)
+                return PushTaskStartError(state, "task.start: page switch keys must be strings");
+            size_t length = 0;
+            const char* key = lua_tolstring(state, -2, &length);
+            const std::string_view field(key, length);
+            if (field == "pageId" && lua_type(state, -1) == LUA_TSTRING)
+            {
+                const char* id = lua_tolstring(state, -1, &length);
+                if (!length || length > 128 || std::string_view(id, length).find('\0') != std::string_view::npos)
+                    return PushTaskStartError(state, "task.start: invalid pageId");
+                arguments.emplace("pageId", std::string(id, length));
+            }
+            else if (field == "revision" && lua_isinteger(state, -1) && lua_tointeger(state, -1) > 0)
+                arguments.emplace("revision", std::to_string(lua_tointeger(state, -1)));
+            else
+                return PushTaskStartError(state, "task.start: invalid desktop.pages.switch argument");
+            lua_pop(state, 1);
+        }
+        if (arguments.size() != 2)
+            return PushTaskStartError(state, "task.start: desktop.pages.switch requires pageId and revision");
+    }
+    else if (taskName == "multiplayer.send")
     {
         if (!hasArguments) return PushTaskStartError(state, "task.start: multiplayer.send requires text");
         lua_pushnil(state);

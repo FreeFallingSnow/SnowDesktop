@@ -1,33 +1,45 @@
-local host = ...
+local pages
+
+local function setup()
+    pages = data.subscribe("desktop.pages", { whenHidden = "pause" })
+    return {}
+end
+
+local function dispose()
+    if pages then pages:unsubscribe() end
+    pages = nil
+end
 
 local padding = 4
 local dotPitch = 11
 local desktopDotPitch = 17
 local barPageLimit = 12
 
-local function pageState(context)
-    if context.preview then return 5, 2, 4, 0 end
-    if host then return host.state() end
-    return 0, 0, 0, 0
+local function pageState()
+    local snapshot = pages and pages:value()
+    if snapshot and snapshot.available then return snapshot.value end
 end
 
-local function measureBar(context)
-    local count, fixed = pageState(context)
+local function measureBar()
+    local view = pageState()
+    if not view then return 0 end
+    local count, fixed = view.count, view.fixedCount
     if count == 0 then return 0 end
     return 2 * padding + (fixed + math.min(count - fixed, barPageLimit)) * dotPitch
 end
 
-local function displayLabel(index, screen, preview)
-    local name = not preview and host and host.name(index)
-    if not name or name == "" then
-        name = l10n.tr("lua_widget.page_indicator.page", tostring(index))
+local function displayLabel(page)
+    local name = page.name
+    if name == "" then
+        name = l10n.tr("lua_widget.page_indicator.page", tostring(page.index))
     end
-    return l10n.tr("lua_widget.page_indicator.display", tostring(screen), name)
+    return l10n.tr("lua_widget.page_indicator.display", tostring(page.displayIndex), name)
 end
 
 local function render(context, desktop)
-    local count, fixed, active, revision = pageState(context)
-    if count == 0 then return end
+    local view = pageState()
+    if not view or view.count == 0 then return end
+    local count, fixed, active = view.count, view.fixedCount, view.activeIndex
 
     local width, height = layout.width(), layout.height()
     local vertical = desktop and height > width or context.orientation == "vertical"
@@ -49,9 +61,10 @@ local function render(context, desktop)
     local foreground = darkForeground and 0x18212D or 0xFFFFFF
 
     local function renderDot(index, center, fixedDot, atClippedEnd)
-        local selected = index == active
+        local page = view.pages[index]
+        local selected = page.active
         local clickable = not fixedDot and not selected
-        local key = "page-" .. index
+        local key = "page-" .. page.id
         local x, y = center, thickness / 2
         if vertical then x, y = y, x end
 
@@ -69,7 +82,7 @@ local function render(context, desktop)
             draw.arc(x, y, ring, 0, 360, stroke, foreground, hovered and 1 or 0.78)
         end
 
-        local label = displayLabel(index, fixedDot and index or fixed + 1, context.preview)
+        local label = displayLabel(page)
         local crossSize = desktop and math.min(thickness, math.max(pitch, 16 * scale)) or thickness
         local anchorRadius = radius + scale
         interaction.region({
@@ -78,7 +91,7 @@ local function render(context, desktop)
                 y = y - (vertical and pitch or crossSize) / 2,
                 width = vertical and crossSize or pitch, height = vertical and pitch or crossSize },
             cursor = clickable and "hand" or "default",
-            events = clickable and { click = { id = "page.jump", value = { index = index, revision = revision } } } or nil,
+            events = clickable and { click = { id = "page.jump", value = { pageId = page.id, revision = view.revision } } } or nil,
             tooltip = label,
             tooltipAnchor = desktop and { x = x - anchorRadius, y = y - anchorRadius,
                 width = 2 * anchorRadius, height = 2 * anchorRadius } or nil,
@@ -97,8 +110,8 @@ local function render(context, desktop)
 end
 
 local function event(context, _, value)
-    if host and not context.preview and value.kind == "action" and value.id == "page.jump" and value.value then
-        host.jump(value.value.index, value.value.revision)
+    if not context.preview and value.kind == "action" and value.id == "page.jump" and value.value then
+        task.start("desktop.pages.switch", value.value)
     end
 end
 
@@ -133,6 +146,8 @@ return widget.define({
         },
     },
     render = function(context) render(context, true) end,
+    setup = setup,
+    dispose = dispose,
     event = event,
     statusBar = { mode = "placement", size = measureBar, render = renderBar },
     dock = { size = measureBar, render = renderBar },

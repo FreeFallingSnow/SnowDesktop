@@ -2159,7 +2159,7 @@ ID 必须是 1–128 字节有效 UTF-8；同名请求在同一帧内合并，�
 `system.storage.io`、`system.display.topology`、`system.display.current`、
 `audio.output.default`、`audio.output.volume`、`audio.output.analysis`、
 `media.sessions`、`media.current`、`media.timeline`、`media.artwork`、`desktop.items`、
-`desktop.selection`、`desktop.changes`、`calendar.events` 和
+`desktop.selection`、`desktop.changes`、`desktop.pages`、`calendar.events` 和
 `calendar.selectedDate`、`app.indexStatus`，以及 `filesystem.watch`、`clipboard.changes`。在 `setup` 或模块
 入口创建订阅，不要在每次 `render` 中重复订阅。
 
@@ -2486,7 +2486,7 @@ canChangePlaybackRate`，执行时再次检查会话 ID、权限与能力；设�
 组件应在这个短暂过渡中显示占位内容。无封面使用 `notPresent`；读取、查询、解码、尺寸等
 失败分别使用稳定错误码。预览返回固定 64×64 模拟封面，不读取开发机媒体状态。
 
-三个桌面 topic 受 `desktop.read` 保护且由宿主变更事件驱动，不启动轮询线程。
+以下三个桌面项目 topic 受 `desktop.read` 保护且由宿主变更事件驱动，不启动轮询线程。
 `desktop.items` 返回最多 2048 项，`desktop.selection` 返回最多 512 项；每项只有
 稳定宿主引用 `id` 和 `title/source/type/selected` 展示字段，不向 v2 返回绝对路径。
 `title` 为显示标题，快捷方式隐藏末尾的 `.lnk`（包括映射文件夹中的项目）；
@@ -2546,10 +2546,80 @@ CPU、内存和 GPU 受 `system.performance.read` 保护，电源受 `system.pow
 `data.audio.output.volume` 和 `data.audio.output.analysis`，以及
 `data.media.sessions`、`data.media.current`、`data.media.timeline` 和
 `data.media.artwork`。
-桌面 topic 对应 `data.desktop.items`、`data.desktop.selection` 和
-`data.desktop.changes`。
+桌面 topic 对应 `data.desktop.items`、`data.desktop.selection`、`data.desktop.changes` 和 `data.desktop.pages`。
 日历 topic 对应 `data.calendar.events` 和 `data.calendar.selectedDate`。
 应用索引状态对应 `data.app.indexStatus`。
+
+### Desktop pages
+
+桌面导航组件可从 SnowDesktop 1.0.22.0 起使用页面快照。先检查
+`snowwidget capabilities` 的 `hostFeatures` 和 `snowwidget system-contract`。
+同版本的早期构建也可能缺少能力。先发布支持这些能力的宿主，再分发依赖它们的包。
+API 和清单版本均为 2。翻页组件的清单片段如下。
+
+```json
+{
+  "minHostVersion": "1.0.22.0",
+  "requiredFeatures": ["data.subscribe", "data.desktop.pages", "task.start", "task.desktop.pages.switch", "interaction.region"],
+  "permissions": ["desktop.pages.read", "desktop.pages.switch"]
+}
+```
+
+只读组件只需前两项数据能力和 `desktop.pages.read`。两个权限分别控制读取页面名称、顺序及显示状态和手势切换。
+内置包、开发包和已安装包都需要用户明确同意。权限范围变化后请在组件设置中重新授权。
+必需权限未获准时宿主保留实例并阻止执行。将切换设为可选权限时，使用
+`widget.hasPermission("desktop.pages.switch")` 隐藏不可用的操作。
+读取权限不包含桌面文件或图标。预览使用固定示例，切换任务返回 `previewUnavailable`。
+
+在 `setup` 中订阅，在 `render` 或 `view` 中读取 `:value()`。页面变更时宿主通知可见实例重绘，
+隐藏时暂停通知，重新显示时读取当前值。无需定时器。把同一订阅在同一修订下复用的表当作只读数据。
+`available` 为真时，`value` 包含 `count`、`fixedCount`、`activeIndex`、`revision` 和按显示顺序排列的 `pages`。
+下标从 1 开始，空预览的活动下标为 0。每项提供以下字段。
+
+- `id` 是当前布局会话内的页面身份。重命名、排序或删除前面的页面后仍可识别原页。删除、重载布局或重启后应重新读取，勿持久化。
+- `name` 是用户指定的名称，空字符串表示应按 `index` 显示本地化默认名。名称可能重复。
+- `displayIndex` 是目标显示器的顺序号。前 `fixedCount` 页为 `fixed`，其余页共享末屏。末屏选中页的 `active` 为真。当前可见页满足 `fixed or active`。
+
+以下示例将可点击区域绑定到绘制时的页面。由组件自己的绘制函数传入页面序号和区域矩形。
+
+```lua
+local pages
+local function setup()
+    pages = data.subscribe("desktop.pages", { whenHidden = "pause" })
+    return {}
+end
+
+local function pageButton(index, rect)
+    local snapshot = pages:value()
+    if not snapshot.available then return end
+    local view = snapshot.value
+    local page = view.pages[index]
+    if not page or page.fixed or page.active then return end
+    interaction.region({
+        key = "page-" .. page.id, shape = rect, cursor = "hand",
+        events = { click = { id = "switch", value = {
+            pageId = page.id, revision = view.revision
+        } } }
+    })
+end
+
+local function event(context, model, e)
+    if not context.preview and e.kind == "action" and e.id == "switch" then
+        local taskId, err = task.start("desktop.pages.switch", e.value)
+        -- Handle immediate rejection here and task completion in the task event.
+    end
+end
+
+local function dispose()
+    if pages then pages:unsubscribe() end
+end
+```
+
+把回调接入 `widget.define`。任务只接受同一份快照中的 `pageId` 和正整数 `revision`，
+每个实例最多一个在途请求。缺权限或缺少可信手势时立即返回 `nil, "permissionDenied"`
+或 `nil, "userGestureRequired"`。成功排队只代表收到请求。执行前会复核实例、授权和映射。
+过期快照返回 `staleSnapshot`，固定页、当前页、失效页或桌面正忙返回 `pageUnavailable`。
+等待下次绘制和用户操作，避免自动重试。此能力不提供页面编辑操作。
 
 ### `task`
 
@@ -2558,7 +2628,7 @@ CPU、内存和 GPU 受 `system.performance.read` 保护，电源受 `system.pow
 `media.setRepeat`，
 默认音频输出动作 `audio.output.setVolume/setMute`，应用任务
 `app.search`、`app.launch`，桌面项目任务 `desktop.search`、`everything.search`、
-`shell.openItem`、`shell.revealItem`、`desktop.refresh`，通知任务
+`shell.openItem`、`shell.revealItem`、`desktop.refresh`、`desktop.pages.switch`，通知任务
 `notification.show/update/dismiss/schedule/cancel`，以及本地日历写入任务
 `calendar.create`、`calendar.update`、`calendar.remove`、网络请求
 任务 `network.request`、外部链接动作 `shell.openUri`、受控设置动作
@@ -2573,7 +2643,7 @@ feature ID `task.start`、`task.media.control`、`task.audio.output.control`、`
 `task.clipboard.html`、`task.clipboard.image`、`task.clipboard.image.write`、
 `task.clipboard.fileReference`、`task.clipboard.fileReference.write`、
 `task.filesystem.picker`、`task.filesystem.access`、`task.filesystem.binary`，以及 `task.desktop.search`、`task.everything.search`、
-`task.shell.item`、`task.desktop.refresh`。媒体动作要求 `media.action` 权限，而且只能在
+`task.shell.item`、`task.desktop.refresh`、`task.desktop.pages.switch`。媒体动作要求 `media.action` 权限，而且只能在
 `click/doubleClick/pointerDown/pointerUp/wheel`、宿主按钮、菜单命令或由宿主明确
 标记来源的打开回调同步调用栈内启动：
 

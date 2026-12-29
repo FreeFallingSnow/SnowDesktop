@@ -75,6 +75,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "clipboard.image.originalSize",
     "clipboard.filePaths",
     "data.desktop.items",
+    "data.desktop.pages",
     "data.desktop.selection",
     "data.filesystem.watch",
     "data.subscribe",
@@ -215,6 +216,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "system.environment",
     "system.uptime",
     "task.media.control",
+    "task.desktop.pages.switch",
     "task.desktop.refresh",
     "task.desktop.search",
     "task.everything.search",
@@ -445,7 +447,7 @@ kSystemFunctionContracts = {{
         kFormatRelativeTimeParameters, "string" },
     { "l10n.formatList", "l10n.format", kFormatListParameters, "string" },
 }};
-constexpr std::array<SystemDataTopicContract, 35>
+constexpr std::array<SystemDataTopicContract, 36>
 kSystemDataTopicContracts = {{
     { "audio.devices", "data.audio.devices", "audio.devices.read",
         1000, 10000, 2000, false, false, "SnowDataSubscribeOptions",
@@ -529,6 +531,9 @@ kSystemDataTopicContracts = {{
         "audio.output.analyze", 16, 1000, 0, true, false,
         "SnowAudioAnalysisSubscribeOptions",
         "SnowAudioOutputAnalysisDataValue" },
+    { "desktop.pages", "data.desktop.pages", "desktop.pages.read",
+        1, 1, 0, true, false, "SnowDataSubscribeOptions",
+        "SnowDesktopPagesDataValue" },
     { "desktop.items", "data.desktop.items", "desktop.read",
         100, 1000, 0, false, true, "SnowDataSubscribeOptions",
         "SnowDesktopItemsDataValue" },
@@ -651,6 +656,8 @@ constexpr auto kSystemTaskContracts = std::to_array<SystemTaskContract>({
         "SnowItemReferenceArguments", "SnowAcceptedTaskValue" },
     { "shell.revealItem", "task.shell.item", "desktop.action", true, 1,
         "SnowItemReferenceArguments", "SnowAcceptedTaskValue" },
+    { "desktop.pages.switch", "task.desktop.pages.switch", "desktop.pages.switch", true, 1,
+        "SnowDesktopPageSwitchArguments", "SnowAcceptedTaskValue" },
     { "desktop.refresh", "task.desktop.refresh", "desktop.action", true, 1,
         nullptr, "SnowAcceptedTaskValue" },
     { "app.launch", "task.app.launch", "app.launch", true, 1,

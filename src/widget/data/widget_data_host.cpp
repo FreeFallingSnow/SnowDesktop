@@ -21,6 +21,7 @@
 #include <array>
 #include <iterator>
 #include <utility>
+#include <unordered_set>
 
 using snowdesktop::widget_runtime::IsPreviewFilesystemHandle;
 using snowdesktop::widget_runtime::kClipboardChangesTopic;
@@ -52,6 +53,23 @@ void WidgetEngine::SetAudioAnalysisWakeCallback(
         widgetAudioAnalysisProvider_->SetChangedCallback(
             audioAnalysisWakeCallback_);
     }
+}
+
+void WidgetEngine::SetDesktopPages(DesktopPagesSnapshot state)
+{
+    if (desktopPages_ && *desktopPages_ == state) return;
+    desktopPages_ = std::make_shared<const DesktopPagesSnapshot>(std::move(state));
+    ++desktopPagesRevision_;
+    desktopPagesTimestampMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    if (!dataBroker_) return;
+
+    // A widget can have several subscriptions or surfaces. Notify it once, and
+    // let the usual host invalidation route update the affected render caches.
+    std::unordered_set<std::string> notified;
+    for (const auto& binding : dataBroker_->SubscriptionSnapshots("desktop.pages"))
+        if (binding.eligible && notified.insert(binding.instanceId).second)
+            RuntimeInvalidateHost(Utf8ToWide(binding.instanceId));
 }
 
 void WidgetEngine::InitializeWidgetDataBroker()
@@ -153,6 +171,7 @@ void WidgetEngine::ApplyWidgetDataBrokerActions()
         const bool audioAnalysis =
             action.topic == "audio.output.analysis";
         const bool hostEventData =
+            action.topic == "desktop.pages" ||
             action.topic == "desktop.items" ||
             action.topic == "desktop.selection" ||
             action.topic == "desktop.changes" ||
@@ -755,6 +774,30 @@ WidgetEngine::RuntimeGetDataSnapshot(
 
     LuaWidgetDataSnapshot result;
     result.topic = binding->topic;
+    if (result.topic == "desktop.pages")
+    {
+        if (!binding->options.permissionGranted || !RuntimeHasPermission(
+                Utf8ToWide(binding->instanceId), "desktop.pages.read"))
+            result.error = "permissionDenied";
+        else if (previewOnly_ || binding->options.preview || snowdesktop::widget_runtime::IsDryLoad())
+        {
+            const int index = FindWidget(Utf8ToWide(binding->instanceId));
+            if (index >= 0)
+                return snowdesktop::widget_runtime::BuildPreviewDataSnapshot(
+                    *binding, widgets_[index].previewDataState, {});
+            result.error = "previewUnavailable";
+        }
+        else
+        {
+            result.available = desktopPages_ && !desktopPages_->pages.empty();
+            result.stale = false;
+            result.warmingUp = !result.available;
+            result.desktopPages = desktopPages_;
+            result.desktopRevision = desktopPagesRevision_;
+            result.timestampMs = desktopPagesTimestampMs_;
+        }
+        return result;
+    }
     if (result.topic == kClipboardChangesTopic)
     {
         if (binding->options.preview)

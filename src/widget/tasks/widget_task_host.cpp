@@ -1746,6 +1746,33 @@ void WidgetEngine::ApplyWidgetTaskBrokerActions()
             continue;
         }
 
+        if (action.name == "desktop.pages.switch")
+        {
+            // The broker checked the initiating gesture and owner token. This
+            // dispatch can run later, after a reorder, unload or revocation.
+            const auto id = action.arguments.find("pageId");
+            const auto revision = action.arguments.find("revision");
+            std::string error;
+            if (action.preview || previewOnly_ || snowdesktop::widget_runtime::IsDryLoad())
+                error = "previewUnavailable";
+            else if (!owner->valid || owner->sourceMissing ||
+                !owner->permissions.contains("desktop.pages.switch"))
+                error = "permissionRevoked";
+            else if (!desktopPages_ || !desktopPageSwitch_ || id == action.arguments.end() ||
+                revision == action.arguments.end() || revision->second != std::to_string(desktopPagesRevision_))
+                error = "staleSnapshot";
+            else
+            {
+                const auto& pages = desktopPages_->pages;
+                const auto target = std::ranges::find(pages, id->second, &DesktopPagesSnapshot::Page::id);
+                const auto index = static_cast<std::size_t>(target - pages.begin());
+                if (target == pages.end() || index < desktopPages_->fixedCount ||
+                    index == desktopPages_->activeIndex || !desktopPageSwitch_(index, id->second))
+                    error = "pageUnavailable";
+            }
+            (void)taskBroker_->Complete(action.id, error.empty(), error);
+            continue;
+        }
         if (action.name == "desktop.refresh")
         {
             if (!action.preview) RuntimeRefreshDesktop();
@@ -2900,6 +2927,8 @@ WidgetEngine::RuntimeStartTask(
     std::unordered_map<std::string, std::string> arguments)
 {
     using snowdesktop::widget_runtime::TaskStartOptions;
+    if (name == "desktop.pages.switch" && (previewOnly_ || snowdesktop::widget_runtime::IsDryLoad()))
+        return { 0, "previewUnavailable" };
     if (name.starts_with("multiplayer.") && snowdesktop::widget_runtime::IsDryLoad())
         return {0, "previewUnavailable"};
     if ((name == "native.request" || name == "native.watch") && snowdesktop::widget_runtime::IsDryLoad())
@@ -2915,6 +2944,8 @@ WidgetEngine::RuntimeStartTask(
         return { 0, "widget instance is not loaded" };
 
     LuaWidget& widget = *loaded;
+    if (name == "desktop.pages.switch" && widget.preview)
+        return { 0, "previewUnavailable" };
     if (name == "filesystem.pickFolder")
     {
         const auto access = arguments.find("access");

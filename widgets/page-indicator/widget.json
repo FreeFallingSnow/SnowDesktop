@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.19.0",
+  "minHostVersion": "1.0.22.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "Page Indicator",
   "nameKey": "lua_widget.page_indicator.name",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "See which desktop pages are on each display and switch pages on the last display.",
   "descriptionKey": "lua_widget.page_indicator.description",
   "preview": "preview.png",
@@ -112,14 +112,21 @@
     "rows": 1
   },
   "requiredFeatures": [
+    "data.desktop.pages",
+    "data.subscribe",
     "interaction.region",
     "interaction.tooltip",
     "interaction.tooltip.anchor",
     "l10n.basic",
+    "task.desktop.pages.switch",
+    "task.start",
     "widget.bar",
     "widget.context",
     "widget.statusBar.optionalPanel"
   ],
   "optionalFeatures": [],
-  "permissions": []
+  "permissions": [
+    "desktop.pages.read",
+    "desktop.pages.switch"
+  ]
 }

@@ -51,7 +51,7 @@ $SteamBridge = Join-Path $SkillRoot 'bin\SnowDesktopSteamBridge.exe'
 ```
 
 Use the reported `executableSchemaVersions`, `executableApiVersions` and
-feature capabilities before relying on an API. Use the binaries belonging to
+`hostFeatures` before relying on an API. Use the binaries belonging to
 the installed Skill. If a binary is missing, locate the matching distributed
 Skill through SnowDesktop. For a CLI outside its normal install location,
 use `--host` or `SNOWDESKTOP_HOST` where the command supports a host override.
@@ -67,6 +67,11 @@ the component directory.
 | Signatures for the editor | [LuaLS declarations](library/snowdesktop-v2.lua) |
 | Behavior, callbacks and feature flags | Search the matching heading in the [API v2 reference](references/api-v2.md) |
 | Describe component settings and actions for AI | [Agent operations](references/agent-operations.md) |
+
+For a desktop navigator, follow the [desktop pages example](references/api-v2.md#desktop-pages).
+Subscribe to `desktop.pages` during setup. Request `desktop.pages.switch` only
+for navigation. Carry the rendered ID and revision through the click event.
+Use `system-contract` to check permissions, types and trusted gesture rules.
 
 ## Author the package
 

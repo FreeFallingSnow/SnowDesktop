@@ -42,6 +42,7 @@ struct WidgetPermissionDescriptor
     std::string_view id;
     PermissionRiskClass risk = PermissionRiskClass::Unknown;
     const char* labelLocalizationKey = nullptr;
+    bool requiresExplicitGrant = false;
 };
 
 const char* PermissionDecisionStateName(
@@ -62,6 +63,7 @@ const WidgetPermissionDescriptor* FindWidgetPermissionDescriptor(
 bool IsKnownWidgetPermission(std::string_view permission) noexcept;
 const char* WidgetPermissionLabelLocalizationKey(
     std::string_view permission) noexcept;
+bool RequiresExplicitGrant(std::span<const std::string> permissions) noexcept;
 bool PermissionRequiresConsent(std::string_view permission) noexcept;
 std::vector<std::string> PermissionsRequiringConsent(
     std::span<const std::string> permissions);

@@ -2522,8 +2522,8 @@ private:
     snowdesktop::page_mapping::State PageMappingState();
     snowdesktop::page_mapping::Services PageMappingServices();
     void ApplyPageMapping();
-    void RefreshPageIndicator();
-    void JumpFromPageIndicator(std::size_t index, std::uint64_t revision);
+    void PublishDesktopPages();
+    bool SwitchDesktopPage(std::size_t index, std::string_view id);
     /** @brief 清理溢出区空页（保留前 N-1 槽位页与末屏当前显示的空页）。 */
     void PruneEmptyOverflowPages();
     /** @brief 删除所在页面已经出现其他可见内容的 Guide 占位组件。 */
@@ -4501,6 +4501,7 @@ private:
     std::uint64_t pageMutationRevision_ = 0;
     bool pageMutationActive_ = false;
     std::vector<std::wstring> savedPageIds_;
+    std::unordered_map<std::wstring, std::string> pageIdentities_;
     bool desktopItemsReady_ = false;
     bool initializeGridFromWindows_ = false;
     std::filesystem::path initializationExperimentDirectory_;

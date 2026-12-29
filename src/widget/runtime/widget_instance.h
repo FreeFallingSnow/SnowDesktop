@@ -373,7 +373,6 @@ struct LuaWidget : LuaWidgetPanelState
     std::uint64_t runtimeToken = 0;
     std::string sharedWorkScope;
     bool preview = false;
-    bool usePageIndicatorHost = false;
     std::unordered_map<std::string, std::string> previewStorage;
     snowdesktop::widget_runtime::WidgetLuaLifecycle lifecycle;
 };

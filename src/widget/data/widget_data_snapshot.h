@@ -9,9 +9,26 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
+#include <cstddef>
 #include <string>
 #include <vector>
+
+struct DesktopPagesSnapshot
+{
+    struct Page
+    {
+        std::string id;
+        std::string name;
+        bool operator==(const Page&) const = default;
+    };
+    std::vector<Page> pages;
+    std::size_t fixedCount = 0;
+    std::size_t activeIndex = 0;
+    std::uint64_t mappingRevision = 0;
+    bool operator==(const DesktopPagesSnapshot&) const = default;
+};
 
 struct LuaWidgetDataSnapshot
 {
@@ -64,6 +81,7 @@ struct LuaWidgetDataSnapshot
         mediaTimeline;
     snowdesktop::widget_runtime::WidgetMediaArtworkDataSnapshot
         mediaArtwork;
+    std::shared_ptr<const DesktopPagesSnapshot> desktopPages;
     std::vector<LuaDesktopItemInfo> desktopItems;
     std::uint64_t desktopRevision = 0;
     std::string desktopChangeReason;
