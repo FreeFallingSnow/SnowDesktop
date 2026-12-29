@@ -1133,7 +1133,8 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
                 _LW(modTarget.empty() ? "app.interact.detailed_settings" : "app.widget.mod_local"), L"\uF6A9");
         if (!modTarget.empty())
         {
-            AppendWidgetContextMenuQuickAction(menu, kContextWidgetInstanceSettings, _LW("app.widget.mod_global"), snowdesktop::menu_fluent_glyphs::kComputerManage);
+            AppendWidgetContextMenuQuickAction(menu, kContextWidgetInstanceSettings,
+                _LW("app.widget.mod_global"), snowdesktop::menu_fluent_glyphs::kWidgetGlobalSettings);
         }
     }
     AppendWidgetContextMenuQuickAction(menu, kContextWidgetDelete,

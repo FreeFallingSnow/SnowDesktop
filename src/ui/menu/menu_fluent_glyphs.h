@@ -32,6 +32,7 @@ inline constexpr wchar_t kSelectAll[] = L"\uEA86";  // select_all_on_20
 inline constexpr wchar_t kShield[] = L"\uF6BE";     // shield_20
 inline constexpr wchar_t kInfo[] = L"\uF4A3";       // info_20
 inline constexpr wchar_t kComputerManage[] = L"\uE4AA"; // desktop_toolbox_20
+inline constexpr wchar_t kWidgetGlobalSettings[] = L"\U000F059D"; // apps_settings_20_regular
 inline constexpr wchar_t kNetworkConnect[] = L"\uE999"; // plug_connected_20
 inline constexpr wchar_t kNetworkDisconnect[] = L"\uF609"; // plug_disconnected_20
 inline constexpr wchar_t kPin[] = L"\uF601";        // pin_20
