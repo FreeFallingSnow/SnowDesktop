@@ -28,10 +28,35 @@ void DesktopApp::PersistentDockHost::QueueWidgetPaint(RECT desktopDamage)
     if (!GetClientRect(hwnd, &client) || !IntersectRect(&clipped, &client, &desktopDamage)) return;
     const bool pending = !IsRectEmpty(&pendingWidgetDamage);
     UnionRect(&pendingWidgetDamage, &pendingWidgetDamage, &clipped);
+    if (pending) return;
+
     // Keep the content damage separate from geometry and Windows exposure damage.
     // An internal WM_PAINT coalesces several widget requests without dirtying the whole HWND.
-    if (!pending && !RedrawWindow(hwnd, nullptr, nullptr, RDW_INTERNALPAINT | RDW_NOCHILDREN))
-        InvalidateRect(hwnd, &clipped, FALSE);
+    const auto requestPaint = [](PersistentDockHost& host) {
+        if (!RedrawWindow(host.hwnd, nullptr, nullptr, RDW_INTERNALPAINT | RDW_NOCHILDREN))
+            InvalidateRect(host.hwnd, &host.pendingWidgetDamage, FALSE);
+    };
+    if (owner && owner->folderPreviewPopupResize_ && owner->dragSession_.IsActive() &&
+        owner->IsCollectionPopupHostedByFloatingWindow() && active && frameReady &&
+        !windowRegionPending && !compositionRenderRecoveryPending && !backdropRecoveryPending &&
+        owner->GetDockContainerAtPoint(owner->lastMousePoint_) != container)
+    {
+        // A passive widget tick can stall a drag resize even with small damage.
+        // Bound the delay from the first tick, as for retained desktop widgets.
+        // Any intervening direct paint consumes the damage and supersedes this request.
+        constexpr UINT maximumDeferralMs = 250;
+        if (owner->uiAnimationScheduler_.ScheduleOnce(maximumDeferralMs,
+            [app = owner, window = hwnd, revision = presentationRevision, requestPaint](snowdesktop::UiScheduleToken) {
+                auto* host = app->FindPersistentDockHost(window);
+                if (!host || host->presentationRevision != revision || IsRectEmpty(&host->pendingWidgetDamage)) return;
+                requestPaint(*host);
+            }))
+        {
+            snowdesktop::performance::Value("popup", "resize.dock_widgets_deferred", {}, 1);
+            return;
+        }
+    }
+    requestPaint(*this);
 }
 
 bool DesktopApp::RenderFloatingDockCompositionFrame(
