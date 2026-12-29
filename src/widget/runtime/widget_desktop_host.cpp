@@ -421,7 +421,8 @@ void WidgetEngine::NotifyDesktopChanged(const std::string& reason)
             widgets_[index].dataSubscriptions.begin(),
             widgets_[index].dataSubscriptions.end(),
             [this](const auto& entry) {
-                if (!entry.second.starts_with("desktop.")) return false;
+                if (entry.second != "desktop.items" && entry.second != "desktop.selection" &&
+                    entry.second != "desktop.changes") return false;
                 const auto binding =
                     dataBroker_->SubscriptionSnapshot(entry.first);
                 return binding && binding->eligible;

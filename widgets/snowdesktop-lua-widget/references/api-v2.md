@@ -2571,7 +2571,7 @@ API 和清单版本均为 2。翻页组件的清单片段如下。
 `widget.hasPermission("desktop.pages.switch")` 隐藏不可用的操作。
 读取权限不包含桌面文件或图标。预览使用固定示例，切换任务返回 `previewUnavailable`。
 
-在 `setup` 中订阅，在 `render` 或 `view` 中读取 `:value()`。页面变更时宿主通知可见实例重绘，
+在 `setup` 中订阅，在 `render` 或 `view` 中读取 `:value()`。页面变更时宿主向每个可见订阅实例发送一次 `data.change`（`topic = "desktop.pages"`，携带新 `revision`）并触发重绘，
 隐藏时暂停通知，重新显示时读取当前值。无需定时器。把同一订阅在同一修订下复用的表当作只读数据。
 `available` 为真时，`value` 包含 `count`、`fixedCount`、`activeIndex`、`revision` 和按显示顺序排列的 `pages`。
 下标从 1 开始，空预览的活动下标为 0。每项提供以下字段。

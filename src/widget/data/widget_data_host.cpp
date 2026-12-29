@@ -2,6 +2,7 @@
 #include "widget/view/widget_render_host_context.h"
 #include "widget/preview/widget_preview_context.h"
 #include "widget/permissions/widget_permission_broker.h"
+#include "widget/permissions/widget_trusted_gesture.h"
 #include "common/utils.h"
 #include "common/l10n.h"
 #include "diagnostics/performance_trace.h"
@@ -66,10 +67,29 @@ void WidgetEngine::SetDesktopPages(DesktopPagesSnapshot state)
 
     // A widget can have several subscriptions or surfaces. Notify it once, and
     // let the usual host invalidation route update the affected render caches.
+    const auto revision = desktopPagesRevision_;
     std::unordered_set<std::string> notified;
+    const snowdesktop::widget_runtime::WidgetTrustedGestureScope untrusted(trustedGestureState_, false);
     for (const auto& binding : dataBroker_->SubscriptionSnapshots("desktop.pages"))
-        if (binding.eligible && notified.insert(binding.instanceId).second)
-            RuntimeInvalidateHost(Utf8ToWide(binding.instanceId));
+    {
+        if (desktopPagesRevision_ != revision) break;
+        if (!binding.eligible || !notified.insert(binding.instanceId).second) continue;
+        const auto widgetId = Utf8ToWide(binding.instanceId);
+        const int index = FindWidget(widgetId);
+        if (index < 0) continue;
+        auto& widget = widgets_[index];
+        if (!widget.valid || widget.preview || !widget.dataSubscriptions.contains(binding.id) ||
+            !widget.permissions.contains("desktop.pages.read")) continue;
+        // Event delivery already invalidates on success. A render-only widget
+        // must receive the same update even without an event handler.
+        if (!InvokeLifecycleEvent(widget, "data.change", [revision](lua_State* lua) {
+                lua_pushliteral(lua, "desktop.pages");
+                lua_setfield(lua, -2, "topic");
+                lua_pushinteger(lua, static_cast<lua_Integer>(revision));
+                lua_setfield(lua, -2, "revision");
+            }))
+            RuntimeInvalidateHost(widgetId);
+    }
 }
 
 void WidgetEngine::InitializeWidgetDataBroker()
