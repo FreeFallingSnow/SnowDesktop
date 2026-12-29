@@ -208,6 +208,9 @@ void WidgetEngine::ResetGraphicsResources(ID2D1DeviceContext* context)
 
 void WidgetEngine::Shutdown()
 {
+    const snowdesktop::widget_runtime::WidgetInvalidationBatch::Callback noRepaint;
+    snowdesktop::widget_runtime::WidgetInvalidationBatch::Scope
+        shutdownScope(invalidationBatch_, noRepaint);
     barMenuCatalogue_.reset();
     if (d2dState_) d2dState_->scriptReadAhead.Stop();
     ResetFocusedHostInput();
@@ -312,6 +315,10 @@ void WidgetEngine::RetireWidgetRuntime(const std::wstring& widgetId,
 {
     int idx = FindWidget(widgetId);
     if (idx < 0) return;
+    // A synchronous paint from onHidden can call EnsureWidgetLoaded and
+    // recursively retire the same VM when its permissions have just changed.
+    snowdesktop::widget_runtime::WidgetInvalidationBatch::Scope
+        retirementScope(invalidationBatch_, invalidateCallback_);
     if (d2dState_) d2dState_->scriptReadAhead.Forget(widgetId);
     if (removeSavedNotificationSchedules)
         RemoveNotificationSchedules(widgetId);
@@ -347,6 +354,7 @@ void WidgetEngine::RetireWidgetRuntime(const std::wstring& widgetId,
         ClearRuntimeImagesForWidget(d2dState_, widgetId);
         d2dState_->ClearPrivateTextFormats();
     }
+    invalidationBatch_.Discard(widgetId);
     widgets_.erase(widgets_.begin() + idx);
     std::erase_if(widgets_, [&widgetId](const LuaWidget& widget) {
         return widget.widgetId == widgetId;
@@ -1773,6 +1781,8 @@ bool WidgetEngine::ReloadWidget(const std::wstring& widgetId,
     widgets_.back().layoutMetrics = layoutMetrics;
 
     // The new VM is now fully loaded. Only then retire the last-known-good VM.
+    snowdesktop::widget_runtime::WidgetInvalidationBatch::Scope
+        reloadScope(invalidationBatch_, invalidateCallback_);
     LuaWidget& old = widgets_[oldIndex];
     ClearNativeMarqueeComposition(old);
     if (old.hostVisible)
@@ -2154,12 +2164,17 @@ bool WidgetEngine::ApplyWidgetPermissionDecision(
             }
         }
     }
+    // Repaint placeholders or replacement VMs only after the entire package
+    // has switched grants. No callback should see a mixture of old and new VMs.
+    snowdesktop::widget_runtime::WidgetInvalidationBatch::Scope
+        permissionScope(invalidationBatch_, invalidateCallback_);
     for (const auto& instance : instances)
         UnloadWidget(instance);
-    if (state == snowdesktop::widget::PermissionDecisionState::Granted)
+    for (const auto& instance : instances)
     {
-        for (const auto& instance : instances)
+        if (state == snowdesktop::widget::PermissionDecisionState::Granted)
             (void)EnsureWidgetLoaded(instance, packageId);
+        RuntimeInvalidateHost(instance);
     }
     return true;
 }

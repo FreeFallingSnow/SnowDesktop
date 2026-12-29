@@ -53,6 +53,14 @@ public:
         int exceptions_;
     };
 
+    // A removed VM must not be re-created by its own final visibility event.
+    void Discard(const std::wstring& widgetId)
+    {
+        std::erase_if(pending_, [&](const auto& request) {
+            return request.widgetId == widgetId;
+        });
+    }
+
     void Invalidate(const Callback& callback, const std::wstring& widgetId,
         const std::optional<RECT>& dirty, std::string_view surface)
     {
