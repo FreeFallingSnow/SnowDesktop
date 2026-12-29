@@ -267,8 +267,10 @@ SD_IPC_FIELDS(widget_runtime::WidgetSettingFieldState,
     v.schema, v.currentValue, v.defaultValue, v.hasStoredValue,
     v.visible, v.enabled, v.valid, v.validationError,
     v.diagnosticCode, v.searchQuery, v.opaque, v.currentPermissionGranted);
+SD_IPC_FIELDS(widget_runtime::WidgetInstanceSettingsPage,
+    v.id, v.title, v.icon, v.inNavigation);
 SD_IPC_FIELDS(widget_runtime::WidgetSettingsSnapshot,
-    v.widgetId, v.packageId, v.widgetName, v.generation,
+    v.widgetId, v.packageId, v.widgetName, v.instanceHeading, v.generation,
     v.revision, v.preview, v.customStyle, v.fields,
     v.groups, v.presets, v.defaultPresetId, v.hostAppearance, v.defaultPresetWouldChange);
 SD_IPC_FIELDS(widget_runtime::WidgetSettingMutationGuard,

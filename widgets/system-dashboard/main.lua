@@ -288,6 +288,7 @@ local function bar(context, model)
 end
 
 local settings = {
+    instanceHeading = l10n.tr("dash.barModes"),
     groups = {
         {id = "first", label = l10n.tr("dash.first"), collapsible = true, defaultExpanded = true},
         {id = "last", label = l10n.tr("dash.last"), collapsible = true, defaultExpanded = false},

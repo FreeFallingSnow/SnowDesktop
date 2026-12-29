@@ -324,6 +324,7 @@ struct LuaWidget : LuaWidgetPanelState
         LuaWidgetPreviewDataState::Ready; ///< 作者预览的确定性数据状态
     LuaWidgetSurfaceContext surfaceContext; ///< 当前显示器、工作区与 DPI 摘要
     std::vector<LuaWidgetManifest::Setting> scriptSettings; ///< Lua 顶层声明式设置
+    std::string instanceHeading;
     std::vector<LuaWidgetManifest::SettingGroup> scriptSettingGroups; ///< Lua 顶层设置分组
     std::vector<LuaWidgetManifest::SettingPreset> scriptPresets; ///< Lua 顶层声明式预设
     bool sourceMissing = false;

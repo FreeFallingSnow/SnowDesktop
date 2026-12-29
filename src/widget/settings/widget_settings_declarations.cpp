@@ -456,13 +456,14 @@ static void ReadLuaPresetsArray(lua_State* L, int arrayIndex,
 void ReadLuaDeclaredSettings(lua_State* L, int widgetTableIndex,
     std::vector<LuaWidgetManifest::Setting>& settings,
     std::vector<LuaWidgetManifest::SettingGroup>& groups,
-    std::vector<LuaWidgetManifest::SettingPreset>& presets)
+    std::vector<LuaWidgetManifest::SettingPreset>& presets, std::string& instanceHeading)
 {
     widgetTableIndex = lua_absindex(L, widgetTableIndex);
     lua_getfield(L, widgetTableIndex, "settings");
     if (lua_istable(L, -1))
     {
         int settingsTable = lua_absindex(L, -1);
+        instanceHeading = LuaReadStorageField(L, settingsTable, "instanceHeading");
         lua_getfield(L, settingsTable, "fields");
         if (lua_istable(L, -1))
         {

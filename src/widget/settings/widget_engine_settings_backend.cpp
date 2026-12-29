@@ -506,6 +506,7 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     descriptor.widgetId = widget.widgetId;
     descriptor.packageId = widget.packageId;
     descriptor.widgetName = widget.name;
+    if (widget.IsInstanceOwner()) descriptor.instanceHeading = widget.instanceHeading;
     descriptor.generation = widget.runtimeToken;
     descriptor.preview = widget.preview;
     descriptor.customStyle = !widget.IsInstanceOwner() && widget.customStyle && !widget.lockAppearance;

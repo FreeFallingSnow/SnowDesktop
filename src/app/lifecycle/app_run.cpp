@@ -1291,9 +1291,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         for (const auto& package : WidgetEngine::ListWidgetPackages())
             if (package.enabled && package.active && package.manifest.singleInstance &&
                 !package.manifest.instanceSettings.empty())
-                pages.emplace_back(WidgetEngine::SingleInstanceId(package.manifest.id),
-                    std::make_pair(WidgetEngine::GetWidgetDisplayName(Utf8ToWide(package.manifest.id)),
-                        Utf8ToWide(package.manifest.settingsPageIcon)));
+                pages.push_back({WidgetEngine::SingleInstanceId(package.manifest.id),
+                    WidgetEngine::GetWidgetDisplayName(Utf8ToWide(package.manifest.id)),
+                    Utf8ToWide(package.manifest.settingsPageIcon), package.manifest.settingsPageInNavigation});
         return pages;
     };
     settingsHostOptions.widgetLocation = [this](std::wstring id) -> std::pair<std::wstring, std::wstring> {

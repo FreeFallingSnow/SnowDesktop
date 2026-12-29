@@ -261,6 +261,15 @@ struct WidgetSettingFieldState
     bool operator==(const WidgetSettingFieldState&) const = default;
 };
 
+// A registered instance page remains addressable without a navigation item.
+struct WidgetInstanceSettingsPage
+{
+    std::wstring id;
+    std::wstring title;
+    std::wstring icon;
+    bool inNavigation = true;
+};
+
 struct WidgetSettingsSnapshot
 {
     std::wstring widgetId;
@@ -276,6 +285,7 @@ struct WidgetSettingsSnapshot
     std::string defaultPresetId;
     WidgetHostAppearanceState hostAppearance;
     bool defaultPresetWouldChange = false;
+    std::string instanceHeading;
 
     bool operator==(const WidgetSettingsSnapshot&) const = default;
 };

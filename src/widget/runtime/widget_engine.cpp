@@ -1443,7 +1443,7 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     std::vector<LuaWidgetManifest::SettingGroup> scriptSettingGroups;
     std::vector<LuaWidgetManifest::SettingPreset> scriptPresets;
     ReadLuaDeclaredSettings(state, -1, scriptSettings,
-        scriptSettingGroups, scriptPresets);
+        scriptSettingGroups, scriptPresets, pending.instanceHeading);
     std::string settingsError;
     snowdesktop::widget_runtime::WidgetOutline outline;
     if (!snowdesktop::widget_runtime::ReadWidgetOutline(state, -1, outline, settingsError))
@@ -1529,6 +1529,7 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
         w.layoutMetrics = snowdesktop::widget_runtime::
             CaptureLayoutMetrics(*d2dState_);
     }
+    w.instanceHeading = std::move(pending.instanceHeading);
     w.scriptSettings = std::move(scriptSettings);
     w.scriptSettingGroups = std::move(scriptSettingGroups);
     w.scriptPresets = std::move(scriptPresets);

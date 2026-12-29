@@ -19,7 +19,7 @@ std::string LuaReadStorageField(lua_State* L, int tableIndex, const char* key);
 void ReadLuaDeclaredSettings(lua_State* L, int widgetTableIndex,
     std::vector<LuaWidgetManifest::Setting>& settings,
     std::vector<LuaWidgetManifest::SettingGroup>& groups,
-    std::vector<LuaWidgetManifest::SettingPreset>& presets);
+    std::vector<LuaWidgetManifest::SettingPreset>& presets, std::string& instanceHeading);
 bool IsEntityReferenceSettingType(std::string_view type) noexcept;
 bool IsFilesystemHandleSettingType(std::string_view type) noexcept;
 std::optional<WidgetFilesystemHandleAccess> FilesystemSettingAccess(

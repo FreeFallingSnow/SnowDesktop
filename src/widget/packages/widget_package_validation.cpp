@@ -683,6 +683,13 @@ bool WidgetPackageValidator::ReadManifest(
     if (manifest.instanceSettings.empty() ? root.Find("settingsPageIcon") != nullptr : !validIcon)
         report.Add(ValidationSeverity::Error, "manifest.settingsPageIcon", manifestPath,
             "Shared settings pages require a settingsPageIcon: settings, widgets, display, performance, network, calendar or appearance.");
+    if (const auto* inNavigation = root.Find("settingsPageInNavigation"))
+    {
+        if (!inNavigation->IsBoolean() || manifest.instanceSettings.empty())
+            report.Add(ValidationSeverity::Error, "manifest.settingsPageInNavigation", manifestPath,
+                "settingsPageInNavigation must be a boolean on a shared settings page.");
+        else manifest.settingsPageInNavigation = inNavigation->boolean;
+    }
     manifest.barChoices = ReadStringArray(root, "barChoices", arraysValid);
     const auto requiresFeature = [&](std::string_view name) {
         return std::find(manifest.requiredFeatures.begin(), manifest.requiredFeatures.end(),

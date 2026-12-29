@@ -548,6 +548,7 @@ struct WidgetSettingsPresenter::Impl
     std::wstring widgetId;
     std::string packageId;
     std::string widgetName;
+    std::string instanceHeading;
     std::uint64_t generation = 0;
     std::uint64_t revision = 0;
     std::uint64_t nextTransientPreviewRequestId = 0;
@@ -2486,6 +2487,11 @@ struct WidgetSettingsPresenter::Impl
         updatingControls = true;
         const bool nameChanged = newIdentity || widgetName != snapshot.widgetName;
         widgetId = snapshot.widgetId;
+        if (instanceHeading != snapshot.instanceHeading)
+        {
+            instanceHeading = snapshot.instanceHeading;
+            RefreshContentHeading();
+        }
         widgetName = snapshot.widgetName;
         packageId = snapshot.packageId;
         generation = snapshot.generation;
@@ -3906,6 +3912,15 @@ struct WidgetSettingsPresenter::Impl
             }
     }
 
+    void RefreshContentHeading()
+    {
+        if (instanceHeading.empty())
+            scriptSettingsTitle.Text(L("widgetSettings.content", L"Content and behavior"));
+        else
+            scriptSettingsTitle.Text(ToText(instanceHeading));
+        muxa::AutomationProperties::SetName(scriptSettingsTitle, scriptSettingsTitle.Text());
+    }
+
     void RefreshLocalizedText()
     {
         if (closed) return;
@@ -3966,8 +3981,7 @@ struct WidgetSettingsPresenter::Impl
             L("widgetSettings.restorePreset", L"Restore the component's default preset"));
         presenter_controls::ConfigureRestoreDefaultButton(
             restoreScriptDefault, std::wstring(restoreScriptDefaultRow.label.Text()));
-        scriptSettingsTitle.Text(
-            L("widgetSettings.content", L"Content and behavior"));
+        RefreshContentHeading();
         resetRow.SetText(
             L("widgetSettings.restoreParameters", L"Restore default component parameters"),
             L("widgetSettings.restoreParametersHint", L"Restore this instance's ordinary parameters, including hidden ones. Keep secrets, authorized files and folders, object references, and appearance."));
@@ -4028,8 +4042,6 @@ struct WidgetSettingsPresenter::Impl
             stylePreviewTitle, stylePreviewTitle.Text());
         muxa::AutomationProperties::SetName(
             presetCombo, presetRow.label.Text());
-        muxa::AutomationProperties::SetName(
-            scriptSettingsTitle, scriptSettingsTitle.Text());
 
         const auto explain = [](auto& row, const std::wstring& text) { row.SetText(std::wstring(row.label.Text().c_str()), text); };
         explain(glassRow, L("appearance.glassHelp", L""));

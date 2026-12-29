@@ -17,6 +17,7 @@
 #include "page_layout_page_actions.h"
 #include "calendar_page_actions.h"
 #include "widgets_page_backend.h"
+#include "widget/settings/widget_settings_model.h"
 #include "widget_settings_runtime_status.h"
 
 #include <cstdint>
@@ -63,7 +64,7 @@ struct SettingsWindowHostOptions
     std::function<bool()> resetAdvancedFeatures;
     std::function<steam_room::Status(steam_room::Command)> steamRoom;
 
-    using ModPages = std::vector<std::pair<std::wstring, std::pair<std::wstring, std::wstring>>>;
+    using ModPages = std::vector<widget_runtime::WidgetInstanceSettingsPage>;
     std::function<ModPages()> modPages;
     std::function<std::pair<std::wstring, std::wstring>(std::wstring)> widgetLocation;
     /** Ensure a persisted component instance is loaded before its declarative

@@ -30,6 +30,7 @@ struct WidgetSettingsBackendDescriptor
     std::wstring widgetId;
     std::string packageId;
     std::string widgetName;
+    std::string instanceHeading;
     std::uint64_t generation = 0;
     bool preview = false;
     bool customStyle = false;

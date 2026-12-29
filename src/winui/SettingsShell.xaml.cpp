@@ -405,6 +405,18 @@ bool ExpandFocusContainers(const mux::DependencyObject& node,
     return icon;
 }
 
+[[nodiscard]] muxc::IconElement CreateExtensionIcon(std::wstring_view name, bool highContrast)
+{
+    const auto asset = name == L"performance" ? L"screen-time" : name == L"display" ? L"desktop" :
+        name == L"network" ? L"preview-browser" : name == L"calendar" ? L"calendar" :
+        name == L"appearance" ? L"appearance" : name == L"widgets" ? L"widgets" : L"general";
+    const auto glyph = name == L"performance" ? L"\xE9D9" : name == L"display" ? L"\xE7F4" :
+        name == L"network" ? L"\xE968" : name == L"calendar" ? L"\xE787" :
+        name == L"appearance" ? L"\xE790" : name == L"widgets" ? L"\xECA5" : L"\xE713";
+    if (highContrast) return CreateHighContrastNavigationIcon(glyph);
+    return CreateColorNavigationIcon(std::wstring(L"ms-appx:///Assets/Settings/Icons/") + asset + L".svg");
+}
+
 struct LocalizedFallback
 {
     std::string_view key;
@@ -1453,22 +1465,30 @@ bool SettingsShell::ApplyHomeAboutStatusPatch(
     return generalPage_ || applied;
 }
 
-void SettingsShell::SetModPages(const std::vector<std::pair<std::wstring, std::pair<std::wstring, std::wstring>>>& pages)
+const snowdesktop::widget_runtime::WidgetInstanceSettingsPage* SettingsShell::ModPageFor(std::wstring_view id) const
+{
+    for (const auto& page : modPages_)
+        if (page.id == id) return &page;
+    return nullptr;
+}
+
+void SettingsShell::SetModPages(const std::vector<snowdesktop::widget_runtime::WidgetInstanceSettingsPage>& pages)
 {
     auto children = ModsItem().MenuItems();
     children.Clear();
-    for (const auto& [id, page] : pages)
+    modPages_ = pages;
+    for (const auto& page : modPages_)
     {
-        const auto& [title, icon] = page;
+        if (!page.inNavigation) continue;
         muxc::NavigationViewItem child;
-        child.Name(winrt::hstring(L"Extension_" + icon));
-        child.Tag(winrt::box_value(winrt::hstring(id)));
-        child.Content(winrt::box_value(winrt::hstring(title)));
+        child.Name(winrt::hstring(L"Extension_" + page.icon));
+        child.Tag(winrt::box_value(winrt::hstring(page.id)));
+        child.Content(winrt::box_value(winrt::hstring(page.title)));
         children.Append(child);
     }
     navigationIconsHighContrast_.reset();
     ApplyNavigationIcons();
-    ModsItem().Visibility(pages.empty() ? mux::Visibility::Collapsed : mux::Visibility::Visible);
+    ModsItem().Visibility(children.Size() == 0 ? mux::Visibility::Collapsed : mux::Visibility::Visible);
 }
 
 void SettingsShell::SetWidgetSettingsService(
@@ -2889,15 +2909,9 @@ void SettingsShell::ApplyNavigationIcons()
     for (const auto& entry : ModsItem().MenuItems())
     {
         const auto child = entry.as<muxc::NavigationViewItem>();
-        const auto name = child.Name();
-        const auto asset = name == L"Extension_performance" ? L"screen-time" : name == L"Extension_display" ? L"desktop" :
-            name == L"Extension_network" ? L"preview-browser" : name == L"Extension_calendar" ? L"calendar" :
-            name == L"Extension_appearance" ? L"appearance" : name == L"Extension_widgets" ? L"widgets" : L"general";
-        const auto glyph = name == L"Extension_performance" ? L"\xE9D9" : name == L"Extension_display" ? L"\xE7F4" :
-            name == L"Extension_network" ? L"\xE968" : name == L"Extension_calendar" ? L"\xE787" :
-            name == L"Extension_appearance" ? L"\xE790" : name == L"Extension_widgets" ? L"\xECA5" : L"\xE713";
-        if (highContrast) child.Icon(CreateHighContrastNavigationIcon(glyph));
-        else child.Icon(CreateColorNavigationIcon(std::wstring(L"ms-appx:///Assets/Settings/Icons/") + asset + L".svg"));
+        const auto tag = winrt::unbox_value_or<winrt::hstring>(child.Tag(), L"");
+        if (const auto* page = ModPageFor(tag))
+            child.Icon(CreateExtensionIcon(page->icon, highContrast));
     }
     navigationIconsHighContrast_ = highContrast;
 }
@@ -2906,18 +2920,15 @@ void SettingsShell::RenderPageHeaderIcon()
 {
     PageHeaderIconHost().Content(nullptr);
     PageHeaderIconHost().Visibility(mux::Visibility::Collapsed);
-    auto item = NavigationItemForPage(navigation_.Route().page);
-    if (navigation_.Route().page == SettingsPage::WidgetSettings)
-        for (const auto& entry : ModsItem().MenuItems())
-        {
-            const auto child = entry.as<muxc::NavigationViewItem>();
-            if (navigation_.Route().widgetInstanceId == std::wstring_view(winrt::unbox_value_or<winrt::hstring>(child.Tag(), L"")))
-                item = child;
-        }
-    if (!item)
-        return;
+    const auto& route = navigation_.Route();
+    muxc::IconElement icon{nullptr};
+    if (const auto* page = route.page == SettingsPage::WidgetSettings ? ModPageFor(route.widgetInstanceId) : nullptr)
+        icon = CreateExtensionIcon(page->icon, IsHighContrastEnabled());
+    else if (auto item = NavigationItemForPage(route.page))
+        icon = item.Icon();
+    if (!icon) return;
 
-    if (const auto sourceIcon = item.Icon().try_as<muxc::ImageIcon>())
+    if (const auto sourceIcon = icon.try_as<muxc::ImageIcon>())
     {
         muxc::ImageIcon headerIcon{};
         headerIcon.Source(sourceIcon.Source());
@@ -2927,7 +2938,7 @@ void SettingsShell::RenderPageHeaderIcon()
         PageHeaderIconHost().Visibility(mux::Visibility::Visible);
         return;
     }
-    if (const auto sourceIcon = item.Icon().try_as<muxc::FontIcon>())
+    if (const auto sourceIcon = icon.try_as<muxc::FontIcon>())
     {
         muxc::FontIcon headerIcon{};
         headerIcon.Glyph(sourceIcon.Glyph());
@@ -2946,9 +2957,10 @@ void SettingsShell::RenderBreadcrumb()
     if (route.page == SettingsPage::WidgetSettings)
     {
         const auto parent = SettingsRoute::ForPage(SettingsPage::Widgets);
-        const bool extension = route.widgetInstanceId.starts_with(L"mod-");
+        const auto* extension = ModPageFor(route.widgetInstanceId);
         breadcrumbRoutes_.push_back(parent);
-        items.Append(winrt::box_value(extension ? Localize("app.widget.mod_group") : PageTitleText(SettingsPage::Widgets)));
+        items.Append(winrt::box_value(extension && extension->inNavigation
+            ? Localize("app.widget.mod_group") : PageTitleText(SettingsPage::Widgets)));
         const auto name = PageSubjectName(SettingsPage::WidgetSettings);
         items.Append(winrt::box_value(name.empty() ? PageTitleText(SettingsPage::WidgetSettings) : name));
         if (!extension && widgetLocation_)

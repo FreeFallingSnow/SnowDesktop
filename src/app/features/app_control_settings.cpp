@@ -83,9 +83,9 @@ snowdesktop::control::Value DesktopApp::HandleControlSettings(
                 widget.type == DesktopWidgetType::FileCategories || widget.type == DesktopWidgetType::FolderMapping)
                 instances.array.push_back(Object({{"target", TargetJson({widget.type == DesktopWidgetType::LuaScript ? "widget" : "native-widget", WideToUtf8(widget.id)})}, {"name", String(WideToUtf8(widget.title))}}));
         if (options.modPages)
-            for (const auto& [id, page] : options.modPages())
-                instances.array.push_back(Object({{"target", TargetJson({"widget", WideToUtf8(id)})},
-                    {"name", String(WideToUtf8(page.first))}, {"scope", String("instance")}}));
+            for (const auto& page : options.modPages())
+                instances.array.push_back(Object({{"target", TargetJson({"widget", WideToUtf8(page.id)})},
+                    {"name", String(WideToUtf8(page.title))}, {"scope", String("instance")}}));
         return Object({{"schemaVersion", Number(1)}, {"targets", std::move(targets)}, {"widgetInstances", std::move(instances)},
             {"revision", String(std::to_string(current->generation) + ":" + std::to_string(current->revision))},
             {"transport", String("same-application-control-endpoint")}});
@@ -124,7 +124,7 @@ snowdesktop::control::Value DesktopApp::HandleControlSettings(
         const auto widgetId = Utf8ToWide(target.id);
         const auto index = FindWidgetIndexById(widgetId);
         const bool shared = widgetId.starts_with(L"mod-") && options.modPages &&
-            std::ranges::any_of(options.modPages(), [&](const auto& page) { return page.first == widgetId; });
+            std::ranges::any_of(options.modPages(), [&](const auto& page) { return page.id == widgetId; });
         if (!shared && (index >= widgets_.size() || widgets_[index].type != DesktopWidgetType::LuaScript))
             throw Error("invalid_target", "The target must be an existing declarative Lua component");
         if (!widgetSettingsService_) throw Error("settings_unavailable", "Component settings service is unavailable");

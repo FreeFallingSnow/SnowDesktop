@@ -299,7 +299,11 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 ```
 
 单实例组件分别声明实例、桌面、Dock 和状态栏设置的字段键，未声明的范围不显示字段。
-实例页仅在声明非空的 `instanceSettings` 时注册到“扩展设置”，必须同时提供 `settingsPageIcon`。
+声明非空的 `instanceSettings` 会创建共享设置页，必须同时提供 `settingsPageIcon`。
+共享页默认列在“扩展设置”中。清单设置 `"settingsPageInNavigation": false` 时，页面仍可从组件右键菜单和应用控制接口打开，
+左侧导航不再为它列出入口。此字段只适用于有共享设置页的包，必须是布尔值。
+可在 `widget.define` 的 `settings.instanceHeading` 中传入本地化的内容区标题，例如 `l10n.tr("settings.barModes")`。
+该标题仅用于共享页，位置设置沿用原来的标题。
 图标名支持 settings、widgets、display、performance、network、calendar、appearance。
 实例字段与位置字段不得重叠。实例标量的 `storage.get` 和 `storage.set` 始终访问实例存储。
 位置字段保存在各位置独立的存储中，使用各自的默认值。凭据、文件句柄、实体引用和宿主外观不用于跨位置共享。

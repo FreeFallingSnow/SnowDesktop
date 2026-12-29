@@ -145,6 +145,7 @@ struct PackageManifest
     std::vector<std::string> instanceSettings;
     std::vector<std::string> desktopSettings, dockSettings, statusBarSettings;
     std::string settingsPageIcon;
+    bool settingsPageInNavigation = true;
     std::vector<std::string> barChoices;
     std::vector<std::string> requiredFeatures;
     std::vector<std::string> optionalFeatures;

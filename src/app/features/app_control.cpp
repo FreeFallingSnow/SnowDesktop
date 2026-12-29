@@ -492,7 +492,7 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
                 if (!settingsWindow_ || !id.starts_with(L"mod-"))
                     throw Error("not_found", "Widget does not exist");
                 const auto& pages = settingsWindow_->HostOptions().modPages;
-                if (!pages || !std::ranges::any_of(pages(), [&](const auto& page) { return page.first == id; }))
+                if (!pages || !std::ranges::any_of(pages(), [&](const auto& page) { return page.id == id; }))
                     throw Error("not_found", "Shared widget settings page is unavailable");
             }
             ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(id));

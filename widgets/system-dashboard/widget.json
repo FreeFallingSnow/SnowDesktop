@@ -16,6 +16,7 @@
   "previewGallery": ["previews/zh-CN.png"],
   "instanceMode": "single",
   "settingsPageIcon": "performance",
+  "settingsPageInNavigation": false,
   "instanceSettings": [
     "cpuReadoutMode", "gpuReadoutMode", "memoryReadoutMode", "processorPowerReadoutMode", "trafficReadoutMode", "diskIoReadoutMode",
     "cpuReadoutMode_last", "gpuReadoutMode_last", "memoryReadoutMode_last", "processorPowerReadoutMode_last", "trafficReadoutMode_last", "diskIoReadoutMode_last",
@@ -79,6 +80,7 @@
   },
   "locales": {
     "zh-CN": {
+      "dash.barModes": "Dock 和状态栏的显示方式",
       "dash.first": "首屏",
       "dash.last": "末屏",
       "dash.other": "其余屏",
@@ -114,6 +116,7 @@
       "barChoice.diskIo": "磁盘 I/O"
     },
     "en-US": {
+      "dash.barModes": "Display modes for the Dock and status bar",
       "dash.first": "First monitor",
       "dash.last": "Last monitor",
       "dash.other": "Other monitors",
@@ -149,6 +152,7 @@
       "barChoice.diskIo": "Disk I/O"
     },
     "zh-TW": {
+      "dash.barModes": "Dock 和狀態列的顯示方式",
       "dash.first": "首螢幕",
       "dash.last": "末螢幕",
       "dash.other": "其餘螢幕",
@@ -184,6 +188,7 @@
       "barChoice.diskIo": "磁碟 I/O"
     },
     "ja-JP": {
+      "dash.barModes": "Dock とステータスバーの表示方法",
       "dash.first": "最初の画面",
       "dash.last": "最後の画面",
       "dash.other": "その他の画面",
@@ -219,6 +224,7 @@
       "barChoice.diskIo": "ディスク I/O"
     },
     "ko-KR": {
+      "dash.barModes": "Dock 및 상태 표시줄의 표시 방식",
       "dash.first": "첫 번째 화면",
       "dash.last": "마지막 화면",
       "dash.other": "나머지 화면",
@@ -254,6 +260,7 @@
       "barChoice.diskIo": "디스크 I/O"
     },
     "de-DE": {
+      "dash.barModes": "Anzeige in Dock und Statusleiste",
       "dash.first": "Erster Bildschirm",
       "dash.last": "Letzter Bildschirm",
       "dash.other": "Übrige Bildschirme",
@@ -289,6 +296,7 @@
       "barChoice.diskIo": "Datenträger-I/O"
     },
     "fr-FR": {
+      "dash.barModes": "Affichage dans le Dock et la barre d’état",
       "dash.first": "Premier écran",
       "dash.last": "Dernier écran",
       "dash.other": "Autres écrans",
@@ -324,6 +332,7 @@
       "barChoice.diskIo": "E/S disque"
     },
     "es-ES": {
+      "dash.barModes": "Visualización en el Dock y la barra de estado",
       "dash.first": "Primera pantalla",
       "dash.last": "Última pantalla",
       "dash.other": "Resto de pantallas",
@@ -359,6 +368,7 @@
       "barChoice.diskIo": "E/S de disco"
     },
     "es-419": {
+      "dash.barModes": "Visualización en el Dock y la barra de estado",
       "dash.first": "Primera pantalla",
       "dash.last": "Última pantalla",
       "dash.other": "Otras pantallas",
@@ -394,6 +404,7 @@
       "barChoice.diskIo": "E/S de disco"
     },
     "pt-BR": {
+      "dash.barModes": "Exibição no Dock e na barra de status",
       "dash.first": "Primeira tela",
       "dash.last": "Última tela",
       "dash.other": "Demais telas",
@@ -429,6 +440,7 @@
       "barChoice.diskIo": "E/S do disco"
     },
     "ru-RU": {
+      "dash.barModes": "Отображение в Dock и строке состояния",
       "dash.first": "Первый монитор",
       "dash.last": "Последний монитор",
       "dash.other": "Другие мониторы",
@@ -464,6 +476,7 @@
       "barChoice.diskIo": "Диск I/O"
     },
     "pl-PL": {
+      "dash.barModes": "Wyświetlanie w Docku i na pasku stanu",
       "dash.first": "Pierwszy monitor",
       "dash.last": "Ostatni monitor",
       "dash.other": "Inne monitory",
@@ -499,6 +512,7 @@
       "barChoice.diskIo": "Dysk I/O"
     },
     "tr-TR": {
+      "dash.barModes": "Dock ve durum çubuğu görüntüleme biçimi",
       "dash.first": "İlk monitör",
       "dash.last": "Son monitör",
       "dash.other": "Diğer monitörler",
