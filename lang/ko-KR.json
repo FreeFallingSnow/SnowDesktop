@@ -3437,6 +3437,7 @@
   "app.settings.widgets_permission_desktop_pages_read": "바탕 화면 페이지 이름, 순서 및 현재 표시된 페이지 읽기",
   "app.widget.mod_global": "전체 설정",
   "app.widget.mod_local": "이 위치의 설정",
-  "app.widget.mod_group": "모드",
-  "app.widget.bar_info": "표시할 항목"
+  "app.widget.mod_group": "확장 기능 설정",
+  "app.widget.bar_info": "표시할 항목",
+  "app.widget.manage_bar": "표시 항목 관리"
 }

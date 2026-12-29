@@ -3437,6 +3437,7 @@
   "app.settings.widgets_permission_desktop_pages_read": "Masaüstü sayfalarının adlarını, sırasını ve hangi sayfaların görünür olduğunu okuma",
   "app.widget.mod_global": "Genel ayarlar",
   "app.widget.mod_local": "Bu konumun ayarları",
-  "app.widget.mod_group": "Modlar",
-  "app.widget.bar_info": "Çubukta göster"
+  "app.widget.mod_group": "Uzantı ayarları",
+  "app.widget.bar_info": "Çubukta göster",
+  "app.widget.manage_bar": "Görünen öğeleri yönet"
 }

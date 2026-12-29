@@ -3437,6 +3437,7 @@
   "app.settings.widgets_permission_desktop_pages_read": "Odczytywanie nazw, kolejności i widoczności stron pulpitu",
   "app.widget.mod_global": "Ustawienia globalne",
   "app.widget.mod_local": "Ustawienia tej lokalizacji",
-  "app.widget.mod_group": "Mody",
-  "app.widget.bar_info": "Pokaż na pasku"
+  "app.widget.mod_group": "Ustawienia rozszerzeń",
+  "app.widget.bar_info": "Pokaż na pasku",
+  "app.widget.manage_bar": "Zarządzaj wyświetlanymi elementami"
 }

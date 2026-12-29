@@ -3437,6 +3437,7 @@
   "app.settings.widgets_permission_desktop_pages_read": "Читать названия и порядок страниц рабочего стола и узнавать, какие страницы видны",
   "app.widget.mod_global": "Общие настройки",
   "app.widget.mod_local": "Настройки этого места",
-  "app.widget.mod_group": "Моды",
-  "app.widget.bar_info": "Показывать на панели"
+  "app.widget.mod_group": "Настройки расширений",
+  "app.widget.bar_info": "Показывать на панели",
+  "app.widget.manage_bar": "Управление отображаемыми элементами"
 }

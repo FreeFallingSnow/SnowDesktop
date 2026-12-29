@@ -3437,6 +3437,7 @@
   "app.settings.widgets_permission_desktop_pages_read": "デスクトップページの名前、順序、現在表示中のページを読み取る",
   "app.widget.mod_global": "全体設定",
   "app.widget.mod_local": "この位置の設定",
-  "app.widget.mod_group": "Mod",
-  "app.widget.bar_info": "バーに表示する項目"
+  "app.widget.mod_group": "拡張機能の設定",
+  "app.widget.bar_info": "バーに表示する項目",
+  "app.widget.manage_bar": "表示項目の管理"
 }

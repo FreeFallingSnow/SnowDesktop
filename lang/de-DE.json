@@ -3437,6 +3437,7 @@
   "app.settings.widgets_permission_desktop_pages_read": "Namen, Reihenfolge und Sichtbarkeit der Desktopseiten lesen",
   "app.widget.mod_global": "Globale Einstellungen",
   "app.widget.mod_local": "Einstellungen für diese Position",
-  "app.widget.mod_group": "Mods",
-  "app.widget.bar_info": "Anzeige in der Leiste"
+  "app.widget.mod_group": "Erweiterungseinstellungen",
+  "app.widget.bar_info": "Anzeige in der Leiste",
+  "app.widget.manage_bar": "Angezeigte Elemente verwalten"
 }

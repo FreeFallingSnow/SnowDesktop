@@ -3437,6 +3437,7 @@
   "app.settings.widgets_permission_desktop_pages_read": "Lire les noms, l’ordre et la visibilité des pages du bureau",
   "app.widget.mod_global": "Paramètres globaux",
   "app.widget.mod_local": "Paramètres de cet emplacement",
-  "app.widget.mod_group": "Mods",
-  "app.widget.bar_info": "Afficher dans la barre"
+  "app.widget.mod_group": "Paramètres des extensions",
+  "app.widget.bar_info": "Afficher dans la barre",
+  "app.widget.manage_bar": "Gérer les éléments affichés"
 }

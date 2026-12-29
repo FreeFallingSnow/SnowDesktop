@@ -3437,6 +3437,7 @@
   "app.settings.widgets_permission_desktop_pages_read": "读取桌面页面名称、顺序和当前显示的页面",
   "app.widget.mod_global": "全局设置",
   "app.widget.mod_local": "当前位置设置",
-  "app.widget.mod_group": "Mod",
-  "app.widget.bar_info": "显示内容"
+  "app.widget.mod_group": "扩展设置",
+  "app.widget.bar_info": "显示内容",
+  "app.widget.manage_bar": "管理显示项目"
 }
