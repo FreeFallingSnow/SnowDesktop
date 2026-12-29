@@ -133,15 +133,7 @@ snowdesktop::control::Value DesktopApp::HandleControlSettings(
                     const auto mask = after.itemMonitorVisibility.*field.member;
                     if (!metric || !(after.*(metric->enabled)) || before.itemMonitorVisibility.*field.member == mask)
                         continue;
-                    unsigned count = 0;
-                    bool losesPosition = false;
-                    for (const auto& entry : widgets_)
-                        if (system_readouts::IsPlacement(entry) && entry.barPlacement.choice == field.key)
-                        {
-                            ++count;
-                            losesPosition |= !(entry.barPlacement.visibility & mask);
-                        }
-                    if (count > 1 && losesPosition)
+                    if (!system_readouts::PlanScopes(widgets_, field.key, mask))
                         throw Error("invalid_params", "The requested display scope would remove a separate readout placement", -32602);
                 }
                 return [this, changes, before, after, layout = readoutLayoutGeneration_] {

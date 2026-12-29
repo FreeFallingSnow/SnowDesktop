@@ -1006,6 +1006,7 @@ snowdesktop::SettingsActionResult DesktopApp::SetTemporaryGridInitialization(boo
         for (const auto& id : instances) widgetEngine_->UnloadWidget(id);
     }
     const auto previousDirectory = initializationExperimentDirectory_;
+    settingsController_->SetTemporaryBarLayout(enabled, generalSettings_);
     initializationExperimentDirectory_ = std::move(nextDirectory);
     if (widgetEngine_)
         widgetEngine_->SetInitializationExperimentStoragePath(GetActiveWidgetStoragePath());

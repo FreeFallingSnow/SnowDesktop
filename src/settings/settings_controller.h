@@ -48,6 +48,7 @@ public:
         SettingsUpdateMode mode);
     void UpdateGeneral(GeneralSettings settings, SettingsUpdateMode mode);
     void CommitReadoutMigration(GeneralSettings settings);
+    void SetTemporaryBarLayout(bool enabled, GeneralSettings& runtime);
     void UpdateCategory(CategorySettings settings, SettingsUpdateMode mode);
     void UpdateDesktop(
         DesktopDisplaySettings settings,

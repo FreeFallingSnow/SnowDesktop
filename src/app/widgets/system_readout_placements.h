@@ -4,7 +4,9 @@
 #include "system/status_bar/status_bar_settings_types.h"
 
 #include <algorithm>
+#include <optional>
 #include <span>
+#include <vector>
 
 namespace snowdesktop::system_readouts
 {
@@ -86,6 +88,44 @@ inline bool ReflectPlacements(StatusBarSettings& settings, std::span<const Deskt
             }
     }
     return changed;
+}
+
+struct PlacementScope
+{
+    std::size_t index;
+    int visibility;
+};
+
+// A single placement can move freely. Separate placements retain their roles.
+// Work on a copy so both validation and commit see the same disjoint assignment.
+constexpr bool AssignScopes(std::span<PlacementScope> placements, int requested)
+{
+    if (placements.empty()) return true;
+    if (placements.size() == 1)
+    {
+        placements.front().visibility = requested;
+        return requested != 0;
+    }
+    int remaining = requested;
+    for (auto& placement : placements)
+    {
+        placement.visibility &= remaining;
+        if (!placement.visibility) return false;
+        remaining &= ~placement.visibility;
+    }
+    placements.front().visibility |= remaining;
+    return true;
+}
+
+inline std::optional<std::vector<PlacementScope>> PlanScopes(
+    std::span<const DesktopWidget> widgets, std::string_view key, int requested)
+{
+    std::vector<PlacementScope> scopes;
+    for (std::size_t i = 0; i < widgets.size(); ++i)
+        if (IsPlacement(widgets[i]) && widgets[i].barPlacement.choice == key)
+            scopes.push_back({i, widgets[i].barPlacement.visibility});
+    if (!AssignScopes(scopes, requested)) return std::nullopt;
+    return scopes;
 }
 
 struct PlacementChanges

@@ -612,6 +612,21 @@ LRESULT DesktopApp::HandleFloatingDockMessage(
             msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP || msg == WM_SYSCHAR)) return 0;
     switch (msg)
     {
+    case WM_KEYDOWN:
+        if (wp == VK_RETURN && !(lp & (1LL << 30)) && host.active &&
+            !barWidgetPointer_.dragging && !dragSession_.HasContext())
+        {
+            // Keyboard lParam contains scan codes, not Dock client coordinates.
+            POINT screen{};
+            if (snowdesktop::private_pointer::CursorPosition(&screen))
+            {
+                const POINT point = screenToDesktop(screen);
+                auto* dock = host.container;
+                if (dock && dock == GetDockContainerAtPoint(point) && dock->WidgetAtPoint(point) &&
+                    RouteDockBarWidgetPointer(hwnd, msg, wp, point)) return 0;
+            }
+        }
+        break;
     case WM_WINDOWPOSCHANGED:
         if (lp && IsWindowVisible(hwnd))
         {

@@ -2002,28 +2002,16 @@ void DesktopApp::ApplyStatusReadoutChanges(unsigned toggles, unsigned scopes, bo
         if (!creating && (previous == widgets_.end() || !(bar.*metric.enabled))) continue;
         if (!creating && (scopes & bit))
         {
-            // Preserve individual placements on disjoint monitors. A change
-            // to their combined scope must not create a zero-mask placement.
-            int remaining = 0;
+            int requested = 0;
             for (const auto& field : snowdesktop::kStatusBarItemMonitorVisibilityFields)
                 if (std::string_view(field.key) == metric.key)
-                    remaining = bar.itemMonitorVisibility.*field.member;
-            const auto scopeStart = previousScopes.size();
-            for (auto& entry : widgets_)
-                if (snowdesktop::system_readouts::IsPlacement(entry) && entry.barPlacement.choice == metric.key)
+                    requested = bar.itemMonitorVisibility.*field.member;
+            if (const auto planned = snowdesktop::system_readouts::PlanScopes(widgets_, metric.key, requested))
+                for (const auto& [index, visibility] : *planned)
                 {
-                    previousScopes.emplace_back(static_cast<size_t>(&entry - widgets_.data()), entry.barPlacement.visibility);
-                    entry.barPlacement.visibility &= remaining;
-                    remaining &= ~entry.barPlacement.visibility;
-                }
-            previous->barPlacement.visibility |= remaining;
-            for (auto n = scopeStart; n < previousScopes.size(); ++n)
-                if (!widgets_[previousScopes[n].first].barPlacement.visibility)
-                {
-                    for (auto j = scopeStart; j < previousScopes.size(); ++j)
-                        widgets_[previousScopes[j].first].barPlacement.visibility = previousScopes[j].second;
-                    previousScopes.resize(scopeStart);
-                    break;
+                    auto& current = widgets_[index].barPlacement.visibility;
+                    previousScopes.emplace_back(index, current);
+                    current = visibility;
                 }
         }
         auto id = creating ? L"readout-" + Utf8ToWide(metric.key) : previous->id;

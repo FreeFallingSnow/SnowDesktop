@@ -13,6 +13,7 @@
 #include "ui/menu/modern_menu_appearance_rules.h"
 
 #include <array>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -20,6 +21,20 @@ namespace snowdesktop
 {
 namespace
 {
+// These settings refer to placements in one layout. Never serialize references
+// to temporary widgets into the normal profile, even if the process exits early.
+void CopyBarPlacementSettings(StatusBarSettings& to, const StatusBarSettings& from)
+{
+    to.leftOrder = from.leftOrder;
+    to.rightOrder = from.rightOrder;
+    to.metricOrder = from.metricOrder;
+    to.foregroundAppNameBefore = from.foregroundAppNameBefore;
+    to.foregroundAppNameAfter = from.foregroundAppNameAfter;
+    for (const auto& field : kStatusBarItemMonitorVisibilityFields)
+        if (StatusBarMetricForKey(field.key))
+            to.itemMonitorVisibility.*field.member = from.itemMonitorVisibility.*field.member;
+}
+
 
 constexpr std::array<SettingsDomain, 5> kPersistedDomains = {
     SettingsDomain::Personalization,
@@ -90,6 +105,7 @@ struct SettingsController::State
     bool flushing_ = false;
     bool retryRequired_ = false;
     bool externalReplacementPending_ = false;
+    std::optional<StatusBarSettings> originalBarLayout_;
     bool systemTaskbarAutoHideEdited_ = false;
     bool systemTaskbarAlignmentEdited_ = false;
     std::wstring lastActionMessage_;
@@ -181,6 +197,8 @@ SettingsActionResult SettingsController::Reload()
         loaded.category = current.category;
     // Desktop layout and system startup settings can change outside the store.
     loaded.desktop = current.desktop;
+    if (state_->originalBarLayout_)
+        CopyBarPlacementSettings(loaded.general.statusBar, current.general.statusBar);
     loaded.general.dockEnabled = current.general.dockEnabled;
     loaded.desktop.dockEnabled = current.general.dockEnabled;
     loaded.general.autoStartEnabled = current.general.autoStartEnabled;
@@ -339,6 +357,21 @@ void SettingsController::UpdateNavigation(
     NormalizeNavigationSettings(settings);
     state_->values_.navigation = std::move(settings);
     MarkChanged(SettingsDomain::Navigation, mode);
+}
+
+void SettingsController::SetTemporaryBarLayout(bool enabled, GeneralSettings& runtime)
+{
+    auto& original = state_->originalBarLayout_;
+    if (enabled)
+    {
+        if (!original) original = state_->values_.general.statusBar;
+    }
+    else if (original)
+    {
+        CopyBarPlacementSettings(runtime.statusBar, *original);
+        CopyBarPlacementSettings(state_->values_.general.statusBar, *original);
+        original.reset();
+    }
 }
 
 void SettingsController::CommitReadoutMigration(GeneralSettings settings)
@@ -894,6 +927,12 @@ SettingsActionResult SettingsController::SaveDomain(
     case SettingsDomain::Navigation:
         return state_->store_->SaveNavigation(values.navigation);
     case SettingsDomain::General:
+        if (state_->originalBarLayout_)
+        {
+            auto persisted = values.general;
+            CopyBarPlacementSettings(persisted.statusBar, *state_->originalBarLayout_);
+            return state_->store_->SaveGeneral(persisted);
+        }
         return state_->store_->SaveGeneral(values.general);
     case SettingsDomain::Category:
         return state_->store_->SaveCategory(values.category);
