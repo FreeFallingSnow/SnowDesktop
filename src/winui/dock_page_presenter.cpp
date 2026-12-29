@@ -537,6 +537,9 @@ struct DockPagePresenter::Impl
     std::uint64_t generation = 0;
     std::uint64_t generalRevision = 0;
     std::uint64_t dockRevision = 0;
+    std::uint64_t systemTaskbarRevision = 0;
+    std::uint64_t personalizationRevision = 0;
+    int monitorCount = 0;
     PersonalizationSettings globalAppearance;
     bool hasSnapshot = false;
     bool updatingControls = false;
@@ -3102,12 +3105,28 @@ struct DockPagePresenter::Impl
         SetDynamicRuleAutomation(control, context);
     }
 
+    void RefreshTaskbarThemes()
+    {
+        ThemeLibraryControls::RefreshBatch batch;
+        taskbarThemes->Refresh(batch);
+        for (auto* rule : dynamicRules) rule->savedThemes->Refresh(batch);
+    }
+
     void ApplySnapshot(const SettingsSnapshot& snapshot)
     {
         if (closed)
             return;
         const bool newGeneration =
             !hasSnapshot || snapshot.generation != generation;
+        const int monitors = GetSystemMetrics(SM_CMONITORS);
+        // Navigation publishes a new snapshot even when no Dock inputs changed.
+        // ActivateTaskbar separately refreshes saved themes on every visit.
+        if (!newGeneration && generalRevision == snapshot.domainRevisions.general &&
+            dockRevision == snapshot.domainRevisions.dock &&
+            systemTaskbarRevision == snapshot.domainRevisions.systemTaskbar &&
+            personalizationRevision == snapshot.domainRevisions.personalization &&
+            monitorCount == monitors)
+            return;
         generation = snapshot.generation;
         taskbarThemes->SetGeneration(generation);
         for (auto* rule : dynamicRules) rule->savedThemes->SetGeneration(generation);
@@ -3120,7 +3139,7 @@ struct DockPagePresenter::Impl
         const auto& bar = snapshot.values.general.statusBar;
         // Disable only when every Dock copy is merged. With an all-monitor
         // Dock and a single-monitor bar, this still controls the other copies.
-        barAvailability = ResolveBarSettingsAvailability(snapshot.values.general.dockEnabled, dock, bar, GetSystemMetrics(SM_CMONITORS));
+        barAvailability = ResolveBarSettingsAvailability(snapshot.values.general.dockEnabled, dock, bar, monitors);
         spaceReservedByStatusBar = barAvailability.allDockMerged;
         mergedSettings->Update(snapshot);
         mergedCard.root.Visibility(barAvailability.anyMerged ? mux::Visibility::Visible : mux::Visibility::Collapsed);
@@ -3156,10 +3175,14 @@ struct DockPagePresenter::Impl
         hasSnapshot = true;
         monitorScope.SetSelection(snapshot.values.general.dockEnabled
             ? BarMonitorVisibility(dock.monitorScope, dock.monitorVisibility) : 0);
-        taskbarThemes->SyncSelection(MainTaskbarThemeMode(dock), snapshot.values);
+        ThemeLibraryControls::RefreshBatch batch;
+        taskbarThemes->SyncSelection(MainTaskbarThemeMode(dock), snapshot.values, batch);
         for (auto* control : dynamicRules)
-            control->savedThemes->SyncSelection(TaskbarSceneIndex(dock.*control->member), snapshot.values);
+            control->savedThemes->SyncSelection(TaskbarSceneIndex(dock.*control->member), snapshot.values, batch);
         UpdateDependentStates();
+        systemTaskbarRevision = snapshot.domainRevisions.systemTaskbar;
+        personalizationRevision = snapshot.domainRevisions.personalization;
+        monitorCount = monitors;
         updatingControls = previousUpdating;
         if (newGeneration && active) RefreshControlIconRestore();
     }
@@ -3532,10 +3555,7 @@ void DockPagePresenter::SetActions(DockPageActions actions)
         impl_->mergedSettings->SetActions(actions);
         impl_->actions = std::move(actions);
         const auto configure = [state = impl_.get()](ThemeLibraryControls& themes) {
-            themes.SetChanged([state] {
-                state->taskbarThemes->Refresh();
-                for (auto* rule : state->dynamicRules) rule->savedThemes->Refresh();
-            });
+            themes.SetChanged([state] { state->RefreshTaskbarThemes(); });
             themes.SetActions(state->actions.themeLibrary, state->actions.themeAsync, [state] {
                 if (!state->active || state->closed || !state->hasSnapshot) return false;
                 state->CommitOpenColorEditors(); state->CommitContinuousEdits();
@@ -3663,8 +3683,7 @@ void DockPagePresenter::ActivateTaskbar() noexcept
     impl_->taskbarInputReady = false;
     impl_->active = true;
     try {
-        impl_->taskbarThemes->Refresh();
-        for (auto* rule : impl_->dynamicRules) rule->savedThemes->Refresh();
+        impl_->RefreshTaskbarThemes();
     } catch (...) {}
     impl_->confirmationGate->active = false;
     try { impl_->runtimeTimer.Start(); impl_->RefreshTaskbarRuntimeState(); } catch (...) {}

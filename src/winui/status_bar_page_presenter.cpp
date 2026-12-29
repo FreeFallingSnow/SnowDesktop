@@ -658,6 +658,13 @@ struct StatusBarPagePresenter::Impl
         const auto percent = scale.Value();
         Emit([percent](auto& settings) { settings.scale = static_cast<float>(percent / 100.); });
     }
+    void RefreshThemes()
+    {
+        ThemeLibraryControls::RefreshBatch batch;
+        defaultTheme.themes->Refresh(batch);
+        for (auto& rule : rules) rule->theme.themes->Refresh(batch);
+    }
+
     void SyncTheme(ThemeControl& control, const SurfaceTheme& theme, bool force, bool enabled = true)
     {
         control.combo.SelectedIndex(enabled ? StatusBarThemeSelection(theme.mode) + control.scene : 0);
@@ -899,8 +906,7 @@ void StatusBarPagePresenter::SetActions(DockPageActions actions)
         return true;
     };
     const auto changed = [state = impl_.get()] {
-        state->defaultTheme.themes->Refresh();
-        for (auto& rule : state->rules) rule->theme.themes->Refresh();
+        state->RefreshThemes();
         state->monitorThemes->Refresh();
     };
     const auto configure = [&](ThemeLibraryControls& themes) {
@@ -963,11 +969,12 @@ void StatusBarPagePresenter::ApplySnapshot(const SettingsSnapshot& snapshot)
     impl_->monitorThemes->Update(snapshot);
     impl_->Sync(replaceSession);
     impl_->syncing = true;
-    impl_->defaultTheme.themes->SyncSelection(StatusBarThemeSelection(impl_->value.theme.mode), snapshot.values);
+    ThemeLibraryControls::RefreshBatch batch;
+    impl_->defaultTheme.themes->SyncSelection(StatusBarThemeSelection(impl_->value.theme.mode), snapshot.values, batch);
     for (auto& rule : impl_->rules)
     {
         const auto& current = impl_->value.*rule->member;
-        rule->theme.themes->SyncSelection(current.enabled ? StatusBarThemeSelection(current.theme.mode) + 1 : 0, snapshot.values);
+        rule->theme.themes->SyncSelection(current.enabled ? StatusBarThemeSelection(current.theme.mode) + 1 : 0, snapshot.values, batch);
     }
     impl_->syncing = false;
     impl_->generalRevision = snapshot.domainRevisions.general;
@@ -985,8 +992,7 @@ void StatusBarPagePresenter::Activate(std::string_view focusId)
     impl_->SyncMaximizedApps();
     impl_->monitorThemes->Refresh();
     impl_->monitorOverrides->Refresh();
-    impl_->defaultTheme.themes->Refresh();
-    for (auto& rule : impl_->rules) rule->theme.themes->Refresh();
+    impl_->RefreshThemes();
     if (focusId == "statusBar.cpu" || focusId == "statusBar.gpu" ||
         focusId == "statusBar.memory" || focusId == "statusBar.traffic" ||
         focusId == "statusBar.processorPower" || focusId == "statusBar.diskIo")

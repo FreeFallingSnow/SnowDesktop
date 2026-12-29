@@ -13,6 +13,7 @@
 #include <cwctype>
 #include <memory>
 #include <limits>
+#include <optional>
 
 namespace snowdesktop::winui::theme_controls
 {
@@ -24,6 +25,12 @@ class ThemeLibraryControls final
 {
 public:
     using Localize = std::function<std::wstring(std::string_view)>;
+    // Sibling selectors use the same read-only library request. Share it only
+    // for one synchronous pass so the next activation sees external edits.
+    struct RefreshBatch
+    {
+        std::optional<ThemeLibraryResult> result;
+    };
     ThemeLibraryControls(Localize localize, std::string target, bool transfer = false,
         c::ComboBox existing = nullptr, int modeCount = 0, int customIndex = -1, x::Style cardStyle = nullptr)
         : localize_(std::move(localize)), target_(std::move(target)), transfer_(transfer),
@@ -296,9 +303,14 @@ public:
     // The controller values and last successful library reference are authoritative.
     void SyncSelection(int nativeIndex, const SettingsValues& values)
     {
+        RefreshBatch batch;
+        SyncSelection(nativeIndex, values, batch);
+    }
+    void SyncSelection(int nativeIndex, const SettingsValues& values, RefreshBatch& batch)
+    {
         nativeIndex_ = nativeIndex;
         current_ = themes::CaptureTarget(target_, values);
-        Refresh();
+        Refresh(batch);
     }
     void SyncSelection(int nativeIndex, const SettingsValues& values, const ThemeLibraryResult& result)
     {
@@ -367,8 +379,14 @@ public:
     }
     void Refresh()
     {
+        RefreshBatch batch;
+        Refresh(batch);
+    }
+    void Refresh(RefreshBatch& batch)
+    {
         if (!action_ || !generation_ || closed_) return;
-        const auto result = action_(generation_, {});
+        if (!batch.result) batch.result = action_(generation_, {});
+        const auto& result = *batch.result;
         if (result.succeeded) { library_ = result.library; sharing_ = result.sharingAvailable; workshop_ = result.workshopAvailable; publishedUrls_ = result.publishedUrls; RefreshChoices(); }
         else Feedback(result);
     }

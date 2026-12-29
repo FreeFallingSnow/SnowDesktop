@@ -394,6 +394,7 @@ struct PersonalizationPagePresenter::Impl
     };
 
     std::uint64_t generation = 0;
+    SettingsPage page = SettingsPage::General;
     std::uint64_t personalizationRevision = 0;
     std::uint64_t generalRevision = 0;
     int currentBackgroundPreset = kAppearancePresetDark;
@@ -1245,8 +1246,16 @@ struct PersonalizationPagePresenter::Impl
     }
     void RefreshThemes()
     {
+        // The management list builds a full card per saved theme. Other
+        // surfaces need only the selectors, even though they share a presenter.
+        if (page == SettingsPage::ThemeManager)
+        {
+            themeTransfers->Refresh();
+            return;
+        }
+        ThemeLibraryControls::RefreshBatch batch;
         for (auto* form : ThemeForms())
-        { form->SetGeneration(generation); form->Refresh(); }
+            if (form != themeTransfers.get()) form->Refresh(batch);
         PatchInheritedCustom();
         dockMonitorThemes->Refresh();
     }
@@ -2136,8 +2145,12 @@ struct PersonalizationPagePresenter::Impl
         const bool newGeneration =
             !hasSnapshot || snapshot.generation != generation;
         generation = snapshot.generation;
+        const bool stayingInManager = !newGeneration && page == SettingsPage::ThemeManager &&
+            snapshot.route.page == SettingsPage::ThemeManager;
+        page = snapshot.route.page;
         themeTransfers->SetGeneration(generation);
-        themeTransfers->Refresh();
+        // Page entry refreshes in Activate. Keep live updates while it is open.
+        if (stayingInManager && active) themeTransfers->Refresh();
         const bool personalizationChanged = newGeneration ||
             snapshot.domainRevisions.personalization !=
                 personalizationRevision;
@@ -2204,10 +2217,11 @@ struct PersonalizationPagePresenter::Impl
         hasSnapshot = true;
         globalThemes->SetGeneration(generation); quickThemes->SetGeneration(generation);
         popupThemes->SetGeneration(generation); dockThemes->SetGeneration(generation);
-        globalThemes->SyncSelection(globalThemes->NativeSelection(), snapshot.values);
-        quickThemes->SyncSelection(quickThemes->NativeSelection(), snapshot.values);
-        popupThemes->SyncSelection(popupThemes->NativeSelection(), snapshot.values);
-        dockThemes->SyncSelection(dockThemes->NativeSelection(), snapshot.values);
+        ThemeLibraryControls::RefreshBatch batch;
+        globalThemes->SyncSelection(globalThemes->NativeSelection(), snapshot.values, batch);
+        quickThemes->SyncSelection(quickThemes->NativeSelection(), snapshot.values, batch);
+        popupThemes->SyncSelection(popupThemes->NativeSelection(), snapshot.values, batch);
+        dockThemes->SyncSelection(dockThemes->NativeSelection(), snapshot.values, batch);
         const auto& general = snapshot.values.general;
         const auto sharedPopup = ResolveSurfaceTheme(general.collectionPopupAppearance, currentGlobalAppearance,
             general.collectionPopupTheme, false, &general.globalCollectionPopupAppearance);
@@ -2217,7 +2231,7 @@ struct PersonalizationPagePresenter::Impl
             if (generalChanged || personalizationChanged)
                 scene.editor->SetValue(ResolvePopupOverrideTheme(rule.theme, sharedPopup), newGeneration);
             scene.themes->SetGeneration(generation);
-            scene.themes->SyncSelection(rule.enabled ? rule.theme.mode + 2 : 0, snapshot.values);
+            scene.themes->SyncSelection(rule.enabled ? rule.theme.mode + 2 : 0, snapshot.values, batch);
         }
         for (auto& scene : dockScenes)
         {
@@ -2229,16 +2243,12 @@ struct PersonalizationPagePresenter::Impl
             if (dockChanged || personalizationChanged)
                 scene.editor->SetValue(ResolveDockRuleAppearance(dock, rule, currentGlobalAppearance), newGeneration);
             scene.themes->SetGeneration(generation);
-            scene.themes->SyncSelection(rule.enabled ? index + 1 : 0, snapshot.values);
+            scene.themes->SyncSelection(rule.enabled ? index + 1 : 0, snapshot.values, batch);
         }
         quickFollowsGlobal = snapshot.values.general.quickNavigationAppearance.mode == -1;
         popupFollowsGlobal = snapshot.values.general.collectionPopupAppearance.mode == -1;
         PatchInheritedCustom();
         updatingControls = previousUpdating;
-        if (newGeneration)
-        {
-            RefreshThemes();
-        }
     }
 
     mux::FrameworkElement FocusTarget(std::string_view id, bool reveal,
@@ -2612,7 +2622,21 @@ void PersonalizationPagePresenter::Activate() noexcept
         impl_->active = true;
         try
         {
-            if (impl_->hasSnapshot) impl_->RefreshThemes();
+            if (impl_->hasSnapshot)
+            {
+                switch (impl_->page)
+                {
+                case SettingsPage::ThemeManager:
+                case SettingsPage::Personalization:
+                case SettingsPage::AppearanceTheme:
+                case SettingsPage::QuickNavigation:
+                case SettingsPage::Dock:
+                    impl_->RefreshThemes();
+                    break;
+                default:
+                    break;
+                }
+            }
         }
         catch (...) { }
     }

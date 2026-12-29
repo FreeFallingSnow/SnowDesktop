@@ -431,6 +431,7 @@ struct GeneralPagePresenter::Impl
     std::uint64_t generalRevision = 0;
     std::uint64_t navigationRevision = 0;
     std::uint64_t dockRevision = 0;
+    SettingsPage currentPage = SettingsPage::General;
     bool dockEnabled = false;
     bool hasSnapshot = false;
     bool updatingControls = false;
@@ -1467,12 +1468,13 @@ struct GeneralPagePresenter::Impl
 
     void SetRecorderEnabled(
         HotkeyRecorder& recorder,
+        SettingsPage owner,
         bool enabled,
         bool localDesktopHotkey = false)
     {
-        if (!enabled && recorder.IsCapturing())
-            recorder.CancelCapture();
-        recorder.SetValidationContext(enabled, localDesktopHotkey);
+        // This presenter supplies several pages. Validating an enabled chord
+        // calls the host synchronously, so only probe the page being shown.
+        recorder.SetValidationContext(active && currentPage == owner && enabled, localDesktopHotkey);
         recorder.Root().IsEnabled(enabled);
     }
 
@@ -1486,28 +1488,28 @@ struct GeneralPagePresenter::Impl
         idleHidePauseToggle.IsEnabled(idleHideToggle.IsOn());
         idleHidePauseRow.SetEnabled(idleHideToggle.IsOn());
         UpdateConditionalHintVisibility();
-        SetRecorderEnabled(softwareDesktopHotkey, softwareDesktopHotkeyToggle.IsOn());
+        SetRecorderEnabled(softwareDesktopHotkey, SettingsPage::Desktop, softwareDesktopHotkeyToggle.IsOn());
         softwareDesktopHotkeyRow.row.SetEnabled(softwareDesktopHotkeyToggle.IsOn());
         SetRecorderEnabled(
-            quickNavigationHotkey, quickNavigationToggle.IsOn());
+            quickNavigationHotkey, SettingsPage::QuickNavigation, quickNavigationToggle.IsOn());
         quickNavigationHotkeyRow.row.SetEnabled(
             quickNavigationToggle.IsOn());
         SetRecorderEnabled(
-            previousPageHotkey, pageNavigationToggle.IsOn(), true);
+            previousPageHotkey, SettingsPage::DesktopPages, pageNavigationToggle.IsOn(), true);
         SetRecorderEnabled(
-            nextPageHotkey, pageNavigationToggle.IsOn(), true);
+            nextPageHotkey, SettingsPage::DesktopPages, pageNavigationToggle.IsOn(), true);
         previousPageHotkeyRow.row.SetEnabled(pageNavigationToggle.IsOn());
         nextPageHotkeyRow.row.SetEnabled(pageNavigationToggle.IsOn());
-        SetRecorderEnabled(gridPreviewHotkey, gridPreviewToggle.IsOn(), true);
+        SetRecorderEnabled(gridPreviewHotkey, SettingsPage::DesktopPages, gridPreviewToggle.IsOn(), true);
         gridPreviewHotkeyRow.row.SetEnabled(gridPreviewToggle.IsOn());
         SetRecorderEnabled(desktopPassthroughHotkey,
-            desktopPassthroughToggle.IsOn());
+            SettingsPage::Desktop, desktopPassthroughToggle.IsOn());
         desktopPassthroughHotkeyRow.row.SetEnabled(
             desktopPassthroughToggle.IsOn());
         floatingDockToggle.IsEnabled(dockEnabled);
         floatingDockToggleRow.SetEnabled(dockEnabled);
         SetRecorderEnabled(floatingDockHotkey,
-            dockEnabled && floatingDockToggle.IsOn());
+            SettingsPage::Dock, dockEnabled && floatingDockToggle.IsOn());
         floatingDockHotkeyRow.row.SetEnabled(
             dockEnabled && floatingDockToggle.IsOn());
     }
@@ -2226,12 +2228,15 @@ struct GeneralPagePresenter::Impl
     void ApplySnapshot(const SettingsSnapshot& snapshot)
     {
         if (closed) return;
+        currentPage = snapshot.route.page;
         onboarding->ApplySnapshot(snapshot);
         quickOptions->Apply(snapshot.values.navigation, ResolveSurfaceTheme(snapshot.values.general.quickNavigationAppearance, snapshot.values.personalization, snapshot.values.general.quickNavTheme, true, &snapshot.values.general.globalQuickNavigationAppearance).contentTheme == 1);
         const bool newGeneration =
             !hasSnapshot || snapshot.generation != generation;
         const bool generalChanged = newGeneration ||
             snapshot.domainRevisions.general != generalRevision;
+        const bool shortcutsChanged = generalChanged || snapshot.domainRevisions.navigation != navigationRevision ||
+            snapshot.domainRevisions.dock != dockRevision;
         if (generation != snapshot.generation) dockStorageConfirmation.reset();
         generation = snapshot.generation;
         const bool wasUpdating = updatingControls;
@@ -2257,7 +2262,7 @@ struct GeneralPagePresenter::Impl
             dockRevision = snapshot.domainRevisions.dock;
         }
         hasSnapshot = true;
-        UpdateDependentEnabledStates();
+        if (shortcutsChanged) UpdateDependentEnabledStates();
         if (generalChanged)
             RefreshStartupConflict();
         updatingControls = wasUpdating;
@@ -2577,10 +2582,10 @@ void GeneralPagePresenter::Activate(std::string_view focusId) noexcept
     impl_->active = true;
     try
     {
-        impl_->onboarding->Activate(true);
-        impl_->onboarding->SelectRoute(focusId);
-        // Snapshots are applied before the route presenter is activated.
-        // Re-probe every saved chord now that the generation gate is live.
+        const bool general = impl_->currentPage == SettingsPage::General || impl_->currentPage == SettingsPage::Home;
+        impl_->onboarding->Activate(general);
+        if (general) impl_->onboarding->SelectRoute(focusId);
+        // Recheck visible chords on entry even if the settings did not change.
         impl_->UpdateDependentEnabledStates();
         impl_->RefreshStartupConflict();
         impl_->RefreshAdvancedFeatureStatus();
