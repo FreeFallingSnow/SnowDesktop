@@ -705,10 +705,14 @@ static int LuaWidgetContextWithDeferredError(lua_State* caller)
         ? contextD2D->engine->RuntimeGetWidgetTheme(widgetId)
         : LuaWidgetTheme{};
 
+    const auto role = contextD2D && contextD2D->engine && contextState.surface.monitorAvailable
+        ? contextD2D->engine->MonitorRoleName(MonitorFromRect(&contextState.surface.monitorBounds, MONITOR_DEFAULTTONEAREST))
+        : std::string("first");
     const auto choice = contextD2D && contextD2D->engine
         ? contextD2D->engine->CurrentBarChoice(widgetId) : std::string{};
     struct ContextArguments
     {
+        const std::string* monitorRole;
         const std::string* barChoice;
         D2DState* d2d;
         const LuaWidgetContextState* state;
@@ -716,7 +720,7 @@ static int LuaWidgetContextWithDeferredError(lua_State* caller)
         const LuaWidgetTheme* theme;
         double scaleX, scaleY, pixelWidth, pixelHeight;
         int columns, rows, area;
-    } arguments{&choice, contextD2D, &contextState, &contextSystem, &contextTheme,
+    } arguments{&role, &choice, contextD2D, &contextState, &contextSystem, &contextTheme,
         contextScaleX, contextScaleY, contextPixelWidth, contextPixelHeight,
         contextColumns, contextRows, contextArea};
     std::string error;
@@ -774,6 +778,8 @@ static int LuaWidgetContextWithDeferredError(lua_State* caller)
             lua_setfield(L, -2, "grid");
 
             lua_createtable(L, 0, 6);
+            lua_pushlstring(L, input.monitorRole->data(), input.monitorRole->size());
+            lua_setfield(L, -2, "role");
             lua_pushboolean(L, state.surface.monitorAvailable);
             lua_setfield(L, -2, "available");
             lua_pushboolean(L, state.surface.primaryMonitor);

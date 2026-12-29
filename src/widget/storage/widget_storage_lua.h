@@ -19,10 +19,14 @@ struct WidgetStorageLuaHost
     bool (*typedDefault)(lua_State*, const std::string&, InteractionValue&);
     std::string (*defaultValue)(lua_State*, const std::string&);
     std::vector<std::string> (*managedKeys)(lua_State*);
+    std::string (*settingPrefix)(lua_State*, const std::string&) = nullptr;
 };
 
 void BindWidgetStorageContext(lua_State* state, const WidgetStorageLuaHost* host);
 int lua_StorageGet(lua_State* state);
+int lua_StorageMonitorKey(lua_State* state);
+int lua_StorageGetForMonitor(lua_State* state);
+int lua_StorageSetForMonitor(lua_State* state);
 int lua_StorageSet(lua_State* state);
 int lua_StorageRemove(lua_State* state);
 int lua_StorageKeys(lua_State* state);

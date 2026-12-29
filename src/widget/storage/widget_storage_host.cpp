@@ -1,3 +1,4 @@
+#include "widget_storage_transaction.h"
 #include "widget_storage_host.h"
 
 #include "widget/runtime/widget_engine.h"
@@ -122,6 +123,13 @@ static const snowdesktop::widget_runtime::WidgetStorageLuaHost kStorageLuaHostSe
         const auto filesystemKeys = d2d->engine->RuntimeFilesystemSettingKeys(widgetId);
         keys.insert(keys.end(), filesystemKeys.begin(), filesystemKeys.end());
         return keys;
+    },
+    [](lua_State* state, const std::string& key) {
+        if (auto* d2d = GetD2D(state); d2d && d2d->engine)
+            if (const auto* placement = d2d->engine->ActivePlacement(state);
+                placement && placement->UsesInstanceSetting(key))
+                return WideToUtf8(placement->instanceOwner);
+        return BoundStoragePrefix(state);
     },
 };
 
@@ -252,6 +260,42 @@ std::vector<std::string> WidgetEngine::RuntimeFilesystemSettingKeys(
     append(widget.scriptSettings);
     std::sort(result.begin(), result.end());
     return result;
+}
+
+bool WidgetEngine::StoreWidgetPreferences(const std::wstring& widgetId,
+    const std::vector<std::pair<std::string, std::string>>& values, bool onlyMissing)
+{
+    using namespace snowdesktop::widget_runtime;
+    if (widgetId.empty() || HasStorageOverlay()) return false;
+    auto& storage = MutablePersistentStorage();
+    const std::string owner = WideToUtf8(widgetId);
+    WidgetStorageTransaction transaction(storage, owner);
+    std::string error;
+    std::vector<std::string> changedKeys;
+    for (const auto& [key, value] : values)
+    {
+        if (onlyMissing && storage.contains(owner + "." + key)) continue;
+        bool changed = false, metadata = false;
+        if (!transaction.Set(key, value, changed, error) ||
+            !transaction.RemoveHostMetadata(TypedStorageMetadataKey(key), metadata, error))
+            return false;
+        if (changed || metadata) changedKeys.push_back(key);
+    }
+    if (!transaction.ValidateCommit(error)) return false;
+    if (!transaction.Changed()) return true;
+    auto previous = transaction.TakeCandidate();
+    storage.swap(previous);
+    if (!SaveStorageFile())
+    {
+        storage.swap(previous);
+        return false;
+    }
+    if (FindWidget(widgetId) >= 0)
+    {
+        (void)RuntimeNotifySettingsChanged(widgetId, std::move(changedKeys), false);
+        RuntimeInvalidateHost(widgetId);
+    }
+    return true;
 }
 
 std::string WidgetEngine::RuntimeGetStorageValue(const std::wstring& widgetId, const std::string& key) const

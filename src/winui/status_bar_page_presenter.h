@@ -6,19 +6,6 @@
 
 namespace snowdesktop::winui
 {
-class StatusBarReadoutPage
-{
-public:
-    StatusBarReadoutPage(std::string_view key, std::function<std::wstring(std::string_view)> localize,
-        const winrt::Microsoft::UI::Xaml::Style& style, DockPageActions actions);
-    ~StatusBarReadoutPage();
-    winrt::Microsoft::UI::Xaml::UIElement Content() const;
-    void ApplySnapshot(const SettingsSnapshot&);
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-};
-
 class StatusBarPagePresenter
 {
 public:

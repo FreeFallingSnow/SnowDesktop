@@ -29,7 +29,10 @@
 ---@field columns integer
 ---@field rows integer
 
+---@alias SnowMonitorRole "first"|"last"|"other"
+
 ---@class SnowMonitorContext
+---@field role SnowMonitorRole
 ---@field available boolean
 ---@field primary boolean
 ---@field pixelBounds SnowRect
@@ -3279,6 +3282,24 @@ function SnowStorageTransaction:remove(key) end
 ---@param key string
 ---@return SnowStateValue?
 function storage.get(key) end
+
+---Returns the declarative field key for this monitor role.
+---@param key string
+---@param role SnowMonitorRole
+---@return string
+function storage.monitorKey(key, role) end
+
+---Secondary roles inherit the first value when absent or set to "follow".
+---@param key string
+---@param role SnowMonitorRole
+---@return SnowStateValue?
+function storage.getForMonitor(key, role) end
+
+---Pass nil to remove the role's override.
+---@param key string
+---@param role SnowMonitorRole
+---@param value SnowStateValue?
+function storage.setForMonitor(key, role, value) end
 
 ---@param key string
 ---@param value SnowStateValue

@@ -280,6 +280,13 @@ struct LuaWidget : LuaWidgetPanelState
     std::wstring instanceOwner;
     bool IsInstanceOwner() const noexcept { return !instanceOwner.empty() && instanceOwner == widgetId; }
     bool IsPlacement() const noexcept { return !instanceOwner.empty() && instanceOwner != widgetId; }
+    const std::vector<std::string>& SettingsKeys(std::string_view surface) const
+    {
+        if (IsInstanceOwner()) return manifest.instanceSettings;
+        if (surface == "dock") return manifest.dockSettings;
+        if (surface == "statusBar") return manifest.statusBarSettings;
+        return manifest.desktopSettings;
+    }
     bool UsesInstanceSetting(const std::string& key) const
     {
         if (!IsPlacement()) return false;

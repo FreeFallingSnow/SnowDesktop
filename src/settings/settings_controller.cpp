@@ -345,6 +345,7 @@ void SettingsController::CommitReadoutMigration(GeneralSettings settings)
 {
     if (state_->externalReplacementPending_) return;
     state_->values_.general.statusBar.pendingReadoutMigration = false;
+    state_->values_.general.statusBar.pendingReadoutModes = false;
     UpdateGeneral(std::move(settings), SettingsUpdateMode::Commit);
 }
 
@@ -356,6 +357,18 @@ void SettingsController::UpdateGeneral(
     // General edits carry a snapshot, but the logon task owns these values.
     settings.autoStartEnabled = state_->values_.general.autoStartEnabled;
     settings.statusBar.pendingReadoutMigration = state_->values_.general.statusBar.pendingReadoutMigration;
+    settings.statusBar.pendingReadoutModes = state_->values_.general.statusBar.pendingReadoutModes;
+    if (settings.statusBar.pendingReadoutModes)
+    {
+        // Host-only upgrade input must survive edits from the settings process.
+        const auto& old = state_->values_.general.statusBar;
+        for (const auto* field : kStatusBarReadoutFields)
+        {
+            settings.statusBar.*(field->member) = old.*(field->member);
+            settings.statusBar.lastMonitorOverride.*(field->overrideMember) = old.lastMonitorOverride.*(field->overrideMember);
+            settings.statusBar.otherMonitorOverride.*(field->overrideMember) = old.otherMonitorOverride.*(field->overrideMember);
+        }
+    }
     settings.autoStartPriority = state_->values_.general.autoStartPriority;
     if (state_->desktopContentMigration_.running)
     {

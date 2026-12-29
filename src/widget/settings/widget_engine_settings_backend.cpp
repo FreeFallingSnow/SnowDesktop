@@ -511,9 +511,7 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     descriptor.customStyle = !widget.IsInstanceOwner() && widget.customStyle && !widget.lockAppearance;
     descriptor.grantedPermissions.assign(widget.permissions.begin(), widget.permissions.end());
     const auto surface = engine_.settingsSurfaceProvider_ ? engine_.settingsSurfaceProvider_(widget.widgetId) : "desktop";
-    const auto& keys = widget.IsInstanceOwner() ? widget.manifest.instanceSettings :
-        surface == "dock" ? widget.manifest.dockSettings :
-        surface == "statusBar" ? widget.manifest.statusBarSettings : widget.manifest.desktopSettings;
+    const auto& keys = widget.SettingsKeys(surface);
     if (widget.manifest.singleInstance && surface != "desktop") descriptor.customStyle = false;
     const auto appendFields = [&widget, &keys](const auto& source, auto& destination) {
         for (const auto& field : source)
@@ -525,10 +523,16 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     };
     appendFields(widget.manifest.settings, descriptor.manifestFields);
     appendFields(widget.scriptSettings, descriptor.scriptFields);
+    const auto groupVisible = [&](const auto& group) {
+        if (!widget.manifest.singleInstance) return true;
+        const auto inGroup = [&](const auto& field) { return field.schema.group == group.id; };
+        return std::ranges::any_of(descriptor.manifestFields, inGroup) ||
+            std::ranges::any_of(descriptor.scriptFields, inGroup);
+    };
     for (const auto& group : widget.manifest.settingGroups)
-        descriptor.manifestGroups.push_back(ConvertGroup(group));
+        if (groupVisible(group)) descriptor.manifestGroups.push_back(ConvertGroup(group));
     for (const auto& group : widget.scriptSettingGroups)
-        descriptor.scriptGroups.push_back(ConvertGroup(group));
+        if (groupVisible(group)) descriptor.scriptGroups.push_back(ConvertGroup(group));
     if (!widget.IsInstanceOwner() && !widget.lockAppearance && (!widget.manifest.singleInstance || surface == "desktop"))
     {
         for (const auto& preset : widget.manifest.presets)

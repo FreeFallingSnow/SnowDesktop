@@ -1967,20 +1967,10 @@ bool SettingsShell::ApplySnapshot(
             if (currentLocation_ != next || snapshot.route.widgetInstanceId != previousRoute.widgetInstanceId)
             {
                 currentLocation_ = next;
-                readoutPage_.reset();
                 renderedPageRoute_.reset();
-                if (!next.second.second.empty())
-                    readoutPage_ = std::make_unique<snowdesktop::winui::StatusBarReadoutPage>(
-                        next.second.second, [this](std::string_view key) { return Localize(key); },
-                        Resources().Lookup(winrt::box_value(L"SettingsShellCardStyle")).as<mux::Style>(), dockPageActions_);
             }
-            if (readoutPage_) readoutPage_->ApplySnapshot(snapshot);
         }
-        else
-        {
-            currentLocation_ = {};
-            readoutPage_.reset();
-        }
+        else currentLocation_ = {};
         RenderConditionalPages();
         if (runtimeModulesPage_) runtimeModulesPage_->ApplySnapshot(snapshot);
         desktopStyleDockEnabled_ = snapshot.values.general.dockEnabled;
@@ -2964,7 +2954,7 @@ void SettingsShell::RenderBreadcrumb()
         if (!extension && widgetLocation_)
         {
             const auto& instance = currentLocation_.first;
-            const auto& location = currentLocation_.second.first;
+            const auto& location = currentLocation_.second;
             if (!location.empty())
             {
                 breadcrumbRoutes_.push_back(instance.empty() ? parent : SettingsRoute::ForWidget(instance));
@@ -3672,17 +3662,6 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         if (HasUnavailableWidgetSettings())
         {
             PageCards().Children().Append(RenderUnavailableWidgetSettings());
-        }
-        else if (readoutPage_)
-        {
-            PageCards().Children().Append(readoutPage_->Content());
-            if (widgetSettingsPage_ && widgetSettingsService_)
-                if (const auto snapshot = widgetSettingsService_->Snapshot(navigation_.Route().widgetInstanceId);
-                    snapshot && !snapshot->fields.empty())
-                {
-                    PageCards().Children().Append(widgetSettingsPage_->Content());
-                    widgetSettingsPage_->Activate();
-                }
         }
         else if (widgetSettingsPage_ &&
             widgetSettingsPage_->WidgetId() ==

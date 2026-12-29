@@ -496,6 +496,14 @@ bool WidgetEngine::SupportsSystemReadout(const std::wstring& id, const std::stri
         entry.permissions.contains("system.performance.read");
 }
 
+bool WidgetEngine::HasPositionSettings(const std::wstring& id, bool dock) const
+{
+    const int index = FindWidget(id);
+    if (index < 0) return false;
+    const auto& manifest = widgets_[index].manifest;
+    return !manifest.singleInstance || !(dock ? manifest.dockSettings : manifest.statusBarSettings).empty();
+}
+
 std::wstring WidgetEngine::ModSettingsTarget(const std::wstring& placement) const
 {
     const int index = FindWidget(placement);

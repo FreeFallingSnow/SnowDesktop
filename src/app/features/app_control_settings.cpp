@@ -48,13 +48,18 @@ snowdesktop::control::Value DesktopApp::HandleControlSettings(
             {
                 if (!loaded.valid || loaded.runtimeToken == 0) continue;
                 const auto index = FindWidgetIndexById(loaded.widgetId);
-                if (index >= widgets_.size() || widgets_[index].type != DesktopWidgetType::LuaScript) continue;
-                ++loadedCount;
+                const bool shared = loaded.IsInstanceOwner();
+                if (shared ? loaded.manifest.instanceSettings.empty() :
+                    (index >= widgets_.size() || widgets_[index].type != DesktopWidgetType::LuaScript)) continue;
+                if (!shared) ++loadedCount;
                 const SettingsSearchTarget source{{"widget", WideToUtf8(loaded.widgetId)}, false, {},
-                    WideToUtf8(widgets_[index].title)};
+                    WideToUtf8(shared ? WidgetEngine::GetWidgetDisplayName(Utf8ToWide(loaded.packageId)) : widgets_[index].title)};
+                const auto& keys = loaded.SettingsKeys(shared || !widgets_[index].barPlacement.OnBar() ? "desktop" :
+                    IsDockWidgetPosition(widgets_[index].barPlacement.position) ? "dock" : "statusBar");
                 const auto addDeclarations = [&](const auto& fields) {
                     for (const auto& field : fields)
-                        if (!field.key.empty() && !widget_runtime::IsReservedDeclarativeSettingKey(field.key))
+                        if (!field.key.empty() && !widget_runtime::IsReservedDeclarativeSettingKey(field.key) &&
+                            (!loaded.manifest.singleInstance || std::ranges::find(keys, field.key) != keys.end()))
                             search.AddField(source, field.key, field.agentDescription);
                 };
                 addDeclarations(loaded.manifest.settings);
@@ -77,6 +82,10 @@ snowdesktop::control::Value DesktopApp::HandleControlSettings(
                 widget.type == DesktopWidgetType::CollectionGroup || widget.type == DesktopWidgetType::FileGroup ||
                 widget.type == DesktopWidgetType::FileCategories || widget.type == DesktopWidgetType::FolderMapping)
                 instances.array.push_back(Object({{"target", TargetJson({widget.type == DesktopWidgetType::LuaScript ? "widget" : "native-widget", WideToUtf8(widget.id)})}, {"name", String(WideToUtf8(widget.title))}}));
+        if (options.modPages)
+            for (const auto& [id, page] : options.modPages())
+                instances.array.push_back(Object({{"target", TargetJson({"widget", WideToUtf8(id)})},
+                    {"name", String(WideToUtf8(page.first))}, {"scope", String("instance")}}));
         return Object({{"schemaVersion", Number(1)}, {"targets", std::move(targets)}, {"widgetInstances", std::move(instances)},
             {"revision", String(std::to_string(current->generation) + ":" + std::to_string(current->revision))},
             {"transport", String("same-application-control-endpoint")}});
@@ -112,10 +121,14 @@ snowdesktop::control::Value DesktopApp::HandleControlSettings(
     }
     if (target.kind == "widget")
     {
-        const auto index = FindWidgetIndexById(Utf8ToWide(target.id));
-        if (index >= widgets_.size() || widgets_[index].type != DesktopWidgetType::LuaScript)
+        const auto widgetId = Utf8ToWide(target.id);
+        const auto index = FindWidgetIndexById(widgetId);
+        const bool shared = widgetId.starts_with(L"mod-") && options.modPages &&
+            std::ranges::any_of(options.modPages(), [&](const auto& page) { return page.first == widgetId; });
+        if (!shared && (index >= widgets_.size() || widgets_[index].type != DesktopWidgetType::LuaScript))
             throw Error("invalid_target", "The target must be an existing declarative Lua component");
         if (!widgetSettingsService_) throw Error("settings_unavailable", "Component settings service is unavailable");
+        if (shared) return HandleWidgetSettings(method, params, target, *widgetSettingsService_, options.ensureWidgetSettingsInstance, {});
         const auto libraryIdentity = [](const themes::Library& library) {
             std::string detail;
             const auto encoded = themes::EncodeLibrary(library, detail);

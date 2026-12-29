@@ -287,15 +287,61 @@ local function bar(context, model)
     end
 end
 
-return widget.define({
-    name = l10n.tr("dash.name"), showTitle = false, useCustomStyle = true, followPersonalizationDefault = true,
-    bg = 0x101925, alpha = 0.75, border = 0xE1ECFF, borderAlpha = 0.16, gradientEndA = 0.66,
-    settings = {fields = {
+local settings = {
+    groups = {
+        {id = "first", label = l10n.tr("dash.first"), collapsible = true, defaultExpanded = true},
+        {id = "last", label = l10n.tr("dash.last"), collapsible = true, defaultExpanded = false},
+        {id = "other", label = l10n.tr("dash.other"), collapsible = true, defaultExpanded = false},
+    },
+    fields = {
         {key = "chart", type = "bool", label = l10n.tr("dash.chart"), default = true,
          agentDescription = "Shows the last minute of CPU and GPU load when the dashboard is tall enough."},
         {key = "temperatures", type = "bool", label = l10n.tr("dash.temps"), default = true,
          agentDescription = "Shows available CPU and GPU temperatures on this desktop panel when the card is large enough."},
-    }},
+    },
+}
+
+local usage, temperature = l10n.tr("dash.readoutUsageOnly"), l10n.tr("dash.readoutTemperatureOnly")
+local metrics = {
+    {"cpuReadoutMode", l10n.tr("dash.cpuReadoutMode"), "CPU utilization and temperature", usage, temperature},
+    {"gpuReadoutMode", l10n.tr("dash.gpuReadoutMode"), "GPU utilization and temperature", usage, temperature},
+    {"memoryReadoutMode", l10n.tr("dash.memoryReadoutMode"), "RAM and dedicated VRAM",
+        l10n.tr("dash.readoutRamOnly"), l10n.tr("dash.readoutVramOnly")},
+    {"processorPowerReadoutMode", l10n.tr("dash.processorPowerReadoutMode"), "CPU and GPU power",
+        l10n.tr("dash.readoutCpuPowerOnly"), l10n.tr("dash.readoutGpuPowerOnly")},
+    {"trafficReadoutMode", l10n.tr("dash.trafficReadoutMode"), "download and upload rates"},
+    {"diskIoReadoutMode", l10n.tr("dash.diskIoReadoutMode"), "disk read and write rates"},
+}
+local screens = {first = "the first monitor", last = "the last monitor", other = "all intermediate monitors"}
+for _, group in ipairs(settings.groups) do
+    local role = group.id
+    for _, metric in ipairs(metrics) do
+        local values = {"0", "1", "2"}
+        local labels = {l10n.tr("dash.readoutAdaptive"), l10n.tr("dash.readoutSingleLine"), l10n.tr("dash.readoutAlternating")}
+        local help = "Displays " .. metric[3] .. " on " .. screens[role] .. " in the status bar and Dock. " ..
+            "0 stacks both readings when space permits, otherwise " .. (metric[4] and "alternates them" or "uses one line") ..
+            ". 1 uses one line. 2 alternates every three seconds."
+        if metric[4] then
+            values[4], values[5] = "3", "4"
+            labels[4], labels[5] = metric[4], metric[5]
+            help = help .. " 3 shows the first reading only, 4 the second only. Missing readings display a dash."
+        end
+        if role ~= "first" then
+            table.insert(values, 1, "follow")
+            table.insert(labels, 1, l10n.tr("dash.follow"))
+            help = help .. " follow uses the first monitor's current selection."
+        end
+        table.insert(settings.fields, {
+            key = storage.monitorKey(metric[1], role), group = role, type = "select", label = metric[2],
+            options = values, optionLabels = labels, default = values[1], agentDescription = help,
+        })
+    end
+end
+
+return widget.define({
+    name = l10n.tr("dash.name"), showTitle = false, useCustomStyle = true, followPersonalizationDefault = true,
+    bg = 0x101925, alpha = 0.75, border = 0xE1ECFF, borderAlpha = 0.16, gradientEndA = 0.66,
+    settings = settings,
     setup = setup, render = dashboard, menu = menu,
     statusBar = {size = size, render = bar, panel = dashboard, panelWidth = 366, panelHeight = 340},
     dock = {size = size, render = bar},

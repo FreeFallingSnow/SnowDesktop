@@ -172,6 +172,9 @@ SNOW_WIDGET_PUBLIC_FUNCTION("layout", "cellGap", lua_LayoutCellGap, 1, nullptr, 
 SNOW_WIDGET_PUBLIC_FUNCTION("layout", "barHeight", lua_LayoutBarHeight, 1, nullptr, 0)
 
 SNOW_WIDGET_PUBLIC_FUNCTION("storage", "get", lua_StorageGet, 1, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("storage", "monitorKey", lua_StorageMonitorKey, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("storage", "getForMonitor", lua_StorageGetForMonitor, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("storage", "setForMonitor", lua_StorageSetForMonitor, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("storage", "set", lua_StorageSet, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("storage", "remove", lua_StorageRemove, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("storage", "keys", lua_StorageKeys, 1, nullptr, 0)

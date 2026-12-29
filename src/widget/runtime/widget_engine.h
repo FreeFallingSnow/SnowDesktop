@@ -903,6 +903,16 @@ public:
     {
         settingsSurfaceProvider_ = std::move(provider);
     }
+    void SetMonitorRoleProvider(std::function<std::string(HMONITOR)> provider)
+    {
+        monitorRoleProvider_ = std::move(provider);
+    }
+    std::string MonitorRoleName(HMONITOR monitor) const
+    {
+        return monitor && monitorRoleProvider_ ? monitorRoleProvider_(monitor) : "first";
+    }
+    bool StoreWidgetPreferences(const std::wstring& widgetId,
+        const std::vector<std::pair<std::string, std::string>>& values, bool onlyMissing);
     void SetBarChoiceProvider(std::function<std::string(const std::wstring&)> provider)
     {
         barChoiceProvider_ = std::move(provider);
@@ -912,6 +922,7 @@ public:
     std::span<const std::string> BarChoices(const std::wstring& id) const;
     std::wstring BarChoiceTitle(const std::wstring& id, const std::string& key) const;
     static void RememberBuiltinUse(const std::wstring& packageId);
+    bool HasPositionSettings(const std::wstring& id, bool dock) const;
     std::wstring ModSettingsTarget(const std::wstring& placement) const;
     const LuaWidget* ActivePlacement(lua_State* state) const;
     static std::wstring SingleInstanceId(const std::string& packageId);
@@ -1685,6 +1696,7 @@ private:
     std::vector<LuaWidget> widgets_;
     std::function<std::string(const std::wstring&)> settingsSurfaceProvider_;
     std::function<std::string(const std::wstring&)> barChoiceProvider_;
+    std::function<std::string(HMONITOR)> monitorRoleProvider_;
     bool reloadingInstance_ = false;
                    ///< 已加载的小部件实例列表
     std::unique_ptr<snowdesktop::widget_menu::BarCatalogue> barMenuCatalogue_;

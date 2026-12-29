@@ -314,7 +314,11 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 `cpu`、`gpu`、`memory`、`processorPower` 需要 `system.performance.read`，
 `traffic` 需要 `system.network.read`，`diskIo` 需要 `system.storage.read`。
 宿主使用当前显示器的读数模式和状态栏显卡。桌面面板字段不影响栏上读数。栏上预设按标识分别预览和添加，已占用项不再重复列出。
-其他标识、缺少授权的读数和 Dock 使用 Lua 前景。只有系统读数使用原生详情页。
+状态栏和 Dock 复用相同的读数样式。其他标识或缺少授权的读数使用 Lua 前景。只有系统读数使用原生详情页。
+右键显示方式写入组件存储。需要在组件设置页同步管理时，为每项声明 `<标识>ReadoutMode`，
+例如 `cpuReadoutMode`，分屏字段使用 `storage.monitorKey` 生成。选项值均为字符串。
+`0` 自适应，`1` 单行，`2` 交替。CPU、GPU、内存、功耗还支持 `3` 仅第一项、`4` 仅第二项。
+末屏和其余屏默认 `follow`，跟随首屏。单实例包可用 `instanceSettings` 共享这组字段。
 
 #### 状态栏和 Dock
 
@@ -3753,6 +3757,22 @@ content height 已扣除该保留区；panel/dialog/popover 则使用各自完�
 但任何纵向控件或正文行高都不应由宽度决定。
 
 ### `storage`
+
+依赖分屏保存时，在清单的 `requiredFeatures` 中声明 `storage.monitor`。普通组件与单实例组件均可使用。
+读取 `context.monitor.role`。它遵循宿主的屏幕顺序，`first` 为首屏或唯一屏幕，
+`last` 为多屏时的末屏，`other` 为所有中间屏。没有显示器信息的预览使用 `first`。
+此处按角色保存，显示器排序变化后沿用新角色对应的设置。
+
+- `storage.monitorKey(key, role)` 返回可用于声明设置字段的键。首屏沿用 `key`，其余两种分别追加
+  `_last`、`_other`。不要将生成的键用于其他数据。键仅使用 ASCII 字母、数字、下划线和连字符，
+  加上后缀后最多 96 字节。
+- `storage.getForMonitor(key, role)` 获取当前值。非首屏没有独立值或值为字符串 `"follow"` 时读取首屏。
+  要区分跟随和显式选择相同值，用 `storage.get(storage.monitorKey(key, role))`。
+- `storage.setForMonitor(key, role, value)` 只写该角色。传 `nil` 清除该键，非首屏即恢复跟随，
+  首屏则清除共用值。沿用普通存储的类型、配额和写入限制。事务回调中使用事务对象与生成的键。
+
+单实例包要跨显示位置共享这组设置，须把三个键逐一列入 `instanceSettings`，为实例页指定图标。
+声明选项可用 `"follow"` 作为非首屏默认值。显示方式独立于布局里的添加、删除和显示范围，调整设置不会创建显示位置。
 
 - `storage.get(key) -> SnowStateValue?`
 - `storage.set(key, value)`：`value` 可以是 nil、boolean、有限 number、string、连续数组

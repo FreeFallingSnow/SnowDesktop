@@ -483,20 +483,22 @@ void ApplyWidgetReadouts(std::vector<StatusBarItem>& items, const StatusBarSetti
     })) return;
     StatusBarSettings requested;
     requested.gpuAdapterId = settings.gpuAdapterId;
-    for (const auto& item : items)
-    {
-        if (!item.widget) continue;
-        const auto& key = item.widget->systemReadout;
-        if (const auto* field = StatusBarMetricForKey(key)) requested.*(field->enabled) = true;
-    }
     std::vector<StatusBarItem> readings;
-    AppendSystemReadouts(readings, requested, snapshot, presentation);
     for (auto& item : items)
     {
         if (!item.widget || item.widget->systemReadout.empty()) continue;
-        const auto value = std::find_if(readings.begin(), readings.end(),
-            [&](const auto& reading) { return reading.key == item.widget->systemReadout; });
-        if (value == readings.end()) continue;
+        const auto* metric = StatusBarMetricForKey(item.widget->systemReadout);
+        if (!metric) continue;
+        auto layout = presentation;
+        const int mode = item.widget->systemReadoutMode;
+        if (mode >= 0 && mode < metric->readout->ChoiceCount())
+            layout.*(metric->readout->layoutMember) = static_cast<StatusBarReadoutMode>(mode);
+        requested.*(metric->enabled) = true;
+        readings.clear();
+        AppendSystemReadouts(readings, requested, snapshot, layout);
+        requested.*(metric->enabled) = false;
+        if (readings.empty()) continue;
+        const auto* value = &readings.front();
         item.text = value->text;
         item.tip = value->tip;
         item.readings = value->readings;

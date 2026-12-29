@@ -144,6 +144,7 @@ struct StatusBarSettings
     bool inputMethodSystemPanel = false;
     // Internal file metadata only. Excluded from the settings IPC and control catalog.
     bool pendingReadoutMigration = false;
+    bool pendingReadoutModes = false;
     bool cpu = false, memory = false, gpu = false, traffic = false, processorPower = false, diskIo = false;
     StatusBarReadoutMode cpuReadoutMode = StatusBarReadoutMode::Adaptive;
     StatusBarReadoutMode memoryReadoutMode = StatusBarReadoutMode::Adaptive;

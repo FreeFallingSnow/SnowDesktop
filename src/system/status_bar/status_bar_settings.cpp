@@ -308,8 +308,12 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
     readList(input, "metricOrder", value.metricOrder);
     if (!input.Find("processorPower"))
         value.processorPower = (value.cpu && value.cpuPower) || (value.gpu && value.gpuPower);
-    // 1.0.22.0: old files persisted native counters. New files keep only
-    // presentation preferences. Until conversion succeeds, retain the input.
+    for (const auto* field : kStatusBarReadoutFields)
+        if (input.Find(field->key) || value.lastMonitorOverride.*(field->overrideMember) ||
+            value.otherMonitorOverride.*(field->overrideMember))
+            value.pendingReadoutModes = true;
+    // 1.0.22.0 moves counter placements to the layout and modes to widget storage.
+    // Retain each legacy input until its destination has been saved.
     value.pendingReadoutMigration = std::ranges::any_of(kStatusBarMetricFields,
         [&](const auto& field) { return value.*(field.enabled); });
     NormalizeStatusBarSettings(value);
@@ -338,6 +342,12 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
     }
     text << '}';
     text << ",\"lastMonitorOverride\":";
+    if (!value.pendingReadoutModes)
+        for (const auto* field : kStatusBarReadoutFields)
+        {
+            (value.lastMonitorOverride.*(field->overrideMember)).reset();
+            (value.otherMonitorOverride.*(field->overrideMember)).reset();
+        }
     WriteBarMonitorOverride(text, value.lastMonitorOverride);
     text << ",\"otherMonitorOverride\":";
     WriteBarMonitorOverride(text, value.otherMonitorOverride);
@@ -358,8 +368,9 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
         if (!value.pendingReadoutMigration && StatusBarMetricForKey(key)) return;
         text << ",\"" << key << "\":" << (value.*member ? "true" : "false");
     });
-    for (const auto* field : kStatusBarReadoutFields)
-        text << ",\"" << field->key << "\":" << static_cast<int>(value.*(field->member));
+    if (value.pendingReadoutModes)
+        for (const auto* field : kStatusBarReadoutFields)
+            text << ",\"" << field->key << "\":" << static_cast<int>(value.*(field->member));
     if (!value.gpuAdapterId.empty()) text << ",\"gpuAdapterId\":\"" << value.gpuAdapterId << '"';
     if (!value.foregroundAppNameBefore.empty())
         text << ",\"foregroundAppNameBefore\":" << std::quoted(value.foregroundAppNameBefore);

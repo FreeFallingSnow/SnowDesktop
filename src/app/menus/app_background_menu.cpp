@@ -1,3 +1,4 @@
+#include "app/widgets/bar_readout_settings.h"
 #include "app/widgets/system_readout_placements.h"
 #include "ui/input/private_pointer.h"
 #include "ui/menu/keyboard_context_menu.h"
@@ -992,7 +993,7 @@ DesktopApp::RenderWidgetMenuPreview(
         const auto dockLayout = DockLayoutForMonitor(barMonitor);
         auto statusSettings = generalSettings_.statusBar;
         snowdesktop::system_readouts::SuppressMapped(statusSettings, widgets_);
-        const auto statusLayout = statusSettings.MonitorLayout(BarRoleForMonitor(barMonitor));
+        auto statusLayout = statusSettings.MonitorLayout(BarRoleForMonitor(barMonitor));
         const auto barAppearance = strip && statusBar_ ? statusBar_->AppearanceForMonitor(barMonitor) :
             dockPreview ? CurrentDockAppearance(barMonitor) : globalAppearance;
         const bool edgeAttached = strip || dockLayout.edgeAttached;
@@ -1096,6 +1097,16 @@ DesktopApp::RenderWidgetMenuPreview(
         };
         const auto& choice = data->barPlacement.choice;
         const bool readout = previewEngine->SupportsSystemReadout(data->id, choice);
+        if (readout)
+        {
+            if (const auto* metric = StatusBarMetricForKey(choice))
+            {
+                const auto owner = previewEngine->ModSettingsTarget(data->id);
+                statusLayout.*(metric->readout->layoutMember) = !owner.empty() && widgetEngine_
+                    ? bar_readouts::Mode(*widgetEngine_, owner, *metric->readout, BarRoleForMonitor(barMonitor))
+                    : bar_readouts::Mode(*previewEngine, data->id, *metric->readout, BarRoleForMonitor(barMonitor));
+            }
+        }
         if (dockPreview && !merged)
         {
             const int endPadding = std::min(crossPadding + std::max(1, (crossPadding + 1) / 2), barLength / 4);
@@ -1188,7 +1199,12 @@ DesktopApp::RenderWidgetMenuPreview(
             widgetItem.position = barPosition;
             if (content)
             {
-                if (readout) widgetItem.systemReadout = choice;
+                if (readout)
+                {
+                    widgetItem.systemReadout = choice;
+                    if (const auto* metric = StatusBarMetricForKey(choice))
+                        widgetItem.systemReadoutMode = static_cast<int>(statusLayout.*(metric->readout->layoutMember));
+                }
                 widgetItem.length = readout ? 1 : dockPreview
                     ? previewEngine->MeasureWidgetDock(data->id, barMonitor, previewDpi, thickness, false)
                     : previewEngine->MeasureWidgetStatusBar(data->id, barMonitor, previewDpi, thickness);

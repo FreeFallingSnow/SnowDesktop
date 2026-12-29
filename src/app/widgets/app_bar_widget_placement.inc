@@ -1,3 +1,5 @@
+#include "app/widgets/bar_readout_settings.h"
+#include "widget/settings/widget_settings_service.h"
 #include "app/widgets/system_readout_placements.h"
 #include "app/menus/bar_monitor_visibility_menu.h"
 #include "dock/dock_widget_regions.h"
@@ -219,7 +221,7 @@ int DesktopApp::MeasureDockWidgetLength(const DesktopWidget& widget, HMONITOR mo
     if (!widgetEngine_ || !active || thickness <= 0) return 0;
     if (widgetEngine_->SupportsSystemReadout(active->id, active->barPlacement.choice))
         return snowdesktop::DockReadout(dwriteFactory_.Get(), systemDataProvider_.get(), active->barPlacement.choice,
-            generalSettings_.statusBar, generalSettings_.statusBar.MonitorLayout(BarRoleForMonitor(monitor)), dpi, thickness, nullptr, {}, {}, vertical);
+            generalSettings_.statusBar, snowdesktop::bar_readouts::Presentation(*widgetEngine_, active->id, active->barPlacement.choice, BarRoleForMonitor(monitor)), dpi, thickness, nullptr, {}, {}, vertical);
     const int length = widgetEngine_->MeasureWidgetDock(active->id, monitor, dpi, thickness, vertical);
     if (length > 0) return length;
     const auto state = widgetEngine_->GetWidgetHostState(active->id, active->packageId);
@@ -257,7 +259,7 @@ void DesktopApp::DrawDockWidgetItem(ID2D1DeviceContext* context, const snowdeskt
         const auto color = snowdesktop::NativeTooltipHighContrast()
             ? snowdesktop::NativeTooltipSystemColor(COLOR_WINDOWTEXT) : D2D1::ColorF(theme == 1 ? 0x202020 : 0xf4f4f4);
         snowdesktop::DockReadout(dwriteFactory_.Get(), systemDataProvider_.get(), active->barPlacement.choice,
-            generalSettings_.statusBar, generalSettings_.statusBar.MonitorLayout(BarRoleForMonitor(monitor)), dpi,
+            generalSettings_.statusBar, snowdesktop::bar_readouts::Presentation(*widgetEngine_, active->id, active->barPlacement.choice, BarRoleForMonitor(monitor)), dpi,
             bounds.bottom - bounds.top, context, bounds, color, vertical);
         return;
     }
@@ -366,7 +368,13 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
                 snowdesktop::WidgetBarPosition::StatusLeading : widget->barPlacement.position;
         snowdesktop::StatusBarWidgetItem item{widget->id, data->title, data->statusGlyph, position, length,
             {}, data->statusRevision, tooltip(widget->id, false)};
-        if (systemReadout) item.systemReadout = widget->barPlacement.choice;
+        if (systemReadout)
+        {
+            item.systemReadout = widget->barPlacement.choice;
+            if (const auto* metric = snowdesktop::StatusBarMetricForKey(item.systemReadout))
+                item.systemReadoutMode = static_cast<int>(snowdesktop::bar_readouts::Mode(
+                    *widgetEngine_, widget->id, *metric->readout, BarRoleForMonitor(monitor)));
+        }
         item.render = [this, id = widget->id, monitor, dpi](ID2D1DeviceContext* context, RECT bounds) {
             if (widgetEngine_ && statusBar_)
                 widgetEngine_->RenderWidgetStatusBar(id, context, bounds, monitor, dpi,
@@ -394,7 +402,13 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
                         CurrentDockAppearance(monitor).contentTheme);
                 }, data->dockRevision, tooltip(active->id, true,
                     widget->type == DesktopWidgetType::LuaStack ? widget->id : std::wstring{})});
-            if (UseStatusReadout(*widgetEngine_, *active)) result.back().systemReadout = active->barPlacement.choice;
+            if (UseStatusReadout(*widgetEngine_, *active))
+            {
+                result.back().systemReadout = active->barPlacement.choice;
+                if (const auto* metric = snowdesktop::StatusBarMetricForKey(result.back().systemReadout))
+                    result.back().systemReadoutMode = static_cast<int>(snowdesktop::bar_readouts::Mode(
+                        *widgetEngine_, active->id, *metric->readout, BarRoleForMonitor(monitor)));
+            }
         }
     return result;
 }
@@ -582,7 +596,7 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
                 const auto& choice = snowdesktop::IsDockWidgetPosition(position) ? dockChoice : statusChoice;
                 if (choice && widgetEngine_->SupportsSystemReadout(renderId, *choice))
                     return snowdesktop::DockReadout(dwriteFactory_.Get(), systemDataProvider_.get(), *choice,
-                        generalSettings_.statusBar, generalSettings_.statusBar.MonitorLayout(BarRoleForMonitor(monitor)), dpi, height);
+                        generalSettings_.statusBar, snowdesktop::bar_readouts::Presentation(*widgetEngine_, renderId, *choice, BarRoleForMonitor(monitor)), dpi, height);
                 return snowdesktop::IsDockWidgetPosition(position)
                     ? MeasureDockWidgetLength(widget, monitor, height, dpi, false)
                     : widgetEngine_->MeasureWidgetStatusBar(renderId, monitor, dpi, height);
@@ -1105,8 +1119,9 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
 
     if (settingsWindow_)
     {
-        AppendWidgetContextMenuQuickAction(menu, kContextWidgetEdit,
-            _LW(modTarget.empty() ? "app.interact.detailed_settings" : "app.widget.mod_local"), L"\uF6A9");
+        if (modTarget.empty() || widgetEngine_->HasPositionSettings(contentId, dock))
+            AppendWidgetContextMenuQuickAction(menu, kContextWidgetEdit,
+                _LW(modTarget.empty() ? "app.interact.detailed_settings" : "app.widget.mod_local"), L"\uF6A9");
         if (!modTarget.empty())
         {
             AppendWidgetContextMenuQuickAction(menu, kContextWidgetInstanceSettings, _LW("app.widget.mod_global"), snowdesktop::menu_fluent_glyphs::kComputerManage);
@@ -1127,26 +1142,19 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
     };
     if (field)
     {
-        const auto& bar = generalSettings_.statusBar;
-        const auto& over = role == BarMonitorRole::Last ? bar.lastMonitorOverride : bar.otherMonitorOverride;
-        const bool inherited = role != BarMonitorRole::First && !(over.*(field->overrideMember));
-        const auto mode = bar.MonitorLayout(role).*(field->layoutMember);
-        const bool editable = role == BarMonitorRole::First || BarMonitorOverrideAvailable();
-        if (editable || !inherited)
+        bool inherited = false;
+        const auto mode = snowdesktop::bar_readouts::Mode(*widgetEngine_, contentId, *field, role, &inherited);
+        HMENU modes = CreatePopupMenu();
+        for (int indexMode = 0; indexMode < field->ChoiceCount(); ++indexMode)
+            AppendMenuW(modes, MF_STRING | (!inherited && static_cast<int>(mode) == indexMode ? MF_CHECKED : 0),
+                firstMode + indexMode, _LW(field->ChoiceLabel(indexMode)));
+        if (role != BarMonitorRole::First)
         {
-            HMENU modes = CreatePopupMenu();
-            if (editable)
-                for (int indexMode = 0; indexMode < field->ChoiceCount(); ++indexMode)
-                    AppendMenuW(modes, MF_STRING | (!inherited && static_cast<int>(mode) == indexMode ? MF_CHECKED : 0),
-                        firstMode + indexMode, _LW(field->ChoiceLabel(indexMode)));
-            if (role != BarMonitorRole::First)
-            {
-                if (editable) AppendMenuW(modes, MF_SEPARATOR, 0, nullptr);
-                AppendMenuW(modes, MF_STRING | (inherited ? MF_CHECKED : 0), follow,
-                    _LW("settings.bar.monitorOverrides.follow"));
-            }
-            appendGroup(modes, _LW(field->label), L"\uF57D");
+            AppendMenuW(modes, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(modes, MF_STRING | (inherited ? MF_CHECKED : 0), follow,
+                _LW("settings.bar.monitorOverrides.follow"));
         }
+        appendGroup(modes, _LW(field->label), L"\uF57D");
     }
     std::vector<std::string> choices;
     const auto matching = [&](const std::string& key) {
@@ -1377,34 +1385,20 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
     {
         if (command == kContextWidgetEdit) ShowWidgetEditorHost(current);
         else if (command == kContextWidgetInstanceSettings && !modTarget.empty()) ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(modTarget));
-        else if (field && command >= firstMode && command <= follow && settingsController_)
+        else if (field && command >= firstMode && command <= follow && widgetEngine_)
         {
-            auto settings = settingsController_->Snapshot()->values.general;
-            auto& bar = settings.statusBar;
-            const auto mode = static_cast<snowdesktop::StatusBarReadoutMode>(command - firstMode);
-            if (command != follow && command - firstMode >= static_cast<UINT>(field->ChoiceCount())) return;
-            if (role == BarMonitorRole::First)
+            if (BarRoleForMonitor(monitor) != role || (role == BarMonitorRole::First && command == follow) ||
+                (command != follow && command - firstMode >= static_cast<UINT>(field->ChoiceCount()))) return;
+            const auto key = snowdesktop::widget_runtime::MonitorStorageKey(field->key, snowdesktop::bar_readouts::Role(role));
+            const auto value = command == follow ? std::string("follow") : std::to_string(command - firstMode);
+            const auto target = snowdesktop::bar_readouts::Owner(*widgetEngine_, contentId);
+            if (!widgetEngine_->StoreWidgetPreferences(target, {{key, value}}, false))
             {
-                if (command == follow) return;
-                bar.*(field->member) = mode;
+                MessageBeep(MB_ICONWARNING);
+                return;
             }
-            else
-            {
-                auto& over = role == BarMonitorRole::Last ? bar.lastMonitorOverride : bar.otherMonitorOverride;
-                if (command == follow) (over.*(field->overrideMember)).reset();
-                else
-                {
-                    if (bar.MonitorLayout(role).*(field->layoutMember) == mode) return;
-                    const auto target = ConfirmBarMonitorOverride(monitor, role,
-                        !(over.*(field->overrideMember)), _LW(field->label));
-                    if (target == BarMonitorEditTarget::Cancel) return;
-                    settings = settingsController_->Snapshot()->values.general;
-                    if (target == BarMonitorEditTarget::Shared) bar.*(field->member) = mode;
-                    else over.*(field->overrideMember) = mode;
-                }
-            }
-            settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-            (void)settingsController_->FlushPending();
+            if (widgetSettingsService_ && widgetSettingsService_->Snapshot(target))
+                (void)widgetSettingsService_->Load(target);
             RefreshBarWidgetPresentation();
         }
         else if (command >= firstToggle && command - firstToggle < choices.size() && widgetEngine_)

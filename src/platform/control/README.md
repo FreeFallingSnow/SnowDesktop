@@ -546,6 +546,18 @@ or configuration-file path as a settings dispatcher.
 | `themes`, `theme` | Native theme library, effective appearance bindings, saved themes and local import/export |
 | `calendar`, `calendar-event`, `calendar-series` | Existing calendar store, single events, series and occurrence identities |
 
+For a single-instance Lua package, `settings.catalog` also lists a `widget` target
+with `scope` set to `instance` when its shared page is registered. Use the returned
+ID for shared fields. Placement IDs expose only their own settings. The System
+Monitor display modes moved from `general.statusBar` and its monitor overrides
+to this shared target. Inspect the target catalog for each metric's allowed
+string values. For example, `cpuReadoutMode` controls the first display,
+`cpuReadoutMode_last` the last and `cpuReadoutMode_other` all intermediate
+displays. On secondary roles `follow` inherits the first display. These
+preferences apply to both bars without an Advanced Features requirement.
+Changing a mode never adds a placement. The general status-bar visibility
+switches still operate on the corresponding status-bar placements.
+
 The Calendar settings page accepts a CalDAV HTTPS server, username, and
 device password for a read-only subscription. It adds HTTPS to addresses entered
 without a scheme. The Feishu and Lark Calendar section supports device

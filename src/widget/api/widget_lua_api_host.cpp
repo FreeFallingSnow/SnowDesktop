@@ -225,6 +225,9 @@ void WidgetEngine::RegisterDrawAPI(lua_State* L)
     using snowdesktop::widget_runtime::lua_LayoutRpxX;
     using snowdesktop::widget_runtime::lua_LayoutRpxY;
     using snowdesktop::widget_runtime::lua_StorageGet;
+    using snowdesktop::widget_runtime::lua_StorageMonitorKey;
+    using snowdesktop::widget_runtime::lua_StorageGetForMonitor;
+    using snowdesktop::widget_runtime::lua_StorageSetForMonitor;
     using snowdesktop::widget_runtime::lua_StorageSet;
     using snowdesktop::widget_runtime::lua_StorageRemove;
     using snowdesktop::widget_runtime::lua_StorageKeys;

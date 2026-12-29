@@ -1,4 +1,5 @@
 #include "widget_storage_lua.h"
+#include "widget_monitor_settings.h"
 
 #include "widget/runtime/lua_runtime.h"
 #include "widget/settings/widget_settings_declarations.h"
@@ -28,6 +29,13 @@ const WidgetStorageLuaHost* StorageHost(lua_State* state)
     const auto* host = static_cast<const WidgetStorageLuaHost*>(lua_touserdata(state, -1));
     lua_pop(state, 1);
     return host;
+}
+
+std::string SettingStoragePrefix(lua_State* state, const std::string& key)
+{
+    const auto* host = StorageHost(state);
+    return host && host->settingPrefix ? host->settingPrefix(state, key) :
+        host ? host->prefix(state) : std::string{};
 }
 
 std::string BoundStoragePrefix(lua_State* state)
@@ -390,6 +398,56 @@ static int RejectStorageWriteFrequency(lua_State* state, const char* api)
 }
 }
 
+int lua_StorageMonitorKey(lua_State* L)
+{
+    const auto base = ReadExactStorageString(L, 1, "storage.monitorKey", "key");
+    const auto role = ReadExactStorageString(L, 2, "storage.monitorKey", "role");
+    const auto key = MonitorStorageKey(base, role);
+    if (base.empty() || key.empty() || key.size() > 96 ||
+        base.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos ||
+        IsReservedStorageTransactionKey(base) || IsReservedStorageTransactionKey(key))
+        return luaL_error(L, "storage.monitorKey: expected a setting key and first, last or other");
+    lua_pushlstring(L, key.data(), key.size());
+    return 1;
+}
+
+int lua_StorageGetForMonitor(lua_State* L)
+{
+    lua_settop(L, 2);
+    lua_StorageMonitorKey(L);
+    const bool shared = lua_rawequal(L, 1, -1) != 0;
+    lua_pushvalue(L, 1);
+    lua_replace(L, 2);
+    lua_replace(L, 1);
+    lua_StorageGet(L);
+    if (shared) return 1;
+    if (!lua_isnil(L, -1))
+    {
+        lua_pushliteral(L, "follow");
+        const bool follow = lua_rawequal(L, -2, -1) != 0;
+        lua_pop(L, 1);
+        if (!follow) return 1;
+    }
+    lua_settop(L, 2);
+    lua_replace(L, 1);
+    return lua_StorageGet(L);
+}
+
+int lua_StorageSetForMonitor(lua_State* L)
+{
+    if (lua_gettop(L) != 3)
+        return luaL_error(L, "storage.setForMonitor: expected key, role and value");
+    lua_StorageMonitorKey(L);
+    lua_replace(L, 1);
+    lua_remove(L, 2);
+    if (lua_isnil(L, 2))
+    {
+        lua_pop(L, 1);
+        return lua_StorageRemove(L);
+    }
+    return lua_StorageSet(L);
+}
+
 int lua_StorageGet(lua_State* L)
 {
     if (const int rejected = RejectStorageAccessInsideTransaction(
@@ -422,7 +480,7 @@ int lua_StorageGet(lua_State* L)
         lua_pushnil(L);
         return 1;
     }
-    const std::string prefix = BoundStoragePrefix(L);
+    const std::string prefix = SettingStoragePrefix(L, key);
     const auto& storage = ReadStorage();
     const auto value = storage.find(prefix + "." + key);
     if (value != storage.end())
@@ -475,7 +533,7 @@ int lua_StorageSet(lua_State* L)
     if (const int rejected = RejectHostManagedSettingWrite(
             L, key, "storage.set"))
         return rejected;
-    const std::string prefix = BoundStoragePrefix(L);
+    const std::string prefix = SettingStoragePrefix(L, key);
     auto& storage = ActiveStorage();
     snowdesktop::widget_runtime::WidgetStorageTransaction transaction(
         storage, prefix);
@@ -525,7 +583,7 @@ int lua_StorageRemove(lua_State* L)
     if (const int rejected = RejectHostManagedSettingWrite(
             L, key, "storage.remove"))
         return rejected;
-    const std::string prefix = BoundStoragePrefix(L);
+    const std::string prefix = SettingStoragePrefix(L, key);
     auto& storage = ActiveStorage();
     snowdesktop::widget_runtime::WidgetStorageTransaction transaction(
         storage, prefix);

@@ -65,7 +65,7 @@ struct SettingsWindowHostOptions
 
     using ModPages = std::vector<std::pair<std::wstring, std::pair<std::wstring, std::wstring>>>;
     std::function<ModPages()> modPages;
-    std::function<std::pair<std::wstring, std::pair<std::wstring, std::string>>(std::wstring)> widgetLocation;
+    std::function<std::pair<std::wstring, std::wstring>(std::wstring)> widgetLocation;
     /** Ensure a persisted component instance is loaded before its declarative
      * settings session is created. The application owns the instance-to-
      * package lookup needed by WidgetEngine::EnsureWidgetLoaded. */

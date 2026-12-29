@@ -143,6 +143,13 @@ void DesktopApp::ShowWidgetEditorHost(size_t widgetIndex)
     if (!settingsWindow_ || widgetIndex >= widgets_.size()) return;
     const auto* widget = ResolveLuaWidgetContent(&widgets_[widgetIndex]);
     if (!widget) return;
+    const auto& placement = widgets_[widgetIndex].barPlacement;
+    if (widgetEngine_ && placement.OnBar() &&
+        !widgetEngine_->HasPositionSettings(widget->id, snowdesktop::IsDockWidgetPosition(placement.position)))
+    {
+        const auto target = widgetEngine_->ModSettingsTarget(widget->id);
+        if (!target.empty()) return ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(target));
+    }
     ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(widget->id));
 }
 

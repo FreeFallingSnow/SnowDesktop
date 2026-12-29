@@ -1296,7 +1296,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                         Utf8ToWide(package.manifest.settingsPageIcon)));
         return pages;
     };
-    settingsHostOptions.widgetLocation = [this](std::wstring id) -> std::pair<std::wstring, std::pair<std::wstring, std::string>> {
+    settingsHostOptions.widgetLocation = [this](std::wstring id) -> std::pair<std::wstring, std::wstring> {
         const auto index = FindWidgetIndexById(id);
         if (!widgetEngine_ || index >= widgets_.size()) return {};
         const auto& placement = widgets_[index].barPlacement;
@@ -1306,9 +1306,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             snowdesktop::IsDockWidgetPosition(placement.position) ? "settings.nav.dock" : "settings.nav.statusBar");
         if (placement.OnBar() && !placement.choice.empty())
             label += L" · " + widgetEngine_->BarChoiceTitle(id, placement.choice);
-        const auto readout = placement.OnBar() && widgetEngine_->SupportsSystemReadout(id, placement.choice)
-            ? placement.choice : std::string{};
-        return {widgetEngine_->ModSettingsTarget(id), {std::move(label), readout}};
+        return {widgetEngine_->ModSettingsTarget(id), std::move(label)};
     };
     settingsHostOptions.ensureWidgetSettingsInstance = [this](
         std::wstring_view instanceId) {
@@ -1599,6 +1597,10 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             const auto index = FindWidgetIndexById(id);
             if (index >= widgets_.size() || !widgets_[index].barPlacement.OnBar()) return "desktop";
             return snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position) ? "dock" : "statusBar";
+        });
+        widgetEngine_->SetMonitorRoleProvider([this](HMONITOR monitor) -> std::string {
+            const auto role = BarRoleForMonitor(monitor);
+            return role == BarMonitorRole::Last ? "last" : role == BarMonitorRole::Other ? "other" : "first";
         });
         widgetEngine_->SetBarChoiceProvider([this](const std::wstring& id) {
             if (barWidgetDrop_ && barWidgetDrop_->draggedId == id && !barWidgetDrop_->choice.empty())

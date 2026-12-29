@@ -211,6 +211,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "shared.work",
     "shared.work.recentCache",
     "storage.typed",
+    "storage.monitor",
     "storage.transaction",
     "storage.writeBudget",
     "system.environment",

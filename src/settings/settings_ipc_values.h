@@ -49,8 +49,7 @@ SD_IPC_FIELDS(DockMonitorOverride, v.position, v.edgeAttached, v.edgeCentered, v
     v.showFrequentItems, v.keepWhenDesktopHidden, v.showRunningArea,
     v.hoverEffect, v.hoverScale, v.launchEffect, v.windowEffect);
 SD_IPC_FIELDS(StatusBarMonitorOverride, v.position, v.scale, v.showOnlyWhenSummoned, v.reserveScreenSpace, v.edgeRevealGesture,
-    v.controlCenterSingleIcon, v.cpuReadoutMode, v.memoryReadoutMode, v.gpuReadoutMode, v.trafficReadoutMode,
-    v.processorPowerReadoutMode, v.diskIoReadoutMode);
+    v.controlCenterSingleIcon);
 SD_IPC_FIELDS(DockSettings,
     v.position, v.edgeAttached, v.edgeDistanceScale, v.floatingShortcutMode, v.floatingHotkeyModifiers,
     v.floatingHotkeyVirtualKey, v.floatingEdgeSwipeEnabled, v.summonOnAppMinimize, v.edgeRevealGesture, v.edgeHoverDelayMs, v.fullscreenPolicy, v.fullscreenExceptions, v.maximizedAppExceptions, v.monitorScope, v.monitorVisibility, v.showWindowsButton,
@@ -98,8 +97,7 @@ SD_IPC_FIELDS(StatusBarSettings,
     v.lastMonitorOverride, v.otherMonitorOverride, v.lastMonitorThemes, v.otherMonitorThemes,
     v.trayHorizontalScroll, v.trayPanels,
     v.cpuTemperature, v.cpuPower, v.cpuFrequency, v.gpuTemperature, v.gpuPower, v.gpuFrequency, v.gpuAdapterId,
-    v.cpuReadoutMode, v.memoryReadoutMode, v.gpuReadoutMode, v.trafficReadoutMode,
-    v.processorPower, v.diskIo, v.processorPowerReadoutMode, v.diskIoReadoutMode, v.itemMonitorVisibility,
+    v.processorPower, v.diskIo, v.itemMonitorVisibility,
     v.foregroundAppNameBefore, v.foregroundAppNameAfter);
 SD_IPC_FIELDS(app_fonts::Selection, v.package, v.family);
 SD_IPC_FIELDS(PopupAppearanceRule, v.enabled, v.theme);

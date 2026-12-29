@@ -1,3 +1,4 @@
+#include "app/widgets/bar_readout_settings.h"
 #include "app/widgets/system_readout_placements.h"
 #include "app/app.h"
 #include "app/menus/bar_monitor_visibility_menu.h"
@@ -1849,10 +1850,31 @@ void DesktopApp::MigrateStatusReadouts()
 {
     if (!settingsController_ || !desktopItemsReady_ || layoutReload_.Pending()) return;
     const auto snapshot = settingsController_->Snapshot();
+    const auto& old = snapshot->values.general.statusBar;
+    if (old.pendingReadoutModes)
+    {
+        if (!widgetEngine_ || snapshot->externalReplacementPending) return;
+        // Upgrade only from the old host file. Never replace preferences
+        // restored with a layout or written after the first conversion.
+        const auto owner = WidgetEngine::SingleInstanceId(WideToUtf8(snowdesktop::system_readouts::kPackage));
+        std::vector<std::pair<std::string, std::string>> values;
+        for (const auto* field : snowdesktop::kStatusBarReadoutFields)
+        {
+            values.emplace_back(field->key, std::to_string(static_cast<int>(old.*(field->member))));
+            for (const auto role : {BarMonitorRole::Last, BarMonitorRole::Other})
+            {
+                const auto& scoped = role == BarMonitorRole::Last ? old.lastMonitorOverride : old.otherMonitorOverride;
+                const auto mode = scoped.*(field->overrideMember);
+                values.emplace_back(snowdesktop::widget_runtime::MonitorStorageKey(field->key,
+                    snowdesktop::bar_readouts::Role(role)), mode ? std::to_string(static_cast<int>(*mode)) : "follow");
+            }
+        }
+        if (!widgetEngine_->StoreWidgetPreferences(owner, values, true)) return;
+    }
     const auto upgrade = snowdesktop::system_readouts::PendingUpgrade(
         snapshot->values.general.statusBar.pendingReadoutMigration, readoutLayoutOwned_);
-    if (upgrade == snowdesktop::system_readouts::Upgrade::None) return;
-    if (upgrade == snowdesktop::system_readouts::Upgrade::RetireOldSwitches)
+    if (upgrade == snowdesktop::system_readouts::Upgrade::None && !old.pendingReadoutModes) return;
+    if (upgrade != snowdesktop::system_readouts::Upgrade::Convert)
     {
         // Layout was already committed, even if the subsequent settings
         // write was interrupted or an old settings file was restored later.

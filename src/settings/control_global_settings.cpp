@@ -183,13 +183,6 @@ void Enrich(Value& schema, const std::string& path)
         ReadOnly(schema, "noWindow", "Retired scene retained for persistence");
         ReadOnly(schema, "legacyShellUi", "Retired scene retained for persistence"); ReadOnly(schema, "legacyVisibleWindow", "Retired scene retained for persistence");
     }
-    if (path == "general.statusBar" || path == "general.statusBar.lastMonitorOverride" ||
-        path == "general.statusBar.otherMonitorOverride")
-        for (const auto* field : kStatusBarReadoutFields)
-        {
-            if (field->firstOnlyLabel) Choices(schema, field->key, {0, 1, 2, 3, 4});
-            else Choices(schema, field->key, {0, 1, 2});
-        }
     if (path == "general.statusBar.summonOnlyWhenMaximizedApps" || path == "dock.maximizedAppExceptions")
         schema.object["maxItems"] = Number(static_cast<double>(StatusBarSettings::MaxApplications));
     if (path == "general.statusBar.summonOnlyWhenMaximizedApps[]" || path == "dock.maximizedAppExceptions[]")
