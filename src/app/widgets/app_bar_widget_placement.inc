@@ -1154,7 +1154,7 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
             AppendMenuW(modes, MF_STRING | (inherited ? MF_CHECKED : 0), follow,
                 _LW("settings.bar.monitorOverrides.follow"));
         }
-        appendGroup(modes, _LW(field->label), L"\uF57D");
+        appendGroup(modes, _LW(field->label), L"\uED69"); // text_wrap_20_regular
     }
     std::vector<std::string> choices;
     const auto matching = [&](const std::string& key) {

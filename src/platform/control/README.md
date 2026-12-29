@@ -548,7 +548,8 @@ or configuration-file path as a settings dispatcher.
 
 For a single-instance Lua package, `settings.catalog` also lists a `widget` target
 with `scope` set to `instance` when its shared page is registered. Use the returned
-ID for shared fields. Placement IDs expose only their own settings. The System
+ID for shared fields or pass it as `widgetId` to `settings.open` to open the
+registered page directly. Placement IDs expose only their own settings. The System
 Monitor display modes moved from `general.statusBar` and its monitor overrides
 to this shared target. Inspect the target catalog for each metric's allowed
 string values. For example, `cpuReadoutMode` controls the first display,

@@ -18,6 +18,7 @@
 #include "demo/builtin_scenes.h"
 #include "desktop/desktop_source.h"
 #include "widget/runtime/widget_engine.h"
+#include <algorithm>
 
 namespace
 {
@@ -485,8 +486,16 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
         if (!widgetId.empty())
         {
             if (params.Find("page")) throw Error("invalid_params", "Use either page or widgetId", -32602);
-            if (FindWidgetIndexById(Utf8ToWide(widgetId)) >= widgets_.size()) throw Error("not_found", "Widget does not exist");
-            ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(Utf8ToWide(widgetId)));
+            const auto id = Utf8ToWide(widgetId);
+            if (FindWidgetIndexById(id) >= widgets_.size())
+            {
+                if (!settingsWindow_ || !id.starts_with(L"mod-"))
+                    throw Error("not_found", "Widget does not exist");
+                const auto& pages = settingsWindow_->HostOptions().modPages;
+                if (!pages || !std::ranges::any_of(pages(), [&](const auto& page) { return page.first == id; }))
+                    throw Error("not_found", "Shared widget settings page is unavailable");
+            }
+            ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(id));
         }
         else
         {
