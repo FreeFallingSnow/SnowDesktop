@@ -1,4 +1,5 @@
 #include "app/widgets/bar_readout_settings.h"
+#include "widget/runtime/widget_instance_manifest.h"
 #include "widget/settings/widget_settings_service.h"
 #include "app/widgets/system_readout_placements.h"
 #include "app/menus/bar_monitor_visibility_menu.h"
@@ -32,6 +33,7 @@ bool DesktopApp::IsBarWidgetPlacementDrag(bool& dockEligibilityConfirmed) const
     if (widget.HasCollectionRenderer() || widget.collectionRenderer) return false;
     if (widget.type == DesktopWidgetType::LuaStack)
     {
+        snowdesktop::performance::Scope check("input", "widget.stack.dock_support");
         dockEligibilityConfirmed = CanDockLuaWidget(widget);
         return dockEligibilityConfirmed;
     }
@@ -46,6 +48,12 @@ bool DesktopApp::CanDockLuaWidget(const DesktopWidget& widget) const
         auto presentation = widgetEngine_->GetBarPresentation(id);
         if (!presentation)
         {
+            // No bar declaration on an existing VM is a negative answer,
+            // not a reason to resolve the package again on every mouse move.
+            // A reload replaces the instance, so the next sample sees it.
+            if (widgetAction_ == WidgetAction::Move &&
+                snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), id))
+                return false;
             const auto index = FindWidgetIndexById(id);
             if (index >= widgets_.size() || !widgetEngine_->EnsureWidgetLoaded(id, widgets_[index].packageId))
                 return false;

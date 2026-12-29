@@ -27,7 +27,8 @@ constexpr UINT_PTR kHoverTimer = 1;
 constexpr unsigned kHoverDelay = 400;
 constexpr UINT kRepairFeedbackPresentation = WM_APP + 0x69e;
 constexpr UINT kCheckFeedbackOrder = WM_APP + 0x69f;
-constexpr UINT kReleaseDragSurface = WM_APP + 0x6a0;
+constexpr UINT_PTR kReleaseDragSurfaceTimer = 2;
+constexpr UINT kDragSurfaceIdleMs = 180;
 constexpr UINT_PTR kBackdropVisibilitySubclass = 1;
 bool HighContrast()
 {
@@ -137,13 +138,14 @@ struct NativeTooltip::Impl
     NativeTooltipPlacement placement = NativeTooltipPlacement::Below;
     std::optional<int> visibleGapDip;
     UINT dpi = 96;
+    HMONITOR dragMonitor = nullptr;
     UINT width = 0, height = 0;
     float measuredWidth = 0, measuredHeight = 0;
     bool contentDirty = true, paintDirty = true, highContrast = false, visible = false;
     bool backdropDirty = true;
     bool dragFeedback = false, menuFeedback = false, hidingWindow = false;
     bool retainFeedback = false, feedbackRepairQueued = false;
-    bool dragSurfaceReleasePending = false;
+    ULONGLONG dragSurfaceReleaseDue = 0;
     HRESULT lastError = S_OK;
     std::shared_ptr<AccessibleState> accessible;
     ComPtr<IRawElementProviderSimple> provider;
@@ -176,9 +178,14 @@ struct NativeTooltip::Impl
         provider.Attach(new TooltipProvider(accessible));
         return true;
     }
+    void CancelDragSurfaceRelease()
+    {
+        if (std::exchange(dragSurfaceReleaseDue, 0) && window)
+            KillTimer(window, kReleaseDragSurfaceTimer);
+    }
     void ReleaseGraphics()
     {
-        dragSurfaceReleasePending = false;
+        CancelDragSurfaceRelease();
         surface.Reset(); opacityEffect.Reset(); visual.Reset(); target.Reset();
         width = height = 0; paintDirty = true;
         backdrop.Reset();
@@ -204,13 +211,13 @@ struct NativeTooltip::Impl
             if (const auto closedProvider = provider; closedProvider && UiaClientsAreListening())
                 UiaRaiseAutomationEvent(closedProvider.Get(), UIA_ToolTipClosedEventId);
         }
-        // Drag feedback uses an opaque popup without a glass helper. Hide it
-        // and retire input now, but let the drop present before retiring the
-        // sRGB surface. Reuse, teardown or a failed post cancels the handoff.
-        dragSurfaceReleasePending = wasVisible && dragFeedback && window &&
-            !backdrop.PopupBackdropWindow() && !backdrop.IsAvailable() &&
-            PostMessageW(window, kReleaseDragSurface, 0, 0);
-        if (!dragSurfaceReleasePending) backdrop.Reset();
+        // Retire input and accessibility immediately. Only the hidden opaque
+        // surface may survive a rapid re-grab. WM_TIMER lets queued input and
+        // the release paint run before this optional graphics cleanup.
+        if (wasVisible && dragFeedback && window && !backdrop.PopupBackdropWindow() &&
+            !backdrop.IsAvailable() && SetTimer(window, kReleaseDragSurfaceTimer, kDragSurfaceIdleMs, nullptr))
+            dragSurfaceReleaseDue = GetTickCount64() + kDragSurfaceIdleMs;
+        if (!dragSurfaceReleaseDue) backdrop.Reset();
         paintDirty = true;
         hidingWindow = false;
     }
@@ -456,13 +463,19 @@ struct NativeTooltip::Impl
             capture && !KeepsHoverDuringCapture(capture, pointer, hasPointer);
         if (blockedByCapture || (!menuFeedback && inMenu)) { Hide(); return; }
         if (!EnsureWindow()) return;
-        dragSurfaceReleasePending = false;
+        CancelDragSurfaceRelease();
         MONITORINFO monitor{sizeof(monitor)};
         const auto handle = MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST);
         if (!GetMonitorInfoW(handle, &monitor)) { Hide(); return; }
-        UINT xDpi = 96, yDpi = 96;
-        if (FAILED(GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &xDpi, &yDpi)) || !xDpi) xDpi = 96;
-        const bool hc = HighContrast();
+        // WM_DPICHANGED, WM_DISPLAYCHANGE, WM_THEMECHANGED and WM_SETTINGCHANGE
+        // invalidate paint. A plain move on the same monitor can reuse both
+        // system values while still reading the current work area above.
+        const bool reuseEnvironment = dragFeedback && visible && !paintDirty && dragMonitor == handle;
+        UINT xDpi = dpi, yDpi = dpi;
+        if (!reuseEnvironment &&
+            (FAILED(GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &xDpi, &yDpi)) || !xDpi)) xDpi = 96;
+        const bool hc = reuseEnvironment ? highContrast : HighContrast();
+        dragMonitor = dragFeedback ? handle : nullptr;
         const bool environmentChanged = dpi != xDpi || highContrast != hc;
         dpi = xDpi; highContrast = hc;
         const float scale = static_cast<float>(dpi) / 96.f;
@@ -522,16 +535,20 @@ struct NativeTooltip::Impl
         bool raisedWithMove = false;
         if (moved)
         {
-            paintDirty = paintDirty || (next.right - next.left != bounds.right - bounds.left) ||
+            const bool resized = (next.right - next.left != bounds.right - bounds.left) ||
                 (next.bottom - next.top != bounds.bottom - bounds.top);
+            paintDirty = paintDirty || resized;
             bounds = next;
-            // Drag feedback has no paired glass to restack. Move and raise its
-            // visible window in one operation while preserving its owner order.
-            const bool raiseOnMove = dragFeedback && visible && !glass;
+            // Keep the drag tip above newer popups, but avoid requesting a
+            // resize and a restack on every pixel when it is already first.
+            const bool opaqueDrag = dragFeedback && visible && !glass;
+            const bool raiseOnMove = opaqueDrag && (GetWindow(window, GW_HWNDPREV) != nullptr ||
+                !(GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST));
+            UINT flags = SWP_NOACTIVATE | (raiseOnMove ? SWP_NOOWNERZORDER : SWP_NOZORDER);
+            if (opaqueDrag && !resized && !environmentChanged) flags |= SWP_NOSIZE;
             const BOOL positioned = SetWindowPos(window, raiseOnMove ? HWND_TOPMOST : nullptr,
-                bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top,
-                SWP_NOACTIVATE | (raiseOnMove ? SWP_NOOWNERZORDER : SWP_NOZORDER));
-            raisedWithMove = raiseOnMove && positioned;
+                bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top, flags);
+            raisedWithMove = opaqueDrag && positioned;
         }
         if (!glass) backdrop.ResetBackdrop();
         else if (moved || environmentChanged || backdropDirty || !backdrop.IsAvailable())
@@ -608,13 +625,6 @@ struct NativeTooltip::Impl
         case kRepairFeedbackPresentation:
             self->RepairFeedbackPresentation();
             return 0;
-        case kReleaseDragSurface:
-            if (std::exchange(self->dragSurfaceReleasePending, false) && !self->visible)
-            {
-                performance::Scope release("input", "tooltip.release_surface");
-                self->backdrop.Reset();
-            }
-            return 0;
         case WM_SHOWWINDOW:
             if (!wp && !self->hidingWindow && !retained) self->Hide();
             break;
@@ -660,6 +670,17 @@ struct NativeTooltip::Impl
             break;
         case WM_TIMER:
             if (wp == kHoverTimer) { KillTimer(window, kHoverTimer); self->Sync(true); }
+            // Killing a timer cannot withdraw a message already in the queue.
+            if (wp == kReleaseDragSurfaceTimer && self->dragSurfaceReleaseDue &&
+                GetTickCount64() >= self->dragSurfaceReleaseDue)
+            {
+                self->CancelDragSurfaceRelease();
+                if (!self->visible)
+                {
+                    performance::Scope release("input", "tooltip.release_surface");
+                    self->backdrop.Reset();
+                }
+            }
             return 0;
         case WM_DPICHANGED:
         case WM_DISPLAYCHANGE:
@@ -720,9 +741,13 @@ void NativeTooltip::Configure(HWND owner, IDCompositionDesktopDevice* compositio
     if (self.owner != owner) self.Close();
     if (self.composition.Get() != composition) self.ReleaseGraphics();
     if (self.text.Get() != text) { self.format.Reset(); self.measured = {}; self.contentDirty = true; }
-    if (self.appearance != appearance) self.paintDirty = self.backdropDirty = true;
+    if (self.appearance != appearance)
+    {
+        self.paintDirty = self.backdropDirty = true;
+        self.appearance = appearance;
+    }
     self.owner = owner; self.composition = composition; self.text = text;
-    self.appearance = appearance; self.drawBackground = std::move(drawBackground);
+    self.drawBackground = std::move(drawBackground);
     // Drag feedback immediately calls SetTarget with its latest anchor.
     // Present the updated appearance and placement together there.
     if (self.visible && !self.fixedLayout.layout && !self.dragFeedback) self.Sync(true);

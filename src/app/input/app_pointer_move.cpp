@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "diagnostics/performance_trace.h"
 #include "app/drag_drop/outbound_drag.h"
 #include "app/widgets/native_widget_layer.h"
 #include "system/status_bar/status_bar.h"
@@ -405,7 +406,11 @@ void DesktopApp::OnMouseMoveAt(
     // Only passive hover is a short transaction. A pressed move may enter
     // DoDragDrop and pump nested messages until release; holding the batch
     // across that loop would suppress component drawing for the whole drag.
-    const bool passivePointerMove = snowdesktop::desktop_hover_rules::
+    const bool activeWidgetGesture =
+        (widgetAction_ == WidgetAction::Move ||
+         widgetAction_ == WidgetAction::Resize) &&
+        mouseDownWidgetIndex_ < widgets_.size();
+    const bool passivePointerMove = !activeWidgetGesture && snowdesktop::desktop_hover_rules::
         CanCoalescePassiveMouseMoves(
             snowdesktop::desktop_hover_rules::ShouldResamplePassiveMouseMove(
                 mouseDown_, dragSession_.IsActive(),
@@ -420,18 +425,14 @@ void DesktopApp::OnMouseMoveAt(
     const bool repeatRelease = widgetSample == WidgetDragSample::Release &&
         widgetAction_ == WidgetAction::Move && mouseDownWidgetIndex_ < widgets_.size() &&
         lastMousePoint_.x == current.x && lastMousePoint_.y == current.y;
-    if (!repeatRelease)
+    if (!activeWidgetGesture)
         renameClickController_.Move(current, GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG));
     const POINT tracePoint = current;
-    if (TryStartWidgetContentDrag(current, wp)) return;
-    const bool activeWidgetGesture =
-        (widgetAction_ == WidgetAction::Move ||
-         widgetAction_ == WidgetAction::Resize) &&
-        mouseDownWidgetIndex_ < widgets_.size();
     // The captured component owns the gesture. Pending presses must still
     // route to their original tab or search control before capture.
     if (!activeWidgetGesture)
     {
+        if (TryStartWidgetContentDrag(current, wp)) return;
         if (auto* view = GetCategorizedPopupView(); view &&
             (view->HasCategoryTabPress() || view->IsSearchPointerSelecting()))
         {
@@ -1223,7 +1224,10 @@ void DesktopApp::OnMouseMoveAt(
             return;
         }
 
-        widgetPairTargetIndex_ = HitTestWidgetPairTarget(current, mouseDownWidgetIndex_);
+        {
+            snowdesktop::performance::Scope hit("input", "widget.pair.hit_test");
+            widgetPairTargetIndex_ = HitTestWidgetPairTarget(current, mouseDownWidgetIndex_);
+        }
         std::wstring pairHint;
         if (widgetPairTargetIndex_ < widgets_.size())
         {

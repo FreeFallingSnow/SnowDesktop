@@ -3,6 +3,7 @@
 #include "widgets/storage_folder_picker.h"
 #include "widgets/lua_stack.h"
 #include "widgets/widget_group_membership.h"
+#include "widgets/single_cell_widget_rules.h"
 #include "common/l10n.h"
 #include "platform/operation_feedback.h"
 #include "native_widget_creation.h"
@@ -630,12 +631,21 @@ size_t DesktopApp::HitTestWidgetPairTarget(POINT point, size_t sourceIndex,
         return !memberDrag && snowdesktop::widget_pair_drop::CanPair(widgets_, sourceIndex, target, sourceGroupId)
             ? target : static_cast<size_t>(-1);
     }
+    // A desktop card's expanded frame contains its collapsed and animated
+    // hit areas. Icons, hosted popups and native windows have other geometry.
+    const bool desktopFrames = customDesktopVisible_ && !NativeStorageActive() &&
+        !GetOpenPopupWidget() && !folderPreview_;
     for (size_t i = widgets_.size(); i-- > 0;)
     {
-        if (i == sourceIndex || IsGroupedWidget(widgets_[i]) ||
-            (desktopIconsHidden_ && !widgets_[i].keepWhenDesktopHidden))
-            continue;
-        const RECT frame = GetWidgetPlacementTargetRect(widgets_[i]);
+        const auto& candidate = widgets_[i];
+        if (i == sourceIndex || (desktopIconsHidden_ && !candidate.keepWhenDesktopHidden)) continue;
+        if (desktopFrames && !snowdesktop::single_cell_widget::IsIconMode(candidate))
+        {
+            const RECT envelope = GetExpandedWidgetFrameRect(candidate);
+            if (!PtInRect(&envelope, point)) continue;
+        }
+        if (IsGroupedWidget(candidate)) continue;
+        const RECT frame = GetWidgetPlacementTargetRect(candidate);
         if (IsRectEmptyRect(frame) || !PtInRect(&frame, point)) continue;
         // An incompatible foreground component blocks targets behind it.
         const bool compatible = memberDrag ? CanStackLuaWidgets(sourceIndex, i, memberDrag) :

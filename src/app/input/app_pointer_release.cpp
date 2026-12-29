@@ -1620,6 +1620,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             // Sample both geometry and modifiers at release, including a final
             // key transition with no intervening mouse-move message.
             const auto sampleDrop = [&] {
+                snowdesktop::performance::Scope sample("input", "widget.release.sample");
                 OnMouseMoveAt(wp, upPoint, nullptr, WidgetDragSample::Release);
                 dockAffected = dockAffected || hasDockFeedback();
                 // A bar handoff can still supply its own hint.
@@ -1811,8 +1812,11 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         // PendingMove/PendingResize: just cancel without displacement
         luaStackMemberDrag_.Reset();
         widgetAction_ = WidgetAction::None;
+        // Leaving a revealed desktop stack already projects the final layout.
+        // A no-op transition and the native-window branch do not.
+        const bool projectsOnExit = revealDesktopStackStorage_ || revealUnboundStackStorage_;
         SetDesktopStackStorageDrag(false);
-        RefreshDesktopStackStorageProjection();
+        if (!projectsOnExit || NativeStorageActive()) RefreshDesktopStackStorageProjection();
         if (std::exchange(barWidgetDesktopPreview_, false))
         {
             const bool revealed = StopBarWidgetRevealTracking();
@@ -1821,7 +1825,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         }
         rightButtonItemDrag_ = false;
         snowdesktop::private_pointer::Cursor(LoadCursorW(nullptr, IDC_ARROW));
-        UpdateWidgetHandleCursor(upPoint);
+        if (!placedOnGrid) UpdateWidgetHandleCursor(upPoint);
         widgetDockTarget_ = false;
         widgetDockTargetContainer_ = nullptr;
         widgetDockInsertIndex_ = 0;
@@ -1849,7 +1853,15 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         if (localMove) QueueWidgetDragRestoration();
         InvalidateRect(hwnd_, localMove ? &moveDamage : nullptr, FALSE);
         // Submit the settled desktop before dispatch refreshes floating Docks.
-        if (placedOnGrid) PresentDesktopPointerUpdate();
+        if (placedOnGrid)
+        {
+            PresentDesktopPointerUpdate();
+            // Resolving the idle cursor can query every child control. Give
+            // the settled frame priority and respect any reentrant gesture.
+            if (!mouseDown_ && widgetAction_ == WidgetAction::None &&
+                !dragSession_.HasContext() && !snowdesktop::private_pointer::Capture())
+                UpdateWidgetHandleCursor(upPoint);
+        }
         if (desktopOnlyMove && localMove && !dockAffected)
             *desktopOnlyMove = true;
         return;
