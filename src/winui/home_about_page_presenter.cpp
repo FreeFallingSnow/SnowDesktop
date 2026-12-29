@@ -203,8 +203,7 @@ struct HomeAboutPagePresenter::Impl
     Section fileSection;
     muxc::Expander moduleDisclosure{nullptr};
     FileRow runtimeFiles{Group::Runtime, L10N_KEY("settings.logs.manage.runtime"), "diagnostic-logs.runtime"};
-    FileRow crashFiles{Group::CrashLog, L10N_KEY("settings.logs.manage.crash"), "diagnostic-logs.crash"};
-    FileRow dumpFiles{Group::Dumps, L10N_KEY("settings.logs.manage.dumps"), "diagnostic-logs.dumps"};
+    FileRow crashFiles{Group::Crash, L10N_KEY("settings.logs.manage.crashFiles"), "diagnostic-logs.crash"};
     Limit rotation{L10N_KEY("settings.logs.manage.rotate"), "diagnostic-logs.rotate", 1, Retention::MaxLogMiB};
     Limit countLimit{L10N_KEY("settings.logs.manage.count"), "diagnostic-logs.count", 1, Retention::MaxCount};
     Limit sizeLimit{L10N_KEY("settings.logs.manage.size"), "diagnostic-logs.size", 1, Retention::MaxMiB};
@@ -993,14 +992,9 @@ struct HomeAboutPagePresenter::Impl
         limit(dumpOptions, sizeLimit, &Retention::dumpMiB);
         limit(dumpOptions, dayLimit, &Retention::dumpDays);
 
-        for (auto* item : {&runtimeFiles, &crashFiles, &dumpFiles})
+        for (auto* item : {&runtimeFiles, &crashFiles})
         {
             fileButton(item->clear, FileAction::Clear, item->group);
-            if (item->group == Group::CrashLog)
-            {
-                append(fileSection.content, item->row, item->clear);
-                continue;
-            }
             auto panel = ActionPanel();
             fileButton(item->open, FileAction::Open, item->group);
             panel.Children().Append(item->open);
@@ -1042,14 +1036,14 @@ struct HomeAboutPagePresenter::Impl
             });
     }
 
-    std::wstring Usage(Group group) const
+    std::pair<std::wstring, std::size_t> Usage(Group group) const
     {
-        if (!hasInventory) return L"—";
+        if (!hasInventory) return {L"—", 0};
         std::uintmax_t bytes = 0;
         std::size_t count = 0;
         for (const auto& file : inventory.files)
         {
-            if (group != file.group) continue;
+            if (!diagnostics::IncludesFile(group, file.group)) continue;
             bytes += file.bytes;
             ++count;
         }
@@ -1057,7 +1051,7 @@ struct HomeAboutPagePresenter::Impl
         if (bytes < 1024) swprintf_s(size, L"%llu B", static_cast<unsigned long long>(bytes));
         else if (bytes < 1024 * 1024) swprintf_s(size, L"%.1f KiB", static_cast<double>(bytes) / 1024);
         else swprintf_s(size, L"%.2f MiB", static_cast<double>(bytes) / (1024 * 1024));
-        return L("settings.logs.manage.files") + L" " + std::to_wstring(count) + L"  ·  " + size;
+        return {L("settings.logs.manage.files") + L" " + std::to_wstring(count) + L"  ·  " + size, count};
     }
 
     void RenderFileRows()
@@ -1078,16 +1072,15 @@ struct HomeAboutPagePresenter::Impl
         button(exportText, "settings.logs.export.button", L("settings.logs.manage.logs"), "diagnostic-logs.exportText");
         button(exportDumps, "settings.logs.export.button", L("settings.logs.manage.exportDumps"), "diagnostic-logs.exportDumps");
         button(refreshFiles, "app.menu.refresh", L("settings.logs.manage.title"), "diagnostic-logs.refresh");
-        for (auto* item : {&runtimeFiles, &crashFiles, &dumpFiles})
+        for (auto* item : {&runtimeFiles, &crashFiles})
         {
             const auto title = L(item->key);
-            const auto usage = Usage(item->group);
+            const auto [usage, count] = Usage(item->group);
             item->row.SetText(title, usage);
-            if (item->disclosure) SetAutomation(item->disclosure, title, usage);
+            SetAutomation(item->disclosure, title, usage);
             button(item->clear, "settings.logs.manage.clear", title, item->id);
-            item->clear.IsEnabled(ready && std::ranges::any_of(inventory.files,
-                [item](const auto& file) { return file.group == item->group; }));
-            if (item->open) button(item->open, "app.interact.open_folder", title, std::string(item->id) + ".open");
+            item->clear.IsEnabled(ready && count != 0);
+            button(item->open, "app.interact.open_folder", title, std::string(item->id) + ".open");
         }
     }
 
@@ -1566,12 +1559,8 @@ struct HomeAboutPagePresenter::Impl
             if (focusId == "diagnostic-logs.exportDumps") return exportDumps;
             if (focusId == "diagnostic-logs.automatic") return autoCleanup;
             if (focusId == "diagnostic-logs.refresh") return refreshFiles;
-            for (const auto* item : {&runtimeFiles, &crashFiles, &dumpFiles})
-                if (focusId == item->id)
-                {
-                    if (item->disclosure) return item->disclosure;
-                    return item->row.root;
-                }
+            if (focusId == runtimeFiles.id) return runtimeFiles.disclosure;
+            if (focusId == crashFiles.id || focusId == "diagnostic-logs.dumps") return crashFiles.disclosure;
             for (const auto* item : {&rotation, &countLimit, &sizeLimit, &dayLimit})
                 if (focusId == item->id) return item->number;
             for (const auto& entry : logEntries)

@@ -2716,8 +2716,8 @@ struct SettingsWindowHost::Impl
                 const auto data = source.parent_path();
                 if (action == Action::Clear)
                 {
-                    const auto label = owner.L(group == Group::Dumps ? "settings.logs.manage.dumps" :
-                        group == Group::Runtime ? "settings.logs.manage.runtime" : "settings.logs.manage.crash");
+                    const auto label = owner.L(group == Group::Runtime
+                        ? "settings.logs.manage.runtime" : "settings.logs.manage.crashFiles");
                     owner.ShowGenerationConfirmation(generation, label,
                         owner.L("settings.logs.manage.confirm") + L"\n\n" + label + L"\n" + data.native(),
                         [current, source, group, completed, dispatcher = state->dispatcher](bool confirmed) {
@@ -2729,7 +2729,7 @@ struct SettingsWindowHost::Impl
                 if (action == Action::Open)
                 {
                     auto folder = data;
-                    if (group == Group::Dumps)
+                    if (group == Group::Crash)
                     {
                         folder /= L"crashdumps";
                         std::filesystem::create_directory(folder);

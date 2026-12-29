@@ -8,7 +8,15 @@
 
 namespace snowdesktop::diagnostics
 {
-enum class FileGroup { Runtime, CrashLog, Dumps, Logs, All };
+enum class FileGroup { Runtime, CrashLog, Dumps, Logs, All, Crash };
+
+// Text archives and crash management both include the crash log.
+constexpr bool IncludesFile(FileGroup group, FileGroup kind) noexcept
+{
+    return group == kind || group == FileGroup::All ||
+        (group == FileGroup::Logs && (kind == FileGroup::Runtime || kind == FileGroup::CrashLog)) ||
+        (group == FileGroup::Crash && (kind == FileGroup::CrashLog || kind == FileGroup::Dumps));
+}
 
 struct DiagnosticFile
 {

@@ -121,20 +121,19 @@ Inventory InspectFiles(const Path& data, FileGroup group, std::stop_token stop)
         if (valid) result.files.push_back(std::move(file));
         else result.incomplete = true;
     };
-    const bool logs = group == FileGroup::All || group == FileGroup::Logs;
-    if (logs || group == FileGroup::Runtime)
+    if (IncludesFile(group, FileGroup::Runtime))
     {
         add(FileGroup::Runtime, L"SnowDesktop.log");
         add(FileGroup::Runtime, L"SnowDesktop.log.1");
     }
-    if (group == FileGroup::Runtime) return result;
-    if (logs || group == FileGroup::CrashLog)
-        add(FileGroup::CrashLog, L"SnowDesktop_crash.log");
+    const bool crashLog = IncludesFile(group, FileGroup::CrashLog);
+    const bool dumps = IncludesFile(group, FileGroup::Dumps);
+    if (!crashLog && !dumps) return result;
+    if (crashLog) add(FileGroup::CrashLog, L"SnowDesktop_crash.log");
     const Path crash = L"crashdumps";
     if (!Available(data / crash, true, result.incomplete)) return result;
-    if (logs || group == FileGroup::CrashLog)
-        add(FileGroup::CrashLog, crash / L"crash.log");
-    if (group != FileGroup::Dumps && group != FileGroup::All) return result;
+    if (crashLog) add(FileGroup::CrashLog, crash / L"crash.log");
+    if (!dumps) return result;
 
     const auto dumpStart = result.files.size();
     for (bool wer : {false, true})
@@ -162,7 +161,7 @@ Inventory InspectFiles(const Path& data, FileGroup group, std::stop_token stop)
 bool ClearFiles(const Path& data, FileGroup group) noexcept
 try
 {
-    if (group != FileGroup::Runtime && group != FileGroup::CrashLog && group != FileGroup::Dumps) return false;
+    if (group != FileGroup::Runtime && group != FileGroup::Crash) return false;
     const auto inventory = InspectFiles(data, group);
     bool success = !inventory.incomplete;
     for (const auto& file : inventory.files)

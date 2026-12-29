@@ -762,8 +762,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
     {SettingsPage::DiagnosticLogs, "diagnostic-logs.exportDumps", "settings.logs.manage.exportDumps", ""},
     {SettingsPage::DiagnosticLogs, "diagnostic-logs.refresh", "settings.logs.manage.title", "app.menu.refresh"},
     {SettingsPage::DiagnosticLogs, "diagnostic-logs.runtime", "settings.logs.manage.runtime", "settings.logs.manage.clear"},
-    {SettingsPage::DiagnosticLogs, "diagnostic-logs.crash", "settings.logs.manage.crash", "settings.logs.manage.clear"},
-    {SettingsPage::DiagnosticLogs, "diagnostic-logs.dumps", "settings.logs.manage.dumps", "settings.logs.manage.clear"},
+    {SettingsPage::DiagnosticLogs, "diagnostic-logs.crash", "settings.logs.manage.crashFiles", "settings.logs.manage.clear"},
     {SettingsPage::DiagnosticLogs, "diagnostic-logs.rotate", "settings.logs.manage.rotate", "settings.logs.manage.rotateHint"},
     {SettingsPage::DiagnosticLogs, "diagnostic-logs.automatic", "settings.logs.manage.automatic", "settings.logs.manage.hint"},
     {SettingsPage::DiagnosticLogs, "diagnostic-logs.count", "settings.logs.manage.count", ""},
@@ -897,6 +896,11 @@ inline void PopulateSettingsSearchCatalog(SettingsSearchIndexInput& input,
                             break;
                         }
                     }
+                }
+                if (descriptor.focusId == "diagnostic-logs.crash")
+                {
+                    descriptor.keywords.push_back(L("settings.logs.manage.crash"));
+                    descriptor.keywords.push_back(L("settings.logs.manage.dumps"));
                 }
                 if (descriptor.focusId == "screenTime.report")
                     descriptor.keywords.push_back(L("settings.screenTime.overview"));
