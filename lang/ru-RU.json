@@ -3439,5 +3439,8 @@
   "app.widget.mod_local": "Настройки этого места",
   "app.widget.mod_group": "Настройки расширений",
   "app.widget.bar_info": "Показывать на панели",
-  "app.widget.manage_bar": "Управление отображаемыми элементами"
+  "app.widget.manage_bar": "Управление отображаемыми элементами",
+  "app.settings.widgets_unmaintained": "Поддержка прекращена",
+  "app.overlay.readouts_migrated": "Показатели в строке состояния перенесены в виджеты состояния системы. Нажмите правой кнопкой мыши, чтобы выбрать показатели.",
+  "app.settings.widgets_filter_historical": "Старые встроенные виджеты"
 }

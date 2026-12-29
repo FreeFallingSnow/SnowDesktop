@@ -3439,5 +3439,8 @@
   "app.widget.mod_local": "Configuración de esta ubicación",
   "app.widget.mod_group": "Configuración de extensiones",
   "app.widget.bar_info": "Mostrar en la barra",
-  "app.widget.manage_bar": "Administrar elementos visibles"
+  "app.widget.manage_bar": "Administrar elementos visibles",
+  "app.settings.widgets_unmaintained": "Sin mantenimiento",
+  "app.overlay.readouts_migrated": "Las lecturas de la barra de estado ahora son widgets de Estado del sistema. Haz clic derecho para elegir qué mostrar.",
+  "app.settings.widgets_filter_historical": "Widgets integrados anteriores"
 }

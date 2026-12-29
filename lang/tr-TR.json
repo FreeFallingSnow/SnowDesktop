@@ -3439,5 +3439,8 @@
   "app.widget.mod_local": "Bu konumun ayarları",
   "app.widget.mod_group": "Uzantı ayarları",
   "app.widget.bar_info": "Çubukta göster",
-  "app.widget.manage_bar": "Görünen öğeleri yönet"
+  "app.widget.manage_bar": "Görünen öğeleri yönet",
+  "app.settings.widgets_unmaintained": "Bakım sona erdi",
+  "app.overlay.readouts_migrated": "Durum çubuğundaki değerler artık Sistem Durumu bileşenlerinde. Gösterilecek öğeleri seçmek için sağ tıklayın.",
+  "app.settings.widgets_filter_historical": "Eski yerleşik bileşenler"
 }

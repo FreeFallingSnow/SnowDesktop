@@ -3439,5 +3439,8 @@
   "app.widget.mod_local": "Einstellungen für diese Position",
   "app.widget.mod_group": "Erweiterungseinstellungen",
   "app.widget.bar_info": "Anzeige in der Leiste",
-  "app.widget.manage_bar": "Angezeigte Elemente verwalten"
+  "app.widget.manage_bar": "Angezeigte Elemente verwalten",
+  "app.settings.widgets_unmaintained": "Wird nicht mehr gepflegt",
+  "app.overlay.readouts_migrated": "Die Messwerte der Statusleiste sind jetzt Systemstatus-Widgets. Per Rechtsklick wählen Sie die angezeigten Werte aus.",
+  "app.settings.widgets_filter_historical": "Frühere integrierte Widgets"
 }

@@ -3439,5 +3439,8 @@
   "app.widget.mod_local": "Settings for this location",
   "app.widget.mod_group": "Extension settings",
   "app.widget.bar_info": "Show on bar",
-  "app.widget.manage_bar": "Manage displayed items"
+  "app.widget.manage_bar": "Manage displayed items",
+  "app.settings.widgets_unmaintained": "No longer maintained",
+  "app.overlay.readouts_migrated": "Your status bar readings are now System Status widgets. Right-click to manage what’s shown.",
+  "app.settings.widgets_filter_historical": "Legacy built-in widgets"
 }

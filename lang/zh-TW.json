@@ -3439,5 +3439,8 @@
   "app.widget.mod_local": "目前位置設定",
   "app.widget.mod_group": "擴充功能設定",
   "app.widget.bar_info": "顯示內容",
-  "app.widget.manage_bar": "管理顯示項目"
+  "app.widget.manage_bar": "管理顯示項目",
+  "app.settings.widgets_unmaintained": "已停止維護",
+  "app.overlay.readouts_migrated": "原有的狀態列讀數已轉為系統狀態元件，按右鍵即可管理顯示項目。",
+  "app.settings.widgets_filter_historical": "歷史內建元件"
 }

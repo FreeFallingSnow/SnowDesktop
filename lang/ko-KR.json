@@ -3439,5 +3439,8 @@
   "app.widget.mod_local": "이 위치의 설정",
   "app.widget.mod_group": "확장 기능 설정",
   "app.widget.bar_info": "표시할 항목",
-  "app.widget.manage_bar": "표시 항목 관리"
+  "app.widget.manage_bar": "표시 항목 관리",
+  "app.settings.widgets_unmaintained": "유지 관리 종료",
+  "app.overlay.readouts_migrated": "상태 표시줄의 수치가 시스템 상태 위젯으로 이전되었습니다. 마우스 오른쪽 버튼을 클릭하여 표시 항목을 관리하세요.",
+  "app.settings.widgets_filter_historical": "이전 기본 위젯"
 }
