@@ -189,6 +189,19 @@ bool DesktopApp::SyncDesktopWidgetOcclusion(const DesktopWidget& widget, const R
     return covered;
 }
 
+void DesktopApp::QueueWidgetDragRestoration()
+{
+    // The release paint reconciles visibility before flushing these surfaces.
+    // Restore revealed cards in that same transaction without stretching the
+    // desktop marker's dirty rectangle across unrelated widgets or monitors.
+    for (const auto& widget : widgets_)
+    {
+        if ((!widget.privacyMode && !widget.ViewCollapsed() && widget.type != DesktopWidgetType::Guide) ||
+            IsRectEmpty(&widget.bounds) || !HasDesktopWidgetComposition(widget.id)) continue;
+        pendingDesktopWidgetCompositions_.insert_or_assign(widget.id, std::nullopt);
+    }
+}
+
 bool DesktopApp::QueueDesktopWidgetComposition(
     const std::wstring& widgetId, std::optional<RECT> damage)
 {

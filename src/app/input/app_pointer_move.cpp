@@ -370,7 +370,7 @@ bool DesktopApp::OnNativeMouseMoveAt(
 
 void DesktopApp::OnMouseMoveAt(
     WPARAM wp, POINT current,
-    bool* dragPreviewSynced)
+    bool* dragPreviewSynced, WidgetDragSample widgetSample)
 {
     if (dragPreviewSynced)
         *dragPreviewSynced = false;
@@ -1137,11 +1137,15 @@ void DesktopApp::OnMouseMoveAt(
             widgetPreviewCell_ = ResolveGridSpanDragCell(gridPages_, current,
                 widgetDragAnchor_, widgetDragOriginalSpan_, GetFirstPageGridPage());
             if (!overStackTarget)
-                ShowDragHintWindow(current, _LW("app.lua_stack.release"));
+            {
+                if (widgetSample == WidgetDragSample::Tracking)
+                    ShowDragHintWindow(current, _LW("app.lua_stack.release"));
+            }
             else if (CanStackLuaWidgets(owner, widgetPairTargetIndex_, &luaStackMemberDrag_))
             {
                 widgetPairAction_ = pair::Action::CreateLuaStack;
-                ShowDragHintWindow(current, _LW("core.drag.create_lua_stack"), true);
+                if (widgetSample == WidgetDragSample::Tracking)
+                    ShowDragHintWindow(current, _LW("core.drag.create_lua_stack"), true);
             }
             else HideDragHintWindow();
             return;
@@ -1189,7 +1193,8 @@ void DesktopApp::OnMouseMoveAt(
         if (groupTarget < widgets_.size())
         {
             SetWidgetDockPlacement(nullptr);
-            if (widgetCollectionGroupInsertIndex_ == static_cast<size_t>(-1))
+            if (widgetSample == WidgetDragSample::Tracking &&
+                widgetCollectionGroupInsertIndex_ == static_cast<size_t>(-1))
                 ShowDragHintWindow(current, _LW(movingCollection
                     ? "core.drag.move_collection_group" : "core.drag.move_file_group"));
             else HideDragHintWindow();
@@ -1225,7 +1230,8 @@ void DesktopApp::OnMouseMoveAt(
                     navAutoFlipDir_ = 0;
                     navAutoFlipTick_ = 0;
                 }
-                ShowDragHintWindow(current, pairHint, true);
+                if (widgetSample == WidgetDragSample::Tracking)
+                    ShowDragHintWindow(current, pairHint, true);
                 return;
             }
         }
@@ -1243,7 +1249,8 @@ void DesktopApp::OnMouseMoveAt(
         if (canDock)
         {
             SetWidgetDockPlacement(dock, dock->GetInsertIndexAtPoint(current));
-            ShowDragHintWindow(current, _LW("core.drag.move_widget_dock"));
+            if (widgetSample == WidgetDragSample::Tracking)
+                ShowDragHintWindow(current, _LW("core.drag.move_widget_dock"));
             return;
         }
         widgetDockTarget_ = false;
@@ -1259,6 +1266,7 @@ void DesktopApp::OnMouseMoveAt(
         {
             widgetPreviewCell_ = cell;
         }
+        if (widgetSample == WidgetDragSample::Release) return;
         std::wstring moveHint = pairHint.empty() ? _LW("core.drag.move_widget") : pairHint;
         if (movingType == DesktopWidgetType::LuaStack && !rightButtonItemDrag_)
             moveHint += std::wstring(L" · ") + _LW("core.drag.lua_stack_detach_hint");

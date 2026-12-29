@@ -5,6 +5,7 @@
 #include "app/app.h"
 #include "app/drag_drop/outbound_drag.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
+#include "app/input/grid_preview_shortcut.h"
 #include "system/status_bar/status_bar.h"
 #include "dock/dock_window_rules.h"
 #include "dock/dock_window_preview.h"
@@ -1304,7 +1305,12 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     }
     (void)wp;
     int dropPreviewMods = 0;
-    HideDragHintWindow();
+    if (widgetAction_ == WidgetAction::Move)
+    {
+        snowdesktop::performance::Scope hide("input", "widget.release.hide_hint");
+        HideDragHintWindow();
+    }
+    else HideDragHintWindow();
 
     if (popupScrollbarDragging_)
     {
@@ -1605,8 +1611,12 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         {
             // Sample both geometry and modifiers at release, including a final
             // key transition with no intervening mouse-move message.
-            OnMouseMoveAt(wp, upPoint);
-            HideDragHintWindow();
+            const auto sampleDrop = [&] {
+                OnMouseMoveAt(wp, upPoint, nullptr, WidgetDragSample::Release);
+                // A bar handoff can still supply its own hint.
+                if (dragTooltip_.Visible()) HideDragHintWindow();
+            };
+            sampleDrop();
             DWORD menuKeyState = MK_RBUTTON;
             const bool commitMove = !rightDrop || ChooseRightDragDropAction(upPoint,
                 menuKeyState, DROPEFFECT_MOVE | DROPEFFECT_COPY, false);
@@ -1641,7 +1651,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                     // Menu messages can rebuild containers. Re-resolve Dock/group
                     // bindings after the source ID has been validated and rebound.
                     widgetAction_ = WidgetAction::Move;
-                    OnMouseMoveAt(wp, upPoint);
+                    sampleDrop();
                 }
                 const size_t pairTarget = HitTestWidgetPairTarget(upPoint, mouseDownWidgetIndex_);
                 const auto pairAction = rightDrop ? menuPairAction : pairTarget < widgets_.size()
@@ -1733,6 +1743,10 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                     const auto& source = widgets_[mouseDownWidgetIndex_];
                     const RECT oldFrame = GetStandaloneWidgetFrameRect(source);
                     const RECT oldBounds = source.bounds;
+                    const auto surface = desktopWidgetCompositionItems_.find(source.id);
+                    const bool sourceHidden = surface != desktopWidgetCompositionItems_.end() &&
+                        !surface->second.visible && !surface->second.backdropRegistered &&
+                        !snowdesktop::grid_preview_shortcut::IsActive(hwnd_);
                     placedOnGrid = PlaceWidgetWithDisplacement(mouseDownWidgetIndex_, widgetPreviewCell_, widgetPreviewSpan_, true);
                     // A structural layout rebuild resets pointer damage. On a
                     // simple translation retain the actual last painted marker
@@ -1745,15 +1759,14 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                         !presentedDragNavHintSide_ && !rightDrop)
                     {
                         const auto& placed = widgets_[mouseDownWidgetIndex_];
-                        moveDamage = UnionCopy(oldFrame, oldBounds);
-                        moveDamage = UnionCopy(moveDamage, presentedPointerInteractionBounds_);
+                        // The first drag frame already hid the source child and
+                        // removed its glass. Only the optional grid overlay can
+                        // have new root pixels at that now-vacant position.
+                        moveDamage = presentedPointerInteractionBounds_;
+                        if (!sourceHidden)
+                            moveDamage = UnionCopy(moveDamage, UnionCopy(oldFrame, oldBounds));
                         moveDamage = UnionCopy(moveDamage, placed.bounds);
                         moveDamage = UnionCopy(moveDamage, GetStandaloneWidgetFrameRect(placed));
-                        // A drag can temporarily expand or unmask other cards.
-                        for (const auto& other : widgets_)
-                            if ((other.privacyMode || other.ViewCollapsed() || other.type == DesktopWidgetType::Guide) &&
-                                !IsRectEmpty(&other.bounds))
-                                moveDamage = UnionCopy(moveDamage, other.bounds);
                         InflateRect(&moveDamage, 8, 8);
                     }
                 }
@@ -1811,6 +1824,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             RestoreDesktopIconsAfterDrag();
             QueueDragPageCleanup();
         }
+        if (localMove) QueueWidgetDragRestoration();
         InvalidateRect(hwnd_, localMove ? &moveDamage : nullptr, FALSE);
         // Submit the settled desktop before dispatch refreshes floating Docks.
         if (placedOnGrid) PresentDesktopPointerUpdate();

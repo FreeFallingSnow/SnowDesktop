@@ -1856,10 +1856,12 @@ private:
     bool OnNativeMouseMoveAt(
         WPARAM wp, POINT point,
         bool* dragPreviewSynced = nullptr);
-    /** @brief 更新指针落点与反馈；松键、键盘及定时器重采样不推断丢失松键。 */
+    enum class WidgetDragSample { Tracking, Release };
+    /** @brief 更新指针落点与反馈。组件松键时重算落点和修饰键，跳过移动提示。 */
     void OnMouseMoveAt(
         WPARAM wp, POINT point,
-        bool* dragPreviewSynced = nullptr);
+        bool* dragPreviewSynced = nullptr,
+        WidgetDragSample widgetSample = WidgetDragSample::Tracking);
     /** @brief 鼠标进入其他窗口时清理所有悬浮状态。 */
     void OnMouseLeave();
     /** @brief 处理鼠标左键按下消息。 @param wp WPARAM @param lp LPARAM */
@@ -3165,6 +3167,7 @@ private:
     void ResetWidgetMarqueeComposition();
     bool QueueDesktopWidgetComposition(
         const std::wstring& widgetId, std::optional<RECT> damage = std::nullopt);
+    void QueueWidgetDragRestoration();
     void UpdateDesktopWidgetCoverage(std::vector<RECT> coverage);
     bool SyncDesktopWidgetOcclusion(const DesktopWidget& widget, const RECT& bounds);
     void PauseWidgetMarqueeComposition(const std::wstring& widgetId);
