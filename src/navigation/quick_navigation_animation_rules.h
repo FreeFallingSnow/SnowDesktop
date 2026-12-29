@@ -170,6 +170,13 @@ public:
     [[nodiscard]] std::array<double, 4> Velocity() const
     { return {motion_[0].velocity, motion_[1].velocity, motion_[2].velocity, motion_[3].velocity}; }
     void Stop() { animating_ = false; for (auto& value : motion_) value.velocity = 0.0; }
+    [[nodiscard]] ResizeRect RimReference() const
+    {
+        // Reuse the smaller endpoint in either direction. The painter checks
+        // the fit against the current pose, including a reversal's overshoot.
+        return from_.right - from_.left <= target_.right - target_.left &&
+            from_.bottom - from_.top <= target_.bottom - target_.top ? from_ : target_;
+    }
     [[nodiscard]] ResizeRect Envelope() const
     {
         auto low = Coordinates(from_), high = low;

@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/navigation/quick_navigation_state.h"
 #include "app/popup/popup_resize_transition.h"
 #include "common/l10n.h"
 #include "widget/preview/widget_preview_stage.h"
@@ -11,10 +12,19 @@ bool DesktopApp::DrawEdgeHighlight(ID2D1DeviceContext* ctx, RECT frame,
 {
     const auto* motion = renderingFloatingPopup_ && EqualRect(&frame, &floatingPopupCollectionRegion_)
         ? GetCollectionPopupResizeTransition() : nullptr;
+    const RECT* reference = motion ? &motion->RimReference() : nullptr;
+    RECT navigationRim{};
+    if (quickNavigation_ && ctx && ctx == quickNavigation_->sceneContext.Get() &&
+        EqualRect(&frame, &quickNavigation_->rect) && quickNavigation_->animation.Resize().IsAnimating())
+    {
+        const auto rim = quickNavigation_->animation.Resize().RimReference();
+        navigationRim = {rim.left, rim.top, rim.right, rim.bottom};
+        reference = &navigationRim;
+    }
     return snowdesktop::widget_preview::DrawEdgeHighlight(
         ctx, frame, radius, color, strokeWidth, effectStrength, edgeLight,
         snowdesktop::widget_preview::HighlightEdge::All, true, nullptr,
-        motion ? &motion->RimReference() : nullptr);
+        reference);
 }
 
 /** @brief 返回设置界面显示的原生毛玻璃合成状态。 */

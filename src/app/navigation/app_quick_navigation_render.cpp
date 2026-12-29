@@ -74,6 +74,7 @@ bool snowdesktop::quick_navigation::State::PublishPrecomposedFrame(
                     source.right - projection.sourceX, source.bottom - projection.sourceY), projection};
         }
     }
+    POINT panelOffset{};
     if (deformed)
     {
         // The native HWND retains monitor coordinates. Rasterize only the
@@ -90,6 +91,15 @@ bool snowdesktop::quick_navigation::State::PublishPrecomposedFrame(
     else
     {
         bounds = rect;
+        if (animation.Resize().IsAnimating() && !animation.IsAnimating() && !animationCompositorDriven)
+        {
+            // The host and scene bitmap already reserve this envelope. Keep
+            // both sRGB buffers stable too, drawing only the current panel
+            // and clearing the uncovered area on every shrink or reversal.
+            const auto envelope = animation.Resize().Envelope();
+            bounds = {envelope.left, envelope.top, envelope.right, envelope.bottom};
+            panelOffset = {rect.left - bounds.left, rect.top - bounds.top};
+        }
         OffsetRect(&bounds, -hostRect.left, -hostRect.top);
     }
     if (!backdropCompositor.StageSrgbSceneFrame(hwnd, key, bounds, device,
@@ -112,7 +122,10 @@ bool snowdesktop::quick_navigation::State::PublishPrecomposedFrame(
                 if (!deformed)
                 {
                     const auto area = D2D1::RectF(0.f, 0.f, static_cast<float>(width), static_cast<float>(height));
-                    target->DrawBitmap(bitmap, &area, 1.f,
+                    const auto destination = D2D1::RectF(static_cast<float>(panelOffset.x),
+                        static_cast<float>(panelOffset.y), static_cast<float>(panelOffset.x + width),
+                        static_cast<float>(panelOffset.y + height));
+                    target->DrawBitmap(bitmap, &destination, 1.f,
                         D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &area, nullptr);
                     target->PopAxisAlignedClip();
                     return S_OK;

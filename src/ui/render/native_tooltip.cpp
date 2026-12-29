@@ -7,6 +7,7 @@
 #include "native_tooltip_content.h"
 #include "native_tooltip_visibility.h"
 #include "drag_drop/drag_hint_rules.h"
+#include "common/constants.h"
 #include "app/render/desktop_backdrop_compositor.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
@@ -28,7 +29,10 @@ constexpr unsigned kHoverDelay = 400;
 constexpr UINT kRepairFeedbackPresentation = WM_APP + 0x69e;
 constexpr UINT kCheckFeedbackOrder = WM_APP + 0x69f;
 constexpr UINT_PTR kReleaseDragSurfaceTimer = 2;
-constexpr UINT kDragSurfaceIdleMs = 180;
+// Dragging across a folder or its Back button temporarily hides the tip.
+// Keep its graphics through one dwell plus the page change, so showing the
+// next hint does not rebuild the compositor during the first resize frame.
+constexpr UINT kDragSurfaceIdleMs = kCollectionPopupDwellDelayMs + 400;
 constexpr UINT_PTR kBackdropVisibilitySubclass = 1;
 bool HighContrast()
 {
