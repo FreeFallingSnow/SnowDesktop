@@ -3447,7 +3447,6 @@
   "settings.logs.manage.dumps": "Despejos de falha",
   "settings.logs.manage.runtime": "Logs de execução com entradas detalhadas",
   "settings.logs.manage.crash": "Logs de falhas",
-  "settings.logs.manage.usage": "Espaço ocupado",
   "settings.logs.manage.count": "Número máximo de despejos",
   "settings.logs.manage.size": "Limite de tamanho (MiB)",
   "settings.logs.manage.days": "Dias de retenção",
@@ -3461,5 +3460,8 @@
   "settings.logs.manage.done": "Arquivos selecionados excluídos.",
   "settings.logs.manage.failed": "Não foi possível acessar ou processar alguns arquivos. Atualize e tente novamente.",
   "settings.logs.manage.exportDumps": "Exportar apenas despejos",
-  "settings.logs.manage.files": "Arquivos"
+  "settings.logs.manage.files": "Arquivos",
+  "settings.logs.export.all": "Exportar tudo",
+  "settings.logs.manage.title": "Gerenciamento de arquivos",
+  "settings.logs.modules.title": "Registro detalhado por módulo"
 }

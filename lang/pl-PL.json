@@ -3447,7 +3447,6 @@
   "settings.logs.manage.dumps": "Zrzuty awarii",
   "settings.logs.manage.runtime": "Dzienniki działania ze szczegółowymi wpisami",
   "settings.logs.manage.crash": "Dzienniki awarii",
-  "settings.logs.manage.usage": "Zajęte miejsce",
   "settings.logs.manage.count": "Maksymalna liczba zrzutów",
   "settings.logs.manage.size": "Limit rozmiaru (MiB)",
   "settings.logs.manage.days": "Okres przechowywania w dniach",
@@ -3461,5 +3460,8 @@
   "settings.logs.manage.done": "Usunięto wybrane pliki.",
   "settings.logs.manage.failed": "Nie udało się uzyskać dostępu do niektórych plików lub ich przetworzyć. Odśwież i spróbuj ponownie.",
   "settings.logs.manage.exportDumps": "Eksportuj tylko zrzuty",
-  "settings.logs.manage.files": "Pliki"
+  "settings.logs.manage.files": "Pliki",
+  "settings.logs.export.all": "Eksportuj wszystko",
+  "settings.logs.manage.title": "Zarządzanie plikami",
+  "settings.logs.modules.title": "Szczegółowe rejestrowanie według modułu"
 }

@@ -3447,7 +3447,6 @@
   "settings.logs.manage.dumps": "크래시 덤프",
   "settings.logs.manage.runtime": "실행 로그(상세 로그 포함)",
   "settings.logs.manage.crash": "크래시 로그",
-  "settings.logs.manage.usage": "디스크 사용량",
   "settings.logs.manage.count": "최대 덤프 수",
   "settings.logs.manage.size": "용량 제한(MiB)",
   "settings.logs.manage.days": "보관 일수",
@@ -3461,5 +3460,8 @@
   "settings.logs.manage.done": "선택한 파일을 삭제했습니다.",
   "settings.logs.manage.failed": "일부 파일에 접근하거나 처리하지 못했습니다. 새로 고친 후 다시 시도하세요.",
   "settings.logs.manage.exportDumps": "덤프만 내보내기",
-  "settings.logs.manage.files": "파일 수"
+  "settings.logs.manage.files": "파일 수",
+  "settings.logs.export.all": "모두 내보내기",
+  "settings.logs.manage.title": "파일 관리",
+  "settings.logs.modules.title": "모듈별 상세 로그"
 }

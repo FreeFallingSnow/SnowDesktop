@@ -3447,7 +3447,6 @@
   "settings.logs.manage.dumps": "Дампы сбоев",
   "settings.logs.manage.runtime": "Журналы работы с подробными записями",
   "settings.logs.manage.crash": "Журналы сбоев",
-  "settings.logs.manage.usage": "Занято на диске",
   "settings.logs.manage.count": "Максимум дампов",
   "settings.logs.manage.size": "Ограничение размера (МиБ)",
   "settings.logs.manage.days": "Срок хранения в днях",
@@ -3461,5 +3460,8 @@
   "settings.logs.manage.done": "Выбранные файлы удалены.",
   "settings.logs.manage.failed": "Не удалось получить доступ к некоторым файлам или обработать их. Обновите данные и повторите попытку.",
   "settings.logs.manage.exportDumps": "Экспортировать только дампы",
-  "settings.logs.manage.files": "Файлы"
+  "settings.logs.manage.files": "Файлы",
+  "settings.logs.export.all": "Экспортировать всё",
+  "settings.logs.manage.title": "Управление файлами",
+  "settings.logs.modules.title": "Подробные журналы по модулям"
 }

@@ -3447,7 +3447,6 @@
   "settings.logs.manage.dumps": "クラッシュダンプ",
   "settings.logs.manage.runtime": "実行ログ（詳細ログを含む）",
   "settings.logs.manage.crash": "クラッシュログ",
-  "settings.logs.manage.usage": "ディスク使用量",
   "settings.logs.manage.count": "保存する最大数",
   "settings.logs.manage.size": "容量の上限（MiB）",
   "settings.logs.manage.days": "保存日数",
@@ -3461,5 +3460,8 @@
   "settings.logs.manage.done": "選択したファイルを消去しました。",
   "settings.logs.manage.failed": "一部のファイルにアクセスできないか、処理できませんでした。更新して再試行してください。",
   "settings.logs.manage.exportDumps": "ダンプのみをエクスポート",
-  "settings.logs.manage.files": "ファイル数"
+  "settings.logs.manage.files": "ファイル数",
+  "settings.logs.export.all": "すべてエクスポート",
+  "settings.logs.manage.title": "ファイル管理",
+  "settings.logs.modules.title": "モジュール別の詳細ログ"
 }

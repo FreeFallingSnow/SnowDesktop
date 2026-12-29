@@ -3447,7 +3447,6 @@
   "settings.logs.manage.dumps": "Volcados de bloqueo",
   "settings.logs.manage.runtime": "Registros de ejecución con entradas detalladas",
   "settings.logs.manage.crash": "Registros de bloqueo",
-  "settings.logs.manage.usage": "Espacio ocupado",
   "settings.logs.manage.count": "Máximo de volcados",
   "settings.logs.manage.size": "Límite de tamaño (MiB)",
   "settings.logs.manage.days": "Días de conservación",
@@ -3461,5 +3460,8 @@
   "settings.logs.manage.done": "Archivos seleccionados eliminados.",
   "settings.logs.manage.failed": "No se pudo acceder a algunos archivos o procesarlos. Actualiza y vuelve a intentarlo.",
   "settings.logs.manage.exportDumps": "Exportar solo volcados",
-  "settings.logs.manage.files": "Archivos"
+  "settings.logs.manage.files": "Archivos",
+  "settings.logs.export.all": "Exportar todo",
+  "settings.logs.manage.title": "Gestión de archivos",
+  "settings.logs.modules.title": "Registro detallado por módulo"
 }

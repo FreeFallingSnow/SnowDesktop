@@ -3447,7 +3447,6 @@
   "settings.logs.manage.dumps": "Crash dumps",
   "settings.logs.manage.runtime": "Runtime logs including detailed entries",
   "settings.logs.manage.crash": "Crash logs",
-  "settings.logs.manage.usage": "Disk usage",
   "settings.logs.manage.count": "Maximum dumps",
   "settings.logs.manage.size": "Size limit (MiB)",
   "settings.logs.manage.days": "Days to keep",
@@ -3461,5 +3460,8 @@
   "settings.logs.manage.done": "Selected files cleared.",
   "settings.logs.manage.failed": "Some files could not be accessed or processed. Refresh and try again.",
   "settings.logs.manage.exportDumps": "Export dumps only",
-  "settings.logs.manage.files": "Files"
+  "settings.logs.manage.files": "Files",
+  "settings.logs.export.all": "Export all",
+  "settings.logs.manage.title": "File management",
+  "settings.logs.modules.title": "Detailed logging by module"
 }

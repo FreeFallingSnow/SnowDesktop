@@ -3447,7 +3447,6 @@
   "settings.logs.manage.dumps": "Absturzabbilder",
   "settings.logs.manage.runtime": "Laufzeitprotokolle mit detaillierten Einträgen",
   "settings.logs.manage.crash": "Absturzprotokolle",
-  "settings.logs.manage.usage": "Speicherbelegung",
   "settings.logs.manage.count": "Maximale Anzahl der Abbilder",
   "settings.logs.manage.size": "Größenlimit (MiB)",
   "settings.logs.manage.days": "Aufbewahrung in Tagen",
@@ -3461,5 +3460,8 @@
   "settings.logs.manage.done": "Ausgewählte Dateien gelöscht.",
   "settings.logs.manage.failed": "Einige Dateien waren nicht zugänglich oder konnten nicht verarbeitet werden. Aktualisieren und erneut versuchen.",
   "settings.logs.manage.exportDumps": "Nur Abbilder exportieren",
-  "settings.logs.manage.files": "Dateien"
+  "settings.logs.manage.files": "Dateien",
+  "settings.logs.export.all": "Alles exportieren",
+  "settings.logs.manage.title": "Dateiverwaltung",
+  "settings.logs.modules.title": "Detaillierte Protokollierung nach Modul"
 }

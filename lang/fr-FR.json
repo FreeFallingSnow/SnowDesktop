@@ -3447,7 +3447,6 @@
   "settings.logs.manage.dumps": "Fichiers de vidage sur incident",
   "settings.logs.manage.runtime": "Journaux d’exécution avec entrées détaillées",
   "settings.logs.manage.crash": "Journaux d’incidents",
-  "settings.logs.manage.usage": "Espace occupé",
   "settings.logs.manage.count": "Nombre maximal de vidages",
   "settings.logs.manage.size": "Taille maximale (Mio)",
   "settings.logs.manage.days": "Durée de conservation en jours",
@@ -3461,5 +3460,8 @@
   "settings.logs.manage.done": "Fichiers sélectionnés supprimés.",
   "settings.logs.manage.failed": "Impossible d’accéder à certains fichiers ou de les traiter. Actualisez et réessayez.",
   "settings.logs.manage.exportDumps": "Exporter les vidages seuls",
-  "settings.logs.manage.files": "Fichiers"
+  "settings.logs.manage.files": "Fichiers",
+  "settings.logs.export.all": "Tout exporter",
+  "settings.logs.manage.title": "Gestion des fichiers",
+  "settings.logs.modules.title": "Journalisation détaillée par module"
 }
