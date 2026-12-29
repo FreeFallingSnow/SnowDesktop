@@ -31,12 +31,22 @@ public:
         result->preview_.Initialize([weak](auto const& value) {
             if (auto self = weak.lock(); self && self->change_) self->change_(value, false);
         });
-        result->Build(); return result;
+        result->InitializeSections();
+        return result;
     }
     ~PanelAppearanceEditor() { Close(); }
     Panel Content() const { return root_; }
-    winrt::Microsoft::UI::Xaml::FrameworkElement FocusTarget(const char* key) const
+    // Taskbar borders share the outer editor's disclosure.
+    void AttachBorder(const AppearanceSections& host)
     {
+        host.border.Children().Append(root_);
+        for (const auto& disclosure : host.disclosures)
+            if (disclosure.Content() == host.border) BindDisclosure(disclosure);
+    }
+    winrt::Microsoft::UI::Xaml::FrameworkElement FocusTarget(const char* key)
+    {
+        // Search resolves the control before revealing its parent disclosure.
+        if (borderOnly_) EnsureSection(sections_.border);
         const auto found = targets_.find(key);
         return found == targets_.end() ? nullptr : found->second;
     }
@@ -51,7 +61,7 @@ public:
         {
             // Rebuild picker lifetimes on session replacement so a late close
             // or Escape cannot commit the previous session's original color.
-            Build();
+            ResetSections();
             return;
         }
         Sync();
@@ -74,7 +84,12 @@ public:
         for (auto& editor : colors_) editor->Close();
         change_ = {}; localize_ = {};
     }
-    void RefreshLocalizedText() { Flush(); Build(); }
+    void RefreshLocalizedText()
+    {
+        Flush();
+        if (!borderOnly_) sections_.RefreshLocalizedText(localize_);
+        ResetSections();
+    }
 private:
     Panel root_;
     AppearanceSections sections_;
@@ -92,8 +107,9 @@ private:
     std::wstring L(const char* key) const { return localize_ ? localize_(key) : std::wstring{}; }
     void Sync()
     {
+        if (sync_.empty()) return;
         syncing_ = true;
-        gradient_->SetValue(value_.panelGradient);
+        if (gradient_) gradient_->SetValue(value_.panelGradient);
         if (edge_) edge_->SetValue(value_.edgeLight);
         for (auto const& sync : sync_) sync();
         sections_.UpdateRows();
@@ -186,27 +202,71 @@ private:
         });
         colors_.push_back(std::move(owned));
     }
-    void Build()
+    void BindDisclosure(const winrt::Microsoft::UI::Xaml::Controls::Expander& disclosure)
     {
-        namespace x = winrt::Microsoft::UI::Xaml; namespace c = x::Controls;
+        disclosure.Expanding([weak = weak_from_this()](
+            const winrt::Microsoft::UI::Xaml::Controls::Expander& sender, const auto&) {
+            if (auto self = weak.lock())
+                self->EnsureSection(self->borderOnly_ ? self->root_ : sender.Content().as<Panel>());
+        });
+    }
+    void InitializeSections()
+    {
+        root_.Spacing(inlineSurface_ ? 0 : 8);
+        if (borderOnly_)
+        {
+            sections_.border = root_;
+            return;
+        }
+        sections_.Initialize(root_);
+        sections_.RefreshLocalizedText(localize_);
+        for (const auto& disclosure : sections_.disclosures) BindDisclosure(disclosure);
+        if (inlineSurface_) presenter_controls::JoinSettingsSections(root_);
+    }
+    void ResetSections()
+    {
+        if (sync_.empty()) return;
         syncing_ = true;
-        for (auto& editor : colors_) editor->Close(); colors_.clear();
+        sections_.CollapseAll();
+        for (auto& editor : colors_) editor->Close();
         if (gradient_) gradient_->Close();
         if (edge_) edge_->Close();
-        root_.Children().Clear(); sync_.clear(); targets_.clear(); root_.Spacing(inlineSurface_ ? 0 : 8);
-        sections_ = {};
-        if (borderOnly_) sections_.border = root_;
-        else { sections_.Initialize(root_); sections_.RefreshLocalizedText(localize_); }
-        std::weak_ptr<PanelAppearanceEditor> weak = shared_from_this();
+        for (const auto& panel : {sections_.colors, sections_.material, sections_.text, sections_.border})
+            if (panel) panel.Children().Clear();
+        sync_.clear();
+        targets_.clear();
+        colors_.clear();
+        gradient_.reset();
+        edge_.reset();
+        syncing_ = false;
+        // The externally owned taskbar disclosure may still be open.
+        if (borderOnly_) EnsureSection(root_);
+    }
+    void EnsureSection(const Panel& panel)
+    {
+        if (closed_ || syncing_ || panel.Children().Size()) return;
+        syncing_ = true;
+        if (panel == sections_.colors) BuildColors();
+        else if (panel == sections_.material) BuildMaterial();
+        else if (panel == sections_.text) BuildText();
+        else if (panel == sections_.border) BuildBorder();
+        Sync();
+    }
+    void BuildColors()
+    {
+        const auto weak = weak_from_this();
         gradient_ = PanelGradientEditor::Create(localize_, [weak](auto const& value, bool commit) {
             if (auto self = weak.lock()) self->Apply([&](auto& appearance) { appearance.panelGradient = value; }, commit);
         }, false, {}, true);
-        if (!borderOnly_)
-        {
         sections_.colors.Children().Append(gradient_->Content());
         const auto solid = [](auto const& value) { return !value.panelGradient.enabled; };
         Color(sections_.colors, "app.settings.bg_color", &PersonalizationSettings::widgetBgR, &PersonalizationSettings::widgetBgG, &PersonalizationSettings::widgetBgB, solid);
         Number(sections_.colors, "app.settings.bg_opacity", &PersonalizationSettings::widgetAlpha, 0, 100, 1, 100, L"%", solid);
+    }
+    void BuildMaterial()
+    {
+        namespace x = winrt::Microsoft::UI::Xaml; namespace c = x::Controls;
+        const auto weak = weak_from_this();
         c::ToggleSwitch glass; glass.HorizontalAlignment(x::HorizontalAlignment::Right);
         glass.Toggled([weak, glass](auto const&, auto const&) {
             if (auto self = weak.lock()) self->Apply([&](auto& value) { value.glassEnabled = glass.IsOn(); }, true);
@@ -220,12 +280,21 @@ private:
         sync_.push_back([this, acrylic] { acrylic.IsOn(value_.acrylicEnabled); });
         Row(sections_.material, "app.settings.acrylic_noise", acrylic, [](auto& value) { value.acrylicEnabled = false; }, [](auto const& value) { return value.glassEnabled; });
         Number(sections_.material, "app.settings.blur_radius", &PersonalizationSettings::glassBlurRadius, 4, 48, 1, 1, L"px", [](auto const& value) { return value.glassEnabled; });
+    }
+    void BuildText()
+    {
+        namespace x = winrt::Microsoft::UI::Xaml; namespace c = x::Controls;
+        const auto weak = weak_from_this();
         c::ComboBox theme; theme.HorizontalAlignment(x::HorizontalAlignment::Right);
         theme.Items().Append(winrt::box_value(L("app.settings.light"))); theme.Items().Append(winrt::box_value(L("app.settings.dark")));
         theme.SelectionChanged([weak, theme](auto const&, auto const&) { if (auto self = weak.lock()) self->Apply([&](auto& value) { value.contentTheme = std::clamp(theme.SelectedIndex(), 0, 1); }, true); });
         sync_.push_back([this, theme] { theme.SelectedIndex(value_.contentTheme); });
         Row(sections_.text, "app.settings.text_color", theme, [](auto& value) { value.contentTheme = 0; });
-        }
+    }
+    void BuildBorder()
+    {
+        namespace x = winrt::Microsoft::UI::Xaml; namespace c = x::Controls;
+        const auto weak = weak_from_this();
         Color(sections_.border, "app.settings.border_color", &PersonalizationSettings::widgetBorderR, &PersonalizationSettings::widgetBorderG, &PersonalizationSettings::widgetBorderB);
         Number(sections_.border, "largeIcon.borderOpacity", &PersonalizationSettings::widgetBorderAlpha, 0, 100, 1, 100, L"%");
         Number(sections_.border, "largeIcon.borderWidth", &PersonalizationSettings::widgetBorderWidth, .5, 4, .05, 1, L"px");
@@ -241,9 +310,6 @@ private:
         });
         sections_.border.Children().Append(edge_->Content());
         sync_.push_back([this] { edge_->Content().Visibility(value_.widgetEdgeHighlightEnabled ? x::Visibility::Visible : x::Visibility::Collapsed); });
-        if (inlineSurface_)
-            presenter_controls::JoinSettingsSections(root_);
-        Sync();
     }
 };
 }

@@ -645,9 +645,9 @@ SettingsShell::SettingsShell()
         winrt::Windows::Foundation::IInspectable>();
     SearchSuggestions().ItemsSource(searchItems_);
     HookEvents();
-    RefreshLocalizedText();
+    // Both the host and preview install the localizer before attaching the
+    // shell. SetLocalizer renders the navigation labels and initial route.
     RenderConditionalPages();
-    RenderRoute();
 }
 
 void SettingsShell::EnsurePresentersForPage(SettingsPage page)

@@ -7,7 +7,7 @@
 #include "settings/settings_snapshot.h"
 #include "theme/theme_library_settings.h"
 #include <algorithm>
-#include <array>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -33,20 +33,6 @@ public:
         root_ = SettingsDisclosureRow(section_);
         root_.Visibility(mux::Visibility::Collapsed);
 
-        std::size_t index = 0;
-        for (const auto& target : themes::BarMonitorThemeTargets)
-        {
-            if (target.statusBar != statusBar_) continue;
-            auto& row = choices_[index++];
-            row.target = &target;
-            if (target.scene == BarThemeScene::Default)
-            {
-                row.monitorHeading.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
-                row.monitorHeading.Margin({16,12,16,4});
-                rows_.Children().Append(row.monitorHeading);
-            }
-            Initialize(row);
-        }
         expanding_ = section_.Expanding([this](const auto&, const auto&) {
             const auto access = Access();
             if (!access.registered && !hasOverrides_)
@@ -55,6 +41,7 @@ public:
                 if (access.bridgeAvailable && unlock_) unlock_();
                 return;
             }
+            if (choices_.empty()) InitializeChoices();
             Refresh(true);
         });
         LocalizeText();
@@ -78,17 +65,12 @@ public:
         std::function<bool()> flush, std::function<void()> changed)
     {
         action_ = std::move(action);
+        async_ = std::move(async);
+        flush_ = std::move(flush);
+        changed_ = std::move(changed);
         access_ = std::move(access);
         unlock_ = std::move(unlock);
-        for (auto& row : choices_)
-        {
-            row.library->SetActions([this](auto generation, const auto& request) {
-                if (!action_ || (request.command == ThemeLibraryCommand::Apply && !CanEdit()))
-                    return ThemeLibraryResult{};
-                return action_(generation, request);
-            }, async, flush);
-            row.library->SetChanged(changed);
-        }
+        BindActions();
         UpdateAccess();
     }
 
@@ -97,8 +79,10 @@ public:
         generationChanged_ = generationChanged_ || generation_ != snapshot.generation;
         generation_ = snapshot.generation;
         values_ = snapshot.values;
-        hasOverrides_ = std::any_of(choices_.begin(), choices_.end(),
-            [this](const Choice& row) { return themes::BarMonitorThemeSelection(*values_, *row.target).has_value(); });
+        hasOverrides_ = std::any_of(themes::BarMonitorThemeTargets.begin(), themes::BarMonitorThemeTargets.end(),
+            [this](const auto& target) {
+                return target.statusBar == statusBar_ && themes::BarMonitorThemeSelection(*values_, target).has_value();
+            });
         UpdateAccess();
         if (section_.IsExpanded()) Refresh();
     }
@@ -119,9 +103,49 @@ public:
     void LocalizeText()
     {
         using namespace presenter_controls;
-        syncing_ = true;
         heading_.Text(localize_("settings.bar.monitorOverrides"));
         muxa::AutomationProperties::SetName(section_, heading_.Text());
+        LocalizeChoices();
+        if (section_.IsExpanded()) Refresh();
+    }
+
+private:
+    void InitializeChoices()
+    {
+        for (const auto& target : themes::BarMonitorThemeTargets)
+        {
+            if (target.statusBar != statusBar_) continue;
+            auto& row = choices_.emplace_back();
+            row.target = &target;
+            if (target.scene == BarThemeScene::Default)
+            {
+                row.monitorHeading.FontWeight(winrt::Windows::UI::Text::FontWeights::SemiBold());
+                row.monitorHeading.Margin({16,12,16,4});
+                rows_.Children().Append(row.monitorHeading);
+            }
+            Initialize(row);
+        }
+        BindActions();
+        LocalizeChoices();
+    }
+
+    void BindActions()
+    {
+        for (auto& row : choices_)
+        {
+            row.library->SetActions([this](auto generation, const auto& request) {
+                if (!action_ || (request.command == ThemeLibraryCommand::Apply && !CanEdit()))
+                    return ThemeLibraryResult{};
+                return action_(generation, request);
+            }, async_, flush_);
+            row.library->SetChanged(changed_);
+        }
+    }
+
+    void LocalizeChoices()
+    {
+        using namespace presenter_controls;
+        syncing_ = true;
         for (auto& row : choices_)
         {
             const auto screen = localize_(row.target->role == BarMonitorRole::Last ?
@@ -137,11 +161,9 @@ public:
             row.library->LocalizeText();
         }
         syncing_ = false;
-        if (section_.IsExpanded()) Refresh();
         UpdateSettingsSubrows(rows_);
     }
 
-private:
     using Controls = winrt::Microsoft::UI::Xaml::Controls::ComboBox;
     using Stack = winrt::Microsoft::UI::Xaml::Controls::StackPanel;
     using LabelText = winrt::Microsoft::UI::Xaml::Controls::TextBlock;
@@ -270,13 +292,17 @@ private:
     Localize localize_;
     Select select_;
     bool statusBar_;
-    std::array<Choice, 6> choices_{};
+    // Selection handlers retain references to rows as more targets are added.
+    std::deque<Choice> choices_;
     winrt::Microsoft::UI::Xaml::Controls::Expander section_;
     winrt::Microsoft::UI::Xaml::Controls::Border root_{nullptr};
     Stack rows_;
     LabelText heading_;
     winrt::event_token expanding_{};
     ThemeLibraryAction action_;
+    ThemeLibraryAsyncAction async_;
+    std::function<bool()> flush_;
+    std::function<void()> changed_;
     std::function<GeneralAdvancedFeatureStatus()> access_;
     std::function<void()> unlock_;
     std::optional<SettingsValues> values_;

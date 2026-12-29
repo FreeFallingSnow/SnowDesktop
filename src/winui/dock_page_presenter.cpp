@@ -1285,7 +1285,7 @@ struct DockPagePresenter::Impl
                         appearance.edgeLight = value.edgeLight;
                     });
             }, true);
-        control.sections.border.Children().Append(control.borderEditor->Content());
+        control.borderEditor->AttachBorder(control.sections);
         control.editor = PanelGradientEditor::Create(
             [this](auto key) { return L(key, L""); },
             [this, &control, member](const PanelGradient& gradient, bool commit) {

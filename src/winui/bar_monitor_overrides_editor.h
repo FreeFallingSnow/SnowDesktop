@@ -48,7 +48,15 @@ public:
             revoke_.emplace_back([control = group.reset, reset] { control.Click(reset); });
             const auto groupExpanding = group.expander.Expanding([this, role = group.role](const auto&, const auto&) {
                 auto& current = groups_[role == BarMonitorRole::Last ? 0 : 1];
-                if (RefreshAccess() || current.value != Override{}) return;
+                if (RefreshAccess() || current.value != Override{})
+                {
+                    if (current.refresh.empty())
+                    {
+                        for (const auto& build : fields_) build(current);
+                        Refresh();
+                    }
+                    return;
+                }
                 current.expander.IsExpanded(false);
                 if (available_ && actions_.openAdvancedFeatureUnlock) actions_.openAdvancedFeatureUnlock();
             });
@@ -70,7 +78,7 @@ public:
         std::function<bool(const Layout&)> applicable = {}, std::optional<T> defaultValue = {})
     {
         using namespace presenter_controls;
-        AddField<T>(key, member, baseMember, applicable, [&](const auto& set) {
+        AddField<T>(key, member, baseMember, applicable, [this, choices = std::move(choices), defaultValue](const auto& set) {
             muxc::ComboBox combo;
             combo.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
             muxc::Button reset{nullptr};
@@ -116,7 +124,7 @@ public:
         bool invert = false)
     {
         using namespace presenter_controls;
-        AddField<bool>(key, member, baseMember, {}, [&](const auto& set) {
+        AddField<bool>(key, member, baseMember, {}, [this, invert](const auto& set) {
             muxc::ToggleSwitch toggle;
             toggle.MinWidth(0);
             toggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
@@ -137,7 +145,7 @@ public:
         std::function<bool(const Layout&)> applicable = {})
     {
         using namespace presenter_controls;
-        AddField<float>(key, member, baseMember, applicable, [&](const auto& set) {
+        AddField<float>(key, member, baseMember, applicable, [this, minimum, maximum, step, defaultValue](const auto& set) {
             muxc::Slider slider;
             slider.Minimum(minimum);
             slider.Maximum(maximum);
@@ -270,8 +278,9 @@ private:
         const std::function<bool(const Layout&)>& applicable, Create create)
     {
         using namespace presenter_controls;
-        for (auto& group : groups_)
-        {
+        // Both monitor groups share field definitions, but only an opened
+        // group needs controls. Read its latest values in Refresh().
+        fields_.emplace_back([this, key, member, baseMember, applicable, create = std::move(create)](Group& group) {
             const auto apply = [this, role = group.role, member](std::optional<T> value) {
                 if (syncing_ || !CanEdit()) return;
                 apply_(role, [member, value](Override& row) { row.*member = value; });
@@ -311,7 +320,7 @@ private:
                 follow.IsChecked(inherits);
                 editor.refresh(effective.*baseMember, editable && !inherits, label);
             });
-        }
+        });
     }
 
     static void AppendEditor(const presenter_controls::muxc::Grid& grid,
@@ -404,6 +413,7 @@ private:
     presenter_controls::muxc::StackPanel groupsPanel_;
     presenter_controls::muxc::TextBlock heading_;
     std::array<Group, 2> groups_{{{BarMonitorRole::Last}, {BarMonitorRole::Other}}};
+    std::vector<std::function<void(Group&)>> fields_;
     std::vector<std::function<void()>> revoke_;
     Layout base_;
     bool syncing_ = false, available_ = false;

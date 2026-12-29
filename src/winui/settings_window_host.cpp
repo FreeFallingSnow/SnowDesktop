@@ -39,6 +39,7 @@
 #include "widget/settings/widget_settings_service.h"
 #include "widget/authoring/widget_author_preview.h"
 #include "widget/packages/widget_package_file_export.h"
+#include "widget/packages/widget_package_paths.h"
 #include "common/utils.h"
 
 #include <shobjidl.h>
@@ -1465,11 +1466,23 @@ struct SettingsWindowHost::Impl
             return;
 
         bool updateAvailable = false;
+        std::filesystem::path builtin;
         try
         {
-            const auto packagePaths = WidgetEngine::GetWidgetPackagePaths();
+            // Looking up the bundled skills must not initialize and validate
+            // the installed widget catalog in the settings process.
+            builtin = widget::PackagePaths::ForCurrentDeployment().builtin;
+        }
+        catch (...)
+        {
+            shell->SetAgentSkillUpdateAvailable(false);
+            shell->SetControlSkillUpdateAvailable(false);
+            return;
+        }
+        try
+        {
             const auto bundledSkill =
-                packagePaths.builtin / L"snowdesktop-lua-widget";
+                builtin / L"snowdesktop-lua-widget";
             const auto bundledCli =
                 bundledSkill / L"bin" / L"snowwidget.exe";
             for (auto target :
@@ -1495,7 +1508,7 @@ struct SettingsWindowHost::Impl
         bool controlUpdateAvailable = false;
         try
         {
-            const auto source = WidgetEngine::GetWidgetPackagePaths().builtin / L"snowdesktop-control";
+            const auto source = builtin / L"snowdesktop-control";
             for (auto target : snowdesktop::steam_bridge::DefaultAgentSkillTargets())
             {
                 std::string error;
@@ -4078,7 +4091,7 @@ struct SettingsWindowHost::Impl
             shell->SetWidgetLocationProvider(options.widgetLocation);
             shell->SetWidgetSettingsService(widgetSettingsService);
             ConfigurePageActions();
-            RebuildSearchIndex();
+            // Open refreshes the localized index after the controller reload.
 
             if (!runtime.Attach(window, shell.as<mux::UIElement>()))
             {
@@ -4230,7 +4243,6 @@ bool SettingsWindowHost::Initialize(
 
         impl_->initialized = true;
         impl_->ApplySnapshotNow(controller.Snapshot());
-        impl_->RefreshLocalizedPresentation();
         return true;
     }
     catch (const winrt::hresult_error& error)
