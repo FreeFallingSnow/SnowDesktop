@@ -13,12 +13,13 @@ namespace snowdesktop::settings_window_open_rules
 class RequestState
 {
 public:
-    void Request(SettingsRoute route = {})
+    void Request(SettingsRoute route = {}, bool activate = true)
     {
         ++revision_;
         pending_ = true;
         retryCount_ = 0;
         route_ = std::move(route);
+        activate_ = activate;
     }
 
     void Cancel()
@@ -33,6 +34,7 @@ public:
     bool Pending() const { return pending_; }
     unsigned RetryCount() const { return retryCount_; }
     const SettingsRoute& Route() const { return route_; }
+    bool Activate() const { return activate_; }
 
     void MarkShown()
     {
@@ -50,6 +52,7 @@ public:
 
 private:
     bool pending_ = false;
+    bool activate_ = true;
     std::uint64_t revision_ = 0;
     unsigned retryCount_ = 0;
     SettingsRoute route_;

@@ -74,7 +74,9 @@ For a single component, `desktop.getLayout` provides the current layout revision
 
 ## Open and close app surfaces
 
-Use `widgets.open` and `widgets.close`, `navigation.open` and `navigation.close`, `dock.show` and `dock.hide`, or `settings.open` when the running host supports them. After acceptance, check `app.getState` for readiness and settled animations. For an operation absent from the live catalog, point to the corresponding SnowDesktop control when available.
+Use `widgets.open` and `widgets.close`, `navigation.open` and `navigation.close`, or `dock.show` and `dock.hide` when the running host supports them. After acceptance, check `app.getState` for readiness and settled animations. For an operation absent from the live catalog, point to the corresponding SnowDesktop control when available.
+
+For settings navigation, check `api.describe` for `settingsBackgroundOpen:1` before using `settings.open` in the background. Older hosts can take focus. With this capability, `{"page":"appearance-theme","activate":false}` opens the theme page without raising or restoring the window. Background is the default. Only request `activate:true` when the user wants settings brought forward. The page still changes in the user's shared window. Check `app.getState.settingsWindow` for `pending:false`, the expected `page`, `visible`, `minimized` and `foreground`. Use `settings.get` for values without opening a window.
 
 ## Windows desktop widget grids
 

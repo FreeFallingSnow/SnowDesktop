@@ -58,8 +58,8 @@ int RunSettingsProcess(HINSTANCE instance)
             const bool initialized = host->Initialize(instance, *controller, widgets.get(), std::move(options));
             return Initialized{initialized, reinterpret_cast<std::uint64_t>(host->Window()), host->LastError()};
         });
-        TypedChannel{channel}.Bind<std::pair<bool, std::wstring>, SettingsRoute>("ui.open", [&](SettingsRoute route) {
-            const bool opened = host && !closing && host->Open(route);
+        TypedChannel{channel}.Bind<std::pair<bool, std::wstring>, SettingsRoute, bool>("ui.open", [&](SettingsRoute route, bool activate) {
+            const bool opened = host && !closing && host->Open(route, activate);
             return std::pair{opened, host ? host->LastError() : std::wstring{}};
         });
         TypedChannel{channel}.Bind<bool>("ui.flush", [&] { return host && host->FlushPendingChanges(); });

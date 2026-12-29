@@ -30,6 +30,7 @@ struct SettingsWindow::Impl
     bool opening = false;
     bool contextMenuInspectionActive = false;
     snowdesktop::SettingsRoute openingRoute;
+    bool openingActivate = true;
     OpenCompleted openCompleted;
     std::wstring lastError;
 
@@ -95,8 +96,9 @@ struct SettingsWindow::Impl
     }
     void StartOpen()
     {
-        AllowSetForegroundWindow(process.ProcessId());
-        channel->RequestAsync("ui.open", ipc::Pack(openingRoute),
+        if (openingActivate)
+            AllowSetForegroundWindow(process.ProcessId());
+        channel->RequestAsync("ui.open", ipc::Pack(openingRoute, openingActivate),
             [this](ipc::Bytes reply, std::exception_ptr error) {
                 if (error) { FailOpen(error); return; }
                 try
@@ -220,12 +222,13 @@ void SettingsWindow::Shutdown() noexcept
     impl_->options = {};
     impl_->closing = false;
 }
-bool SettingsWindow::Open(const snowdesktop::SettingsRoute& route, OpenCompleted completed)
+bool SettingsWindow::Open(const snowdesktop::SettingsRoute& route, OpenCompleted completed, bool activate)
 {
     auto canonical = snowdesktop::CanonicalizeSettingsRoute(route);
     if (!impl_->instance || !impl_->controller || impl_->opening) return false;
     impl_->opening = true;
     impl_->openingRoute = std::move(canonical);
+    impl_->openingActivate = activate;
     impl_->openCompleted = std::move(completed);
     impl_->lastError.clear();
     try

@@ -2211,9 +2211,9 @@ void DesktopApp::InitializeSettingsController()
     }
 }
 
-void DesktopApp::ShowSettingsWindow(snowdesktop::SettingsRoute route)
+void DesktopApp::ShowSettingsWindow(snowdesktop::SettingsRoute route, bool activate)
 {
-    settingsWindowOpenRequest_.Request(std::move(route));
+    settingsWindowOpenRequest_.Request(std::move(route), activate);
     TryShowPendingSettingsWindow();
 }
 
@@ -2243,7 +2243,9 @@ void DesktopApp::TryShowPendingSettingsWindow()
     const snowdesktop::SettingsRoute route =
         settingsWindowOpenRequest_.Route();
     const auto revision = settingsWindowOpenRequest_.Revision();
-    CloseQuickNavigation(false);
+    const bool activate = settingsWindowOpenRequest_.Activate();
+    if (activate)
+        CloseQuickNavigation(false);
     if (settingsWindow_ && !settingsWindow_->HostOptions().widgetSettingsRuntimeStatus)
     {
         using snowdesktop::widget_runtime::WidgetHostAction;
@@ -2306,7 +2308,7 @@ void DesktopApp::TryShowPendingSettingsWindow()
     if (!settingsWindow_ || !settingsWindow_->Open(route,
         [this, route, revision](bool shown) {
             CompleteSettingsWindowOpen(route, revision, shown);
-        }))
+        }, activate))
         CompleteSettingsWindowOpen(route, revision, false);
 }
 
@@ -2333,11 +2335,12 @@ void DesktopApp::CompleteSettingsWindowOpen(const snowdesktop::SettingsRoute& ro
         const HWND foregroundHwnd = GetForegroundWindow();
         wchar_t message[256]{};
         swprintf_s(message,
-            L"SettingsWindow shown (hwnd=%p, visible=%d, foreground=%p, foregroundMatch=%d)",
+            L"SettingsWindow shown (hwnd=%p, visible=%d, foreground=%p, foregroundMatch=%d, activate=%d)",
             settingsHwnd,
             settingsHwnd && IsWindowVisible(settingsHwnd) ? 1 : 0,
             foregroundHwnd,
-            settingsHwnd && foregroundHwnd == settingsHwnd ? 1 : 0);
+            settingsHwnd && foregroundHwnd == settingsHwnd ? 1 : 0,
+            settingsWindowOpenRequest_.Activate() ? 1 : 0);
         WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings, message);
         return;
     }
@@ -2374,8 +2377,10 @@ void DesktopApp::CompleteSettingsWindowOpen(const snowdesktop::SettingsRoute& ro
         message += settingsWindow_->LastError();
     }
     WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Settings, message.c_str(), DiagnosticLogLevel::Error);
+    const bool activate = settingsWindowOpenRequest_.Activate();
     settingsWindowOpenRequest_.Cancel();
-    snowdesktop::operation_feedback::Report({"settings.process.startFailed", message});
+    if (activate)
+        snowdesktop::operation_feedback::Report({"settings.process.startFailed", message});
 }
 
 /**

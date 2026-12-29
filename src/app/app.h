@@ -1404,7 +1404,8 @@ private:
     void ShowSettingsWindow(
         snowdesktop::SettingsRoute route =
             snowdesktop::SettingsRoute::ForPage(
-                snowdesktop::SettingsPage::General));
+                snowdesktop::SettingsPage::General),
+        bool activate = true);
     /** Treat the settings host and its owned XAML surfaces as an app window. */
     [[nodiscard]] bool IsSettingsApplicationWindow(
         HWND window) const noexcept;

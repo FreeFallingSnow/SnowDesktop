@@ -240,7 +240,7 @@ Value Describe()
     add("widgets.close", true, "{}");
     add("navigation.open", true, "{}");
     add("navigation.close", true, "{}");
-    add("settings.open", true, "{page?:string,widgetId?:string}");
+    add("settings.open", true, "{page?:string,widgetId?:string,activate?:boolean}");
     add("dock.show", true, "{}");
     add("dock.hide", true, "{}");
     auto resultSchemas = DesktopLayoutResultSchema();
@@ -259,7 +259,8 @@ Value Describe()
         })},
         {"capabilities", Object({{"elements", Number(1)}, {"privatePointer", Number(1)}, {"privateKeyboard", Number(1)},
             {"demoCursor", Number(1)}, {"monitorCapture", Number(1)}, {"menus", Number(1)},
-            {"settingsAutomation", Number(1)}, {"previewRender", Number(1)}, {"monitorRecording", Number(1)},
+            {"settingsAutomation", Number(1)}, {"settingsBackgroundOpen", Number(1)},
+            {"previewRender", Number(1)}, {"monitorRecording", Number(1)},
             {"nativeWidgetControls", Number(1)}, {"demoElementTargets", Number(1)},
             {"trayMenu", Number(1)}, {"nativeDesktopWidgets", Number(1)}, {"nativeStorageWidgets", Number(1)},
             {"nativeDesktopDismiss", Number(1)}, {"desktopInteractionState", Number(1)},

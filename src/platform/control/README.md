@@ -440,6 +440,22 @@ the manifest does not claim identical MP4 bytes across codecs or machines.
 
 ### Settings window automation
 
+With `settingsBackgroundOpen:1`, `settings.open` defaults to `activate:false`.
+A new window is shown below existing windows without requesting foreground
+activation. An existing window keeps its stacking order and minimized state.
+The request still changes the selected page in the shared settings window.
+Use `activate:true` only for a requested foreground handoff. Older hosts
+without this capability may raise settings even when the client omits
+`activate`. Skip opening settings on those hosts for background work.
+
+After acceptance, check `app.getState.settingsWindow` until `pending` is false
+and `page` matches the expected controller page key. `page` is empty when the
+window is hidden or its controller session is inactive. `visible` includes
+minimized windows. Check `minimized` separately. `foreground` includes owned
+settings surfaces. This state does not measure rendering or animation completion.
+For example, `settings.open {"page":"appearance-theme","activate":false}`
+opens the appearance theme page without a pointer or keyboard session.
+
 Capability `settingsAutomation: 1` adds `ui.settingsRefresh {}` and
 `ui.settingsState {id}`. Open settings normally, request a refresh, and poll its
 task until `completed`. Then `ui.snapshot` includes the cached `settings` surface.
@@ -806,7 +822,7 @@ is independent of the Lua component `apiVersion`.
 | `widgets.close` | `{}` | Request closing the current storage popup |
 | `navigation.open` | `{}` | Open Quick Navigation |
 | `navigation.close` | `{}` | Close Quick Navigation |
-| `settings.open` | `{page?}` or `{widgetId}` | Open an allowed settings page or an existing widget's settings |
+| `settings.open` | `{page?,activate?}` or `{widgetId,activate?}` | Open an allowed settings page or an existing widget's settings in the background by default |
 | `dock.show` | `{}` | Request revealing the floating Dock using existing policy |
 | `dock.hide` | `{}` | Close floating Dock presentations; does not disable the persistent Dock |
 

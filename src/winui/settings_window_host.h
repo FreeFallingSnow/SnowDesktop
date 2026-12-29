@@ -46,7 +46,7 @@ public:
     void Shutdown() noexcept;
 
     /** Reload a hidden session, open exactly one route, then activate it. */
-    [[nodiscard]] bool Open(const SettingsRoute& route);
+    [[nodiscard]] bool Open(const SettingsRoute& route, bool activate = true);
 
     /** Flush all values and close the view session before hiding the HWND. */
     [[nodiscard]] bool Hide();

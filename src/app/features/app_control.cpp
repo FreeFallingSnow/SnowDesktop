@@ -304,6 +304,8 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
         const auto popupId = dockFolderPopupOpen_ && !dockFolderPopupMappingWidgetId_.empty()
             ? WideToUtf8(dockFolderPopupMappingWidgetId_) : (popup ? WideToUtf8(popup->id) : "");
         const auto snapshot = settingsController_ ? settingsController_->Snapshot() : nullptr;
+        const HWND settings = settingsWindow_ ? settingsWindow_->Window() : nullptr;
+        const bool settingsVisible = settings && IsWindowVisible(settings);
         const auto migration = snapshot ? snapshot->desktopContentMigration : snowdesktop::DesktopContentMigrationStatus{};
         auto bars = Array();
         if (statusBar_)
@@ -326,6 +328,13 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
             {"desktopEnabled", Boolean(generalSettings_.softwareDesktopEnabled)},
             {"desktopVisible", Boolean(customDesktopVisible_)},
             {"presentationReady", Boolean(!desktopStartupPresentationPending_)},
+            {"settingsWindow", Object({
+                {"pending", Boolean(settingsWindowOpening_ || settingsWindowOpenRequest_.Pending())},
+                {"visible", Boolean(settingsVisible)},
+                {"minimized", Boolean(settings && IsIconic(settings))},
+                {"foreground", Boolean(settings && IsSettingsApplicationWindow(GetForegroundWindow()))},
+                {"page", String(settingsVisible && snapshot && snapshot->sessionActive
+                    ? std::string(SettingsPageKey(snapshot->route.page)) : std::string{})}})},
             {"dragPreviewVisible", Boolean(dragPreviewHwnd_ && IsWindowVisible(dragPreviewHwnd_))},
             {"desktopContentMigration", Object({{"running", Boolean(migration.running)},
                 {"visibleMasks", Number(snowdesktop::DesktopContentMigrationMask::VisibleCount())},
@@ -481,7 +490,11 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     else if (method == "dock.hide") { Fields(params, {}); CloseAllFloatingDocks(); }
     else if (method == "settings.open")
     {
-        Fields(params, {"page", "widgetId"});
+        Fields(params, {"page", "widgetId", "activate"});
+        const auto* activation = params.Find("activate");
+        if (activation && !activation->IsBoolean())
+            throw Error("invalid_params", "activate must be boolean", -32602);
+        const bool activate = activation && activation->boolean;
         const auto widgetId = Text(params, "widgetId", false);
         if (!widgetId.empty())
         {
@@ -495,21 +508,21 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
                 if (!pages || !std::ranges::any_of(pages(), [&](const auto& page) { return page.id == id; }))
                     throw Error("not_found", "Shared widget settings page is unavailable");
             }
-            ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(id));
+            ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(id), activate);
         }
         else
         {
             using Page = snowdesktop::SettingsPage;
             constexpr Page pages[]{Page::General, Page::Desktop, Page::Widgets, Page::BackupAndData, Page::About,
                 Page::Dock, Page::Taskbar, Page::QuickNavigation, Page::ThemeManager, Page::StatusBar,
-                Page::AppearanceWidgets, Page::AppearanceDesktopIcons, Page::AppearanceIconBeautification,
+                Page::AppearanceTheme, Page::AppearanceWidgets, Page::AppearanceDesktopIcons, Page::AppearanceIconBeautification,
                 Page::WidgetBehavior, Page::AnimationPerformance, Page::ScreenTime};
             const auto key = Text(params, "page", false);
             Page selected = Page::General;
             bool found = key.empty();
             for (const auto page : pages) if (SettingsPageKey(page) == key) { selected = page; found = true; }
             if (!found) throw Error("invalid_params", "Unsupported settings page", -32602);
-            ShowSettingsWindow(snowdesktop::SettingsRoute::ForPage(selected));
+            ShowSettingsWindow(snowdesktop::SettingsRoute::ForPage(selected), activate);
         }
     }
     else throw Error("method_not_found", "Unknown method", -32601);

@@ -4311,7 +4311,7 @@ void SettingsWindowHost::Shutdown() noexcept
     impl_->shuttingDown = false;
 }
 
-bool SettingsWindowHost::Open(const SettingsRoute& route)
+bool SettingsWindowHost::Open(const SettingsRoute& route, bool activate)
 {
     performance::Scope performanceScope("settings.open", SettingsPageKey(route.page));
     impl_->lastError.clear();
@@ -4381,12 +4381,20 @@ bool SettingsWindowHost::Open(const SettingsRoute& route)
         (void)impl_->widgetsPageBackend->Refresh();
     impl_->RefreshAgentSkillNavigationState();
     impl_->ResumeInteraction();
-    if (IsIconic(impl_->window))
-        ShowWindow(impl_->window, SW_RESTORE);
-    else
-        ShowWindow(impl_->window, SW_SHOWNORMAL);
-    ConstrainSettingsWindow(impl_->window);
-    (void)ActivateSettingsWindow(impl_->window);
+    if (activate)
+    {
+        ShowWindow(impl_->window, IsIconic(impl_->window) ? SW_RESTORE : SW_SHOWNORMAL);
+        ConstrainSettingsWindow(impl_->window);
+        (void)ActivateSettingsWindow(impl_->window);
+    }
+    else if (reopening)
+    {
+        // Show below existing windows in one operation. Never briefly raise a
+        // background request or restore a window the user already minimized.
+        ConstrainSettingsWindow(impl_->window);
+        SetWindowPos(impl_->window, HWND_BOTTOM, 0, 0, 0, 0,
+            SWP_SHOWWINDOW | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOMOVE | SWP_NOSIZE);
+    }
 
     if (!IsWindowVisible(impl_->window))
     {
