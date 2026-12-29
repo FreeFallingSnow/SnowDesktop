@@ -51,32 +51,28 @@ void InitializeSection(
     const mux::Style& style,
     const muxc::StackPanel& page,
     bool paddedBody = true,
-    const muxc::Button& headingAction = nullptr)
+    const muxc::HyperlinkButton& headingAction = nullptr)
 {
     section.root = muxc::Border{};
     section.root.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
     section.content = muxc::StackPanel{};
     section.content.Spacing(9.0);
     section.content.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-    section.title = muxc::TextBlock{};
-    section.title.FontWeight(
-        winrt::Windows::UI::Text::FontWeights::SemiBold());
-    section.title.TextWrapping(mux::TextWrapping::Wrap);
-    mux::FrameworkElement heading = section.title;
+    mux::FrameworkElement heading{nullptr};
     if (headingAction)
     {
+        controls::ConfigureSettingsHeadingLink(headingAction);
+        controls::SettingRow header;
+        header.Initialize(headingAction, 0.0);
+        header.SetControlAlignment(mux::HorizontalAlignment::Right);
+        section.title = header.label;
         controls::StyleSettingsSectionHeading(section.title);
-        section.title.VerticalAlignment(mux::VerticalAlignment::Center);
-        muxc::Grid header;
-        header.ColumnSpacing(controls::kSettingControlGap);
-        header.ColumnDefinitions().Append(muxc::ColumnDefinition{});
-        muxc::ColumnDefinition actions;
-        actions.Width(mux::GridLengthHelper::Auto());
-        header.ColumnDefinitions().Append(actions);
-        muxc::Grid::SetColumn(headingAction, 1);
-        header.Children().Append(section.title);
-        header.Children().Append(headingAction);
-        heading = header;
+        heading = header.root;
+    }
+    else
+    {
+        section.title = muxc::TextBlock{};
+        heading = section.title;
     }
     section.surface = controls::InitializeSettingsGroup(
         section.root, heading, section.content, style, paddedBody);
@@ -209,7 +205,8 @@ struct HomeAboutPagePresenter::Impl
     Limit sizeLimit{L10N_KEY("settings.logs.manage.size"), "diagnostic-logs.size", 1, Retention::MaxMiB};
     Limit dayLimit{L10N_KEY("settings.logs.manage.days"), "diagnostic-logs.days", 0, Retention::MaxDays};
     controls::SettingRow exportTextRow, exportDumpsRow, autoCleanupRow;
-    muxc::Button exportText{nullptr}, exportDumps{nullptr}, refreshFiles{nullptr};
+    muxc::Button exportText{nullptr}, exportDumps{nullptr};
+    muxc::HyperlinkButton refreshFiles{nullptr};
     muxc::Button resetDumps{nullptr}, resetLogs{nullptr};
     muxc::ToggleSwitch autoCleanup{nullptr};
     std::vector<std::function<void()>> fileRevokers;
@@ -905,7 +902,7 @@ struct HomeAboutPagePresenter::Impl
             row.SetControlAlignment(mux::HorizontalAlignment::Right);
             rows.Children().Append(row.root);
         };
-        const auto wire = [this](const muxc::Button& button, auto action) {
+        const auto wire = [this](const auto& button, auto action) {
             const auto token = button.Click([action](const auto&, const auto&) { action(); });
             fileRevokers.emplace_back([button, token] { button.Click(token); });
         };
@@ -915,10 +912,11 @@ struct HomeAboutPagePresenter::Impl
         };
         fileButton(exportText, FileAction::Export, Group::Logs);
         fileButton(exportDumps, FileAction::Export, Group::Dumps);
-        fileButton(refreshFiles, FileAction::Inspect, Group::All);
         append(logExportSection.content, exportTextRow, exportText);
         append(logExportSection.content, exportDumpsRow, exportDumps);
 
+        refreshFiles = muxc::HyperlinkButton{};
+        wire(refreshFiles, [this] { RunFileAction(FileAction::Inspect, Group::All); });
         InitializeSection(fileSection, cardStyle, logsRoot, false, refreshFiles);
         muxc::StackPanel logOptions, dumpOptions;
         resetDumps = muxc::Button{};
@@ -1057,7 +1055,7 @@ struct HomeAboutPagePresenter::Impl
     void RenderFileRows()
     {
         const bool ready = !logExportBusy && static_cast<bool>(actions.manageFiles);
-        const auto button = [this, ready](const muxc::Button& control, const char* key,
+        const auto button = [this, ready](const auto& control, const char* key,
             const std::wstring& context, std::string id) {
             const auto text = L(key);
             control.Content(winrt::box_value(text));
