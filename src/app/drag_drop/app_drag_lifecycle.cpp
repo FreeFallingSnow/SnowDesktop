@@ -6,6 +6,7 @@
 #include "app/widgets/native_widget_layer.h"
 #include "system/status_bar/status_bar.h"
 #include "app/drag_drop/desktop_drop_feedback.h"
+#include "dock/dock_desktop_return.h"
 #include "dock/dock_window_rules.h"
 #include "widget/runtime/widget_engine.h"
 #include "common/utils.h"
@@ -17,11 +18,31 @@
 #include "widget/runtime/widget_visibility_rules.h"
 #include "widgets/group_tab_drag_preview.h"
 #include "widgets/single_cell_widget_rules.h"
+#include <algorithm>
+#include <unordered_set>
 
 // Drag-scene invalidation, presentation and session teardown.
 
 namespace
 {
+// The source tab strip and the Dock have their own retained pixels. Only
+// consecutive placements on the bare grid can keep those pixels unchanged.
+DesktopGrid* WidgetLandingGrid(const DragSession& session)
+{
+    if (!session.IsActive() || session.TargetRegion() != HitRegion::Empty) return nullptr;
+    auto* grid = dynamic_cast<DesktopGrid*>(session.TargetContainer());
+    if (!grid) return nullptr;
+    const auto& sources = session.SourceList();
+    if (dynamic_cast<const DockContainer*>(session.Source()))
+        return !sources.Empty() && std::ranges::all_of(sources.entries, [](const auto& entry) {
+            return entry.fromDock && entry.kind == DropSourceKind::Widget && IsWidgetDockEntryType(entry.dockEntryType);
+        }) ? grid : nullptr;
+    if ((sources.hasFileGroupSourceLabels || sources.hasCollectionGroupEntries) &&
+        snowdesktop::group_tab_drag_preview::CarriesTabs(sources))
+        return grid;
+    return nullptr;
+}
+
 std::vector<std::wstring> NativeCollectionDragPresentationOwners(
     const std::vector<std::unique_ptr<Container>>& containers)
 {
@@ -202,6 +223,42 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
         auto* desktop = snowdesktop::desktop_drop_feedback::Target(dragSession_);
         if (widgetPairAction_ != snowdesktop::widget_pair_drop::Action::None)
             return false;
+        if (auto* grid = WidgetLandingGrid(dragSession_))
+        {
+            if (dragDropController_.IsTransportActive() || IsPointOverWidgetChrome(lastMousePoint_) ||
+                HitTestIcon(lastMousePoint_)) return false;
+            // Match DesktopGrid::DrawDropPreview. A displaced landing can be
+            // several cells away from the pointer, and can span multiple cells.
+            const auto& sources = dragSession_.SourceList();
+            const POINT point = dragSession_.CurrentPoint();
+            if (dynamic_cast<DockContainer*>(dragSession_.Source()))
+            {
+                const auto plan = PlanDockDesktopReturn(dragSession_.Items(), ResolveDesktopRequestCell(sources, point));
+                for (const auto& landing : plan)
+                    add(GetGridRect(gridPages_, landing.cell, landing.span));
+                return !IsRectEmpty(&result);
+            }
+            if (dynamic_cast<FileGroup*>(dragSession_.Source()) && sources.UsesFileGroupSourceInsertion() &&
+                sources.hasWidgets)
+            {
+                const GridCell requested = CellFromPointForDrag(point);
+                std::unordered_set<std::wstring> used;
+                for (const auto& entry : sources.entries)
+                {
+                    const size_t index = FindWidgetIndexById(entry.widgetId);
+                    if (entry.kind != DropSourceKind::Widget || index >= widgets_.size() ||
+                        widgets_[index].type != DesktopWidgetType::FolderMapping)
+                        return false;
+                    GridSpan span{};
+                    const auto cell = FindFileGroupReleaseLanding(index, requested, used, &span);
+                    if (!cell) return false; // The blocked marker has its own clamped bounds.
+                    add(GetGridRect(gridPages_, *cell, span));
+                }
+                return !IsRectEmpty(&result);
+            }
+            // Other group labels use the regular desktop landing list.
+            desktop = grid;
+        }
         if (!desktop)
         {
             // A native icon drag handed to OLE has no new desktop marker.
@@ -491,7 +548,7 @@ void DesktopApp::PresentPointerInteractionFrame(
         if (!currentInteractionBoundsReliable) currentInteractionBounds = {};
         currentInteractionBoundsCollected = true;
     };
-    const auto presentInteractionForeground = [&] {
+    const auto presentInteractionForeground = [&](bool requireLocal = false) {
         // Called after the existing synchronous background update, if any.
         // Pending model/hover paints may have changed geometry or invalidated the
         // previous footprint. No normal pointer work moves to a later timer.
@@ -516,6 +573,7 @@ void DesktopApp::PresentPointerInteractionFrame(
             std::all_of(desktopOutputCompositions_.begin(), desktopOutputCompositions_.end(),
                 [](const auto& output) { return output.foreground.initialized; });
         interactionForegroundNarrowed = canNarrow;
+        if (requireLocal && !canNarrow) return false;
         if (canNarrow)
         {
             dirty = {};
@@ -547,7 +605,7 @@ void DesktopApp::PresentPointerInteractionFrame(
     const bool continuingOnGrid = gridOutsidePopup && presentedGridOutsidePopup_ && !firstItemDragFeedback;
     presentedGridOutsidePopup_ = gridOutsidePopup;
     bool itemInteractionPresented = false;
-    bool desktopIconGridFeedbackPresentedLocally = false;
+    bool gridFeedbackPresentedLocally = false;
     bool localDockFeedback = false;
     const bool suspendedDesktopIconPreview =
         snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(dragSession_);
@@ -571,10 +629,24 @@ void DesktopApp::PresentPointerInteractionFrame(
         // A persistent Dock marker has an empty or unknown desktop footprint.
         // Preserve synchronous handoff out of that surface. Between desktop
         // placements, only the participating Dock hover surfaces can change.
-        desktopIconGridFeedbackPresentedLocally = itemInteractionPresented &&
+        gridFeedbackPresentedLocally = itemInteractionPresented &&
             interactionForegroundNarrowed && !dragDropController_.IsTransportActive() &&
             dragSession_.Source() == GetDesktopGrid() &&
             !IsRectEmpty(&presentedPointerInteractionBounds_) && !IsRectEmpty(&currentInteractionBounds);
+    }
+    else if (canUpdateItemFeedback && WidgetLandingGrid(dragSession_) &&
+        !pageNavDragHintChanged && !GetOpenPopupWidget() && !ShouldShowFloatingPopupWindow() &&
+        !dragDropController_.IsTransportActive() && !desktopWidgetCompositionFailurePending_ &&
+        presentedPointerInteractionKind_ == PointerInteractionKind::Item &&
+        presentedPointerInteractionBoundsReliable_ && !IsRectEmpty(&presentedPointerInteractionBounds_))
+    {
+        // The first grid frame after a tab/Dock handoff still takes the
+        // full path below. Thereafter only erase the old marker and draw
+        // the new one. The floating drag image already moved independently.
+        snowdesktop::performance::Scope trace("desktop", "widget.landing.preview");
+        PresentDesktopPointerUpdate();
+        itemInteractionPresented = presentInteractionForeground(true);
+        gridFeedbackPresentedLocally = itemInteractionPresented;
     }
     else if (canUpdateItemFeedback && !desktopGridFeedback && !pageNavDragHintChanged &&
         presentedPointerInteractionKind_ == PointerInteractionKind::Item &&
@@ -739,7 +811,7 @@ void DesktopApp::PresentPointerInteractionFrame(
 
     const bool immediateFloatingDockPresent =
         immediateDesktopPresent && !continuingOnGrid &&
-        !desktopIconGridFeedbackPresentedLocally &&
+        !gridFeedbackPresentedLocally &&
         (!widgetPreviewActive || widgetDockFeedbackChanged);
     if (floatingDockHostActive_)
     {

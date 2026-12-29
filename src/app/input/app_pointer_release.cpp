@@ -1599,6 +1599,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
     if (widgetAction_ != WidgetAction::None && mouseDownWidgetIndex_ < widgets_.size())
     {
         const WidgetAction completedWidgetAction = widgetAction_;
+        bool placedOnGrid = false;
+        RECT moveDamage{};
         if (completedWidgetAction == WidgetAction::Move)
         {
             // Sample both geometry and modifiers at release, including a final
@@ -1727,7 +1729,34 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                     }
                 }
                 else
-                    PlaceWidgetWithDisplacement(mouseDownWidgetIndex_, widgetPreviewCell_, widgetPreviewSpan_, true);
+                {
+                    const auto& source = widgets_[mouseDownWidgetIndex_];
+                    const RECT oldFrame = GetStandaloneWidgetFrameRect(source);
+                    const RECT oldBounds = source.bounds;
+                    placedOnGrid = PlaceWidgetWithDisplacement(mouseDownWidgetIndex_, widgetPreviewCell_, widgetPreviewSpan_, true);
+                    // A structural layout rebuild resets pointer damage. On a
+                    // simple translation retain the actual last painted marker
+                    // even if the button-up point resolved to a different cell.
+                    if (placedOnGrid && mouseDownWidgetIndex_ < widgets_.size() &&
+                        presentedPointerInteractionKind_ == PointerInteractionKind::Widget &&
+                        presentedPointerInteractionBoundsReliable_ && !desktopBackdropFullCollectionPending_ &&
+                        !presentedWidgetDragFeedback_.pairActive && !presentedWidgetDragFeedback_.dockTarget &&
+                        presentedWidgetDragFeedback_.groupTargetIndex >= widgets_.size() &&
+                        !presentedDragNavHintSide_ && !rightDrop)
+                    {
+                        const auto& placed = widgets_[mouseDownWidgetIndex_];
+                        moveDamage = UnionCopy(oldFrame, oldBounds);
+                        moveDamage = UnionCopy(moveDamage, presentedPointerInteractionBounds_);
+                        moveDamage = UnionCopy(moveDamage, placed.bounds);
+                        moveDamage = UnionCopy(moveDamage, GetStandaloneWidgetFrameRect(placed));
+                        // A drag can temporarily expand or unmask other cards.
+                        for (const auto& other : widgets_)
+                            if ((other.privacyMode || other.ViewCollapsed() || other.type == DesktopWidgetType::Guide) &&
+                                !IsRectEmpty(&other.bounds))
+                                moveDamage = UnionCopy(moveDamage, other.bounds);
+                        InflateRect(&moveDamage, 8, 8);
+                    }
+                }
             }
         }
         else
@@ -1768,7 +1797,8 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
         widgetPairTargetIndex_ = static_cast<size_t>(-1);
         widgetPairAction_ = snowdesktop::widget_pair_drop::Action::None;
         KillTimer(hwnd_, kNativeDragHoverRecoveryTimerId);
-        InvalidateDragStaticScene();
+        const bool localMove = !IsRectEmpty(&moveDamage) && !desktopBackdropFullCollectionPending_;
+        InvalidateDragStaticScene(!localMove);
         mouseDown_ = false;
         mouseDownHit_ = nullptr;
         mouseDownWidgetIndex_ = static_cast<size_t>(-1);
@@ -1781,7 +1811,9 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             RestoreDesktopIconsAfterDrag();
             QueueDragPageCleanup();
         }
-        InvalidateRect(hwnd_, nullptr, FALSE);
+        InvalidateRect(hwnd_, localMove ? &moveDamage : nullptr, FALSE);
+        // Submit the settled desktop before dispatch refreshes floating Docks.
+        if (placedOnGrid) PresentDesktopPointerUpdate();
         return;
     }
 
