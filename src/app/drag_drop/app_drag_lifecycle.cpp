@@ -86,10 +86,20 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
         if (IsRectEmpty(&result)) result = bounds;
         else UnionRect(&result, &result, &bounds);
     };
-    if (!luaWidgetPanelRequest_.widgetId.empty() || largeIconGesture_ ||
-        IsUsageGuideVisible() ||
-        dockBounceAnimationFrameToken_ || dockRunningAnimationFrameToken_ ||
-        dockMagnificationAnimationFrameToken_) return false;
+    if (!luaWidgetPanelRequest_.widgetId.empty() || largeIconGesture_ || IsUsageGuideVisible())
+        return false;
+    if (dockBounceAnimationFrameToken_ || dockRunningAnimationFrameToken_ ||
+        dockMagnificationAnimationFrameToken_)
+    {
+        // The Dock may still be shrinking when the first grid marker is
+        // painted. A separately hosted animation cannot invalidate that marker.
+        // Keep the conservative path if any Dock also paints on the desktop.
+        if (!WidgetLandingGrid(dragSession_) || !floatingDockHostActive_ ||
+            std::ranges::any_of(containers_, [this](const auto& container) {
+                const auto* dock = dynamic_cast<const DockContainer*>(container.get());
+                return dock && !IsDockHostedByPersistentHost(dock);
+            })) return false;
+    }
 
     const auto* openPopup = GetOpenPopupWidget();
     if ((openPopup || ShouldShowFloatingPopupWindow()) && !IsDraggingOnGridOutsideSettledPopup())
@@ -278,6 +288,7 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
             const auto* widget = dynamic_cast<const ScrollingItemWidget*>(target);
             const auto* data = widget ? widget->GetWidgetData() : nullptr;
             if (!data || widget->IsPopupHosted() ||
+                (dynamic_cast<const DockContainer*>(dragSession_.Source()) && dragSession_.SourceList().hasWidgets) ||
                 snowdesktop::group_tab_drag_preview::CarriesTabs(dragSession_.SourceList())) return false;
             const RECT frame = widget->GetFrameRect();
             if (!PtInRect(&frame, lastMousePoint_)) return false;
