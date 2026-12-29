@@ -313,7 +313,12 @@ void DesktopApp::RefreshDragTargetAt(POINT clientPoint, int mods)
 
     if (!UpdateWidgetPairDragHint(clientPoint, mods))
         ShowDragHintWindow(clientPoint, GetCurrentDragTargetHint(mods));
-    InvalidateFloatingDockWindow(true);
+    // A stationary OLE drag also refreshes here as the folder listing
+    // arrives. No Dock marker changes while the popup owns the pointer.
+    if (floatingDockHoverTargetOwner_ || !folderPreviewDragDwell_.requested ||
+        !IsCollectionPopupHostedByFloatingWindow() || !IsPointOccludedByOpenPopup(clientPoint) ||
+        dynamic_cast<const DockContainer*>(dragSession_.TargetContainer()))
+        InvalidateFloatingDockWindow(true);
 }
 
 std::wstring DesktopApp::GetCurrentDragTargetHint(

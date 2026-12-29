@@ -102,18 +102,19 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
     }
 
     const auto* openPopup = GetOpenPopupWidget();
-    if ((openPopup || ShouldShowFloatingPopupWindow()) && !IsDraggingOnGridOutsideSettledPopup())
+    const bool resizingOverGrid = folderPreviewPopupResize_ && !dragDropController_.IsTransportActive() &&
+        IsCollectionPopupHostedByFloatingWindow() && snowdesktop::desktop_drop_feedback::Target(dragSession_);
+    if ((openPopup || ShouldShowFloatingPopupWindow()) && !resizingOverGrid && !IsDraggingOnGridOutsideSettledPopup())
     {
-        // A settled floating popup owns its drop indicator and pointer hover.
-        // The desktop footprint is empty while both stay inside that popup.
+        // The floating popup owns both the marker and hover, including
+        // during a page resize. Test the visible panel at this pose.
         const auto* target = dynamic_cast<const ScrollingItemWidget*>(dragSession_.TargetContainer());
         return openPopup && target && target->GetWidgetData() == openPopup && dragSession_.IsActive() &&
-            !dragDropController_.IsTransportActive() && widgetAction_ == WidgetAction::None && !marqueeActive_ &&
+            widgetAction_ == WidgetAction::None && !marqueeActive_ &&
             widgetPairAction_ == snowdesktop::widget_pair_drop::Action::None &&
             !snowdesktop::group_tab_drag_preview::CarriesTabs(dragSession_.SourceList()) &&
             IsCollectionPopupHostedByFloatingWindow() && IsCollectionPopupInteractive() &&
-            !popupAnimation_.IsAnimating() && !GetCollectionPopupResizeTransition() &&
-            IsPointOccludedByOpenPopup(lastMousePoint_);
+            !popupAnimation_.IsAnimating() && IsPointOccludedByOpenPopup(lastMousePoint_);
     }
 
     // A collected item can retain a large-icon style and nonempty member
@@ -616,6 +617,10 @@ void DesktopApp::PresentPointerInteractionFrame(
     const bool gridOutsidePopup = IsDraggingOnGridOutsideSettledPopup();
     const bool continuingOnGrid = gridOutsidePopup && presentedGridOutsidePopup_ && !firstItemDragFeedback;
     presentedGridOutsidePopup_ = gridOutsidePopup;
+    const bool resizingToGrid = desktopGridFeedback && folderPreviewPopupResize_ &&
+        !dragDropController_.IsTransportActive() && IsCollectionPopupHostedByFloatingWindow() &&
+        presentedPointerInteractionKind_ == PointerInteractionKind::Item &&
+        presentedPointerInteractionBoundsReliable_ && IsRectEmpty(&presentedPointerInteractionBounds_);
     bool itemInteractionPresented = false;
     bool gridFeedbackPresentedLocally = false;
     bool localDockFeedback = false;
@@ -629,7 +634,8 @@ void DesktopApp::PresentPointerInteractionFrame(
         if (itemDragFeedbackChanged)
             itemInteractionPresented = presentInteractionForeground();
     }
-    else if (desktopGridFeedback && (continuingOnGrid || (!GetOpenPopupWidget() && !ShouldShowFloatingPopupWindow())))
+    else if (desktopGridFeedback && (continuingOnGrid || resizingToGrid ||
+        (!GetOpenPopupWidget() && !ShouldShowFloatingPopupWindow())))
     {
         // Keep pending hover/model invalidations synchronous, then update the
         // transparent drop-feedback layer without repainting every icon.
@@ -678,7 +684,8 @@ void DesktopApp::PresentPointerInteractionFrame(
             PresentDesktopPointerUpdate();
             itemInteractionPresented = true;
             localDockFeedback = IsRectEmpty(&currentInteractionBounds) &&
-                dynamic_cast<const DockContainer*>(dragSession_.TargetContainer());
+                (dynamic_cast<const DockContainer*>(dragSession_.TargetContainer()) ||
+                    IsCollectionPopupHostedByFloatingWindow());
         }
         else currentInteractionBoundsCollected = false;
     }
@@ -898,7 +905,8 @@ void DesktopApp::PresentPointerInteractionFrame(
             floatingDockLastPointerPresentTick_ = now;
             floatingDockLastPointerPresentPoint_ = lastMousePoint_;
             PresentFloatingDockPointerHosts(
-                previousHoverOwner, immediateFloatingDockPresent && !localDockFeedback && !dockRunningDrag_);
+                previousHoverOwner, immediateFloatingDockPresent && !localDockFeedback &&
+                    !resizingToGrid && !dockRunningDrag_);
         }
         else if (needsPointerFrame && !floatingDockHoverTailToken_)
         {

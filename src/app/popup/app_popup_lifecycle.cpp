@@ -617,6 +617,16 @@ RECT DesktopApp::GetCollectionPopupDesktopFootprint(RECT previousBounds) const
 
 void DesktopApp::InvalidateCollectionPopupDesktopScene(RECT previousBounds)
 {
+    // Navigating inside an existing floating popup replaces only its own
+    // page. Keep the last desktop marker footprint for the target refresh,
+    // including a grid landing uncovered when the new page is smaller.
+    if (dragSession_.IsActive() && !IsRectEmptyRect(previousBounds) &&
+        (folderPreviewPopupResize_ || (folderPreview_ && folderPreview_->pendingPopupResize)) &&
+        IsCollectionPopupHostedByFloatingWindow() && IsCollectionPopupInteractive() &&
+        !popupAnimation_.IsAnimating() && PtInRect(&floatingPopupCollectionRegion_, lastMousePoint_) &&
+        IsPointOccludedByOpenPopup(lastMousePoint_))
+        return;
+
     InvalidateDragStaticScene(!IsCollectionPopupHostedByFloatingWindow() ||
         dragSession_.HasContext() || dragDropController_.IsExternalDragActive());
     if (!hwnd_ || !IsWindow(hwnd_)) return;
