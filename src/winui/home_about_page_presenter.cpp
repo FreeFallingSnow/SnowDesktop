@@ -50,7 +50,8 @@ void InitializeSection(
     Section& section,
     const mux::Style& style,
     const muxc::StackPanel& page,
-    bool paddedBody = true)
+    bool paddedBody = true,
+    const muxc::Button& headingAction = nullptr)
 {
     section.root = muxc::Border{};
     section.root.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
@@ -61,9 +62,41 @@ void InitializeSection(
     section.title.FontWeight(
         winrt::Windows::UI::Text::FontWeights::SemiBold());
     section.title.TextWrapping(mux::TextWrapping::Wrap);
-    section.surface = presenter_controls::InitializeSettingsGroup(
-        section.root, section.title, section.content, style, paddedBody);
+    mux::FrameworkElement heading = section.title;
+    if (headingAction)
+    {
+        controls::StyleSettingsSectionHeading(section.title);
+        section.title.VerticalAlignment(mux::VerticalAlignment::Center);
+        muxc::Grid header;
+        header.ColumnSpacing(controls::kSettingControlGap);
+        header.ColumnDefinitions().Append(muxc::ColumnDefinition{});
+        muxc::ColumnDefinition actions;
+        actions.Width(mux::GridLengthHelper::Auto());
+        header.ColumnDefinitions().Append(actions);
+        muxc::Grid::SetColumn(headingAction, 1);
+        header.Children().Append(section.title);
+        header.Children().Append(headingAction);
+        heading = header;
+    }
+    section.surface = controls::InitializeSettingsGroup(
+        section.root, heading, section.content, style, paddedBody);
     page.Children().Append(section.root);
+}
+
+muxc::Expander AppendDisclosure(const Section& section,
+    const controls::SettingRow& header, const muxc::StackPanel& details)
+{
+    controls::UpdateSettingsSubrows(details);
+    muxc::Expander disclosure;
+    disclosure.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+    disclosure.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
+    disclosure.Padding({0.0});
+    disclosure.Header(header.root);
+    disclosure.Content(details);
+    disclosure.IsExpanded(false);
+    section.content.Children().Append(controls::SettingsDisclosureRow(
+        disclosure, section.content.Children().Size() == 0));
+    return disclosure;
 }
 
 muxc::TextBlock MakeBodyText(double opacity = 1.0)
@@ -151,6 +184,7 @@ struct HomeAboutPagePresenter::Impl
         controls::SettingRow row;
         muxc::Button clear{nullptr};
         muxc::Button open{nullptr};
+        muxc::Expander disclosure{nullptr};
 
         FileRow(Group kind, const char* title, const char* focus)
             : group(kind), key(title), id(focus) {}
@@ -166,7 +200,8 @@ struct HomeAboutPagePresenter::Impl
         Limit(const char* title, const char* focus, int low, int high)
             : key(title), id(focus), minimum(low), maximum(high) {}
     };
-    Section logStorage, dumpStorage;
+    Section fileSection;
+    muxc::Expander moduleDisclosure{nullptr};
     FileRow runtimeFiles{Group::Runtime, L10N_KEY("settings.logs.manage.runtime"), "diagnostic-logs.runtime"};
     FileRow crashFiles{Group::CrashLog, L10N_KEY("settings.logs.manage.crash"), "diagnostic-logs.crash"};
     FileRow dumpFiles{Group::Dumps, L10N_KEY("settings.logs.manage.dumps"), "diagnostic-logs.dumps"};
@@ -174,7 +209,7 @@ struct HomeAboutPagePresenter::Impl
     Limit countLimit{L10N_KEY("settings.logs.manage.count"), "diagnostic-logs.count", 1, Retention::MaxCount};
     Limit sizeLimit{L10N_KEY("settings.logs.manage.size"), "diagnostic-logs.size", 1, Retention::MaxMiB};
     Limit dayLimit{L10N_KEY("settings.logs.manage.days"), "diagnostic-logs.days", 0, Retention::MaxDays};
-    controls::SettingRow exportTextRow, exportDumpsRow, usageRow, autoCleanupRow, dumpDefaults;
+    controls::SettingRow exportTextRow, exportDumpsRow, autoCleanupRow;
     muxc::Button exportText{nullptr}, exportDumps{nullptr}, refreshFiles{nullptr};
     muxc::Button resetDumps{nullptr}, resetLogs{nullptr};
     muxc::ToggleSwitch autoCleanup{nullptr};
@@ -544,9 +579,8 @@ struct HomeAboutPagePresenter::Impl
         debugProfileSection.content.Children().Append(clearProfileRow.root);
 
         logsRoot = muxc::StackPanel{};
-        logsRoot.Spacing(controls::kSettingsHeadingGap);
+        logsRoot.Spacing(controls::kSettingsSectionSpacing);
         InitializeSection(logExportSection, cardStyle, logsRoot, false);
-        logExportSection.title.Visibility(mux::Visibility::Collapsed);
         exportLogsButton = muxc::Button{};
         exportLogsButton.UseSystemFocusVisuals(true);
         exportLogsRow.Initialize(exportLogsButton);
@@ -559,12 +593,11 @@ struct HomeAboutPagePresenter::Impl
         controls::UpdateSettingsSubrows(logExportSection.content, 0.0);
 
         InitializeSection(logSection, cardStyle, logsRoot, false);
-        logSection.title.Visibility(mux::Visibility::Collapsed);
+        muxc::StackPanel modules;
         allLogsToggle = muxc::ToggleSwitch{};
         allLogsToggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
         allLogsToggle.UseSystemFocusVisuals(true);
         allLogsRow.Initialize(allLogsToggle, 180.0);
-        logSection.content.Children().Append(allLogsRow.root);
         logEntries.reserve(snowdesktop::diagnostics::LogModules.size());
         for (const auto& descriptor : snowdesktop::diagnostics::LogModules)
         {
@@ -574,10 +607,10 @@ struct HomeAboutPagePresenter::Impl
             entry.toggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
             entry.toggle.UseSystemFocusVisuals(true);
             entry.row.Initialize(entry.toggle, 180.0);
-            logSection.content.Children().Append(entry.row.root);
+            modules.Children().Append(entry.row.root);
             logEntries.push_back(std::move(entry));
         }
-        presenter_controls::UpdateSettingsSubrows(logSection.content, 0.0);
+        moduleDisclosure = AppendDisclosure(logSection, allLogsRow, modules);
 
         InitializeSection(demoModeSection, cardStyle, debugRoot);
         demoModeSection.title.Visibility(mux::Visibility::Collapsed);
@@ -867,11 +900,11 @@ struct HomeAboutPagePresenter::Impl
 
     void BuildFileControls()
     {
-        const auto append = [](const Section& section, controls::SettingRow& row,
+        const auto append = [](const muxc::StackPanel& rows, controls::SettingRow& row,
             const mux::UIElement& editor) {
             row.Initialize(editor);
             row.SetControlAlignment(mux::HorizontalAlignment::Right);
-            section.content.Children().Append(row.root);
+            rows.Children().Append(row.root);
         };
         const auto wire = [this](const muxc::Button& button, auto action) {
             const auto token = button.Click([action](const auto&, const auto&) { action(); });
@@ -884,29 +917,19 @@ struct HomeAboutPagePresenter::Impl
         fileButton(exportText, FileAction::Export, Group::Logs);
         fileButton(exportDumps, FileAction::Export, Group::Dumps);
         fileButton(refreshFiles, FileAction::Inspect, Group::All);
-        append(logExportSection, exportTextRow, exportText);
-        append(logExportSection, exportDumpsRow, exportDumps);
-        append(logExportSection, usageRow, refreshFiles);
+        append(logExportSection.content, exportTextRow, exportText);
+        append(logExportSection.content, exportDumpsRow, exportDumps);
 
-        InitializeSection(logStorage, cardStyle, logsRoot, false);
-        InitializeSection(dumpStorage, cardStyle, logsRoot, false);
-        logStorage.title.Visibility(mux::Visibility::Collapsed);
-        dumpStorage.title.Visibility(mux::Visibility::Collapsed);
-        for (auto* item : {&runtimeFiles, &crashFiles, &dumpFiles})
-        {
-            auto panel = ActionPanel();
-            if (item->group != Group::CrashLog)
-            {
-                fileButton(item->open, FileAction::Open, item->group);
-                panel.Children().Append(item->open);
-            }
-            fileButton(item->clear, FileAction::Clear, item->group);
-            panel.Children().Append(item->clear);
-            append(item == &dumpFiles ? dumpStorage : logStorage, item->row, panel);
-        }
-
+        InitializeSection(fileSection, cardStyle, logsRoot, false, refreshFiles);
+        muxc::StackPanel logOptions, dumpOptions;
+        resetDumps = muxc::Button{};
+        resetLogs = muxc::Button{};
         autoCleanup = muxc::ToggleSwitch{};
-        append(dumpStorage, autoCleanupRow, autoCleanup);
+        autoCleanup.MinWidth(0);
+        auto cleanupActions = ActionPanel();
+        cleanupActions.Children().Append(resetDumps);
+        cleanupActions.Children().Append(autoCleanup);
+        append(dumpOptions, autoCleanupRow, cleanupActions);
         const auto toggleToken = autoCleanup.Toggled([this](const auto&, const auto&) {
             if (updatingControls || !CanInvokeLogs() || !actions.updateGeneral) return;
             actions.updateGeneral(generation, SettingsUpdateMode::Commit,
@@ -916,8 +939,6 @@ struct HomeAboutPagePresenter::Impl
         });
         fileRevokers.emplace_back([this, toggleToken] { autoCleanup.Toggled(toggleToken); });
 
-        resetDumps = muxc::Button{};
-        resetLogs = muxc::Button{};
         for (auto* reset : {&resetDumps, &resetLogs})
         {
             wire(*reset, [this, dumps = reset == &resetDumps] {
@@ -934,7 +955,8 @@ struct HomeAboutPagePresenter::Impl
                 });
             });
         }
-        const auto limit = [this, &append](Limit& item, auto field, const muxc::Button& reset) {
+        const auto limit = [this, &append](const muxc::StackPanel& rows,
+            Limit& item, auto field, const muxc::Button& reset = nullptr) {
             item.number = muxc::NumberBox{};
             item.number.Minimum(item.minimum);
             item.number.Maximum(item.maximum);
@@ -944,7 +966,7 @@ struct HomeAboutPagePresenter::Impl
             auto panel = ActionPanel();
             if (reset) panel.Children().Append(reset);
             panel.Children().Append(item.number);
-            append(&item == &rotation ? logStorage : dumpStorage, item.row, panel);
+            append(rows, item.row, panel);
             const auto token = item.number.ValueChanged([this, field, control = item.number](const auto&, const auto&) {
                 if (updatingControls || !CanInvokeLogs() || !actions.updateGeneral) return;
                 const double raw = control.Value();
@@ -966,14 +988,29 @@ struct HomeAboutPagePresenter::Impl
             });
             fileRevokers.emplace_back([control = item.number, token] { control.ValueChanged(token); });
         };
-        limit(rotation, &Retention::logMiB, resetLogs);
-        limit(countLimit, &Retention::dumpCount, nullptr);
-        limit(sizeLimit, &Retention::dumpMiB, nullptr);
-        limit(dayLimit, &Retention::dumpDays, nullptr);
-        // Keep reset available even with automatic cleanup disabled.
-        append(dumpStorage, dumpDefaults, resetDumps);
-        controls::UpdateSettingsSubrows(logStorage.content, 0.0);
-        controls::UpdateSettingsSubrows(dumpStorage.content, 0.0);
+        limit(logOptions, rotation, &Retention::logMiB, resetLogs);
+        limit(dumpOptions, countLimit, &Retention::dumpCount);
+        limit(dumpOptions, sizeLimit, &Retention::dumpMiB);
+        limit(dumpOptions, dayLimit, &Retention::dumpDays);
+
+        for (auto* item : {&runtimeFiles, &crashFiles, &dumpFiles})
+        {
+            fileButton(item->clear, FileAction::Clear, item->group);
+            if (item->group == Group::CrashLog)
+            {
+                append(fileSection.content, item->row, item->clear);
+                continue;
+            }
+            auto panel = ActionPanel();
+            fileButton(item->open, FileAction::Open, item->group);
+            panel.Children().Append(item->open);
+            panel.Children().Append(item->clear);
+            item->row.Initialize(panel, 0.0);
+            item->row.SetControlAlignment(mux::HorizontalAlignment::Right);
+            item->disclosure = AppendDisclosure(fileSection, item->row,
+                item->group == Group::Runtime ? logOptions : dumpOptions);
+        }
+        controls::UpdateSettingsSubrows(fileSection.content, 0.0);
     }
 
     void RunFileAction(FileAction action, Group group)
@@ -1012,7 +1049,7 @@ struct HomeAboutPagePresenter::Impl
         std::size_t count = 0;
         for (const auto& file : inventory.files)
         {
-            if (group != Group::All && group != file.group) continue;
+            if (group != file.group) continue;
             bytes += file.bytes;
             ++count;
         }
@@ -1038,14 +1075,15 @@ struct HomeAboutPagePresenter::Impl
         exportTextRow.SetText(L("settings.logs.manage.logs"),
             L("settings.logs.manage.runtime") + L" · " + L("settings.logs.manage.crash"));
         exportDumpsRow.SetText(L("settings.logs.manage.exportDumps"), L"*.dmp");
-        usageRow.SetText(L("settings.logs.manage.usage"), Usage(Group::All));
         button(exportText, "settings.logs.export.button", L("settings.logs.manage.logs"), "diagnostic-logs.exportText");
         button(exportDumps, "settings.logs.export.button", L("settings.logs.manage.exportDumps"), "diagnostic-logs.exportDumps");
-        button(refreshFiles, "app.menu.refresh", L("settings.logs.manage.usage"), "diagnostic-logs.refresh");
+        button(refreshFiles, "app.menu.refresh", L("settings.logs.manage.title"), "diagnostic-logs.refresh");
         for (auto* item : {&runtimeFiles, &crashFiles, &dumpFiles})
         {
             const auto title = L(item->key);
-            item->row.SetText(title, Usage(item->group));
+            const auto usage = Usage(item->group);
+            item->row.SetText(title, usage);
+            if (item->disclosure) SetAutomation(item->disclosure, title, usage);
             button(item->clear, "settings.logs.manage.clear", title, item->id);
             item->clear.IsEnabled(ready && std::ranges::any_of(inventory.files,
                 [item](const auto& file) { return file.group == item->group; }));
@@ -1270,7 +1308,10 @@ struct HomeAboutPagePresenter::Impl
             SetAutomation(link.button, text, HomeAboutLinkUri(link.target));
         }
 
-        exportLogsRow.SetText(L("settings.logs.export.title"), L("settings.logs.export.description"));
+        SetSectionTitle(logExportSection, "settings.logs.export.title", L"Diagnostic archive");
+        SetSectionTitle(fileSection, "settings.logs.manage.title", L"File management");
+        SetSectionTitle(logSection, "settings.logs.modules.title", L"Detailed logging by module");
+        exportLogsRow.SetText(L("settings.logs.export.all"), L("settings.logs.export.description"));
         const auto exportLabel = L("settings.logs.export.button");
         exportLogsButton.Content(winrt::box_value(exportLabel));
         SetAutomation(exportLogsButton, exportLabel, exportLogsRow.help.Text());
@@ -1293,7 +1334,6 @@ struct HomeAboutPagePresenter::Impl
             SetAutomation(item->number, item->row.label.Text(), hint);
             muxa::AutomationProperties::SetAutomationId(item->number, winrt::to_hstring(item->id));
         }
-        dumpDefaults.SetText(L("settings.logs.manage.dumps"));
         SetButtonText(resetLogs, "app.settings.restore_default", L"Restore defaults");
         SetButtonText(resetDumps, "app.settings.restore_default", L"Restore defaults");
         SetAutomation(resetLogs, L("settings.logs.manage.rotate") + L" " + L("app.settings.restore_default"));
@@ -1301,6 +1341,7 @@ struct HomeAboutPagePresenter::Impl
         muxa::AutomationProperties::SetAutomationId(resetLogs, L"diagnostic-logs.resetLogs");
         muxa::AutomationProperties::SetAutomationId(resetDumps, L"diagnostic-logs.resetDumps");
         allLogsRow.SetText(L("settings.debug.logs.all"), L("settings.debug.logs.description"));
+        SetAutomation(moduleDisclosure, logSection.title.Text(), allLogsRow.help.Text());
         SetAutomation(allLogsToggle, allLogsRow.label.Text(), allLogsRow.help.Text());
         RenderLogExport();
         muxa::AutomationProperties::SetAutomationId(allLogsToggle, L"debug.logs.all");
@@ -1526,7 +1567,11 @@ struct HomeAboutPagePresenter::Impl
             if (focusId == "diagnostic-logs.automatic") return autoCleanup;
             if (focusId == "diagnostic-logs.refresh") return refreshFiles;
             for (const auto* item : {&runtimeFiles, &crashFiles, &dumpFiles})
-                if (focusId == item->id) return item->row.root;
+                if (focusId == item->id)
+                {
+                    if (item->disclosure) return item->disclosure;
+                    return item->row.root;
+                }
             for (const auto* item : {&rotation, &countLimit, &sizeLimit, &dayLimit})
                 if (focusId == item->id) return item->number;
             for (const auto& entry : logEntries)
