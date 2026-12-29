@@ -3434,5 +3434,9 @@
   "settings.dock.maximizedAppExceptions.description": "所選應用程式最大化時可覆蓋該螢幕的獨立 Dock。可從螢幕邊緣喚出 Dock。",
   "settings.general.thermal.someAvailable": "已取得部分溫度讀值。",
   "app.settings.widgets_permission_desktop_pages_switch": "在你操作元件後切換最後一個顯示器的頁面",
-  "app.settings.widgets_permission_desktop_pages_read": "讀取桌面頁面名稱、順序及目前顯示的頁面"
+  "app.settings.widgets_permission_desktop_pages_read": "讀取桌面頁面名稱、順序及目前顯示的頁面",
+  "app.widget.mod_global": "全域設定",
+  "app.widget.mod_local": "目前位置設定",
+  "app.widget.mod_group": "Mod",
+  "app.widget.bar_info": "顯示內容"
 }

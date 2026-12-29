@@ -3434,5 +3434,9 @@
   "settings.dock.maximizedAppExceptions.description": "Seçilen uygulamalar ekranı kapladığında o ekrandaki bağımsız Dock’u örtebilir. Dock’u ekran kenarından çağırabilirsiniz.",
   "settings.general.thermal.someAvailable": "Bazı sıcaklık değerleri okunabildi.",
   "app.settings.widgets_permission_desktop_pages_switch": "Kullanıcı etkileşiminden sonra son ekrandaki sayfayı değiştirme",
-  "app.settings.widgets_permission_desktop_pages_read": "Masaüstü sayfalarının adlarını, sırasını ve hangi sayfaların görünür olduğunu okuma"
+  "app.settings.widgets_permission_desktop_pages_read": "Masaüstü sayfalarının adlarını, sırasını ve hangi sayfaların görünür olduğunu okuma",
+  "app.widget.mod_global": "Genel ayarlar",
+  "app.widget.mod_local": "Bu konumun ayarları",
+  "app.widget.mod_group": "Modlar",
+  "app.widget.bar_info": "Çubukta göster"
 }

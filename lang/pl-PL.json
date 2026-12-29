@@ -3434,5 +3434,9 @@
   "settings.dock.maximizedAppExceptions.description": "Zmaksymalizowane okna wybranych aplikacji mogą zasłaniać osobny Dock na danym ekranie. Możesz go wywołać przy krawędzi ekranu.",
   "settings.general.thermal.someAvailable": "Dostępne są niektóre odczyty temperatury.",
   "app.settings.widgets_permission_desktop_pages_switch": "Zmiana strony na ostatnim ekranie po działaniu użytkownika",
-  "app.settings.widgets_permission_desktop_pages_read": "Odczytywanie nazw, kolejności i widoczności stron pulpitu"
+  "app.settings.widgets_permission_desktop_pages_read": "Odczytywanie nazw, kolejności i widoczności stron pulpitu",
+  "app.widget.mod_global": "Ustawienia globalne",
+  "app.widget.mod_local": "Ustawienia tej lokalizacji",
+  "app.widget.mod_group": "Mody",
+  "app.widget.bar_info": "Pokaż na pasku"
 }

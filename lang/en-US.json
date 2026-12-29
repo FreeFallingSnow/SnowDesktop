@@ -3434,5 +3434,9 @@
   "settings.dock.maximizedAppExceptions.description": "Selected apps can cover the standalone Dock on their display when maximized. Reveal the Dock from the screen edge.",
   "settings.general.thermal.someAvailable": "Some temperature readings are available.",
   "app.settings.widgets_permission_desktop_pages_switch": "Switch pages on the last display after a user action",
-  "app.settings.widgets_permission_desktop_pages_read": "Read desktop page names, order and which pages are visible"
+  "app.settings.widgets_permission_desktop_pages_read": "Read desktop page names, order and which pages are visible",
+  "app.widget.mod_global": "Global settings",
+  "app.widget.mod_local": "Settings for this location",
+  "app.widget.mod_group": "Mods",
+  "app.widget.bar_info": "Show on bar"
 }

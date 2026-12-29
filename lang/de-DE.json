@@ -3434,5 +3434,9 @@
   "settings.dock.maximizedAppExceptions.description": "Maximierte Fenster ausgewählter Apps können das eigenständige Dock auf ihrem Bildschirm verdecken. Am Bildschirmrand lässt es sich einblenden.",
   "settings.general.thermal.someAvailable": "Einige Temperaturmesswerte sind verfügbar.",
   "app.settings.widgets_permission_desktop_pages_switch": "Nach einer Benutzeraktion die Seite auf dem letzten Bildschirm wechseln",
-  "app.settings.widgets_permission_desktop_pages_read": "Namen, Reihenfolge und Sichtbarkeit der Desktopseiten lesen"
+  "app.settings.widgets_permission_desktop_pages_read": "Namen, Reihenfolge und Sichtbarkeit der Desktopseiten lesen",
+  "app.widget.mod_global": "Globale Einstellungen",
+  "app.widget.mod_local": "Einstellungen für diese Position",
+  "app.widget.mod_group": "Mods",
+  "app.widget.bar_info": "Anzeige in der Leiste"
 }

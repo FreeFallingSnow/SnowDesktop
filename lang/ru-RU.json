@@ -3434,5 +3434,9 @@
   "settings.dock.maximizedAppExceptions.description": "Развёрнутые окна выбранных приложений могут перекрывать отдельную панель Dock на своём экране. Вызовите её у края экрана.",
   "settings.general.thermal.someAvailable": "Доступны показания некоторых датчиков температуры.",
   "app.settings.widgets_permission_desktop_pages_switch": "Переключать страницы на последнем экране после действия пользователя",
-  "app.settings.widgets_permission_desktop_pages_read": "Читать названия и порядок страниц рабочего стола и узнавать, какие страницы видны"
+  "app.settings.widgets_permission_desktop_pages_read": "Читать названия и порядок страниц рабочего стола и узнавать, какие страницы видны",
+  "app.widget.mod_global": "Общие настройки",
+  "app.widget.mod_local": "Настройки этого места",
+  "app.widget.mod_group": "Моды",
+  "app.widget.bar_info": "Показывать на панели"
 }

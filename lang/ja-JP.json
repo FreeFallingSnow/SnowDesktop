@@ -3434,5 +3434,9 @@
   "settings.dock.maximizedAppExceptions.description": "選択したアプリを最大化すると、その画面の独立した Dock にウィンドウを重ねられます。画面の端から Dock を呼び出せます。",
   "settings.general.thermal.someAvailable": "一部の温度を取得できました。",
   "app.settings.widgets_permission_desktop_pages_switch": "ユーザーの操作に応じて最後のディスプレイのページを切り替える",
-  "app.settings.widgets_permission_desktop_pages_read": "デスクトップページの名前、順序、現在表示中のページを読み取る"
+  "app.settings.widgets_permission_desktop_pages_read": "デスクトップページの名前、順序、現在表示中のページを読み取る",
+  "app.widget.mod_global": "全体設定",
+  "app.widget.mod_local": "この位置の設定",
+  "app.widget.mod_group": "Mod",
+  "app.widget.bar_info": "バーに表示する項目"
 }
