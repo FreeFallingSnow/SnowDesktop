@@ -23,6 +23,8 @@
 #include <set>
 #include <stdexcept>
 #include <vector>
+#include <winrt/Microsoft.UI.Composition.h>
+#include <winrt/Microsoft.UI.Xaml.Hosting.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.Peers.h>
 #include <winrt/Microsoft.UI.Xaml.Automation.Provider.h>
@@ -950,10 +952,125 @@ constexpr SettingsPage pages[] = {
     // Revisit editors after the centralized theme page to verify reattachment.
     SettingsPage::Dock, SettingsPage::StatusBar, SettingsPage::Taskbar, SettingsPage::QuickNavigation};
 
+// Exercise the real NavigationView selection path without sending desktop input.
+// Commas separate observations; '+' changes the selection again in the same turn.
+void TraceNavigation(const std::filesystem::path& output, std::string_view sequence,
+    winrt::SnowDesktop::implementation::SettingsShell& shell, SettingsSnapshot& snapshot)
+{
+    const auto navigation = shell.FindName(L"NavigationRoot").as<c::NavigationView>();
+    std::map<std::string, c::NavigationViewItem> items;
+    std::string requested = "," + std::string(sequence) + ",";
+    std::replace(requested.begin(), requested.end(), '+', ',');
+    for (const auto& entry : navigation.MenuItems())
+    {
+        const auto group = entry.try_as<c::NavigationViewItem>();
+        if (!group) continue;
+        items.emplace(winrt::to_string(winrt::unbox_value_or<winrt::hstring>(group.Tag(), L"")), group);
+        for (const auto& child : group.MenuItems())
+        {
+            const auto item = child.try_as<c::NavigationViewItem>();
+            if (!item) continue;
+            const auto tag = winrt::to_string(winrt::unbox_value_or<winrt::hstring>(item.Tag(), L""));
+            items.emplace(tag, item);
+            if (!tag.empty() && requested.find("," + tag + ",") != std::string::npos)
+                group.IsExpanded(true);
+        }
+    }
+    const auto settled = GetTickCount64() + 700;
+    PumpUntil([&] { return GetTickCount64() >= settled; });
+
+    std::ofstream trace(output / L"navigation.tsv");
+    if (!trace) throw std::runtime_error("cannot open navigation trace");
+    trace << "target\tevent\tms\tuiCpuMs\tpage\tframeMs\tscaleProgress\tselection\n";
+    const auto cpu = [] {
+        FILETIME created{}, exited{}, kernel{}, user{};
+        GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user);
+        return winrt::clock::from_file_time(kernel).time_since_epoch() +
+            winrt::clock::from_file_time(user).time_since_epoch();
+    };
+    using Clock = std::chrono::steady_clock;
+    using Milliseconds = std::chrono::duration<double, std::milli>;
+    auto start = Clock::now();
+    auto cpuStart = cpu();
+    std::string target;
+    winrt::Microsoft::UI::Composition::AnimationController scale{nullptr};
+    const auto record = [&](std::string_view event, double frame = 0) {
+        const auto elapsed = Milliseconds(Clock::now() - start).count();
+        const auto current = navigation.SelectedItem().try_as<c::NavigationViewItem>();
+        float progress = -1;
+        if (scale)
+        {
+            try { progress = scale.Progress(); }
+            catch (const winrt::hresult_error&) { scale = nullptr; }
+        }
+        trace << target << '\t' << event << '\t' << elapsed
+              << '\t' << Milliseconds(cpu() - cpuStart).count() << '\t' << SettingsPageKey(shell.CurrentRoute().page)
+              << '\t' << frame << '\t' << progress << '\t'
+              << (current ? winrt::to_string(winrt::unbox_value_or<winrt::hstring>(current.Tag(), L"")) : "") << '\n';
+    };
+    const auto rendered = x::Media::CompositionTarget::Rendered(winrt::auto_revoke,
+        [&](const auto&, const x::Media::RenderedEventArgs& args) {
+            record("rendered", Milliseconds(args.FrameDuration()).count());
+        });
+    shell.SetRouteRequestedCallback([&](const SettingsRoute& route) {
+        record("route");
+        snapshot.route = route;
+        ++snapshot.revision;
+        const bool applied = shell.ApplySnapshot(snapshot);
+        record(applied ? "applied" : "rejected");
+    });
+    struct ResetCallback
+    {
+        winrt::SnowDesktop::implementation::SettingsShell& owner;
+        ~ResetCallback() { owner.SetRouteRequestedCallback({}); }
+    } reset{shell};
+    while (!sequence.empty())
+    {
+        const auto end = sequence.find_first_of(",+");
+        target = sequence.substr(0, end);
+        const auto found = items.find(target);
+        if (found == items.end() || !found->second.SelectsOnInvoked())
+            throw std::runtime_error("unknown navigation item: " + target);
+        x::FrameworkElement indicator{nullptr};
+        Walk(found->second, [&](const x::DependencyObject& node) {
+            if (const auto element = node.try_as<x::FrameworkElement>(); element && element.Name() == L"SelectionIndicator")
+                indicator = element;
+        });
+        scale = nullptr;
+        cpuStart = cpu();
+        start = Clock::now();
+        navigation.SelectedItem(found->second);
+        record("selected");
+        if (indicator)
+        {
+            const auto visual = x::Hosting::ElementCompositionPreview::GetElementVisual(indicator);
+            try { scale = visual.TryGetAnimationController(L"Scale.Y"); }
+            catch (const winrt::hresult_error&) { scale = nullptr; }
+            record("indicator");
+        }
+        if (end == std::string_view::npos || sequence[end] == ',')
+        {
+            auto sample = start;
+            PumpUntil([&] {
+                const auto now = Clock::now();
+                if (scale && now - sample >= std::chrono::milliseconds(15))
+                {
+                    record("sample");
+                    sample = now;
+                }
+                return now - start >= std::chrono::milliseconds(700);
+            });
+            record("settled");
+        }
+        if (end == std::string_view::npos) break;
+        sequence.remove_prefix(end + 1);
+    }
+}
+
 void Export(const std::filesystem::path& output, std::string_view selected, bool dark,
     const std::string& locale, int width, int height, bool expanded, bool custom, bool disabled,
     bool scenarioRules, const std::string& focusId, std::string_view calendarScenario,
-    bool searching, bool restore, bool secretInput, bool generalNotices)
+    bool searching, bool restore, bool secretInput, bool generalNotices, bool navigationTrace)
 {
     Locale::Instance().Init((std::filesystem::path(GetExecutableDirectoryPath()) / L"lang").c_str());
     if (!Locale::Instance().HasLanguage(locale)) throw std::runtime_error("preview locale is not installed");
@@ -1489,7 +1606,7 @@ void Export(const std::filesystem::path& output, std::string_view selected, bool
     {
         const std::string key(SettingsPageKey(page));
         if (generalNotices && page != SettingsPage::General) continue;
-        if (selected != "all" && selected != key) continue;
+        if (navigationTrace ? page != SettingsPage::General : selected != "all" && selected != key) continue;
         rendered = true;
         SettingsSnapshot snapshot; snapshot.revision = ++revision; snapshot.generation = 1;
         snapshot.initialized = snapshot.sessionActive = true;
@@ -1556,6 +1673,11 @@ void Export(const std::filesystem::path& output, std::string_view selected, bool
         snapshot.route.focusId = controlsGallery ? std::string{} : focusId;
         appearanceFixture->globalSettings = snapshot.values.desktop.iconBeautify;
         if (!shell->ApplySnapshot(snapshot)) throw std::runtime_error("preview route refused: " + key);
+        if (navigationTrace)
+        {
+            TraceNavigation(output, selected, *shell, snapshot);
+            break;
+        }
         settings::HomeAboutStatusPatch status; status.generation = 1; status.revision = revision;
         status.usageGuideExpanded = expanded; status.installedWidgetCount = 3;
         status.backupState = settings::SettingsBackupState::Ready; status.backupCount = 3;
@@ -2896,7 +3018,8 @@ std::optional<int> TryRunSettingsVisualPreview()
             state == L"calendar-monthly" || state == L"calendar-occurrence";
         const bool notices = state == L"notices";
         const bool generalNotices = state == L"general-notices";
-        if (!notices && !generalNotices && state != L"expanded" && state != L"collapsed" && state != L"custom" && state != L"disabled" && state != L"scenarios" && state != L"searching" && state != L"restore" && state != L"secret-input" && !calendarState) throw std::runtime_error("invalid disclosure state");
+        const bool navigationTrace = state == L"navigation";
+        if (!notices && !generalNotices && !navigationTrace && state != L"expanded" && state != L"collapsed" && state != L"custom" && state != L"disabled" && state != L"scenarios" && state != L"searching" && state != L"restore" && state != L"secret-input" && !calendarState) throw std::runtime_error("invalid disclosure state");
         if (notices)
             ExportNoticeCatalog(output, theme == L"dark", winrt::to_string(args[5]), width, height);
         else
@@ -2904,7 +3027,7 @@ std::optional<int> TryRunSettingsVisualPreview()
                 state == L"expanded" || state == L"custom" || state == L"scenarios",
                 state == L"custom" || state == L"scenarios", state == L"disabled", state == L"scenarios",
                 count == 10 ? winrt::to_string(args[9]) : std::string{}, calendarState ? winrt::to_string(state) : std::string{},
-                state == L"searching", state == L"restore", state == L"secret-input", generalNotices);
+                state == L"searching", state == L"restore", state == L"secret-input", generalNotices, navigationTrace);
         std::ofstream(output / L"result.txt")
             << "passed\n"
             << (notices

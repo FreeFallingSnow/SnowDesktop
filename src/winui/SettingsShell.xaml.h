@@ -32,6 +32,7 @@
 #include "widget_settings_runtime_status.h"
 #include "widgets_page_presenter.h"
 
+#include <winrt/Microsoft.UI.Dispatching.h>
 #include <winrt/Microsoft.UI.Xaml.Media.h>
 #include <winrt/Microsoft.UI.Xaml.Media.Animation.h>
 #include <cstdint>
@@ -292,6 +293,8 @@ private:
         bool forcePageCards = false,
         bool scheduleFocus = true);
     void RenderNavigationSelection(bool revealCurrent);
+    void QueueNavigationSelection(const snowdesktop::SettingsRoute& route);
+    void CancelNavigationSelection() noexcept;
     void ApplyNavigationIcons();
     void RenderPageHeaderIcon();
     void RenderPageHeading();
@@ -413,6 +416,9 @@ private:
         backupDataPage_;
 
     snowdesktop::winui::SettingsShellNavigationState navigation_;
+    winrt::Microsoft::UI::Xaml::Media::CompositionTarget::Rendering_revoker selectionFrame_;
+    winrt::Microsoft::UI::Dispatching::DispatcherQueueTimer selectionFallback_{nullptr};
+    std::uint64_t selectionVersion_ = 0;
     snowdesktop::winui::SettingsShellNavigationFeedback navigationFeedback_;
     std::vector<snowdesktop::SettingsSearchResult> searchResults_;
     std::vector<snowdesktop::widget_runtime::WidgetInstanceSettingsPage> modPages_;

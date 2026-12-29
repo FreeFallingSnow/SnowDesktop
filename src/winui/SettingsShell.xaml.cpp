@@ -915,6 +915,7 @@ void SettingsShell::Close() noexcept
     if (closed_)
         return;
     closed_ = true;
+    CancelNavigationSelection();
     focusSearchWhenPaneOpens_ = false;
     StopFocusHighlight();
     try
@@ -1031,6 +1032,7 @@ void SettingsShell::ReleaseSessionResources() noexcept
     if (closed_)
         return;
 
+    CancelNavigationSelection();
     sessionActive_ = false;
     focusSearchWhenPaneOpens_ = false;
     try
@@ -2024,6 +2026,9 @@ bool SettingsShell::ApplySnapshot(
         {
             return false;
         }
+        if (!snapshot.sessionActive || previousGeneration != navigation_.Generation() ||
+            previousRoute != navigation_.Route())
+            CancelNavigationSelection();
         ThemeReadPass themeRead(*this, snapshot.generation);
         const auto family = snowdesktop::app_fonts::XamlFamily();
         if (const auto current = FontFamily(); !current || current.Source() != family)
@@ -2093,6 +2098,7 @@ bool SettingsShell::Navigate(
         return false;
     try
     {
+        CancelNavigationSelection();
         const SettingsRoute canonicalRoute =
             CanonicalizeSettingsRoute(route);
         const bool repeatedRoute = navigation_.Route() == canonicalRoute;
@@ -2552,16 +2558,21 @@ void SettingsShell::HookEvents()
     selectionChangedToken_ = NavigationRoot().SelectionChanged(
         [this](const muxc::NavigationView&,
                const muxc::NavigationViewSelectionChangedEventArgs& args) {
-            if (updatingNavigation_ || closed_)
+            if (updatingNavigation_ || closed_ || !sessionActive_)
+                return;
+            if (args.SelectedItem() != NavigationRoot().SelectedItem())
                 return;
             const auto item =
                 args.SelectedItem().try_as<muxc::NavigationViewItem>();
             if (!item)
+            {
+                CancelNavigationSelection();
                 return;
+            }
             const auto tag = winrt::unbox_value_or<winrt::hstring>(item.Tag(), L"");
             if (std::wstring_view(tag).starts_with(L"mod-"))
             {
-                RequestRoute(SettingsRoute::ForWidget(std::wstring(tag)));
+                QueueNavigationSelection(SettingsRoute::ForWidget(std::wstring(tag)));
                 return;
             }
             for (const SettingsPage page : {
@@ -2581,7 +2592,7 @@ void SettingsShell::HookEvents()
             {
                 if (NavigationItemForPage(page) == item)
                 {
-                    RequestRoute(SettingsRoute::ForPage(page));
+                    QueueNavigationSelection(SettingsRoute::ForPage(page));
                     return;
                 }
             }
@@ -2811,8 +2822,58 @@ void SettingsShell::RenderPageHeading()
     RenderBreadcrumb();
 }
 
+void SettingsShell::CancelNavigationSelection() noexcept
+{
+    ++selectionVersion_;
+    selectionFrame_.revoke();
+    if (selectionFallback_)
+    {
+        try { selectionFallback_.Stop(); } catch (...) {}
+        selectionFallback_ = nullptr;
+    }
+}
+
+void SettingsShell::QueueNavigationSelection(const SettingsRoute& route)
+{
+    CancelNavigationSelection();
+    if (route == navigation_.Route())
+        return;
+
+    // NavigationView starts its composition animations just before SelectionChanged.
+    // Let XAML submit that frame before the synchronous controller and presenter work.
+    const auto version = selectionVersion_;
+    const auto commit = [weak = get_weak(), version, route] {
+        if (const auto shell = weak.get(); shell && shell->selectionVersion_ == version)
+            shell->RequestRoute(route);
+    };
+    try
+    {
+        const auto queue = DispatcherQueue();
+        // A hidden or occluded island may not receive a rendering tick.
+        selectionFallback_ = queue.CreateTimer();
+        selectionFallback_.IsRepeating(false);
+        selectionFallback_.Interval(std::chrono::milliseconds(80));
+        selectionFallback_.Tick([commit](const auto&, const auto&) { commit(); });
+        selectionFallback_.Start();
+        selectionFrame_ = muxm::CompositionTarget::Rendering(winrt::auto_revoke,
+            [weak = get_weak(), version, queue, commit](const auto&, const auto&) {
+                if (const auto shell = weak.get(); shell && shell->selectionVersion_ == version)
+                {
+                    shell->selectionFrame_.revoke();
+                    (void)queue.TryEnqueue(winrt::Microsoft::UI::Dispatching::DispatcherQueuePriority::Low, commit);
+                }
+            });
+    }
+    catch (...)
+    {
+        commit();
+    }
+}
+
 void SettingsShell::RenderNavigationSelection(bool revealCurrent)
 {
+    if (selectionFallback_)
+        return;
     updatingNavigation_ = true;
     SettingsPage selectedPage = navigation_.Route().page;
     if (selectedPage == SettingsPage::WidgetSettings)
@@ -2856,6 +2917,12 @@ void SettingsShell::NavigateBack()
 {
     if (closed_)
         return;
+    if (selectionFallback_)
+    {
+        CancelNavigationSelection();
+        RenderNavigationSelection(false);
+        return;
+    }
     const auto route = navigation_.PeekBack();
     if (!route)
         return;

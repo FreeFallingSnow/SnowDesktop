@@ -385,11 +385,14 @@ scripts\build.bat status MY_TASK -Compact
 scripts\preview.bat -Help
 scripts\preview.bat native -Component control-panel -Out .codex-probes\control-panel -Appearance dark
 scripts\preview.bat settings -Page all -Out .codex-probes\settings -Appearance light -State collapsed
+scripts\preview.bat settings -State navigation -Page "appearance-theme,theme-manager+general" -Out .codex-probes\navigation
 scripts\preview.bat native -Out .codex-probes\argv -DryRun
 scripts\preview.bat localization
 ```
 
 包装入口使用命名参数，将空背景、主题等参数原样传入现有预览协议；PowerShell 7 使用 `ProcessStartInfo.ArgumentList`，5.1 使用对应 Windows argv 转义。`-Help` 列出支持项，`-DryRun` 只显示 EXE 和实际参数数组。默认复用本检出 `.build/Release` 中已有应用或 `tests/SnowDesktopLocalizationContractTests.exe`；`-Executable` 可选取已验证匹配的候选运行文件。缺少产物时报错，不自动编译。预览使用隔离示例数据，不能替代桌面视觉与交互实测。
+
+`-State navigation` 在离屏设置预览中从常规页开始，按 `-Page` 中的左栏条目 Tag 设置 WinUI 选中项，不发送鼠标或键盘输入。逗号分隔各次观察，`+` 表示在同一轮消息处理内连续改选。`navigation.tsv` 记录每次选中调用开始后的时间、UI 线程累计 CPU 时间、当前路由和选中项、XAML 渲染事件与帧耗时（均为毫秒）。`scaleProgress` 是原生选中条缩放动画控制器可读时返回的进度，缺失时记为 -1。预览使用示例快照，时序不包括宿主通信，XAML 渲染事件不代表屏幕实际呈现的每一帧。
 
 ## 本地执行权与通用终端
 
