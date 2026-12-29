@@ -911,7 +911,6 @@ public:
     bool SupportsSystemReadout(const std::wstring& id, const std::string& key) const;
     std::span<const std::string> BarChoices(const std::wstring& id) const;
     std::wstring BarChoiceTitle(const std::wstring& id, const std::string& key) const;
-    static bool IsLegacyBuiltinHidden(const snowdesktop::widget::InstalledPackage& package);
     static void RememberBuiltinUse(const std::wstring& packageId);
     std::wstring ModSettingsTarget(const std::wstring& placement) const;
     const LuaWidget* ActivePlacement(lua_State* state) const;

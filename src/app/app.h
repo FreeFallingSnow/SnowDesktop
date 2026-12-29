@@ -872,7 +872,12 @@ private:
     std::optional<std::string> AvailableBarChoice(const DesktopWidget& widget, bool dock,
         int visibility, std::string_view requested = {}) const;
     void MigrateStatusReadouts();
-    bool migratingReadouts_ = false;
+    void QueueStatusReadoutChanges(const snowdesktop::StatusBarSettings& previous,
+        const snowdesktop::StatusBarSettings& requested);
+    void ApplyStatusReadoutChanges(unsigned toggles, unsigned scopes, bool upgrading);
+    bool applyingReadoutChanges_ = false;
+    unsigned readoutLayoutGeneration_ = 0;
+    bool readoutLayoutOwned_ = false;
     void RefreshBarWidgetPresentation();
     void QueueBarWidgetRefresh(const std::wstring& id, bool dock);
     void RefreshDockWidgetContent(const std::unordered_set<std::wstring>& changed);

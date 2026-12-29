@@ -101,6 +101,7 @@ void DesktopApp::LoadLayoutSlots()
     const auto loadResult = snowdesktop::startup_diagnostics::Call(L"Layout.ReadDocument", [&] {
         return snowdesktop::layout_storage::LoadDocument(GetLayoutPath(), document);
     });
+    readoutLayoutOwned_ = document.readoutLayoutVersion.value_or(0) >= 1 || startupInitializationComplete_;
     if (loadResult.status ==
         snowdesktop::layout_storage::LoadStatus::Missing)
     {
@@ -1293,6 +1294,8 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
     file << "{\n  \"layoutSchemaVersion\": 1"
          << ",\n  \"widgetTitleSchemaVersion\": 1"
          << ",\n  \"widgetContentOptionsSchemaVersion\": 4";
+    if (readoutLayoutOwned_ || !generalSettings_.statusBar.pendingReadoutMigration)
+        file << ",\n  \"readoutLayoutVersion\": 1";
     if (desktopAutoArrangeMode_)
         file << ",\n  \"desktopAutoArrangeMode\": " << *desktopAutoArrangeMode_
              << ",\n  \"desktopAutoArrangeAscending\": " << (desktopAutoArrangeAscending_ ? "true" : "false");

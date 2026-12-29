@@ -520,31 +520,16 @@ bool WidgetEngine::InvokeMenu(const std::wstring& widgetId,
         });
 }
 
+void WidgetEngine::RememberBuiltinUse(const std::wstring& packageId)
+{
+    if (!packageId.empty() && !snowdesktop::widget_runtime::HasStorageOverlay())
+        GetWidgetPackageManager().RestoreBuiltinUse(WideToUtf8(packageId));
+}
+
 namespace
 {
 using namespace snowdesktop::widget_menu;
 
-// Compatibility-only packages remain resolvable by old layouts and backups.
-// Only discovery consults this list. A restored layout unlocks the package.
-constexpr std::string_view kClassicMonitor = "7d6803f2-63fd-428d-b947-6e07437ead2a";
-constexpr auto kClassicMonitorUsed = "__host.builtinUsed.7d6803f2-63fd-428d-b947-6e07437ead2a";
-}
-
-bool WidgetEngine::IsLegacyBuiltinHidden(const snowdesktop::widget::InstalledPackage& package)
-{
-    return package.builtin && package.manifest.id == kClassicMonitor &&
-        !snowdesktop::widget_runtime::ReadStorage().contains(kClassicMonitorUsed);
-}
-
-void WidgetEngine::RememberBuiltinUse(const std::wstring& packageId)
-{
-    using namespace snowdesktop::widget_runtime;
-    if (WideToUtf8(packageId) != kClassicMonitor || HasStorageOverlay()) return;
-    if (ActiveStorage().try_emplace(kClassicMonitorUsed, "1").second) SaveStorageFile();
-}
-
-namespace
-{
 std::vector<Entry> BuildMenuRows(const snowdesktop::widget::InstalledPackageCatalog& packages,
     const std::string& language)
 {
@@ -562,9 +547,6 @@ std::vector<Entry> BuildMenuRows(const snowdesktop::widget::InstalledPackageCata
                     snowdesktop::ApplicationVersion(), manifest.minHostVersion),
                 manifest.hasManifest};
         });
-    for (const auto& package : *packages)
-        if (package.active && WidgetEngine::IsLegacyBuiltinHidden(package))
-            std::erase_if(rows, [&](const Entry& entry) { return entry.packageId == Utf8ToWide(package.manifest.id); });
     return rows;
 }
 

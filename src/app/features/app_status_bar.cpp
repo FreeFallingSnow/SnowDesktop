@@ -1847,54 +1847,150 @@ void DesktopApp::HandleStatusBarPointerPressed(bool widgetHit)
 
 void DesktopApp::MigrateStatusReadouts()
 {
-    if (!widgetEngine_ || !settingsController_ || !desktopItemsReady_ || gridPages_.empty() ||
-        exitRequested_ || layoutReload_.Pending()) return;
-    const std::wstring packageId = snowdesktop::system_readouts::kPackage;
-    auto settings = settingsController_->Snapshot()->values.general;
-    auto& bar = settings.statusBar;
-    const auto& metrics = snowdesktop::kStatusBarMetricFields;
-    const auto package = WidgetEngine::GetWidgetPackage(packageId);
-    if (!package || !package->active || !package->enabled || !package->manifest.singleInstance) return;
-
-    // During startup a saved placement takes precedence. In an active session
-    // an explicit off switch removes only the matching status bar placement.
-    if (migratingReadouts_)
+    if (!settingsController_ || !desktopItemsReady_ || layoutReload_.Pending()) return;
+    const auto snapshot = settingsController_->Snapshot();
+    const auto upgrade = snowdesktop::system_readouts::PendingUpgrade(
+        snapshot->values.general.statusBar.pendingReadoutMigration, readoutLayoutOwned_);
+    if (upgrade == snowdesktop::system_readouts::Upgrade::None) return;
+    if (upgrade == snowdesktop::system_readouts::Upgrade::RetireOldSwitches)
     {
+        // Layout was already committed, even if the subsequent settings
+        // write was interrupted or an old settings file was restored later.
+        auto settings = snapshot->values.general;
+        snowdesktop::system_readouts::ReflectPlacements(settings.statusBar, widgets_);
+        settingsController_->CommitReadoutMigration(std::move(settings));
+        (void)settingsController_->FlushPending();
+        return;
+    }
+    ApplyStatusReadoutChanges(0, 0, true);
+}
+
+void DesktopApp::QueueStatusReadoutChanges(const snowdesktop::StatusBarSettings& previous,
+    const snowdesktop::StatusBarSettings& requested)
+{
+    // Only a committed switch/scope edit can change membership. Rendering,
+    // reordering and restoring a layout must never create or retire a placement.
+    if (!desktopItemsReady_ || layoutReload_.Pending() || !settingsController_) return;
+    unsigned toggles = 0, scopes = 0;
+    auto actual = requested;
+    snowdesktop::system_readouts::ReflectPlacements(actual, widgets_);
+    unsigned bit = 1;
+    for (const auto& metric : snowdesktop::kStatusBarMetricFields)
+    {
+        if (previous.*metric.enabled != requested.*metric.enabled &&
+            requested.*metric.enabled != actual.*metric.enabled) toggles |= bit;
+        if (requested.*metric.enabled)
+            for (const auto& field : snowdesktop::kStatusBarItemMonitorVisibilityFields)
+                if (std::string_view(field.key) == metric.key &&
+                    previous.itemMonitorVisibility.*field.member != requested.itemMonitorVisibility.*field.member &&
+                    actual.itemMonitorVisibility.*field.member != requested.itemMonitorVisibility.*field.member)
+                    scopes |= bit;
+        bit <<= 1;
+    }
+    if (!toggles && !scopes) return;
+    // Avoid nesting a layout write inside SettingsController::FlushPending.
+    const auto generation = settingsController_->Snapshot()->generation;
+    const auto layout = readoutLayoutGeneration_;
+    uiAnimationScheduler_.ScheduleOnce(0, [this, toggles, scopes, generation, layout](auto) {
+        if (!settingsController_ || settingsController_->Snapshot()->generation != generation ||
+            layout != readoutLayoutGeneration_) return;
+        ApplyStatusReadoutChanges(toggles, scopes, false);
+    });
+}
+
+void DesktopApp::ApplyStatusReadoutChanges(unsigned toggles, unsigned scopes, bool upgrading)
+{
+    if (!widgetEngine_ || !settingsController_ || !desktopItemsReady_ || gridPages_.empty() ||
+        applyingReadoutChanges_ || exitRequested_ || layoutReload_.Pending()) return;
+    const auto snapshot = settingsController_->Snapshot();
+    if (snapshot->externalReplacementPending || snapshot->values.general.statusBar.pendingReadoutMigration != upgrading)
+        return;
+    const std::wstring packageId = snowdesktop::system_readouts::kPackage;
+    const auto package = WidgetEngine::GetWidgetPackage(packageId);
+    if (!package || !package->active || !package->enabled || !package->manifest.singleInstance)
+    {
+        if (!upgrading) UpdateBarWidgetStatusOrder({}, nullptr);
+        return;
+    }
+    applyingReadoutChanges_ = true;
+    struct ResetFlag { bool& flag; ~ResetFlag() { flag = false; } } reset{applyingReadoutChanges_};
+    const auto& metrics = snowdesktop::kStatusBarMetricFields;
+    if (upgrading)
+    {
+        const auto source = GetGeneralSettingsPath();
+        if (!CopyFileW(source.c_str(), (source + L".before-readouts").c_str(), TRUE) &&
+            GetLastError() != ERROR_FILE_EXISTS) return;
+    }
+    else if (toggles)
+    {
+        const auto& requested = snapshot->values.general.statusBar;
         std::vector<std::wstring> disabled;
         for (const auto& entry : widgets_)
         {
             if (!snowdesktop::system_readouts::IsPlacement(entry)) continue;
             const auto* metric = snowdesktop::StatusBarMetricForKey(entry.barPlacement.choice);
-            if (metric && !(bar.*(metric->enabled))) disabled.push_back(entry.id);
+            if (metric && (toggles & (1u << (metric - metrics))) && !(requested.*(metric->enabled)))
+                disabled.push_back(entry.id);
         }
         for (const auto& id : disabled)
             DeleteWidgetFromContextMenu(id, packageId, DesktopWidgetType::LuaScript, {}, snowdesktop::WidgetBarPosition::StatusMixed);
-        if (!disabled.empty()) bar.metricOrder = settingsController_->Snapshot()->values.general.statusBar.metricOrder;
     }
+    auto settings = settingsController_->Snapshot()->values.general;
+    auto& bar = settings.statusBar;
+    std::vector<std::pair<size_t, int>> previousScopes;
     std::vector<DesktopWidget> additions;
-    bool converted = false;
+    bool failed = false;
     for (const auto& metric : metrics)
     {
+        const auto bit = 1u << (&metric - metrics);
+        if (!upgrading && !((toggles | scopes) & bit)) continue;
         const auto previous = std::find_if(widgets_.begin(), widgets_.end(), [&](const DesktopWidget& candidate) {
             return candidate.packageId == packageId &&
                 candidate.barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed &&
                 candidate.barPlacement.choice == metric.key;
         });
-        const bool creating = previous == widgets_.end();
-        if (!creating && !(bar.*metric.enabled))
+        const bool creating = snowdesktop::system_readouts::NeedsPlacement(
+            bar.*metric.enabled, previous != widgets_.end(), upgrading, (toggles & bit) != 0);
+        if (!creating && (previous == widgets_.end() || !(bar.*metric.enabled))) continue;
+        if (!creating && (scopes & bit))
         {
-            bar.*metric.enabled = true;
-            converted = true;
+            // Preserve individual placements on disjoint monitors. A change
+            // to their combined scope must not create a zero-mask placement.
+            int remaining = 0;
+            for (const auto& field : snowdesktop::kStatusBarItemMonitorVisibilityFields)
+                if (std::string_view(field.key) == metric.key)
+                    remaining = bar.itemMonitorVisibility.*field.member;
+            const auto scopeStart = previousScopes.size();
+            for (auto& entry : widgets_)
+                if (snowdesktop::system_readouts::IsPlacement(entry) && entry.barPlacement.choice == metric.key)
+                {
+                    previousScopes.emplace_back(static_cast<size_t>(&entry - widgets_.data()), entry.barPlacement.visibility);
+                    entry.barPlacement.visibility &= remaining;
+                    remaining &= ~entry.barPlacement.visibility;
+                }
+            previous->barPlacement.visibility |= remaining;
+            for (auto n = scopeStart; n < previousScopes.size(); ++n)
+                if (!widgets_[previousScopes[n].first].barPlacement.visibility)
+                {
+                    for (auto j = scopeStart; j < previousScopes.size(); ++j)
+                        widgets_[previousScopes[j].first].barPlacement.visibility = previousScopes[j].second;
+                    previousScopes.resize(scopeStart);
+                    break;
+                }
         }
-        if (!(bar.*metric.enabled)) continue;
         auto id = creating ? L"readout-" + Utf8ToWide(metric.key) : previous->id;
         if (creating && FindWidgetIndexById(id) < widgets_.size()) id = MakeNewWidgetId();
         if (!creating && std::ranges::find(bar.metricOrder,
             std::string(snowdesktop::kStatusBarMetricWidgetPrefix) + WideToUtf8(id)) != bar.metricOrder.end()) continue;
-        if (!widgetEngine_->EnsureWidgetLoaded(id, packageId)) continue;
+        if (!widgetEngine_->EnsureWidgetLoaded(id, packageId))
+        {
+            failed = true;
+            continue;
+        }
         if (!widgetEngine_->SupportsSystemReadout(id, metric.key))
         {
             if (creating) widgetEngine_->UnloadWidget(id);
+            failed = true;
             continue;
         }
         if (creating)
@@ -1922,62 +2018,56 @@ void DesktopApp::MigrateStatusReadouts()
         else *position = replacement;
         if (bar.foregroundAppNameBefore == metric.key) bar.foregroundAppNameBefore = replacement;
         if (bar.foregroundAppNameAfter == metric.key) bar.foregroundAppNameAfter = replacement;
-        converted = true;
     }
-    if (!converted) return;
     const auto releaseNew = [&] {
         for (const auto& entry : additions) widgetEngine_->UnloadWidget(entry.id);
     };
-    // Commit the layout first. A restart between the two writes finds the
-    // existing exact choices above, so it cannot create a second set.
-    const auto source = GetGeneralSettingsPath();
-    if (!CopyFileW(source.c_str(), (source + L".before-readouts").c_str(), TRUE) &&
-        GetLastError() != ERROR_FILE_EXISTS)
+    if (failed && upgrading)
     {
         releaseNew();
         return;
     }
-    if (!additions.empty())
+    // Save the layout before advancing the version. After an interruption,
+    // already converted choices are found by package, position and key.
+    if (upgrading || !additions.empty() || !previousScopes.empty())
     {
         const auto oldSize = widgets_.size();
         widgets_.insert(widgets_.end(), additions.begin(), additions.end());
+        const bool previousOwner = std::exchange(readoutLayoutOwned_, true);
         if (!SaveLayoutSlots(false, false))
         {
+            readoutLayoutOwned_ = previousOwner;
             widgets_.resize(oldSize);
+            for (const auto& [index, oldScope] : previousScopes)
+                widgets_[index].barPlacement.visibility = oldScope;
             releaseNew();
             LayoutItems();
+            if (!upgrading)
+            {
+                applyingReadoutChanges_ = false;
+                UpdateBarWidgetStatusOrder({}, nullptr);
+            }
             return;
         }
         ApplyPageMapping();
         LayoutItems();
     }
-    settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
-    (void)settingsController_->FlushPending();
+    snowdesktop::system_readouts::ReflectPlacements(bar, widgets_);
+    if (upgrading) settingsController_->CommitReadoutMigration(std::move(settings));
+    else if (settingsController_->Snapshot()->values.general.statusBar != bar)
+        settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::Commit);
+    const auto saved = settingsController_->FlushPending();
+    if (upgrading && !additions.empty() && saved.Succeeded())
+    {
+        POINT cursor{};
+        GetCursorPos(&cursor);
+        ShowOperationHint(OperationHint::ActionResult, _LW("app.overlay.readouts_migrated"), cursor);
+    }
     RefreshBarWidgetPresentation();
 }
 
 void DesktopApp::SyncStatusBar()
 {
-    const auto& originalBar = generalSettings_.statusBar;
-    const auto needsSync = [&] {
-        for (const auto& metric : snowdesktop::kStatusBarMetricFields)
-        {
-            const bool mapped = std::ranges::any_of(widgets_, [&](const auto& entry) {
-                return snowdesktop::system_readouts::IsPlacement(entry) && entry.barPlacement.choice == metric.key;
-            });
-            if (mapped != originalBar.*(metric.enabled)) return true;
-        }
-        return false;
-    };
-    if (!migratingReadouts_ && desktopItemsReady_ && widgetEngine_ && needsSync())
-    {
-        migratingReadouts_ = true;
-        uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
-            if (!migratingReadouts_) return;
-            MigrateStatusReadouts();
-            migratingReadouts_ = false;
-        });
-    }
     RefreshBarMonitorRoles();
     const bool dockTrayRequired = generalSettings_.dockEnabled &&
         std::any_of(dockSettings_.trayApplications.begin(), dockSettings_.trayApplications.end(),

@@ -100,6 +100,7 @@ public:
     bool ExportDirectory(const std::filesystem::path& source,
         const std::filesystem::path& output, PackageArtifact& artifact,
         ValidationReport& report, std::string& error) const;
+    void RestoreBuiltinUse(const std::string& packageId);
     bool SetEnabled(const std::string& packageId, bool enabled,
         std::string& error);
     bool SetPermissionDecision(const std::string& packageId,
@@ -164,6 +165,7 @@ private:
         std::unordered_set<std::string> developmentOverrides;
         std::unordered_set<std::string> knownDevelopmentIds;
         std::unordered_set<std::string> disabledDevelopmentIds;
+        std::unordered_map<std::string, bool> builtinChoices;
         std::unordered_map<std::string, std::unordered_set<std::string>>
             steamSubscriptionsByAccount;
         SteamLibrarySubscriptionHistory steamLibrarySubscriptionsByAccount;

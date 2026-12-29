@@ -47,6 +47,7 @@ public:
         NavigationSettings settings,
         SettingsUpdateMode mode);
     void UpdateGeneral(GeneralSettings settings, SettingsUpdateMode mode);
+    void CommitReadoutMigration(GeneralSettings settings);
     void UpdateCategory(CategorySettings settings, SettingsUpdateMode mode);
     void UpdateDesktop(
         DesktopDisplaySettings settings,

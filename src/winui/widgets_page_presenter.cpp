@@ -39,6 +39,7 @@ enum class PackageFilter : std::uint8_t
     Installed,
     Disabled,
     Included,
+    Historical,
     Development,
 };
 
@@ -364,6 +365,7 @@ struct WidgetsPagePresenter::Impl
     muxc::RadioButton installedFilterButton{nullptr};
     muxc::RadioButton disabledFilterButton{nullptr};
     muxc::RadioButton includedFilterButton{nullptr};
+    muxc::RadioButton historicalFilterButton{nullptr};
     muxc::RadioButton developmentFilterButton{nullptr};
     muxc::Grid managementToolbar{nullptr};
     muxc::Grid managementActions{nullptr};
@@ -467,6 +469,7 @@ struct WidgetsPagePresenter::Impl
     winrt::event_token installedFilterToken{};
     winrt::event_token disabledFilterToken{};
     winrt::event_token includedFilterToken{};
+    winrt::event_token historicalFilterToken{};
     winrt::event_token developmentFilterToken{};
     winrt::event_token installFileToken{};
     winrt::event_token managementToolbarSizeToken{};
@@ -565,6 +568,17 @@ struct WidgetsPagePresenter::Impl
                 ? L("app.settings.widgets_workshop_install_failed",
                     L"Workshop install failed")
                 : L("app.settings.invalid", L"Invalid");
+        }
+        if (package.historicalBuiltin)
+        {
+            std::wstring status;
+            if (!package.enabled) status = L("app.settings.widgets_disabled", L"Disabled");
+            if (package.maintenanceEnded)
+            {
+                if (!status.empty()) status += L" · ";
+                status += L("app.settings.widgets_unmaintained", L"No longer maintained");
+            }
+            return status;
         }
         if (showsVersionSelector || package.development || package.canEnable)
             return {};
@@ -796,10 +810,11 @@ struct WidgetsPagePresenter::Impl
         installedFilterButton = muxc::RadioButton{};
         disabledFilterButton = muxc::RadioButton{};
         includedFilterButton = muxc::RadioButton{};
+        historicalFilterButton = muxc::RadioButton{};
         developmentFilterButton = muxc::RadioButton{};
         for (const muxc::RadioButton& button : {allFilterButton,
                  installedFilterButton, disabledFilterButton, includedFilterButton,
-                 developmentFilterButton})
+                 historicalFilterButton, developmentFilterButton})
         {
             button.UseSystemFocusVisuals(true);
             button.GroupName(L"WidgetsPackageFilter");
@@ -1133,6 +1148,10 @@ struct WidgetsPagePresenter::Impl
                 const mux::RoutedEventArgs&) {
                 selectFilter(PackageFilter::Included);
             });
+        historicalFilterToken = historicalFilterButton.Checked(
+            [selectFilter](const auto&, const auto&) {
+                selectFilter(PackageFilter::Historical);
+            });
         developmentFilterToken = developmentFilterButton.Checked(
             [selectFilter](
                 const winrt::Windows::Foundation::IInspectable&,
@@ -1432,6 +1451,9 @@ struct WidgetsPagePresenter::Impl
             if (!IsIncludedPackage(package))
                 return false;
             break;
+        case PackageFilter::Historical:
+            if (!package.historicalBuiltin) return false;
+            break;
         case PackageFilter::Development:
             if (!IsDevelopmentPackage(package))
                 return false;
@@ -1446,7 +1468,7 @@ struct WidgetsPagePresenter::Impl
     [[nodiscard]] static bool IsIncludedPackage(
         const InstalledWidgetPackageSnapshot& package) noexcept
     {
-        return package.builtIn;
+        return package.builtIn && !package.historicalBuiltin;
     }
 
     [[nodiscard]] static bool IsInstalledPackage(
@@ -1460,7 +1482,7 @@ struct WidgetsPagePresenter::Impl
     [[nodiscard]] static bool IsDisabledPackage(
         const InstalledWidgetPackageSnapshot& package) noexcept
     {
-        return package.canEnable && !package.enabled;
+        return !package.historicalBuiltin && package.canEnable && !package.enabled;
     }
 
     [[nodiscard]] static bool IsDevelopmentPackage(
@@ -1541,6 +1563,8 @@ struct WidgetsPagePresenter::Impl
         {
             appendTag(L("app.settings.widgets_filter_installed", L"Installed"));
         }
+        if (package.historicalBuiltin)
+            appendTag(L("app.settings.widgets_filter_historical", L"Legacy built-in widgets"));
         if (IsIncludedPackage(package))
         {
             appendTag(L("app.settings.widgets_filter_builtin", L"Included"));
@@ -1589,6 +1613,10 @@ struct WidgetsPagePresenter::Impl
                 L("app.settings.widgets_disabled", L"Disabled"), disabledCount},
             {includedFilterButton, PackageFilter::Included,
                 L("app.settings.widgets_filter_builtin", L"Included"), IncludedPackageCount()},
+            {historicalFilterButton, PackageFilter::Historical,
+                L("app.settings.widgets_filter_historical", L"Legacy built-in widgets"),
+                static_cast<std::size_t>(std::count_if(packages.begin(), packages.end(),
+                    [](const auto& package) { return package.historicalBuiltin; }))},
             {developmentFilterButton, PackageFilter::Development,
                 L("app.settings.widgets_filter_development", L"Local development"), DevelopmentPackageCount()},
         };
@@ -3915,6 +3943,7 @@ struct WidgetsPagePresenter::Impl
             installedFilterButton.Checked(installedFilterToken);
             disabledFilterButton.Checked(disabledFilterToken);
             includedFilterButton.Checked(includedFilterToken);
+            historicalFilterButton.Checked(historicalFilterToken);
             developmentFilterButton.Checked(developmentFilterToken);
             installFileButton.Click(installFileToken);
             workshopButton.Click(workshopToken);

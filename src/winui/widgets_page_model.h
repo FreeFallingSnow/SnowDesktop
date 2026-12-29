@@ -293,6 +293,8 @@ struct InstalledWidgetPackageSnapshot
         workshopInstallFailures;
     std::vector<WidgetInstanceSnapshot> instances;
 
+    bool historicalBuiltin = false;
+    bool maintenanceEnded = false;
     bool operator==(const InstalledWidgetPackageSnapshot&) const = default;
 };
 

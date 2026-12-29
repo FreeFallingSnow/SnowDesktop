@@ -341,6 +341,13 @@ void SettingsController::UpdateNavigation(
     MarkChanged(SettingsDomain::Navigation, mode);
 }
 
+void SettingsController::CommitReadoutMigration(GeneralSettings settings)
+{
+    if (state_->externalReplacementPending_) return;
+    state_->values_.general.statusBar.pendingReadoutMigration = false;
+    UpdateGeneral(std::move(settings), SettingsUpdateMode::Commit);
+}
+
 void SettingsController::UpdateGeneral(
     GeneralSettings settings,
     SettingsUpdateMode mode)
@@ -348,6 +355,7 @@ void SettingsController::UpdateGeneral(
     if (state_->externalReplacementPending_) return;
     // General edits carry a snapshot, but the logon task owns these values.
     settings.autoStartEnabled = state_->values_.general.autoStartEnabled;
+    settings.statusBar.pendingReadoutMigration = state_->values_.general.statusBar.pendingReadoutMigration;
     settings.autoStartPriority = state_->values_.general.autoStartPriority;
     if (state_->desktopContentMigration_.running)
     {

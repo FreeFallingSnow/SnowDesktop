@@ -1174,6 +1174,8 @@ void DesktopApp::PollInitialShellRead(std::chrono::milliseconds budget)
     if (desktopItemsReady_)
     {
         initialShellReadPending_ = false;
+        // The shell snapshot can complete before or after the widget engine.
+        if (startupInitializationComplete_) MigrateStatusReadouts();
         for (auto& reader : initialLocalReads_) reader.Stop();
         InvalidateRect(hwnd_, nullptr, TRUE);
         InvalidateFloatingDockWindow(false);

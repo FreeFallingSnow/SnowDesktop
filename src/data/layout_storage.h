@@ -157,6 +157,8 @@ struct Document
 {
     int sourceSchemaVersion = 0;
     int schemaVersion = kCurrentSchemaVersion;
+    // Present even when the user removed every system readout.
+    std::optional<int> readoutLayoutVersion;
     std::optional<int> widgetTitleSchemaVersion;
     std::optional<int> widgetContentOptionsSchemaVersion;
     std::optional<int> desktopAutoArrangeMode;

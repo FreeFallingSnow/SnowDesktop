@@ -43,6 +43,7 @@ bool WidgetPackageManager::Registry::Load(const PackagePaths& paths,
     developmentOverrides.clear();
     knownDevelopmentIds.clear();
     disabledDevelopmentIds.clear();
+    builtinChoices.clear();
     steamSubscriptionsByAccount.clear();
     steamLibrarySubscriptionsByAccount.clear();
     steamOfflineUninstalls.clear();
@@ -211,6 +212,10 @@ bool WidgetPackageManager::Registry::Load(const PackagePaths& paths,
             }
         }
     }
+    if (const auto* choices = root.Find("builtinChoices"); choices && choices->IsObject())
+        for (const auto& [id, enabled] : choices->object)
+            if (WidgetPackageValidator::IsUuid(id) && enabled.type == JsonValue::Type::Boolean)
+                builtinChoices.emplace(id, enabled.boolean);
     if (const JsonValue* items = root.Find("steamOfflineUninstalls"); items && items->IsObject())
     {
         for (const auto& [id, enabled] : items->object)
@@ -289,7 +294,20 @@ bool WidgetPackageManager::Registry::Save(const std::filesystem::path& path,
             out << '"' << JsonEscape(disabledIds[i]) << '"';
         }
     }
-    out << "  ],\n  \"permissionDecisions\": [";
+    out << "  ],\n";
+    if (!builtinChoices.empty())
+    {
+        out << "  \"builtinChoices\": {";
+        std::vector<std::pair<std::string, bool>> choices(builtinChoices.begin(), builtinChoices.end());
+        std::sort(choices.begin(), choices.end());
+        for (const auto& [id, enabled] : choices)
+        {
+            if (id != choices.front().first) out << ',';
+            out << '"' << JsonEscape(id) << "\":" << (enabled ? "true" : "false");
+        }
+        out << "},\n";
+    }
+    out << "  \"permissionDecisions\": [";
     std::vector<const PermissionDecisionRecord*> decisions;
     decisions.reserve(permissionDecisions.size());
     for (const auto& [key, decision] : permissionDecisions)

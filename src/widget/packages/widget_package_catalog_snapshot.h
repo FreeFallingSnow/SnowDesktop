@@ -33,6 +33,8 @@ struct InstalledPackage
     // Files discovered under installed/ without a registry owner are inactive
     // recovery candidates, not a locally installed source reservation.
     bool unregistered = false;
+    bool historicalBuiltin = false;
+    bool maintenanceEnded = false;
 };
 
 using InstalledPackageCatalog = std::shared_ptr<const std::vector<InstalledPackage>>;

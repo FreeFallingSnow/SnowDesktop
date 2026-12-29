@@ -1124,6 +1124,8 @@ struct WidgetsPageBackend::Impl final
         snapshot.builtIn = display
             ? display->builtin
             : !hasUserSource && !group.invalidBuiltin.empty();
+        snapshot.historicalBuiltin = display && display->historicalBuiltin;
+        snapshot.maintenanceEnded = display && display->maintenanceEnded;
         snapshot.development = display
             ? display->development
             : !group.invalidDevelopment.empty();
@@ -1133,7 +1135,7 @@ struct WidgetsPageBackend::Impl final
         snapshot.active = display && display->active;
         snapshot.hasInstalledVersion = group.managed != nullptr;
         snapshot.canEnable = snapshot.hasInstalledVersion || group.development != nullptr ||
-            (display && display->builtin && !display->enabled);
+            (display && display->builtin && (!display->enabled || display->historicalBuiltin));
         snapshot.canUninstall = group.managed != nullptr ||
             !group.invalidManaged.empty();
         // Adding a component creates a persisted desktop instance. Invalid
@@ -1359,7 +1361,6 @@ struct WidgetsPageBackend::Impl final
                         Utf8ToWide(error), "settings.status.error");
             }
             packages = WidgetEngine::ListWidgetPackages();
-            std::erase_if(packages, WidgetEngine::IsLegacyBuiltinHidden);
             invalidPackages = WidgetEngine::ListInvalidWidgetPackages();
             workshopInstallFailures =
                 WidgetEngine::CachedSteamWorkshopInstallFailures();

@@ -308,6 +308,10 @@ bool DecodeStatusBarSettings(const JsonValue& input, StatusBarSettings& output)
     readList(input, "metricOrder", value.metricOrder);
     if (!input.Find("processorPower"))
         value.processorPower = (value.cpu && value.cpuPower) || (value.gpu && value.gpuPower);
+    // 1.0.22.0: old files persisted native counters. New files keep only
+    // presentation preferences. Until conversion succeeds, retain the input.
+    value.pendingReadoutMigration = std::ranges::any_of(kStatusBarMetricFields,
+        [&](const auto& field) { return value.*(field.enabled); });
     NormalizeStatusBarSettings(value);
     if (valid) output = std::move(value);
     return valid;
@@ -351,6 +355,7 @@ std::string EncodeStatusBarSettings(StatusBarSettings value)
     });
     if (!valid) return {};
     VisitStatusBarFlags([&](const char* key, auto member) {
+        if (!value.pendingReadoutMigration && StatusBarMetricForKey(key)) return;
         text << ",\"" << key << "\":" << (value.*member ? "true" : "false");
     });
     for (const auto* field : kStatusBarReadoutFields)

@@ -1,3 +1,4 @@
+#include "app/widgets/system_readout_placements.h"
 #include "app/widgets/lua_floating_windows.h"
 #include "platform/force_restart_hotkey.h"
 #include "ui/input/touch_simulator.h"
@@ -787,6 +788,9 @@ snowdesktop::SettingsActionResult DesktopApp::CommitLayoutRestore(
 
 bool DesktopApp::SynchronizeReloadedLayoutSettings()
 {
+    ++readoutLayoutGeneration_;
+    if (!generalSettings_.statusBar.pendingReadoutMigration)
+        snowdesktop::system_readouts::ReflectPlacements(generalSettings_.statusBar, widgets_);
     // LoadLayoutSlots owns dockEnabled and the layout portion of DockSettings.
     // Reconcile input only after those values have actually been loaded and
     // containers rebuilt, including reloads requested during startup reads.
@@ -1079,6 +1083,12 @@ public:
             barPreview.enabled = statusBar.enabled;
             barPreview.monitorScope = statusBar.monitorScope;
             barPreview.monitorVisibility = statusBar.monitorVisibility;
+            // Preview must never add or remove saved placements.
+            for (const auto& metric : snowdesktop::kStatusBarMetricFields)
+                barPreview.*(metric.enabled) = statusBar.*(metric.enabled);
+            for (const auto& field : snowdesktop::kStatusBarItemMonitorVisibilityFields)
+                if (snowdesktop::StatusBarMetricForKey(field.key))
+                    barPreview.itemMonitorVisibility.*(field.member) = statusBar.itemMonitorVisibility.*(field.member);
             const bool statusBarChanged = statusBar != barPreview;
             app_.generalSettings_.tooltipFontSize = general.tooltipFontSize;
             app_.generalSettings_.animationMode = general.animationMode;
@@ -1373,6 +1383,8 @@ public:
             app_.generalSettings_.softwareDesktopEnabled == snapshot.values.general.softwareDesktopEnabled;
         const auto& oldBar = app_.generalSettings_.statusBar;
         const auto& newBar = snapshot.values.general.statusBar;
+        if (generalCommitted && !app_.applyingReadoutChanges_ && !oldBar.pendingReadoutMigration)
+            app_.QueueStatusReadoutChanges(oldBar, newBar);
         const bool statusBarVisibilityChanged = generalCommitted &&
             (oldBar.enabled != newBar.enabled || (newBar.enabled &&
                 BarMonitorVisibility(oldBar.monitorScope, oldBar.monitorVisibility) !=

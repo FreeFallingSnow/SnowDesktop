@@ -201,6 +201,13 @@ Widget readouts on the status strip retain their `status-bar-widget` or merged
 `dock-widget` identity. Their `value` is the visible text for that monitor
 and rotation phase. Use the placement ID for menu, click and reorder actions.
 
+The six switches under `general.statusBar` (`cpu`, `gpu`, `memory`, `processorPower`,
+`traffic` and `diskIo`) reflect placements in the current layout. Turning a switch
+off removes the matching status-bar placements only. Turning it on creates a
+missing placement. Modes and monitor preferences survive removal. A placement
+can exist on a hidden bar. Use `ui.snapshot` to check what is visible. Reading
+settings or refreshing the bar never recreates missing items.
+
 With `statusBarMetrics:1`, native readouts on standalone and merged bars appear
 as `status-bar-metric` buttons. Match `nativeControlKey` to `cpu`, `gpu`, `memory`,
 `processorPower`, `traffic` or `diskIo` on the intended monitor. The `value` field

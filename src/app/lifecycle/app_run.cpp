@@ -1,3 +1,4 @@
+#include "app/widgets/system_readout_placements.h"
 #include "app/widgets/lua_floating_windows.h"
 #include "app/shell/display_change_dispatch.h"
 #include "platform/force_restart_hotkey.h"
@@ -661,6 +662,8 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     startup::Call(L"LoadDockSettingsAndApply", [&] { LoadDockSettingsAndApply(); });
     startup::Call(L"LoadDockUsageStats", [&] { LoadDockUsageStats(); });
     startup::Call(L"LoadLayoutSlots", [&] { LoadLayoutSlots(); });
+    if (!generalSettings_.statusBar.pendingReadoutMigration || readoutLayoutOwned_)
+        snowdesktop::system_readouts::ReflectPlacements(generalSettings_.statusBar, widgets_);
     loadStartupLayout.Finish();
     logStartupStage(L"layout loaded");
     if (settingsController_)
@@ -2043,12 +2046,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         WidgetEngine::SetWidgetPackageCatalogChangeCallback([window = hwnd_](bool filesChanged) {
             PostMessageW(window, kWidgetPackageCatalogChangedMessage, filesChanged ? 1 : 0, 0);
         });
-        if (desktopItemsReady_)
-        {
-            // Initial reconciliation is layout-first, even if a refresh was queued during startup.
-            migratingReadouts_ = false;
-            MigrateStatusReadouts();
-        }
+        if (desktopItemsReady_ && !initialShellReadPending_) MigrateStatusReadouts();
         QueueBarWidgetMenuCatalogueUpdate();
     }
     StartSteamWorkshopWatcher();

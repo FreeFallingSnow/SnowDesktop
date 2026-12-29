@@ -142,6 +142,8 @@ struct StatusBarSettings
     bool batteryPercentage = false;
     bool inputMethod = true;
     bool inputMethodSystemPanel = false;
+    // Internal file metadata only. Excluded from the settings IPC and control catalog.
+    bool pendingReadoutMigration = false;
     bool cpu = false, memory = false, gpu = false, traffic = false, processorPower = false, diskIo = false;
     StatusBarReadoutMode cpuReadoutMode = StatusBarReadoutMode::Adaptive;
     StatusBarReadoutMode memoryReadoutMode = StatusBarReadoutMode::Adaptive;

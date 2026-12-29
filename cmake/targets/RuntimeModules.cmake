@@ -65,6 +65,25 @@ snowdesktop_add_runtime_module(SnowDesktopWidgetPackages
         src/widget/packages/widget_size_rules.cpp
         src/widget/runtime/widget_logical_slot.cpp
     LINK_LIBRARIES SnowDesktopAtomicFile SnowDesktopJson SnowDesktopWidgetPermissions bcrypt ole32)
+
+# A retained local folder need not be part of this build. Identify shipped
+# packages by UUID so renaming a directory does not retire a widget.
+file(GLOB snowdesktop_builtin_manifests CONFIGURE_DEPENDS
+    "${PROJECT_SOURCE_DIR}/widgets/*/widget.json")
+set(snowdesktop_builtin_ids "")
+foreach(manifest IN LISTS snowdesktop_builtin_manifests)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")
+    file(READ "${manifest}" manifest_json)
+    string(JSON builtin_id GET "${manifest_json}" id)
+    if(NOT builtin_id MATCHES "^[a-fA-F0-9-]+$")
+        message(FATAL_ERROR "Invalid built-in widget ID in ${manifest}")
+    endif()
+    string(APPEND snowdesktop_builtin_ids "    \"${builtin_id}\",\n")
+endforeach()
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/builtin_widget_ids.inc"
+    CONTENT "@snowdesktop_builtin_ids@" @ONLY)
+target_include_directories(SnowDesktopWidgetPackages PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+
 snowdesktop_add_runtime_module(SnowDesktopWidgetApiRegistry
     SOURCES src/widget/api/widget_api_registry.cpp
     LINK_LIBRARIES SnowDesktopLua)

@@ -20,6 +20,11 @@
 
 namespace
 {
+const wchar_t* ManageBarMenuLabel()
+{
+    return _LW("app.widget.manage_bar");
+}
+
 const wchar_t* BarChoiceMenuLabel()
 {
     return _LW("app.widget.bar_info");

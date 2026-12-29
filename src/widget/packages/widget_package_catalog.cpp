@@ -24,6 +24,13 @@ using detail::StartsWithPath;
 using detail::Utf8ToWide;
 using detail::WideToUtf8;
 
+constexpr std::string_view kShippedBuiltins[] = {
+#include "builtin_widget_ids.inc"
+};
+constexpr std::string_view kHistoricalBuiltins[] = {
+    "7d6803f2-63fd-428d-b947-6e07437ead2a", // Classic system monitor.
+};
+
 void SelectActiveSources(std::vector<InstalledPackage>& packages)
 {
     // Newly discovered projects become the active source; persisted opt-outs remain off.
@@ -145,6 +152,21 @@ private:
         package.selected = package.active;
         package.enabled = registry.IsEnabled(package.manifest.id) &&
             (builtin || package.active);
+        if (builtin)
+        {
+            const auto& id = package.manifest.id;
+            package.maintenanceEnded = std::ranges::find(kShippedBuiltins, id) == std::end(kShippedBuiltins);
+            package.historicalBuiltin = package.maintenanceEnded ||
+                std::ranges::find(kHistoricalBuiltins, id) != std::end(kHistoricalBuiltins);
+            if (package.historicalBuiltin)
+            {
+                const auto choice = registry.builtinChoices.find(id);
+                // A retained package could only come from an earlier install.
+                // A shipped legacy package starts off until restored or enabled.
+                package.enabled = choice != registry.builtinChoices.end()
+                    ? choice->second : package.maintenanceEnded && package.enabled;
+            }
+        }
         if ((development || !package.manifest.nativeHelpers.empty() ||
                 RequiresExplicitGrant(DeclaredPermissions(package.manifest))) &&
             package.permissionState == PermissionDecisionState::LegacyImplicit &&
@@ -550,11 +572,27 @@ bool WidgetPackageManager::RefreshChangedPermissionScope(
     return true;
 }
 
+void WidgetPackageManager::RestoreBuiltinUse(const std::string& packageId)
+{
+    if (std::ranges::find(kHistoricalBuiltins, packageId) == std::end(kHistoricalBuiltins) ||
+        registry_.builtinChoices.contains(packageId) || !registry_.IsEnabled(packageId)) return;
+    const auto selected = ResolveSelected(packageId);
+    if (!selected || !selected->historicalBuiltin || selected->enabled) return;
+    std::string error;
+    SetEnabled(packageId, true, error);
+}
+
 bool WidgetPackageManager::SetEnabled(const std::string& packageId,
     bool enabled, std::string& error)
 {
     auto candidate = *this;
-    if (const auto found = candidate.registry_.entries.find(packageId);
+    const auto selected = ResolveSelected(packageId);
+    if (selected && selected->historicalBuiltin)
+    {
+        candidate.registry_.builtinChoices[packageId] = enabled;
+        if (enabled) candidate.registry_.disabledDevelopmentIds.erase(packageId);
+    }
+    else if (const auto found = candidate.registry_.entries.find(packageId);
         found != candidate.registry_.entries.end())
     {
         found->second.enabled = enabled;
