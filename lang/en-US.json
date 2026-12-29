@@ -3432,5 +3432,7 @@
   "statusBar.reserveScreenSpace.description": "Reserve space for the standalone status bar. When off, windows can cover the bar. Reveal it from the screen edge.",
   "settings.dock.maximizedAppExceptions": "Don’t reserve screen space for maximized apps",
   "settings.dock.maximizedAppExceptions.description": "Selected apps can cover the standalone Dock on their display when maximized. Reveal the Dock from the screen edge.",
-  "settings.general.thermal.someAvailable": "Some temperature readings are available."
+  "settings.general.thermal.someAvailable": "Some temperature readings are available.",
+  "app.settings.widgets_permission_desktop_pages_switch": "Switch pages on the last display after a user action",
+  "app.settings.widgets_permission_desktop_pages_read": "Read desktop page names, order and which pages are visible"
 }

@@ -3432,5 +3432,7 @@
   "statusBar.reserveScreenSpace.description": "Platz für die eigenständige Statusleiste reservieren. Ist die Option aus, können Fenster die Leiste verdecken. Am Bildschirmrand lässt sie sich einblenden.",
   "settings.dock.maximizedAppExceptions": "Keinen Platz für maximierte Apps reservieren",
   "settings.dock.maximizedAppExceptions.description": "Maximierte Fenster ausgewählter Apps können das eigenständige Dock auf ihrem Bildschirm verdecken. Am Bildschirmrand lässt es sich einblenden.",
-  "settings.general.thermal.someAvailable": "Einige Temperaturmesswerte sind verfügbar."
+  "settings.general.thermal.someAvailable": "Einige Temperaturmesswerte sind verfügbar.",
+  "app.settings.widgets_permission_desktop_pages_switch": "Nach einer Benutzeraktion die Seite auf dem letzten Bildschirm wechseln",
+  "app.settings.widgets_permission_desktop_pages_read": "Namen, Reihenfolge und Sichtbarkeit der Desktopseiten lesen"
 }

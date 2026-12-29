@@ -3432,5 +3432,7 @@
   "statusBar.reserveScreenSpace.description": "Bağımsız durum çubuğu için yer ayırır. Kapalıyken pencereler çubuğu örtebilir. Çubuğu ekran kenarından çağırabilirsiniz.",
   "settings.dock.maximizedAppExceptions": "Uygulamalar ekranı kapladığında yer ayırma",
   "settings.dock.maximizedAppExceptions.description": "Seçilen uygulamalar ekranı kapladığında o ekrandaki bağımsız Dock’u örtebilir. Dock’u ekran kenarından çağırabilirsiniz.",
-  "settings.general.thermal.someAvailable": "Bazı sıcaklık değerleri okunabildi."
+  "settings.general.thermal.someAvailable": "Bazı sıcaklık değerleri okunabildi.",
+  "app.settings.widgets_permission_desktop_pages_switch": "Kullanıcı etkileşiminden sonra son ekrandaki sayfayı değiştirme",
+  "app.settings.widgets_permission_desktop_pages_read": "Masaüstü sayfalarının adlarını, sırasını ve hangi sayfaların görünür olduğunu okuma"
 }

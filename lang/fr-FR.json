@@ -3432,5 +3432,7 @@
   "statusBar.reserveScreenSpace.description": "Réserve de l’espace pour la barre d’état indépendante. Si cette option est désactivée, les fenêtres peuvent la recouvrir. Affichez-la depuis le bord de l’écran.",
   "settings.dock.maximizedAppExceptions": "Ne pas réserver d’espace pour les applications agrandies",
   "settings.dock.maximizedAppExceptions.description": "Les applications sélectionnées peuvent recouvrir le Dock indépendant de leur écran une fois agrandies. Affichez-le depuis le bord de l’écran.",
-  "settings.general.thermal.someAvailable": "Certaines mesures de température sont disponibles."
+  "settings.general.thermal.someAvailable": "Certaines mesures de température sont disponibles.",
+  "app.settings.widgets_permission_desktop_pages_switch": "Changer de page sur le dernier écran après une action de votre part",
+  "app.settings.widgets_permission_desktop_pages_read": "Lire les noms, l’ordre et la visibilité des pages du bureau"
 }

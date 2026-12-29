@@ -3432,5 +3432,7 @@
   "statusBar.reserveScreenSpace.description": "Reserva espacio para la barra de estado independiente. Si desactivas la opción, las ventanas pueden cubrirla. Muéstrala desde el borde de la pantalla.",
   "settings.dock.maximizedAppExceptions": "No reservar espacio al maximizar aplicaciones",
   "settings.dock.maximizedAppExceptions.description": "Las aplicaciones seleccionadas pueden cubrir el Dock independiente de su pantalla al maximizarse. Muéstralo desde el borde de la pantalla.",
-  "settings.general.thermal.someAvailable": "Hay algunas lecturas de temperatura disponibles."
+  "settings.general.thermal.someAvailable": "Hay algunas lecturas de temperatura disponibles.",
+  "app.settings.widgets_permission_desktop_pages_switch": "Cambiar de página en la última pantalla después de una acción del usuario",
+  "app.settings.widgets_permission_desktop_pages_read": "Leer los nombres, el orden y la visibilidad de las páginas del escritorio"
 }

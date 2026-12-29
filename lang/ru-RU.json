@@ -3432,5 +3432,7 @@
   "statusBar.reserveScreenSpace.description": "Резервирует место для отдельной строки состояния. Если отключить, окна смогут её перекрывать. Вызовите строку у края экрана.",
   "settings.dock.maximizedAppExceptions": "Не резервировать место при разворачивании окон",
   "settings.dock.maximizedAppExceptions.description": "Развёрнутые окна выбранных приложений могут перекрывать отдельную панель Dock на своём экране. Вызовите её у края экрана.",
-  "settings.general.thermal.someAvailable": "Доступны показания некоторых датчиков температуры."
+  "settings.general.thermal.someAvailable": "Доступны показания некоторых датчиков температуры.",
+  "app.settings.widgets_permission_desktop_pages_switch": "Переключать страницы на последнем экране после действия пользователя",
+  "app.settings.widgets_permission_desktop_pages_read": "Читать названия и порядок страниц рабочего стола и узнавать, какие страницы видны"
 }

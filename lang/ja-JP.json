@@ -3432,5 +3432,7 @@
   "statusBar.reserveScreenSpace.description": "独立したステータスバーの領域を確保します。オフにするとウィンドウがバーに重なりますが、画面の端から呼び出せます。",
   "settings.dock.maximizedAppExceptions": "アプリの最大化時に画面領域を確保しない",
   "settings.dock.maximizedAppExceptions.description": "選択したアプリを最大化すると、その画面の独立した Dock にウィンドウを重ねられます。画面の端から Dock を呼び出せます。",
-  "settings.general.thermal.someAvailable": "一部の温度を取得できました。"
+  "settings.general.thermal.someAvailable": "一部の温度を取得できました。",
+  "app.settings.widgets_permission_desktop_pages_switch": "ユーザーの操作に応じて最後のディスプレイのページを切り替える",
+  "app.settings.widgets_permission_desktop_pages_read": "デスクトップページの名前、順序、現在表示中のページを読み取る"
 }
