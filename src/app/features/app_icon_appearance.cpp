@@ -13,6 +13,7 @@
 #include <d2d1_1helper.h>
 #include <utility>
 #include "icons/icon_control_source.h"
+#include "diagnostics/performance_trace.h"
 
 bool DesktopApp::IsActiveIconCustomization(const std::wstring& target) const
 {
@@ -391,18 +392,28 @@ bool DesktopApp::DrawIndependentDockIcon(ID2D1DeviceContext* ctx, const DockEntr
     const auto key = L"widget:" + entry.reference;
     if (drawingIconAppearanceSource_ || (!FindIconAppearance(key) &&
         !(entry.type == DockEntryType::FolderMapping && iconBeautifySettings_.enabled))) return false;
-    // Native preview sources share their Shell bitmap identities. A completed
-    // async load changes the signature; a library-image completion clears it.
+    // Match DrawDockEntry's four source slots, including missing Shell items
+    // during startup. Bitmap retirement uses this list to invalidate composites.
     std::vector<std::uintptr_t> signature;
     const auto append = [&](const DesktopWidget& widget) {
+        if (widget.type == DesktopWidgetType::FolderMapping)
+        {
+            for (const auto& item : widget.folderEntries)
+            {
+                if (signature.size() == 4) break;
+                signature.push_back(reinterpret_cast<std::uintptr_t>(item.iconBitmap));
+            }
+            return;
+        }
         for (const auto& itemKey : widget.itemKeys)
         {
             if (signature.size() == 4) return;
             const auto index = FindItemIndexByKey(itemKey);
-            signature.push_back(index < items_.size() ? reinterpret_cast<std::uintptr_t>(items_[index].iconBitmap) : 0);
+            if (index < items_.size())
+                signature.push_back(reinterpret_cast<std::uintptr_t>(items_[index].iconBitmap));
+            else if (initialShellReadPending_)
+                signature.push_back(0);
         }
-        for (const auto& item : widget.folderEntries)
-        { if (signature.size() == 4) return; signature.push_back(reinterpret_cast<std::uintptr_t>(item.iconBitmap)); }
     };
     const auto owner = FindWidgetIndexById(entry.reference);
     if (owner >= widgets_.size()) return false;
@@ -416,6 +427,7 @@ bool DesktopApp::DrawIndependentDockIcon(ID2D1DeviceContext* ctx, const DockEntr
     auto& cached = dockAppearanceImages_[key + L":" + std::to_wstring(edge)];
     if (!cached.bitmap || cached.sources != signature)
     {
+        snowdesktop::performance::Scope trace("dock", "appearance.rebuild");
         const auto previousMiss = systemIconDemand_.MissRevision();
         snowdesktop::icon_image::Image source;
         {

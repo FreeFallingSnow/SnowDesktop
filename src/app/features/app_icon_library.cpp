@@ -257,6 +257,9 @@ snowdesktop::IconLibrarySnapshot DesktopApp::EditIconLibrary(snowdesktop::IconLi
                         current->images.Cancel(Utf8ToWide(key));
                         if (bitmap && bitmap->bitmap) EraseD2DIconCacheForBitmap(bitmap->bitmap);
                     });
+                // A custom tile can replace a Shell bitmap without changing
+                // the handle in the owning collection's source signature.
+                if (assetsChanged) ClearDockAppearanceImages();
                 current->snapshot = std::move(result);
                 const auto pending = std::exchange(current->pendingLargeIcon, {});
                 if (pending && current->snapshot.imported.size() == 1)

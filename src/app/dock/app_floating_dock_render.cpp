@@ -36,12 +36,12 @@ void DesktopApp::PersistentDockHost::QueueWidgetPaint(RECT desktopDamage)
         if (!RedrawWindow(host.hwnd, nullptr, nullptr, RDW_INTERNALPAINT | RDW_NOCHILDREN))
             InvalidateRect(host.hwnd, &host.pendingWidgetDamage, FALSE);
     };
-    if (owner && owner->folderPreviewPopupResize_ && owner->dragSession_.IsActive() &&
+    if (owner && owner->GetCollectionPopupResizeTransition() &&
         owner->IsCollectionPopupHostedByFloatingWindow() && active && frameReady &&
         !windowRegionPending && !compositionRenderRecoveryPending && !backdropRecoveryPending &&
         owner->GetDockContainerAtPoint(owner->lastMousePoint_) != container)
     {
-        // A passive widget tick can stall a drag resize even with small damage.
+        // A passive widget tick can stall both clicked and drag-hover navigation.
         // Bound the delay from the first tick, as for retained desktop widgets.
         // Any intervening direct paint consumes the damage and supersedes this request.
         constexpr UINT maximumDeferralMs = 250;

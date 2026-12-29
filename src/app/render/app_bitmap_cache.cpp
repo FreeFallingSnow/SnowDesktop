@@ -9,6 +9,7 @@
 #include "app/dock/persistent_dock_host.h"
 #include "desktop_backdrop_update_rules.h"
 #include "diagnostics/performance_trace.h"
+#include <algorithm>
 #include <d2d1effects.h>
 
 // HBITMAP analysis, icon beautification and Direct2D bitmap caching.
@@ -480,9 +481,21 @@ void DesktopApp::EraseD2DIconCacheForBitmap(HBITMAP hbm)
 {
     if (!hbm) return;
     preparedIconPixels_.Erase(hbm);
-    ClearDockAppearanceImages();
+    // A popup retires its own listing on each page change. Only a Dock
+    // composite that sampled this handle needs rebuilding before GDI can
+    // reuse the handle. Folder shell art and library assets have their own
+    // invalidation on publication or removal.
+    const auto source = reinterpret_cast<std::uintptr_t>(hbm);
+    std::erase_if(dockAppearanceImages_, [&](const auto& entry) {
+        const auto& image = entry.second;
+        if (std::find(image.sources.begin(), image.sources.end(), source) == image.sources.end())
+            return false;
+        iconGlassBackdrop_.erase(image.bitmap.Get());
+        iconBitmapStyles_.erase(image.bitmap.Get());
+        return true;
+    });
     for (auto it = styledIconCache_.begin(); it != styledIconCache_.end();)
-        if (std::get<0>(it->first) == reinterpret_cast<std::uintptr_t>(hbm))
+        if (std::get<0>(it->first) == source)
         { iconGlassBackdrop_.erase(it->second.Get()); iconBitmapStyles_.erase(it->second.Get()); it = styledIconCache_.erase(it); }
         else ++it;
     for (const bool beautified : {false, true})

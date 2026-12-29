@@ -876,11 +876,12 @@ void DesktopApp::OnTimer(WPARAM timerId)
         const bool taskbarObserverActive = IsSystemTaskbarHookRequired(dockSettings_);
         // Only defer periodic checks. A window can uncover a widget without
         // changing the foreground, and the new scene is known only after a scan.
-        const bool movingCard = widgetAction_ == WidgetAction::Move && mouseDown_ &&
-            customDesktopVisible_ && !foregroundChanged && windowObservationTick_ != 0 &&
+        const bool movingCard = widgetAction_ == WidgetAction::Move && mouseDown_ && customDesktopVisible_;
+        const bool resizingPopup = GetCollectionPopupResizeTransition() && IsCollectionPopupHostedByFloatingWindow();
+        const bool deferPeriodic = (movingCard || resizingPopup) &&
+            !foregroundChanged && windowObservationTick_ != 0 && now - windowObservationTick_ < 1500 &&
             !layoutReload_.Pending() && (!taskbarObserverActive ||
                 taskbarAppliedMonitorSceneRevision_ == monitorSceneRevision_);
-        const bool deferPeriodic = movingCard && now - windowObservationTick_ < 1500;
         const bool windowStateRefreshDue = windowStateChanged &&
             (windowObservationTick_ == 0 ||
                 now - windowObservationTick_ >= (observeDesktopWindows ? 100u : 250u));
@@ -889,7 +890,8 @@ void DesktopApp::OnTimer(WPARAM timerId)
                 (!deferPeriodic && now - windowObservationTick_ >= 1000)))
             RefreshWindowObservations();
         else if (deferPeriodic && now - windowObservationTick_ >= 1000)
-            snowdesktop::performance::Value("shared.taskbar", "guard.drag_deferred", {}, 1);
+            snowdesktop::performance::Value("shared.taskbar",
+                resizingPopup ? "guard.resize_deferred" : "guard.drag_deferred", {}, 1);
         // Sample the idle deadline with the window-visibility protections up
         // to date, on this 100 ms timer instead of the one-second maintenance tick.
         if (generalSettings_.desktopIdleHideEnabled)
