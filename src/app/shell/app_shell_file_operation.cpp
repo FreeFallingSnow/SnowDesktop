@@ -12,6 +12,7 @@
 #include "app/lifecycle/startup_diagnostics.h"
 #include "diagnostics/performance_trace.h"
 #include "shell/shell_file_history.h"
+#include "ui/input/private_pointer.h"
 
 #include <atomic>
 #include <cstdint>
@@ -705,14 +706,17 @@ bool DesktopApp::QueueFolderRead(const std::wstring& path)
                 // shared folder model and pending drop placements deferred.
                 if (!dockFolderPopupOpen_ || !dockFolderPopupLoading_)
                     return;
+                // Read both the held buttons and the drop point from the
+                // same input device that drove the folder dwell.
+                namespace pointer = snowdesktop::private_pointer;
                 if (pointerInteraction &&
                     (dragSession_.Source() == dockFolderPopupContainer_.get() ||
                      !(dragSession_.IsActive() || dragDropController_.IsExternalDragActive()) ||
-                     !((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON)) & 0x8000)))
+                     !((pointer::AsyncKeyState(VK_LBUTTON) | pointer::AsyncKeyState(VK_RBUTTON)) & 0x8000)))
                     return;
                 ApplyDockFolderPopupSnapshots(ready);
                 POINT point{};
-                if (pointerInteraction && GetCursorPos(&point) && ScreenToClient(hwnd_, &point))
+                if (pointerInteraction && pointer::CursorPosition(&point) && ScreenToClient(hwnd_, &point))
                     RefreshDwellDragTarget(point);
             },
             [this](auto& ready) { ApplyFolderRefresh(ready); });
