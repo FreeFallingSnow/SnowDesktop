@@ -62,46 +62,42 @@ DesktopWidget* FindFileGroupSource(
     return index < widgets.size() ? &widgets[index] : nullptr;
 }
 
-RECT FileGroupSourceTabsRect(FileGroup* group)
+RECT FileGroupSourceTabsRect(FileGroup* group, bool hasSources)
 {
-    return group
-        ? group->GetCategorizedTabsRect(
-            snowdesktop::collection_group_rules::ShouldShowFileGroupSourceTabs(
-                group->GetWidgetData() && group->GetWidgetData()->showSearchBox,
-                group->GetSearchText().empty()) && !group->GetVisibleSourceIds().empty())
-        : RECT{};
+    return group->GetCategorizedTabsRect(
+        hasSources && snowdesktop::collection_group_rules::ShouldShowFileGroupSourceTabs(
+            group->GetWidgetData() && group->GetWidgetData()->showSearchBox,
+            group->GetSearchText().empty()));
 }
 
-std::wstring FileGroupSourceTabText(
-    FileGroup* group, size_t tabIndex)
+RECT FileGroupSourceTabsRect(FileGroup* group)
 {
-    if (!group || !group->GetApp()) return L"";
-    const auto& sources = group->GetVisibleSourceIds();
-    if (tabIndex >= sources.size()) return L"";
-    const DesktopWidget* child = FindFileGroupSource(
-        group, sources[tabIndex]);
-    if (!child) return L"";
-    std::wstring label = child->title;
+    return FileGroupSourceTabsRect(group, !group->GetVisibleSourceIds().empty());
+}
+
+std::wstring FileGroupSourceTabText(FileGroup* group, const DesktopWidget& child)
+{
+    std::wstring label = child.title;
     if (group->ShowGroupTabItemCounts())
     {
-        const size_t count = child->type == DesktopWidgetType::FolderMapping
-            ? child->folderEntries.size() : child->itemKeys.size();
+        const size_t count = child.type == DesktopWidgetType::FolderMapping
+            ? child.folderEntries.size() : child.itemKeys.size();
         label += L" " + std::to_wstring(count);
     }
     return label;
 }
 
-std::vector<int> FileGroupSourceTabWidths(
-    FileGroup* group, int availableWidth)
+std::vector<std::wstring> FileGroupSourceTabLabels(
+    FileGroup* group, const std::vector<std::wstring>& sources)
 {
     std::vector<std::wstring> labels;
-    if (!group) return {};
-    const auto& sources = group->GetVisibleSourceIds();
     labels.reserve(sources.size());
-    for (size_t i = 0; i < sources.size(); ++i)
-        labels.push_back(FileGroupSourceTabText(group, i));
-    return group->BuildCategorizedTabWidths(
-        labels, availableWidth);
+    for (const auto& id : sources)
+    {
+        const auto* child = FindFileGroupSource(group, id);
+        labels.push_back(child ? FileGroupSourceTabText(group, *child) : L"");
+    }
+    return labels;
 }
 
 int TotalTabWidth(const std::vector<int>& widths)
@@ -111,73 +107,52 @@ int TotalTabWidth(const std::vector<int>& widths)
     return total;
 }
 
-RECT FileGroupSourceTabLayoutRect(
-    FileGroup* group, size_t tabIndex)
+// One snapshot per paint or input query. Nested hosted-view queries may
+// rebuild GetVisibleSourceIds(), so keep the IDs paired with this geometry.
+struct FileGroupTabRow
 {
-    if (!group || !group->GetWidgetData()) return {};
-    const auto& sources = group->GetVisibleSourceIds();
-    if (tabIndex >= sources.size()) return {};
-    RECT tabs = FileGroupSourceTabsRect(group);
-    if (IsRectEmptyRect(tabs)) return {};
-    const std::vector<int> widths =
-        FileGroupSourceTabWidths(
-            group, tabs.right - tabs.left);
-    if (tabIndex >= widths.size()) return {};
-    DesktopWidget* data = group->GetWidgetData();
-    data->tabScrollOffset =
-        snowdesktop::collection_group_rules::
-            ClampIndependentTabScroll(
-                data->tabScrollOffset,
-                TotalTabWidth(widths),
-                tabs.right - tabs.left);
-    LONG left = tabs.left - data->tabScrollOffset;
-    for (size_t i = 0; i < tabIndex; ++i)
-        left += widths[i];
-    RECT result = MakeRect(
-        left, tabs.top,
-        left + widths[tabIndex], tabs.bottom);
-    InflateRect(
-        &result, -group->Cu(2.0f), -group->Cu(2.0f));
-    return result;
-}
+    struct Tab { RECT layout{}; RECT visible{}; };
+    std::vector<std::wstring> sources;
+    RECT strip{};
+    std::vector<std::wstring> labels;
+    std::vector<Tab> tabs;
+    int totalWidth = 0;
+    int scroll = 0;
 
-RECT FileGroupSourceTabRect(
-    FileGroup* group, size_t tabIndex)
-{
-    RECT result = FileGroupSourceTabLayoutRect(
-        group, tabIndex);
-    if (IsRectEmptyRect(result)) return {};
-    RECT tabs = FileGroupSourceTabsRect(group);
-    const auto clipped =
-        snowdesktop::collection_group_rules::ClipToViewport(
-            {
-                result.left, result.top,
-                result.right, result.bottom
-            },
-            {
-                tabs.left, tabs.top,
-                tabs.right, tabs.bottom
-            });
-    if (!clipped)
-        return RECT{};
-    return MakeRect(
-        clipped->left, clipped->top,
-        clipped->right, clipped->bottom);
-}
+    explicit FileGroupTabRow(FileGroup* group)
+        : sources(group->GetVisibleSourceIds()), strip(FileGroupSourceTabsRect(group, !sources.empty())) {}
 
-size_t FileGroupSourceTabIndexAtPoint(
-    FileGroup* group, POINT point)
-{
-    if (!group) return static_cast<size_t>(-1);
-    const auto& sources = group->GetVisibleSourceIds();
-    for (size_t i = 0; i < sources.size(); ++i)
+    void Measure(FileGroup* group)
     {
-        RECT rect = FileGroupSourceTabRect(group, i);
-        if (!IsRectEmptyRect(rect) && PtInRect(&rect, point))
-            return i;
+        labels = FileGroupSourceTabLabels(group, sources);
+        tabs.resize(sources.size());
+        auto* data = group->GetWidgetData();
+        if (!data || IsRectEmptyRect(strip)) return;
+        const int viewport = strip.right - strip.left;
+        const auto widths = group->BuildCategorizedTabWidths(labels, viewport);
+        totalWidth = TotalTabWidth(widths);
+        scroll = snowdesktop::collection_group_rules::ClampIndependentTabScroll(
+            data->tabScrollOffset, totalWidth, viewport);
+        data->tabScrollOffset = scroll;
+        LONG left = strip.left - scroll;
+        const int inset = group->Cu(2.0f);
+        for (size_t i = 0; i < tabs.size() && i < widths.size(); ++i)
+        {
+            auto& tab = tabs[i];
+            tab.layout = MakeRect(left, strip.top, left + widths[i], strip.bottom);
+            left += widths[i];
+            InflateRect(&tab.layout, -inset, -inset);
+            IntersectRect(&tab.visible, &tab.layout, &strip);
+        }
     }
-    return static_cast<size_t>(-1);
-}
+
+    size_t HitTest(POINT point) const
+    {
+        for (size_t i = 0; i < tabs.size(); ++i)
+            if (PtInRect(&tabs[i].visible, point)) return i;
+        return static_cast<size_t>(-1);
+    }
+};
 
 struct FileGroupButtonRects
 {
@@ -964,11 +939,16 @@ FileGroup::GetSourceContainerForItem(
     return GetActiveSourceContainer();
 }
 
-void FileGroup::InvalidateHostedView()
+void FileGroup::InvalidateHostedView(HostedChange change)
 {
-    visibleSourceIds_.clear();
-    groupSearchCacheValid_ = false;
-    groupSearchResults_.clear();
+    // A same-page translation preserves membership and filtering. Only
+    // slots and the pending drop indicator contain desktop coordinates.
+    if (change == HostedChange::Content)
+    {
+        visibleSourceIds_.clear();
+        groupSearchCacheValid_ = false;
+        groupSearchResults_.clear();
+    }
     dropPreviewValid_ = false;
     dropPreviewSourceTab_ = false;
     dropPreviewItemPad_ = 0.0f;
@@ -976,7 +956,9 @@ void FileGroup::InvalidateHostedView()
     for (auto& [id, source] : hostedSourceCache_)
     {
         if (!source) continue;
-        if (auto* categories =
+        if (change == HostedChange::Translation)
+            source->InvalidateSlots();
+        else if (auto* categories =
                 dynamic_cast<FileCategories*>(source.get()))
             categories->InvalidateCategoryCache();
         else if (auto* mapping =
@@ -996,10 +978,12 @@ RECT FileGroup::GetSearchBoxRect() const
 std::wstring FileGroup::SourceIdAtPoint(POINT pt) const
 {
     if (data_ && data_->HasCollectionRenderer() && !IsHosted() && !UsesNativeDragPresentation()) return {};
-    const size_t index = FileGroupSourceTabIndexAtPoint(
-        const_cast<FileGroup*>(this), pt);
-    const auto& sources = GetVisibleSourceIds();
-    return index < sources.size() ? sources[index] : L"";
+    auto* group = const_cast<FileGroup*>(this);
+    FileGroupTabRow row(group);
+    if (!PtInRect(&row.strip, pt)) return {};
+    row.Measure(group);
+    const size_t index = row.HitTest(pt);
+    return index < row.sources.size() ? row.sources[index] : L"";
 }
 
 std::wstring FileGroup::CategoryIdAtPoint(POINT pt) const
@@ -1014,26 +998,23 @@ std::wstring FileGroup::CategoryIdAtPoint(POINT pt) const
 RECT FileGroup::GetSourceTabRectById(
     const std::wstring& childId) const
 {
-    const auto& sources = GetVisibleSourceIds();
-    auto it = std::find(
-        sources.begin(), sources.end(), childId);
-    return it == sources.end()
-        ? RECT{}
-        : FileGroupSourceTabRect(
-            const_cast<FileGroup*>(this),
-            static_cast<size_t>(std::distance(
-                sources.begin(), it)));
+    const std::wstring id = childId;
+    auto* group = const_cast<FileGroup*>(this);
+    FileGroupTabRow row(group);
+    const auto it = std::find(row.sources.begin(), row.sources.end(), id);
+    if (it == row.sources.end() || IsRectEmptyRect(row.strip)) return {};
+    row.Measure(group);
+    return row.tabs[static_cast<size_t>(it - row.sources.begin())].visible;
 }
 
 void FileGroup::EnsureSourceTabVisible(size_t tabIndex)
 {
     if (!data_) return;
-    RECT tabs = FileGroupSourceTabsRect(this);
     const auto& sources = GetVisibleSourceIds();
+    const RECT tabs = FileGroupSourceTabsRect(this, !sources.empty());
     if (IsRectEmptyRect(tabs) || tabIndex >= sources.size()) return;
-    const std::vector<int> widths =
-        FileGroupSourceTabWidths(
-            this, tabs.right - tabs.left);
+    const auto widths = BuildCategorizedTabWidths(
+        FileGroupSourceTabLabels(this, sources), tabs.right - tabs.left);
     LONG rawLeft = tabs.left;
     for (size_t i = 0; i < tabIndex; ++i)
         rawLeft += widths[i];
@@ -1065,21 +1046,17 @@ void FileGroup::EnsureCategoryTabVisible(
 FileGroupEntryItem*
 FileGroup::GetSourceTabItemAtPoint(POINT pt) const
 {
-    const size_t tabIndex =
-        FileGroupSourceTabIndexAtPoint(
-            const_cast<FileGroup*>(this), pt);
-    const auto& sources = GetVisibleSourceIds();
-    if (!app_ || tabIndex >= sources.size()) return nullptr;
-    const size_t childIndex =
-        app_->FindWidgetIndexById(sources[tabIndex]);
+    auto* group = const_cast<FileGroup*>(this);
+    FileGroupTabRow row(group);
+    if (!app_ || !PtInRect(&row.strip, pt)) return nullptr;
+    row.Measure(group);
+    const size_t tabIndex = row.HitTest(pt);
+    if (tabIndex >= row.sources.size()) return nullptr;
+    const size_t childIndex = app_->FindWidgetIndexById(row.sources[tabIndex]);
     if (childIndex >= app_->widgets_.size()) return nullptr;
-    sourceTabItemCache_ =
-        std::make_unique<FileGroupEntryItem>(
-            &app_->widgets_[childIndex],
-            const_cast<FileGroup*>(this), app_);
-    sourceTabItemCache_->SetBounds(
-        FileGroupSourceTabRect(
-            const_cast<FileGroup*>(this), tabIndex));
+    sourceTabItemCache_ = std::make_unique<FileGroupEntryItem>(
+        &app_->widgets_[childIndex], group, app_);
+    sourceTabItemCache_->SetBounds(row.tabs[tabIndex].visible);
     return sourceTabItemCache_.get();
 }
 
@@ -1235,20 +1212,18 @@ std::vector<Item*> FileGroup::GetSelectedItems() const
     std::vector<Item*> result;
     if (!data_ || !app_) return result;
 
-    const auto& sources = GetVisibleSourceIds();
-    for (size_t i = 0; i < sources.size(); ++i)
+    auto* group = const_cast<FileGroup*>(this);
+    FileGroupTabRow row(group);
+    for (size_t i = 0; i < row.sources.size(); ++i)
     {
-        const size_t childIndex =
-            app_->FindWidgetIndexById(sources[i]);
+        const size_t childIndex = app_->FindWidgetIndexById(row.sources[i]);
         if (childIndex >= app_->widgets_.size() ||
             !app_->widgets_[childIndex].selected)
             continue;
+        if (row.tabs.empty()) row.Measure(group);
         auto entry = std::make_unique<FileGroupEntryItem>(
-            &app_->widgets_[childIndex],
-            const_cast<FileGroup*>(this), app_);
-        entry->SetBounds(
-            FileGroupSourceTabRect(
-                const_cast<FileGroup*>(this), i));
+            &app_->widgets_[childIndex], group, app_);
+        entry->SetBounds(row.tabs[i].visible);
         Item* raw = entry.get();
         dragSourceCache_.push_back(std::move(entry));
         result.push_back(raw);
@@ -1556,8 +1531,8 @@ bool FileGroup::TryScrollTabs(POINT pt, int delta, bool* changed)
     if (!IsRectEmptyRect(sourceTabs) &&
         PtInRect(&sourceTabs, pt))
     {
-        const auto widths = FileGroupSourceTabWidths(
-            this, sourceTabs.right - sourceTabs.left);
+        const auto widths = BuildCategorizedTabWidths(
+            FileGroupSourceTabLabels(this, GetVisibleSourceIds()), sourceTabs.right - sourceTabs.left);
         const int maxScroll = std::max(
             0, TotalTabWidth(widths) -
                 static_cast<int>(
@@ -1591,12 +1566,16 @@ void FileGroup::CollectControlRegions(std::vector<WidgetControlRegion>& regions)
         WidgetContainer::CollectControlRegions(regions);
         AddControlRegion(regions, L"search", L"Search", GetSearchBoxRect(), WidgetHit::SearchBox, "edit");
     }
-    const auto& sources = GetVisibleSourceIds();
-    for (size_t index = 0; index < sources.size(); ++index)
-        AddControlRegion(regions, L"source-tab/" + sources[index], FileGroupSourceTabText(const_cast<FileGroup*>(this), index),
-            GetSourceTabRectById(sources[index]), WidgetHit::SourceTab, "tab", {}, sources[index] == GetActiveSourceId());
+    auto* group = const_cast<FileGroup*>(this);
+    FileGroupTabRow row(group);
+    row.Measure(group);
+    const auto active = snowdesktop::collection_group_rules::ResolveActiveItem(
+        row.sources, data_ ? data_->activeCategoryId : L"");
+    for (size_t i = 0; i < row.sources.size(); ++i)
+        AddControlRegion(regions, L"source-tab/" + row.sources[i], row.labels[i],
+            row.tabs[i].visible, WidgetHit::SourceTab, "tab", {}, row.sources[i] == active);
     if (IsGroupSearchActive()) return;
-    auto* source = GetActiveSourceContainer();
+    auto* source = GetSourceContainerById(active);
     if (!source) return;
     HostedFileSourceScope hosted(const_cast<FileGroup*>(this), source);
     if (!hosted) return;
@@ -1607,7 +1586,7 @@ void FileGroup::CollectControlRegions(std::vector<WidgetControlRegion>& regions)
         if (child.hit != WidgetHit::CategoryTab && child.hit != WidgetHit::DateHeaderToggleBtn &&
             child.hit != WidgetHit::ListToggleBtn && child.hit != WidgetHit::OpenFolderBtn &&
             child.role != "columnheader" && child.role != "separator") continue;
-        AddControlRegion(regions, L"source/" + GetActiveSourceId() + L"/" + child.key, child.name,
+        AddControlRegion(regions, L"source/" + active + L"/" + child.key, child.name,
             child.bounds, child.hit, child.role, child.checked, child.selected);
     }
 }
@@ -1671,24 +1650,27 @@ HitRegion FileGroup::HitTestDrag(
 
     const bool ownLabels = app_ && app_->dragSession_.Source() == this &&
         snowdesktop::group_tab_drag_preview::IsLabelDrag(app_->dragSession_.SourceList(), DesktopWidgetType::FileGroup);
-    RECT tabZone = FileGroupSourceTabsRect(this);
+    FileGroupTabRow row(this);
+    RECT tabZone = row.strip;
     InflateRect(&tabZone, Cu(6.0f), Cu(6.0f));
     const bool memberInsertion = app_ && (app_->dragSession_.SourceList().UsesFileGroupSourceInsertion() ||
         snowdesktop::desktop_widget_icon_drop::HasGroupMembers(app_->dragSession_.SourceList(), DesktopWidgetType::FileGroup) ||
         (app_->widgetAction_ == DesktopApp::WidgetAction::Move && app_->mouseDownWidgetIndex_ < app_->widgets_.size() &&
             snowdesktop::widget_group_drop::AcceptsChild(DesktopWidgetType::FileGroup,
                 app_->widgets_[app_->mouseDownWidgetIndex_].type)));
-    const size_t sourceTab = (ownLabels || (memberInsertion && PtInRect(&tabZone, pt)))
-        ? snowdesktop::group_tab_drag_preview::NearestTab(GetVisibleSourceIds().size(), pt,
-            [this](size_t i) { return FileGroupSourceTabRect(this, i); })
-        : FileGroupSourceTabIndexAtPoint(this, pt);
+    const bool nearest = ownLabels || (memberInsertion && PtInRect(&tabZone, pt));
+    if (nearest || PtInRect(&row.strip, pt)) row.Measure(this);
+    const size_t sourceTab = nearest
+        ? snowdesktop::group_tab_drag_preview::NearestTab(row.tabs.size(), pt,
+            [&](size_t i) { return row.tabs[i].visible; })
+        : row.HitTest(pt);
     if (sourceTab != static_cast<size_t>(-1))
     {
-        RECT tab = FileGroupSourceTabRect(this, sourceTab);
+        RECT tab = row.tabs[sourceTab].visible;
         const auto region = ownLabels
             ? snowdesktop::group_tab_drag_preview::OwnSortRegion(*this, app_->dragSession_,
-                GetVisibleSourceIds(), sourceTab, FileGroupSourceTabLayoutRect(this, sourceTab), pt, Cu(4.0f),
-                [this](size_t i) { return FileGroupSourceTabLayoutRect(this, i); })
+                row.sources, sourceTab, row.tabs[sourceTab].layout, pt, Cu(4.0f),
+                [&](size_t i) { return row.tabs[i].layout; })
             : (pt.x < tab.left + (tab.right - tab.left) / 2 ? HitRegion::SortBefore : HitRegion::SortAfter);
         outSlot = BindTransientDragSlot(
             sourceTabDropSlot_, this, tab, sourceTab,
@@ -1967,44 +1949,33 @@ snowdesktop::group_tab_drag_preview::Layout FileGroup::GetTabDragPreviewLayout()
         &app_->widgets_[app_->widgetCollectionGroupTargetIndex_] == data_ &&
         app_->widgetCollectionGroupInsertIndex_ != static_cast<size_t>(-1))
         source = {{app_->widgets_[moving].id}, app_->widgetCollectionGroupInsertIndex_};
+    if (source.movingIds.empty()) return {};
     const auto visible = GetVisibleSourceIds();
     return snowdesktop::group_tab_drag_preview::Build(view, source, app_->widgets_,
-        visible, FileGroupSourceTabsRect(&view), [&](const DesktopWidget& child) {
-            std::wstring label = child.title;
-            if (ShowGroupTabItemCounts()) label += L" " + std::to_wstring(
-                child.type == DesktopWidgetType::FolderMapping ? child.folderEntries.size() : child.itemKeys.size());
-            return label;
-        });
+        visible, FileGroupSourceTabsRect(&view, !visible.empty()),
+        [&](const DesktopWidget& child) { return FileGroupSourceTabText(&view, child); });
 }
 
 void FileGroup::DrawSourceTabs(ID2D1DeviceContext* context)
 {
-    const auto& sources = GetVisibleSourceIds();
-    RECT tabs = FileGroupSourceTabsRect(this);
-    if (IsRectEmptyRect(tabs)) return;
-    const std::wstring active = GetActiveSourceId();
+    FileGroupTabRow row(this);
+    if (IsRectEmptyRect(row.strip)) return;
+    const auto active = snowdesktop::collection_group_rules::ResolveActiveItem(
+        row.sources, data_ ? data_->activeCategoryId : L"");
     const auto preview = GetTabDragPreviewLayout();
-    const int totalWidth = preview.active ? preview.totalWidth : TotalTabWidth(
-        FileGroupSourceTabWidths(this, tabs.right - tabs.left));
-    const int scroll = preview.active ? preview.scroll : snowdesktop::collection_group_rules::ClampIndependentTabScroll(
-        data_->tabScrollOffset, totalWidth, tabs.right - tabs.left);
+    if (!preview.active) row.Measure(this);
     const snowdesktop::ScrollContentClip tabsClip(
-        context, tabContentFadeCache_, tabs, scroll, totalWidth,
+        context, tabContentFadeCache_, row.strip, preview.active ? preview.scroll : row.scroll,
+        preview.active ? preview.totalWidth : row.totalWidth,
         static_cast<float>(Cu(16.0f)), snowdesktop::ScrollContentAxis::Horizontal);
     if (preview.active)
-        snowdesktop::group_tab_drag_preview::Draw(*this, context, preview, tabs, active);
-    for (size_t i = 0; !preview.active && i < sources.size(); ++i)
+        snowdesktop::group_tab_drag_preview::Draw(*this, context, preview, row.strip, active);
+    for (size_t i = 0; i < row.tabs.size(); ++i)
     {
-        RECT layoutTab =
-            FileGroupSourceTabLayoutRect(this, i);
-        RECT tab = FileGroupSourceTabRect(this, i);
-        if (IsRectEmptyRect(layoutTab) ||
-            IsRectEmptyRect(tab))
-            continue;
+        const RECT tab = row.tabs[i].visible;
+        if (IsRectEmptyRect(tab)) continue;
         DrawCategorizedTab(
-            context, tab, layoutTab,
-            FileGroupSourceTabText(this, i),
-            sources[i] == active,
+            context, tab, row.tabs[i].layout, row.labels[i], row.sources[i] == active,
             !IsPreviewRendering() &&
                 PtInRect(&tab, app_->lastMousePoint_) != FALSE,
             snowdesktop::widget_chrome_rules::

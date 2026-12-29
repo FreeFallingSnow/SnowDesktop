@@ -3,6 +3,7 @@
 #include "grid_occupancy.h"
 #include <functional>
 #include <unordered_map>
+#include <utility>
 
 namespace snowdesktop::widget_displacement
 {
@@ -67,21 +68,37 @@ inline bool Place(State state, size_t widgetIndex, GridCell targetCell, GridSpan
     {
         const auto& other = state.widgets[index];
         if (index != widgetIndex && grid_occupancy::ReservesCells(other) &&
-            !services.grouped(other) && Overlaps(targetCell, targetSpan, other.gridCell, other.gridSpan))
+            Overlaps(targetCell, targetSpan, other.gridCell, other.gridSpan) && !services.grouped(other))
             return false;
     }
 
-    struct Position { GridCell cell; int slot; };
-    std::vector<Position> positions;
-    positions.reserve(state.items.size());
+    const auto commit = [&] {
+        auto& widget = state.widgets[widgetIndex];
+        widget.gridCell = std::move(targetCell);
+        widget.gridSpan = targetSpan;
+        if (widget.type == DesktopWidgetType::Collection && widget.scrollContainerMode &&
+            (targetSpan.columns < 2 || targetSpan.rows < 2))
+        {
+            // A narrow titleless frame can still fit several dense rows. Even
+            // the single-cell preview must remember the mode for re-expansion.
+            if (!widget.largeFolderTitleless) widget.scrollContainerMode = false;
+            if (!widget.scrollContainerMode || (targetSpan.columns == 1 && targetSpan.rows == 1))
+                widget.scrollOffset = 0;
+        }
+        services.committed();
+        return true;
+    };
+
+    // Empty destinations need neither an occupancy map nor a page transaction.
     std::vector<size_t> displaced;
     for (size_t index = 0; index < state.items.size(); ++index)
     {
         const auto& item = state.items[index];
-        positions.push_back({item.gridCell, item.slot});
-        if (!item.name.empty() && !services.owned(item) && Overlaps(targetCell, targetSpan, item.gridCell, item.gridSpan))
+        if (!item.name.empty() && Overlaps(targetCell, targetSpan, item.gridCell, item.gridSpan) && !services.owned(item))
             displaced.push_back(index);
     }
+    if (displaced.empty()) return commit();
+
     const auto oldCell = state.widgets[widgetIndex].gridCell;
     const auto oldSpan = state.widgets[widgetIndex].gridSpan;
     grid_occupancy::Slots used;
@@ -92,7 +109,7 @@ inline bool Place(State state, size_t widgetIndex, GridCell targetCell, GridSpan
     for (size_t index = 0; index < state.items.size(); ++index)
     {
         const auto& item = state.items[index];
-        if (item.name.empty() || services.owned(item) || std::find(displaced.begin(), displaced.end(), index) != displaced.end()) continue;
+        if (item.name.empty() || Overlaps(targetCell, targetSpan, item.gridCell, item.gridSpan) || services.owned(item)) continue;
         if (isMove && Overlaps(item.gridCell, item.gridSpan, oldCell, oldSpan)) continue;
         grid_occupancy::Mark(used, item.gridCell, item.gridSpan);
     }
@@ -135,6 +152,8 @@ inline bool Place(State state, size_t widgetIndex, GridCell targetCell, GridSpan
             return state.items[a].gridCell.pageId < state.items[b].gridCell.pageId;
         return Slot(state.pages, state.items[a].gridCell) < Slot(state.pages, state.items[b].gridCell);
     });
+    std::vector<GridCell> positions;
+    positions.reserve(displaced.size());
     for (size_t index : displaced)
     {
         const auto span = state.items[index].gridSpan;
@@ -145,28 +164,21 @@ inline bool Place(State state, size_t widgetIndex, GridCell targetCell, GridSpan
             : grid_occupancy::FindFree(state.pages, state.pageOrder, span, used, found, targetCell.pageId,
                 Slot(state.pages, targetCell) + std::max(1, targetSpan.rows));
         if (!placed && !overflow(span, found)) return false;
-        positions[index] = {found, Slot(state.pages, found)};
         grid_occupancy::Mark(used, found, span);
+        positions.push_back(std::move(found));
     }
-    state.widgets[widgetIndex].gridCell = targetCell;
-    state.widgets[widgetIndex].gridSpan = targetSpan;
-    for (size_t index = 0; index < positions.size(); ++index)
+    for (size_t i = 0; i < displaced.size(); ++i)
     {
-        state.items[index].gridCell = positions[index].cell;
-        state.items[index].slot = positions[index].slot;
+        auto& item = state.items[displaced[i]];
+        item.gridCell = std::move(positions[i]);
+        item.slot = Slot(state.pages, item.gridCell);
     }
-    state.savedIds = std::move(savedIds); state.columns = std::move(columns); state.rows = std::move(rows);
-    auto& widget = state.widgets[widgetIndex];
-    if (widget.type == DesktopWidgetType::Collection && widget.scrollContainerMode &&
-        (targetSpan.columns < 2 || targetSpan.rows < 2))
+    if (!newPageSlots.empty())
     {
-        // A narrow titleless frame can still fit several dense rows. Even
-        // the single-cell preview must remember the mode for re-expansion.
-        if (!widget.largeFolderTitleless) widget.scrollContainerMode = false;
-        if (!widget.scrollContainerMode || (targetSpan.columns == 1 && targetSpan.rows == 1))
-            widget.scrollOffset = 0;
+        state.savedIds = std::move(savedIds);
+        state.columns = std::move(columns);
+        state.rows = std::move(rows);
     }
-    services.committed();
-    return true;
+    return commit();
 }
 }

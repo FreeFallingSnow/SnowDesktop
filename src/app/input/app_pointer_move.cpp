@@ -417,40 +417,52 @@ void DesktopApp::OnMouseMoveAt(
     desktopWidgetPointerBatchActive_ =
         desktopWidgetPointerBatchActive_ || passivePointerMove;
     widgetPointerBatch.passive = passivePointerMove;
-    renameClickController_.Move(current, GetSystemMetrics(SM_CXDRAG),
-        GetSystemMetrics(SM_CYDRAG));
+    const bool repeatRelease = widgetSample == WidgetDragSample::Release &&
+        widgetAction_ == WidgetAction::Move && mouseDownWidgetIndex_ < widgets_.size() &&
+        lastMousePoint_.x == current.x && lastMousePoint_.y == current.y;
+    if (!repeatRelease)
+        renameClickController_.Move(current, GetSystemMetrics(SM_CXDRAG), GetSystemMetrics(SM_CYDRAG));
     const POINT tracePoint = current;
     if (TryStartWidgetContentDrag(current, wp)) return;
-    if (auto* view = GetCategorizedPopupView(); view &&
-        (view->HasCategoryTabPress() || view->IsSearchPointerSelecting()))
+    const bool activeWidgetGesture =
+        (widgetAction_ == WidgetAction::Move ||
+         widgetAction_ == WidgetAction::Resize) &&
+        mouseDownWidgetIndex_ < widgets_.size();
+    // The captured component owns the gesture. Pending presses must still
+    // route to their original tab or search control before capture.
+    if (!activeWidgetGesture)
     {
-        bool changed = false;
-        const bool tabPress = view->HasCategoryTabPress();
-        {
-            const RECT popup = GetCollectionPopupRect(*GetOpenPopupWidget());
-            CategorizedPopupScope scope(view, GetCategorizedPopupFrame(popup));
-            if (tabPress) view->UpdateCategoryTabDrag(current, &changed);
-            else changed = view->UpdateSearchPointerSelection(current);
-        }
-        if (changed) InvalidateWidgetControls(*view);
-        return;
-    }
-    for (auto& container : containers_)
-        if (auto* categorized = dynamic_cast<ScrollingItemWidget*>(container.get());
-            categorized && categorized->HasCategoryTabPress())
+        if (auto* view = GetCategorizedPopupView(); view &&
+            (view->HasCategoryTabPress() || view->IsSearchPointerSelecting()))
         {
             bool changed = false;
-            categorized->UpdateCategoryTabDrag(current, &changed);
-            if (changed) InvalidateWidgetControls(*categorized);
+            const bool tabPress = view->HasCategoryTabPress();
+            {
+                const RECT popup = GetCollectionPopupRect(*GetOpenPopupWidget());
+                CategorizedPopupScope scope(view, GetCategorizedPopupFrame(popup));
+                if (tabPress) view->UpdateCategoryTabDrag(current, &changed);
+                else changed = view->UpdateSearchPointerSelection(current);
+            }
+            if (changed) InvalidateWidgetControls(*view);
             return;
         }
+        for (auto& container : containers_)
+            if (auto* categorized = dynamic_cast<ScrollingItemWidget*>(container.get());
+                categorized && categorized->HasCategoryTabPress())
+            {
+                bool changed = false;
+                categorized->UpdateCategoryTabDrag(current, &changed);
+                if (changed) InvalidateWidgetControls(*categorized);
+                return;
+            }
+    }
     RecordShellHoverTrace(
         ShellHoverTraceEvent::MouseMoveBegin,
         tracePoint);
     // The native card already tracks its own client area. Asking for a
     // leave on the hidden desktop here posts WM_MOUSELEAVE immediately and
     // clears the hover that this very move is about to establish.
-    if (!handlingFloatingDockInput_ &&
+    if (!repeatRelease && !handlingFloatingDockInput_ &&
         !handlingFloatingPopupInput_ && !nativeStorageInput_)
     {
         TRACKMOUSEEVENT mouseTrack{};
@@ -470,7 +482,8 @@ void DesktopApp::OnMouseMoveAt(
     }
     const bool canHover = snowdesktop::touch_input::CanHover() ||
         snowdesktop::private_pointer::Active();
-    if (canHover)
+    // Keep sampling the final modifiers, grid and Dock even at the same point.
+    if (canHover && !repeatRelease)
     {
         UpdateListTitleHover();
         UpdatePopupHover(current);
@@ -496,10 +509,6 @@ void DesktopApp::OnMouseMoveAt(
         ShowOperationHint(OperationHint::ActionResult, _LW("app.overlay.widget_locked"), screen);
     };
 
-    const bool activeWidgetGesture =
-        (widgetAction_ == WidgetAction::Move ||
-         widgetAction_ == WidgetAction::Resize) &&
-        mouseDownWidgetIndex_ < widgets_.size();
     const bool marqueePointerGesture =
         IsMarqueePointerGesturePendingOrActive();
     if (!activeWidgetGesture && !marqueePointerGesture)
@@ -672,17 +681,20 @@ void DesktopApp::OnMouseMoveAt(
         return;
     }
 
-    for (auto& container : containers_)
+    if (!activeWidgetGesture)
     {
-        auto* searchable =
-            dynamic_cast<ScrollingItemWidget*>(container.get());
-        if (!searchable ||
-            !searchable->IsSearchPointerSelecting())
-            continue;
-        const bool changed = searchable->UpdateSearchPointerSelection(current);
-        UpdateHostInputImePosition();
-        if (changed) InvalidateWidgetControls(*searchable);
-        return;
+        for (auto& container : containers_)
+        {
+            auto* searchable =
+                dynamic_cast<ScrollingItemWidget*>(container.get());
+            if (!searchable ||
+                !searchable->IsSearchPointerSelecting())
+                continue;
+            const bool changed = searchable->UpdateSearchPointerSelection(current);
+            UpdateHostInputImePosition();
+            if (changed) InvalidateWidgetControls(*searchable);
+            return;
+        }
     }
 
     if (detailColumnResizeActive_)
@@ -747,7 +759,8 @@ void DesktopApp::OnMouseMoveAt(
         return;
     }
 
-    if (widgetAction_ != WidgetAction::None) UpdateWidgetHandleCursor(current);
+    if (widgetAction_ != WidgetAction::None && widgetSample != WidgetDragSample::Release)
+        UpdateWidgetHandleCursor(current);
 
     if (luaDesktopContentPressed_ && !dragSession_.IsActive() && widgetAction_ == WidgetAction::None &&
         mouseDownWidgetIndex_ < widgets_.size() &&

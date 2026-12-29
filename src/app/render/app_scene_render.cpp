@@ -207,20 +207,24 @@ void DesktopApp::DrawStaticBackground(
         // artifact at the desktop origin.
         const RECT widgetFrame =
             GetStandaloneWidgetFrameRect(widgetData);
-        const bool rollAnimating = IsWidgetHoverExpansionAnimating(widgetData);
-        const bool additionalRetention = &widgetData == luaPopupOwner ||
-            (stackIndicatorVisible && luaStackIndicator_.stackId == surfaceOwner.id) ||
-            (presentsStackStorage && (surfaceOwner.selected || revealDesktopStackStorage_)) ||
-            (rollAnimating && !fadeOnHover);
-        const RECT hoverFrame = rollAnimating && fadeOnHover
-            ? GetExpandedWidgetFrameRect(widgetData)
-            : GetDesktopWidgetHoverFrameRect(widgetData, widgetFrame);
-        const bool pointerInHoverFrame = !suppressDesktopWidgetTargets && !luaPanelOccludesPointer &&
-            (!collectionOccludesPointer || GetInlineFolderPreviewData(widgetData)) &&
-            (snowdesktop::touch_input::CanHover() || snowdesktop::private_pointer::Active()) &&
-            PtInRect(&hoverFrame, interactionMousePoint) != FALSE;
-        const bool interactionVisible = !surfaceOwner.ViewHoverOnly() ||
-            ShouldRevealWidgetContents(widgetData, widgetIndex, pointerInHoverFrame, additionalRetention);
+        bool interactionVisible = true;
+        if (surfaceOwner.ViewHoverOnly())
+        {
+            const bool rollAnimating = IsWidgetHoverExpansionAnimating(widgetData);
+            const bool additionalRetention = &widgetData == luaPopupOwner ||
+                (stackIndicatorVisible && luaStackIndicator_.stackId == surfaceOwner.id) ||
+                (presentsStackStorage && (surfaceOwner.selected || revealDesktopStackStorage_)) ||
+                (rollAnimating && !fadeOnHover);
+            const RECT hoverFrame = rollAnimating && fadeOnHover
+                ? GetExpandedWidgetFrameRect(widgetData)
+                : GetDesktopWidgetHoverFrameRect(widgetData, widgetFrame);
+            const bool pointerInHoverFrame = !suppressDesktopWidgetTargets && !luaPanelOccludesPointer &&
+                (!collectionOccludesPointer || GetInlineFolderPreviewData(widgetData)) &&
+                (snowdesktop::touch_input::CanHover() || snowdesktop::private_pointer::Active()) &&
+                PtInRect(&hoverFrame, interactionMousePoint) != FALSE;
+            interactionVisible = ShouldRevealWidgetContents(
+                widgetData, widgetIndex, pointerInHoverFrame, additionalRetention);
+        }
         const bool surfaceAvailable =
             !desktopPassthroughActive_ && !storageOwnsSurface &&
             !(widgetData.type == DesktopWidgetType::Guide &&
@@ -242,7 +246,7 @@ void DesktopApp::DrawStaticBackground(
         // Synchronize it before dirty-region culling because DirectComposition
         // may retain a visible widget without asking the host to redraw it.
         if (widgetEngine_ && widgetData.HasLuaRenderer() &&
-            (!IsGroupedWidget(widgetData) || widgetData.HasCollectionRenderer()))
+            (widgetData.HasCollectionRenderer() || !IsGroupedWidget(widgetData)))
         {
             const auto& id = widgetData.HasCollectionRenderer() ? widgetData.collectionRendererId : widgetData.id;
             if (!widgetData.barPlacement.OnBar())
@@ -290,7 +294,7 @@ void DesktopApp::DrawStaticBackground(
         const bool presentWidgetSurface = SyncDesktopWidgetPresentationVisibility(
             widgetData, widgetFrame, wantsWidgetSurface,
             canPresentWidget && fadeOnHover && surfaceOwner.ViewHoverOnly());
-        if (presentWidgetSurface && (!IsGroupedWidget(widgetData) || presentsStackStorage) &&
+        if (presentWidgetSurface && (presentsStackStorage || !IsGroupedWidget(widgetData)) &&
             SyncDesktopWidgetOcclusion(widgetData, widgetFrame))
             continue;
         if (!wantsWidgetSurface)
@@ -581,15 +585,12 @@ void DesktopApp::DrawDynamicOverlays(
                 if (i == barSource || (i == mouseDownWidgetIndex_ && !luaStackMemberDrag_.Armed())) continue;
                 const auto& ow = widgets_[i];
                 if (&ow == barFrameOwner || !snowdesktop::grid_occupancy::ReservesCells(ow)) continue;
-                if (!snowdesktop::collection_group_rules::
-                        ShouldOccupyDesktopGrid(
-                            IsGroupedWidget(ow)) || ow.barPlacement.ReplacesDesktop())
-                    continue;
-                if (ow.gridCell.pageId != cell.pageId) continue;
+                if (ow.barPlacement.ReplacesDesktop() || ow.gridCell.pageId != cell.pageId) continue;
                 if (cell.column + span.columns <= ow.gridCell.column) continue;
                 if (ow.gridCell.column + ow.gridSpan.columns <= cell.column) continue;
                 if (cell.row + span.rows <= ow.gridCell.row) continue;
                 if (ow.gridCell.row + ow.gridSpan.rows <= cell.row) continue;
+                if (!snowdesktop::collection_group_rules::ShouldOccupyDesktopGrid(IsGroupedWidget(ow))) continue;
                 widgetConflict = true;
                 break;
             }

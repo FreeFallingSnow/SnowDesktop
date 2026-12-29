@@ -263,17 +263,20 @@ void DesktopApp::UpdateWidgetHoverExpansion(POINT point)
     for (size_t index = 0; index < widgets_.size(); ++index)
     {
         const auto& widget = widgets_[index];
-        const bool stackStorage = IsPresentedStackStorage(widget);
-        const auto& visibilityOwner = stackStorage
-            ? widgets_[snowdesktop::lua_stack::Owner(widgets_, widget.id)] : widget;
-        const bool eligible = widget.ViewCollapsed() && widget.ViewExpandOnHover() &&
+        const bool expandable = widget.ViewCollapsed() && widget.ViewExpandOnHover() &&
             snowdesktop::storage_title_bar::UsesTop(widget, scrollableTitleBarOnTop) &&
             (customDesktopVisible_ || widget.IsProjectedStorage()) && !desktopPassthroughActive_ &&
+            !IsRectEmptyRect(widget.bounds);
+        const size_t owner = expandable && SupportsStorageRenderer(widget.type)
+            ? snowdesktop::lua_stack::Owner(widgets_, widget.id) : widgets_.size();
+        const bool stackStorage = owner < widgets_.size();
+        const auto& visibilityOwner = stackStorage ? widgets_[owner] : widget;
+        const bool eligible = expandable &&
             (widget.IsProjectedStorage() || !desktopIconsHidden_ || visibilityOwner.keepWhenDesktopHidden) &&
-            !IsRectEmptyRect(widget.bounds) && (!IsGroupedWidget(widget) || stackStorage);
+            (stackStorage || !IsGroupedWidget(widget));
         if (!eligible)
         {
-            if (widgetHoverExpansion_.erase(widget.id) != 0)
+            if (!widgetHoverExpansion_.empty() && widgetHoverExpansion_.erase(widget.id) != 0)
             {
                 if (widget.IsProjectedStorage() && nativeWidgets_) nativeWidgets_->Invalidate(widget.id, std::nullopt);
                 markWidgetDamage(GetExpandedWidgetFrameRect(widget));

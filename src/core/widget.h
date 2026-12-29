@@ -1211,7 +1211,8 @@ public:
     snowdesktop::group_tab_drag_preview::Layout GetTabDragPreviewLayout() const;
     void EnsureSourceTabVisible(size_t tabIndex);
     void EnsureCategoryTabVisible(size_t index) override;
-    void InvalidateHostedView();
+    enum class HostedChange { Content, Translation };
+    void InvalidateHostedView(HostedChange change = HostedChange::Content);
     ScrollingItemWidget* GetActiveSourceContainer() const;
     bool WithHostedLibraryView(const std::function<bool(FolderMapping&)>& operation);
     bool RestoreLibraryLocationsAfterDrag();

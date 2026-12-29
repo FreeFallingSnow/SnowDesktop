@@ -46,7 +46,8 @@ bool DesktopApp::PlaceWidgetWithDisplacement(size_t widgetIndex, GridCell target
             {
                 auto* view = dynamic_cast<WidgetContainer*>(container.get());
                 if (!view || view->GetWidgetData() != &widget) continue;
-                if (auto* group = dynamic_cast<FileGroup*>(view)) group->InvalidateHostedView();
+                if (auto* group = dynamic_cast<FileGroup*>(view))
+                    group->InvalidateHostedView(FileGroup::HostedChange::Translation);
                 else view->InvalidateSlots();
                 break;
             }
