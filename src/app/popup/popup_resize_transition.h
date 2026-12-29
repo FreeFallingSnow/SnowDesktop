@@ -1,6 +1,6 @@
 #pragma once
 
-#include "dock/dock_running_animation.h"
+#include "layout/popup_motion_curve.h"
 
 #include <windows.h>
 
@@ -20,11 +20,14 @@ public:
     bool Targets(const Geometry& geometry) const;
     RECT Panel(RECT target) const;
     RECT ReservedPanel(RECT target) const;
+    const RECT& RimReference() const;
     RECT Content(RECT target, RECT layoutPanel) const;
 
 private:
     Geometry from_;
     Geometry target_;
-    dock_running_animation::Presence progress_;
+    double startedMs_;
+    popup_motion_curve::CubicSegment motion_;
+    float amount_ = 0.f;
 };
 }

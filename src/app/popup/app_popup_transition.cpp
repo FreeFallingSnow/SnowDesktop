@@ -4,6 +4,7 @@
 #include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
 #include "dock/dock_folder_rules.h"
+#include "dock/dock_running_animation.h"
 #include "layout/folder_sort_rules.h"
 #include "app/dock/persistent_dock_host.h"
 #include "app/dock/dock_folder_popup_read.h"
@@ -67,24 +68,25 @@ RECT Interpolate(RECT from, RECT to, float amount)
 }
 
 Transition::Transition(Geometry from, Geometry target, double now, double durationScale)
-    : from_(from), target_(target)
+    : from_(from), target_(target), startedMs_(now)
 {
-    // The entrance curve starts at three times the average speed. On return
-    // that spends a large part of the travel while the new page is being
-    // painted for the first time. Use the Dock's eased exit in both axes.
-    // Panel-only transitions (Lua) and growing pages keep their own timing.
-    const LONG widthDelta = (target.panel.right - target.panel.left) - (from.panel.right - from.panel.left);
-    const LONG heightDelta = (target.panel.bottom - target.panel.top) - (from.panel.bottom - from.panel.top);
-    const bool shrinking = !IsRectEmpty(&target.content) && widthDelta <= 0 && heightDelta <= 0 &&
-        (widthDelta < 0 || heightDelta < 0);
-    if (shrinking) progress_.SetVisible(true, now, false);
-    progress_.SetVisible(!shrinking, now, true, durationScale);
+    const double scale = std::isfinite(durationScale) ? std::max(.01, durationScale) : 1.;
+    const double seconds = dock_running_animation::Presence::kDurationMilliseconds * scale / 1000.;
+    // Use the same distance profile for both directions of page navigation.
+    // Start at the average speed, peak at 4/3 of it and settle at rest.
+    // Panel-only (Lua) resizing retains its original cubic ease-out.
+    const RECT noContent{};
+    const bool panelOnly = EqualRect(&from.content, &noContent) && EqualRect(&target.content, &noContent);
+    const double initialSpeed = panelOnly ? 3. : 1.;
+    motion_ = popup_motion_curve::Interpolate(0., seconds, {0., initialSpeed / seconds}, {1., 0.});
 }
 
 bool Transition::Advance(double now)
 {
-    progress_.Advance(now);
-    return progress_.IsAnimating();
+    const double elapsed = std::max(0., now - startedMs_) / 1000.;
+    const bool active = elapsed < motion_.durationSeconds;
+    amount_ = active ? static_cast<float>(motion_.EvaluateLocal(elapsed).position) : 1.f;
+    return active;
 }
 
 bool Transition::Targets(const Geometry& geometry) const
@@ -95,8 +97,16 @@ bool Transition::Targets(const Geometry& geometry) const
 RECT Transition::Panel(RECT target) const
 {
     if (!EqualRect(&target, &target_.panel)) return target;
-    return progress_.Visible() ? Interpolate(from_.panel, target, progress_.Amount())
-                               : Interpolate(target, from_.panel, progress_.Amount());
+    return Interpolate(from_.panel, target, amount_);
+}
+
+const RECT& Transition::RimReference() const
+{
+    // Use the already painted smaller endpoint throughout a round trip.
+    // The mask renderer checks the actual fit for mixed-axis transitions.
+    const RECT& a = from_.panel;
+    const RECT& b = target_.panel;
+    return a.right - a.left <= b.right - b.left && a.bottom - a.top <= b.bottom - b.top ? a : b;
 }
 
 RECT Transition::ReservedPanel(RECT target) const

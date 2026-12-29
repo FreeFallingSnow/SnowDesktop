@@ -911,7 +911,7 @@ bool DrawEdgeHighlight(ID2D1DeviceContext* context, const RECT& bounds,
     if (lightingBounds && !IsRectEmpty(lightingBounds))
         lightingFrame = {lightingBounds->left - bounds.left, lightingBounds->top - bounds.top,
             lightingBounds->right - bounds.left, lightingBounds->bottom - bounds.top};
-    // During a collapse the destination rim is normally already in the cache.
+    // Both directions can reuse the smaller endpoint's cached rim.
     // Keep corners and thickness at 1:1. Only the straight spans change length.
     // Small panels and non-local lighting require the exact current contour.
     LONG maskWidth = pixelWidth, maskHeight = pixelHeight;
