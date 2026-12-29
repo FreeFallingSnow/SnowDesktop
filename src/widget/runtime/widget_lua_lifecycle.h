@@ -20,6 +20,13 @@ public:
     WidgetLuaLifecycle(WidgetLuaLifecycle&& other) noexcept;
     WidgetLuaLifecycle& operator=(WidgetLuaLifecycle&& other) noexcept;
 
+    // The VM owner alone releases this registry reference.
+    void BorrowModel(const WidgetLuaLifecycle& owner) noexcept
+    {
+        modelRef_ = owner.modelRef_;
+        setupCompleted_ = owner.setupCompleted_;
+        disposeInvoked_ = false;
+    }
     bool Setup(lua_State* state, int definitionRef,
         PushContext pushContext, std::string& error);
     bool PushRenderArguments(lua_State* state,

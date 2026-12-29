@@ -273,6 +273,7 @@ public:
     WidgetEngineSettingsBackend& operator=(
         const WidgetEngineSettingsBackend&) = delete;
 
+    void CloseSettingsTarget(std::wstring_view widgetId) override;
     WidgetSettingsBackendResult Describe(std::wstring_view widgetId,
         WidgetSettingsBackendDescriptor& descriptor) override;
     WidgetSettingBackendReadResult ReadOrdinary(

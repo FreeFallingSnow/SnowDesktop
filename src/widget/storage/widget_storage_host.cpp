@@ -287,6 +287,11 @@ std::string WidgetEngine::RuntimeGetStorageValue(const std::wstring& widgetId, c
 
     if (idx < 0) return {};
     const LuaWidget& widget = widgets_[idx];
+    if (widget.InheritsSetting(key))
+    {
+        const auto inherited = storage.find(WideToUtf8(widget.instanceOwner) + "." + key);
+        if (inherited != storage.end()) return inherited->second;
+    }
     if (key == "followPersonalization" && widget.customStyle &&
         widget.followPersonalizationDefault)
         return "1";

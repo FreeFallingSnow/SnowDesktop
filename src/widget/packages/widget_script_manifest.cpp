@@ -279,6 +279,11 @@ LuaWidgetManifest ReadWidgetScriptManifest(const std::wstring& fullPath,
     const auto* base = root.Find("extends");
     manifest.extendsCollection = base && base->IsString() && base->string == "collection";
     manifest.requiredFeatures = readStringArray(root, "requiredFeatures");
+    std::string instanceMode;
+    readString(root, "instanceMode", instanceMode);
+    manifest.singleInstance = instanceMode == "single";
+    manifest.sharedSettings = readStringArray(root, "sharedSettings");
+    manifest.barChoices = readStringArray(root, "barChoices");
     manifest.optionalFeatures = readStringArray(root, "optionalFeatures");
     const auto supportsStorage = [](const auto& features) {
         return std::find(features.begin(), features.end(), "collection.renderer.storageSources") != features.end();

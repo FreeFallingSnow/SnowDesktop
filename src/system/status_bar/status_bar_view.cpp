@@ -389,54 +389,9 @@ std::pair<std::wstring, std::wstring> NetworkVisual(const StatusBarSnapshot& sna
     return {kUnknown, _LW("statusBar.networkUnknown")};
 }
 }
-std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const StatusBarSnapshot& snapshot,
-    std::span<const std::string> previewMetricOrder, const StatusBarMonitorLayout* monitorLayout,
-    std::span<const std::string> previewLeftOrder)
+static void AppendSystemReadouts(std::vector<StatusBarItem>& items, const StatusBarSettings& s,
+    const StatusBarSnapshot& snapshot, const StatusBarMonitorLayout& presentation)
 {
-    const auto presentation = monitorLayout ? *monitorLayout : s.MonitorLayout(BarMonitorRole::First);
-    std::vector<StatusBarItem> items;
-    using namespace status_bar_glyphs;
-    const auto add = [&](const char* key, std::wstring text, StatusBarAction action,
-        const wchar_t* glyph = L"", bool left = false) {
-        StatusBarItem item{std::move(text), action, {}, {}, key, glyph, {}, left};
-        item.tip = _LW((std::string("statusBar.") + key).c_str());
-        if (!item.text.empty()) item.tip += L"  " + item.text;
-        items.push_back(std::move(item));
-    };
-    if (s.menu) add("menu", L"", StatusBarAction::SystemMenu, kMenu, true);
-    if (s.quickSearch) add("quickSearch", L"", StatusBarAction::QuickSearch, kSearch, true);
-    if (s.taskView) add("taskView", L"", StatusBarAction::TaskView, kTaskView, true);
-    const auto leftOrder = previewLeftOrder.empty() ? std::span<const std::string>(s.leftOrder) : previewLeftOrder;
-    if (items.size() > 1 && !leftOrder.empty())
-    {
-        const auto buttonRank = [&](const auto& item) { return std::find(leftOrder.begin(), leftOrder.end(), item.key); };
-        std::stable_sort(items.begin(), items.end(), [&](const auto& left, const auto& right) {
-            return buttonRank(left) < buttonRank(right);
-        });
-    }
-    if (s.foregroundAppName && !snapshot.foregroundAppName.empty())
-        items.push_back({snapshot.foregroundAppName,
-            StatusBarAction::MenuForegroundAppName, {}, {}, "foregroundAppName", {}, {}, !s.foregroundAppNameCentered});
-    if (s.clock)
-    {
-        add("clock", snapshot.clock, StatusBarAction::Calendar);
-    }
-    if (s.notifications)
-    {
-        const auto& notifications = snapshot.notifications;
-        const auto* notificationGlyph = kNotifications;
-        const auto* notificationTip = "statusBar.notifications";
-        if (notifications.quiet.value_or(false))
-        { notificationGlyph = kNotificationsQuiet; notificationTip = "statusBar.notificationsQuiet"; }
-        else if (notifications.unreadCount && *notifications.unreadCount > 0)
-        { notificationGlyph = kNotificationsPending; notificationTip = "statusBar.notificationsPending"; }
-        else if (notifications.totalCount && *notifications.totalCount > 0)
-        { notificationGlyph = kNotificationsPresent; notificationTip = "statusBar.notificationsPresent"; }
-        else if (!notifications.unreadCount && !notifications.totalCount)
-        { notificationGlyph = kUnknown; notificationTip = "statusBar.notificationsUnknown"; }
-        add("notifications", L"", StatusBarAction::Notifications, notificationGlyph);
-        items.back().tip = _LW(notificationTip);
-    }
     const auto metricStart = items.size();
     const auto addMetric = [&](const char* key, StatusBarAction action, StatusBarReadoutMode mode,
         StatusBarReading first, StatusBarReading second) {
@@ -445,7 +400,7 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
         const bool showSecond = mode != StatusBarReadoutMode::FirstOnly;
         auto label = showFirst ? text(first) : text(second);
         if (showFirst && showSecond) label += L"  " + text(second);
-        add(key, std::move(label), action, L"", true);
+        items.push_back(StatusBarItem{std::move(label), action, {}, {}, key, L"", {}, true});
         auto& item = items.back();
         item.readoutMode = mode;
         item.readings.reserve(showFirst && showSecond ? 2 : 1);
@@ -516,6 +471,96 @@ std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const
     for (auto item = firstMetric; item != items.end(); ++item)
         if (item->readings.size() > 1)
             item->alternateReadingIndex = snapshot.readoutPhase % item->readings.size();
+}
+
+void ApplyWidgetReadouts(std::vector<StatusBarItem>& items, const StatusBarSettings& settings,
+    const StatusBarSnapshot& snapshot, const StatusBarMonitorLayout& presentation)
+{
+    if (std::none_of(items.begin(), items.end(), [](const auto& item) {
+        return item.widget && !item.widget->systemReadout.empty();
+    })) return;
+    StatusBarSettings requested;
+    requested.gpuAdapterId = settings.gpuAdapterId;
+    for (const auto& item : items)
+    {
+        if (!item.widget) continue;
+        const auto& key = item.widget->systemReadout;
+        if (key == "cpu") requested.cpu = true;
+        if (key == "gpu") requested.gpu = true;
+        if (key == "memory") requested.memory = true;
+        if (key == "processorPower") requested.processorPower = true;
+        if (key == "diskIo") requested.diskIo = true;
+        if (key == "traffic") requested.traffic = true;
+    }
+    std::vector<StatusBarItem> readings;
+    AppendSystemReadouts(readings, requested, snapshot, presentation);
+    for (auto& item : items)
+    {
+        if (!item.widget || item.widget->systemReadout.empty()) continue;
+        const auto value = std::find_if(readings.begin(), readings.end(),
+            [&](const auto& reading) { return reading.key == item.widget->systemReadout; });
+        if (value == readings.end()) continue;
+        item.text = value->text;
+        item.tip = value->tip;
+        item.readings = value->readings;
+        item.readoutMode = value->readoutMode;
+        item.alternateReadingIndex = value->alternateReadingIndex;
+        item.widget->render = {};
+        item.widget->tooltip = {};
+    }
+}
+
+std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const StatusBarSnapshot& snapshot,
+    std::span<const std::string> previewMetricOrder, const StatusBarMonitorLayout* monitorLayout,
+    std::span<const std::string> previewLeftOrder)
+{
+    const auto presentation = monitorLayout ? *monitorLayout : s.MonitorLayout(BarMonitorRole::First);
+    std::vector<StatusBarItem> items;
+    using namespace status_bar_glyphs;
+    const auto add = [&](const char* key, std::wstring text, StatusBarAction action,
+        const wchar_t* glyph = L"", bool left = false) {
+        StatusBarItem item{std::move(text), action, {}, {}, key, glyph, {}, left};
+        item.tip = _LW((std::string("statusBar.") + key).c_str());
+        if (!item.text.empty()) item.tip += L"  " + item.text;
+        items.push_back(std::move(item));
+    };
+    if (s.menu) add("menu", L"", StatusBarAction::SystemMenu, kMenu, true);
+    if (s.quickSearch) add("quickSearch", L"", StatusBarAction::QuickSearch, kSearch, true);
+    if (s.taskView) add("taskView", L"", StatusBarAction::TaskView, kTaskView, true);
+    const auto leftOrder = previewLeftOrder.empty() ? std::span<const std::string>(s.leftOrder) : previewLeftOrder;
+    if (items.size() > 1 && !leftOrder.empty())
+    {
+        const auto buttonRank = [&](const auto& item) { return std::find(leftOrder.begin(), leftOrder.end(), item.key); };
+        std::stable_sort(items.begin(), items.end(), [&](const auto& left, const auto& right) {
+            return buttonRank(left) < buttonRank(right);
+        });
+    }
+    if (s.foregroundAppName && !snapshot.foregroundAppName.empty())
+        items.push_back({snapshot.foregroundAppName,
+            StatusBarAction::MenuForegroundAppName, {}, {}, "foregroundAppName", {}, {}, !s.foregroundAppNameCentered});
+    if (s.clock)
+    {
+        add("clock", snapshot.clock, StatusBarAction::Calendar);
+    }
+    if (s.notifications)
+    {
+        const auto& notifications = snapshot.notifications;
+        const auto* notificationGlyph = kNotifications;
+        const auto* notificationTip = "statusBar.notifications";
+        if (notifications.quiet.value_or(false))
+        { notificationGlyph = kNotificationsQuiet; notificationTip = "statusBar.notificationsQuiet"; }
+        else if (notifications.unreadCount && *notifications.unreadCount > 0)
+        { notificationGlyph = kNotificationsPending; notificationTip = "statusBar.notificationsPending"; }
+        else if (notifications.totalCount && *notifications.totalCount > 0)
+        { notificationGlyph = kNotificationsPresent; notificationTip = "statusBar.notificationsPresent"; }
+        else if (!notifications.unreadCount && !notifications.totalCount)
+        { notificationGlyph = kUnknown; notificationTip = "statusBar.notificationsUnknown"; }
+        add("notifications", L"", StatusBarAction::Notifications, notificationGlyph);
+        items.back().tip = _LW(notificationTip);
+    }
+    const auto metricStart = items.size();
+    AppendSystemReadouts(items, s, snapshot, presentation);
+    const auto firstMetric = items.begin() + static_cast<std::ptrdiff_t>(metricStart);
     const auto metricOrder = previewMetricOrder.empty() ? std::span<const std::string>(s.metricOrder) : previewMetricOrder;
     const auto metricRank = [&](const StatusBarItem& item) {
         return std::find(metricOrder.begin(), metricOrder.end(), item.key) - metricOrder.begin();
@@ -1216,7 +1261,7 @@ HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format,
     };
     const auto extentOf = [&](const StatusBarItem& item) {
         if (isWidgetIcon(item)) return 28.f * scale;
-        if (item.widget) return item.widget->length > 0
+        if (item.widget && item.readings.empty()) return item.widget->length > 0
             ? static_cast<float>(item.widget->length) : 28.f * scale;
         if (item.key == "controlCenter")
             return item.glyph.empty() ? (item.controlGlyphs[2].empty() ? 56.f : 84.f) * scale +

@@ -178,6 +178,8 @@
                     </NavigationViewItem.MenuItems>
                 </NavigationViewItem>
                 <NavigationViewItem x:Name="WidgetsItem" Tag="widgets" />
+                <NavigationViewItem x:Name="ModsItem" Tag="group-mods" Visibility="Collapsed"
+                                    IsExpanded="False" SelectsOnInvoked="False" />
                 <NavigationViewItem x:Name="CalendarItem" Tag="calendar" />
                 <NavigationViewItem x:Name="ScreenTimeItem" Tag="screen-time" />
                 <NavigationViewItem x:Name="GameModeItem" Tag="game-mode" />

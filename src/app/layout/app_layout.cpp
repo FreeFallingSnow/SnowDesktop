@@ -78,7 +78,12 @@ void DesktopApp::ReloadLayoutStateFromDisk()
     // Preserve the page dimensions just restored from disk rather than the
     // pre-reload runtime grid. Both asynchronous read paths use this boundary.
     UpdateLayoutWorkArea(false);
-    if (widgetEngine_) widgetEngine_->ReloadStorage();
+    if (widgetEngine_)
+    {
+        widgetEngine_->ReloadStorage();
+        for (const auto& widget : widgets_) WidgetEngine::RememberBuiltinUse(widget.packageId);
+        QueueBarWidgetMenuCatalogueUpdate(true);
+    }
 }
 
 /**

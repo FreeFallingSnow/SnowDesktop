@@ -334,6 +334,9 @@ struct BackendServer::Impl
         TypedChannel{channel}.Bind<settings::HomeAboutStatusPatch, Token, Token>("options.homeAboutStatus", [this](Token generation, Token revision) {
             return options.homeAboutStatus ? options.homeAboutStatus(generation, revision) : settings::HomeAboutStatusPatch{};
         });
+        TypedChannel{channel}.Bind<SettingsWindowHostOptions::ModPages>("options.modPages", [this] {
+            return options.modPages ? options.modPages() : SettingsWindowHostOptions::ModPages{};
+        });
         TypedChannel{channel}.Bind<bool, std::wstring>("options.ensureWidget", [this](std::wstring id) {
             return options.ensureWidgetSettingsInstance && options.ensureWidgetSettingsInstance(id);
         });
@@ -630,6 +633,7 @@ SettingsWindowHostOptions CreateRemoteHostOptions(Channel& channel)
     SD_REMOTE_OPTION(debugVisible, bool)
 #undef SD_REMOTE_OPTION
     options.homeAboutStatus = [&channel](Token generation, Token revision) { return TypedChannel{channel}.Call<settings::HomeAboutStatusPatch>("options.homeAboutStatus", generation, revision); };
+    options.modPages = [&channel] { return TypedChannel{channel}.Call<SettingsWindowHostOptions::ModPages>("options.modPages"); };
     options.ensureWidgetSettingsInstance = [&channel](std::wstring_view id) { return TypedChannel{channel}.Call<bool>("options.ensureWidget", std::wstring(id)); };
     options.widgetSettingsRuntimeStatus = [&channel](std::wstring_view id)
         -> std::optional<WidgetSettingsRuntimeStatus> {

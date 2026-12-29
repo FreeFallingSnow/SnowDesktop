@@ -165,6 +165,7 @@ public:
 
     virtual ~IWidgetSettingsBackend() = default;
 
+    virtual void CloseSettingsTarget(std::wstring_view) {}
     virtual WidgetSettingsBackendResult Describe(
         std::wstring_view widgetId,
         WidgetSettingsBackendDescriptor& descriptor) = 0;

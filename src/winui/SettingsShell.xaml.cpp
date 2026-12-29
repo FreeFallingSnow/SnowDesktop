@@ -1152,6 +1152,7 @@ void SettingsShell::RefreshLocalizedText()
         SettingsPage::WidgetBehavior, SettingsPage::Desktop, SettingsPage::DesktopPages,
         SettingsPage::DesktopCategories, SettingsPage::Dock, SettingsPage::StatusBar, SettingsPage::Taskbar})
         setNavigationLabel(NavigationItemForPage(page), Localize(snowdesktop::SettingsPageTitleKey(page)));
+    setNavigationLabel(ModsItem(), Localize("app.widget.mod_group"));
     setNavigationLabel(WidgetsItem(), Localize(snowdesktop::SettingsPageTitleKey(SettingsPage::Widgets)));
     setNavigationLabel(BackupItem(), Localize(snowdesktop::SettingsPageTitleKey(SettingsPage::BackupAndData)));
     setNavigationLabel(AdvancedSettingsItem(), Localize("modules.advanced"));
@@ -1450,6 +1451,20 @@ bool SettingsShell::ApplyHomeAboutStatusPatch(
     if (generalPage_) generalPage_->ApplyOnboardingStatus(patch);
     const bool applied = homeAboutPage_ && homeAboutPage_->ApplyStatusPatch(patch);
     return generalPage_ || applied;
+}
+
+void SettingsShell::SetModPages(const std::vector<std::pair<std::wstring, std::wstring>>& pages)
+{
+    auto children = ModsItem().MenuItems();
+    children.Clear();
+    for (const auto& [id, title] : pages)
+    {
+        muxc::NavigationViewItem child;
+        child.Tag(winrt::box_value(winrt::hstring(id)));
+        child.Content(winrt::box_value(winrt::hstring(title)));
+        children.Append(child);
+    }
+    ModsItem().Visibility(pages.empty() ? mux::Visibility::Collapsed : mux::Visibility::Visible);
 }
 
 void SettingsShell::SetWidgetSettingsService(
@@ -2461,6 +2476,12 @@ void SettingsShell::HookEvents()
                 args.SelectedItem().try_as<muxc::NavigationViewItem>();
             if (!item)
                 return;
+            const auto tag = winrt::unbox_value_or<winrt::hstring>(item.Tag(), L"");
+            if (std::wstring_view(tag).starts_with(L"mod-"))
+            {
+                RequestRoute(SettingsRoute::ForWidget(std::wstring(tag)));
+                return;
+            }
             for (const SettingsPage page : {
                      SettingsPage::General,
                      SettingsPage::AnimationPerformance,
@@ -2718,7 +2739,19 @@ void SettingsShell::RenderNavigationSelection(bool revealCurrent)
         selectedPage = SettingsPage::AppearanceDesktopIcons;
     if (selectedPage == SettingsPage::Personalization)
         selectedPage = SettingsPage::AppearanceTheme;
-    const auto selected = NavigationItemForPage(selectedPage);
+    auto selected = NavigationItemForPage(selectedPage);
+    if (navigation_.Route().page == SettingsPage::WidgetSettings)
+        for (const auto& entry : ModsItem().MenuItems())
+        {
+            auto item = entry.try_as<muxc::NavigationViewItem>();
+            if (item && navigation_.Route().widgetInstanceId ==
+                std::wstring_view(winrt::unbox_value_or<winrt::hstring>(item.Tag(), L"")))
+            {
+                selected = item;
+                ModsItem().IsExpanded(true);
+                break;
+            }
+        }
     if (revealCurrent)
     {
         switch (snowdesktop::SettingsPageCategory(selectedPage))

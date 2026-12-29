@@ -159,6 +159,7 @@ struct SettingsShell : SettingsShellT<SettingsShell>
     }
     [[nodiscard]] bool ApplyHomeAboutStatusPatch(
         const snowdesktop::settings::HomeAboutStatusPatch& patch);
+    void SetModPages(const std::vector<std::pair<std::wstring, std::wstring>>& pages);
     void SetWidgetSettingsService(
         snowdesktop::widget_runtime::IWidgetSettingsService* service) noexcept;
     /** Bind a current component snapshot; replaying the bound revision is safe. */

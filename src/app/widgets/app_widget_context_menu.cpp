@@ -1156,12 +1156,18 @@ void DesktopApp::ShowWidgetContextMenu(
         AppendShellNewSubmenu(menu, newItemDirectory);
         AppendMenuW(menu, MF_STRING, kContextMoreCommand, _LW("app.menu.more_options"));
     }
+    const auto modTarget = widgetEngine_ ? widgetEngine_->ModSettingsTarget(luaWidgetId) : std::wstring{};
     if (!luaWidgetId.empty() && widgetEngine_)
     {
         if (showWidgetCommands)
         {
             AppendWidgetContextMenuQuickAction(menu, kContextWidgetEdit,
-                _LW("app.interact.detailed_settings"), L"\uF6A9");
+                _LW(modTarget.empty() ? "app.interact.detailed_settings" : "app.widget.mod_local"), L"\uF6A9");
+            if (!modTarget.empty())
+            {
+                AppendWidgetContextMenuQuickAction(menu, 43005, _LW("app.widget.mod_global"), L"\uE713");
+                AppendMenuW(menu, MF_STRING, 43006, _LW("engine.editor.follow_global"));
+            }
         }
         if (!AppendLuaWidgetContextMenuItems(menu, luaWidgetId, luaMenuItems, luaMenuActions))
         {
@@ -1927,6 +1933,14 @@ void DesktopApp::ShowWidgetContextMenu(
             beginRename();
         return;
     }
+    case 43005:
+        needsDesktopFocus = false;
+        if (!modTarget.empty() && currentLuaOwner() < widgets_.size())
+            ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(modTarget));
+        break;
+    case 43006:
+        if (widgetEngine_ && currentLuaOwner() < widgets_.size()) widgetEngine_->FollowModSettings(luaWidgetId);
+        break;
     case kContextWidgetEdit:
         needsDesktopFocus = false;
         ShowWidgetEditorHost(currentLuaOwner());

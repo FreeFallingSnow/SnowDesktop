@@ -20,6 +20,11 @@
 
 namespace
 {
+const wchar_t* BarChoiceMenuLabel()
+{
+    return _LW("app.widget.bar_info");
+}
+
 auto DockStackMoveLabels()
 {
     return std::array{_LW("app.lua_stack.detach_from_stack"), _LW("app.lua_stack.move_out_stack")};

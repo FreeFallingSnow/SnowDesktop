@@ -275,12 +275,24 @@ struct LuaWidget : LuaWidgetPanelState
         std::string itemId;
     };
 
+    // A single-instance package owns the VM. Placements borrow its definition
+    // and model while retaining independent layout, input and paint caches.
+    std::wstring instanceOwner;
+    bool IsInstanceOwner() const noexcept { return !instanceOwner.empty() && instanceOwner == widgetId; }
+    bool IsPlacement() const noexcept { return !instanceOwner.empty() && instanceOwner != widgetId; }
+    bool InheritsSetting(const std::string& key) const
+    {
+        if (!IsPlacement()) return false;
+        for (const auto& shared : manifest.sharedSettings)
+            if (shared == key) return true;
+        return false;
+    }
     std::wstring widgetId;               ///< 小部件实例唯一 ID
     std::string packageId;                ///< 组件包 UUID
     std::filesystem::path packageRoot;    ///< 已校验组件包根目录
     lua_State* state = nullptr;           ///< Per-instance Lua VM
-    std::unique_ptr<LuaRuntimeQuota> quota; ///< VM memory/instruction accounting
-    std::unique_ptr<snowdesktop::widget_runtime::WidgetStorageWriteBudget>
+    std::shared_ptr<LuaRuntimeQuota> quota; ///< VM memory/instruction accounting
+    std::shared_ptr<snowdesktop::widget_runtime::WidgetStorageWriteBudget>
         storageWriteBudget;                ///< Persistent commit rate accounting
     std::string name;                    ///< 小部件名称
     std::wstring filePath;               ///< Lua 脚本文件的完整路径

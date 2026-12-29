@@ -26,6 +26,9 @@ WidgetEngine* BoundWidgetEngine(lua_State* state)
 
 std::wstring BoundWidgetId(lua_State* state)
 {
+    if (const auto* engine = BoundWidgetEngine(state))
+        if (const auto* placement = engine->ActivePlacement(state))
+            return placement->widgetId;
     lua_getfield(state, LUA_REGISTRYINDEX, "__widget_id");
     const char* value = lua_tostring(state, -1);
     const std::wstring result = Utf8ToWide(value ? value : "");
@@ -35,6 +38,9 @@ std::wstring BoundWidgetId(lua_State* state)
 
 std::uint64_t BoundWidgetRuntimeToken(lua_State* state)
 {
+    if (const auto* engine = BoundWidgetEngine(state))
+        if (const auto* placement = engine->ActivePlacement(state))
+            return placement->runtimeToken;
     lua_getfield(state, LUA_REGISTRYINDEX, "__widget_runtime_token");
     const lua_Integer value = lua_isinteger(state, -1)
         ? lua_tointeger(state, -1) : 0;

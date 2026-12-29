@@ -869,6 +869,10 @@ private:
         RECT bounds, HMONITOR monitor, unsigned dpi, bool vertical);
     std::vector<snowdesktop::StatusBarWidgetItem> GetStatusBarWidgetItems(
         HMONITOR monitor, bool merged, UINT dpi, int height);
+    std::optional<std::string> AvailableBarChoice(const DesktopWidget& widget, bool dock,
+        int visibility, std::string_view requested = {}) const;
+    void MigrateStatusReadouts();
+    bool migratingReadouts_ = false;
     void RefreshBarWidgetPresentation();
     void QueueBarWidgetRefresh(const std::wstring& id, bool dock);
     void RefreshDockWidgetContent(const std::unordered_set<std::wstring>& changed);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include "dock/dock_layout_settings.h"
 
 namespace snowdesktop
@@ -38,6 +40,7 @@ struct WidgetBarPlacement
     // A status shortcut is a second view of the same instance. Its desktop
     // card may live in the grid or on the native desktop.
     bool nativeShortcut = false;
+    std::string choice;
     bool Native() const noexcept { return position == WidgetBarPosition::NativeDesktop || (shortcut && nativeShortcut); }
     bool OnBar() const noexcept { return position != WidgetBarPosition::Desktop && position != WidgetBarPosition::NativeDesktop; }
     bool ReplacesDesktop() const noexcept { return Native() || (OnBar() && !shortcut); }

@@ -63,6 +63,8 @@ struct SettingsWindowHostOptions
     std::function<bool()> resetAdvancedFeatures;
     std::function<steam_room::Status(steam_room::Command)> steamRoom;
 
+    using ModPages = std::vector<std::pair<std::wstring, std::wstring>>;
+    std::function<ModPages()> modPages;
     /** Ensure a persisted component instance is loaded before its declarative
      * settings session is created. The application owns the instance-to-
      * package lookup needed by WidgetEngine::EnsureWidgetLoaded. */

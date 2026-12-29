@@ -669,6 +669,33 @@ bool WidgetPackageValidator::ReadManifest(
         ReadStringArray(root, "networkDomains", arraysValid);
     manifest.requiredFeatures =
         ReadStringArray(root, "requiredFeatures", arraysValid);
+    std::string instanceMode;
+    ReadString(root, "instanceMode", instanceMode);
+    manifest.singleInstance = instanceMode == "single";
+    manifest.sharedSettings = ReadStringArray(root, "sharedSettings", arraysValid);
+    manifest.barChoices = ReadStringArray(root, "barChoices", arraysValid);
+    const auto requiresFeature = [&](std::string_view name) {
+        return std::find(manifest.requiredFeatures.begin(), manifest.requiredFeatures.end(),
+            name) != manifest.requiredFeatures.end();
+    };
+    const auto validKeys = [](const std::vector<std::string>& keys) {
+        if (keys.size() > 64) return false;
+        for (auto it = keys.begin(); it != keys.end(); ++it)
+            if (it->empty() || it->size() > 96 || it->starts_with("__") ||
+                it->find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") !=
+                    std::string::npos || std::find(keys.begin(), it, *it) != it)
+                return false;
+        return true;
+    };
+    if ((root.Find("instanceMode") && instanceMode != "multiple" && !manifest.singleInstance) ||
+        (manifest.singleInstance && !requiresFeature("widget.singleInstance")) ||
+        (!manifest.singleInstance && root.Find("sharedSettings")) || !validKeys(manifest.sharedSettings))
+        report.Add(ValidationSeverity::Error, "manifest.instanceMode", manifestPath,
+            "Use multiple or single. Shared settings require single and widget.singleInstance.");
+    if (root.Find("barChoices") && (manifest.barChoices.empty() ||
+        !requiresFeature("widget.barChoices") || !validKeys(manifest.barChoices)))
+        report.Add(ValidationSeverity::Error, "manifest.barChoices", manifestPath,
+            "Provide 1-64 distinct bar choice identifiers and require widget.barChoices.");
     if (const auto* base = root.Find("extends"); base &&
         (!base->IsString() || base->string != "collection" ||
             std::find(manifest.requiredFeatures.begin(), manifest.requiredFeatures.end(),

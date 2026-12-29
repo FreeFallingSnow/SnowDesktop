@@ -1283,10 +1283,28 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     settingsHostOptions.debugVisible = [this]() {
         return snowdesktop::debug_profile::Enabled() || !initializationExperimentDirectory_.empty();
     };
+    settingsHostOptions.modPages = [] {
+        std::vector<std::pair<std::wstring, std::wstring>> pages;
+        for (const auto& package : WidgetEngine::ListWidgetPackages())
+            if (package.enabled && package.active && package.manifest.singleInstance &&
+                !package.manifest.sharedSettings.empty())
+                pages.emplace_back(WidgetEngine::SingleInstanceId(package.manifest.id),
+                    WidgetEngine::GetWidgetDisplayName(Utf8ToWide(package.manifest.id)));
+        return pages;
+    };
     settingsHostOptions.ensureWidgetSettingsInstance = [this](
         std::wstring_view instanceId) {
         if (!widgetEngine_ || instanceId.empty())
             return false;
+        if (instanceId.starts_with(L"mod-"))
+        {
+            const std::wstring id(instanceId.substr(4));
+            const auto package = WidgetEngine::GetWidgetPackage(id);
+            return package && package->active && package->enabled &&
+                package->manifest.singleInstance && !package->manifest.sharedSettings.empty() &&
+                WidgetEngine::SingleInstanceId(package->manifest.id) == instanceId &&
+                widgetEngine_->EnsureWidgetLoaded(std::wstring(instanceId), id);
+        }
         const std::size_t index = FindWidgetIndexById(
             std::wstring(instanceId));
         if (index >= widgets_.size() ||
@@ -1557,6 +1575,14 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     widgetEngine_->SetSystemDataProvider(systemDataProvider_);
     if (widgetEngine_->Init(d2dContext_.Get(), dwriteFactory_.Get()))
     {
+        for (const auto& widget : widgets_)
+            WidgetEngine::RememberBuiltinUse(widget.packageId);
+        widgetEngine_->SetBarChoiceProvider([this](const std::wstring& id) {
+            if (barWidgetDrop_ && barWidgetDrop_->draggedId == id && !barWidgetDrop_->choice.empty())
+                return barWidgetDrop_->choice;
+            const auto index = FindWidgetIndexById(id);
+            return index < widgets_.size() ? widgets_[index].barPlacement.choice : std::string{};
+        });
         widgetEngine_->SetDesktopSnapshotProvider([this]() {
             return BuildLuaDesktopSnapshot(false);
         });
@@ -1997,6 +2023,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         WidgetEngine::SetWidgetPackageCatalogChangeCallback([window = hwnd_](bool filesChanged) {
             PostMessageW(window, kWidgetPackageCatalogChangedMessage, filesChanged ? 1 : 0, 0);
         });
+        if (desktopItemsReady_) MigrateStatusReadouts();
         QueueBarWidgetMenuCatalogueUpdate();
     }
     StartSteamWorkshopWatcher();

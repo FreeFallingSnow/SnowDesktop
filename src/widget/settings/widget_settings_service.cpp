@@ -548,10 +548,12 @@ void WidgetSettingsService::Close(std::wstring_view widgetId)
             preview->first, preview->second);
     for (const auto& request : requests)
         (void)state_->backend.CancelSearch(request);
+    state_->backend.CloseSettingsTarget(widgetId);
 }
 
 void WidgetSettingsService::CloseAll()
 {
+    std::vector<std::wstring> targets;
     std::vector<WidgetSettingSearchRequest> requests;
     std::vector<std::pair<WidgetSettingsBackendDescriptor,
         WidgetSettingMutationGuard>> previews;
@@ -559,7 +561,7 @@ void WidgetSettingsService::CloseAll()
         std::lock_guard lock(state_->mutex);
         for (const auto& [widgetId, session] : state_->sessions)
         {
-            (void)widgetId;
+            targets.push_back(widgetId);
             for (const auto& [key, search] : session.searches)
             {
                 (void)key;
@@ -577,6 +579,8 @@ void WidgetSettingsService::CloseAll()
         (void)state_->backend.RevertPreview(descriptor, guard);
     for (const auto& request : requests)
         (void)state_->backend.CancelSearch(request);
+    for (const auto& id : targets)
+        state_->backend.CloseSettingsTarget(id);
 }
 
 namespace

@@ -705,15 +705,18 @@ static int LuaWidgetContextWithDeferredError(lua_State* caller)
         ? contextD2D->engine->RuntimeGetWidgetTheme(widgetId)
         : LuaWidgetTheme{};
 
+    const auto choice = contextD2D && contextD2D->engine
+        ? contextD2D->engine->CurrentBarChoice(widgetId) : std::string{};
     struct ContextArguments
     {
+        const std::string* barChoice;
         D2DState* d2d;
         const LuaWidgetContextState* state;
         const WidgetSystemEnvironment* system;
         const LuaWidgetTheme* theme;
         double scaleX, scaleY, pixelWidth, pixelHeight;
         int columns, rows, area;
-    } arguments{contextD2D, &contextState, &contextSystem, &contextTheme,
+    } arguments{&choice, contextD2D, &contextState, &contextSystem, &contextTheme,
         contextScaleX, contextScaleY, contextPixelWidth, contextPixelHeight,
         contextColumns, contextRows, contextArea};
     std::string error;
@@ -732,6 +735,16 @@ static int LuaWidgetContextWithDeferredError(lua_State* caller)
             const int columns = input.columns, rows = input.rows, area = input.area;
 
             lua_createtable(L, 0, 19);
+            if (!input.barChoice->empty())
+            {
+                lua_pushlstring(L, input.barChoice->data(), input.barChoice->size());
+                lua_setfield(L, -2, "barChoice");
+            }
+            if (d2d && !d2d->storagePrefix.empty())
+            {
+                lua_pushlstring(L, d2d->storagePrefix.data(), d2d->storagePrefix.size());
+                lua_setfield(L, -2, "placementId");
+            }
             lua_createtable(L, 0, 2);
             lua_pushnumber(L, pixelWidth / scaleX); lua_setfield(L, -2, "width");
             lua_pushnumber(L, pixelHeight / scaleY); lua_setfield(L, -2, "height");

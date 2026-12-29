@@ -112,13 +112,13 @@ bool WidgetEngine::Init(ID2D1DeviceContext* d2dContext, IDWriteFactory* dwriteFa
                     RuntimeInvalidateHost(widgetId, std::nullopt, surface);
             });
 
+    InitializeWidgetStorage();
     // Publish the catalogue before menus and layouts can use it.
     TrimWidgetPackageHistory(GetWidgetPackageManager());
     (void)ListAvailableMenuEntries();
     while (MaintainBarMenuCatalogue()) {}
     PrewarmWidgetPackageResources(d2dState_);
 
-    InitializeWidgetStorage();
     filesystemHandleStore_ = std::make_unique<
         snowdesktop::widget_runtime::WidgetFilesystemHandleStore>(
             GetDataFilePath(L"SnowDesktop.widget-file-handles.json"));
@@ -254,7 +254,7 @@ void WidgetEngine::Shutdown()
     pendingCalendarEventsChange_ = false;
     for (auto& widget : widgets_)
     {
-        if (widget.state)
+        if (widget.state && !widget.IsPlacement())
         {
             widget.lifecycle.Release(widget.state);
             luaL_unref(widget.state, LUA_REGISTRYINDEX, widget.ref);
@@ -307,7 +307,17 @@ void WidgetEngine::Shutdown()
 
 void WidgetEngine::UnloadWidget(const std::wstring& widgetId)
 {
-    RetireWidgetRuntime(widgetId, true);
+    const std::wstring id = widgetId;
+    if (id.starts_with(L"mod-"))
+    {
+        std::vector<std::wstring> views;
+        for (const auto& widget : widgets_)
+            if (widget.IsPlacement() && widget.instanceOwner == id)
+                views.push_back(widget.widgetId);
+        for (const auto& view : views)
+            RetireWidgetRuntime(view, true);
+    }
+    RetireWidgetRuntime(id, true);
 }
 
 void WidgetEngine::RetireWidgetRuntime(const std::wstring& widgetId,
@@ -315,6 +325,11 @@ void WidgetEngine::RetireWidgetRuntime(const std::wstring& widgetId,
 {
     int idx = FindWidget(widgetId);
     if (idx < 0) return;
+    const auto ownerId = widgets_[idx].instanceOwner;
+    const bool placement = widgets_[idx].IsPlacement();
+    if (widgets_[idx].IsInstanceOwner() && std::any_of(widgets_.begin(), widgets_.end(),
+        [&](const auto& other) { return other.IsPlacement() && other.instanceOwner == ownerId; }))
+        return; // The last placement retires the service, including during package teardown.
     // A synchronous paint from onHidden can call EnsureWidgetLoaded and
     // recursively retire the same VM when its permissions have just changed.
     snowdesktop::widget_runtime::WidgetInvalidationBatch::Scope
@@ -341,7 +356,7 @@ void WidgetEngine::RetireWidgetRuntime(const std::wstring& widgetId,
     StopAnimationFrames(widgets_[idx]);
     if (httpService_) httpService_->CancelWidget(widgetId);
     lua_State* state = widgets_[idx].state;
-    if (state)
+    if (state && !placement)
     {
         widgets_[idx].lifecycle.Release(state);
         luaL_unref(state, LUA_REGISTRYINDEX, widgets_[idx].ref);
@@ -359,6 +374,15 @@ void WidgetEngine::RetireWidgetRuntime(const std::wstring& widgetId,
     std::erase_if(widgets_, [&widgetId](const LuaWidget& widget) {
         return widget.widgetId == widgetId;
     });
+    if (placement)
+    {
+        if (std::any_of(widgets_.begin(), widgets_.end(), [&](const LuaWidget& entry) {
+                return entry.IsPlacement() && entry.instanceOwner == ownerId;
+            }))
+            RefreshInstanceVisibility(ownerId);
+        else if (!reloadingInstance_)
+            RetireWidgetRuntime(ownerId, false);
+    }
 
 }
 
@@ -419,6 +443,141 @@ int WidgetEngine::FindWidget(const std::wstring& widgetId) const
             return i;
     }
     return -1;
+}
+
+std::wstring WidgetEngine::SingleInstanceId(const std::string& packageId)
+{
+    return L"mod-" + Utf8ToWide(packageId);
+}
+
+std::span<const std::string> WidgetEngine::BarChoices(const std::wstring& id) const
+{
+    const int index = FindWidget(id);
+    if (index < 0) return {};
+    return widgets_[index].manifest.barChoices;
+}
+
+std::string WidgetEngine::CurrentBarChoice(const std::wstring& id) const
+{
+    const auto choices = BarChoices(id);
+    if (choices.empty()) return {};
+    if (barChoiceProvider_)
+    {
+        auto key = barChoiceProvider_(id);
+        if (std::ranges::find(choices, key) != choices.end()) return key;
+    }
+    return choices.front();
+}
+
+std::wstring WidgetEngine::BarChoiceTitle(const std::wstring& id, const std::string& key) const
+{
+    const int index = FindWidget(id);
+    if (index >= 0)
+    {
+        const auto& locales = widgets_[index].manifest.locales;
+        for (const auto& language : {Locale::Instance().GetEffectiveLanguage(), std::string("en-US")})
+            if (auto catalog = locales.find(language); catalog != locales.end())
+                if (auto title = catalog->second.find("barChoice." + key); title != catalog->second.end())
+                    return Utf8ToWide(title->second);
+    }
+    return Utf8ToWide(key);
+}
+
+bool WidgetEngine::SupportsSystemReadout(const std::wstring& id, const std::string& key) const
+{
+    const int index = FindWidget(id);
+    if (index < 0 || key.empty()) return false;
+    const auto& entry = widgets_[index];
+    if (!entry.valid || !WidgetDeclaresFeature(entry, "widget.barSystemReadout") ||
+        std::ranges::find(entry.manifest.barChoices, key) == entry.manifest.barChoices.end()) return false;
+    if (key == "traffic") return entry.permissions.contains("system.network.read");
+    if (key == "diskIo") return entry.permissions.contains("system.storage.read");
+    return (key == "cpu" || key == "gpu" || key == "memory" || key == "processorPower") &&
+        entry.permissions.contains("system.performance.read");
+}
+
+std::wstring WidgetEngine::ModSettingsTarget(const std::wstring& placement) const
+{
+    const int index = FindWidget(placement);
+    if (index < 0 || widgets_[index].manifest.sharedSettings.empty()) return {};
+    return widgets_[index].instanceOwner;
+}
+
+void WidgetEngine::FollowModSettings(const std::wstring& placement)
+{
+    const int index = FindWidget(placement);
+    if (index < 0 || !widgets_[index].IsPlacement()) return;
+    auto& storage = ActiveStorage();
+    const auto prefix = WideToUtf8(placement) + ".";
+    const auto keys = widgets_[index].manifest.sharedSettings;
+    for (const auto& key : keys)
+    {
+        storage.erase(prefix + key);
+        storage.erase(prefix + snowdesktop::widget_runtime::TypedStorageMetadataKey(key));
+    }
+    if (!snowdesktop::widget_runtime::HasStorageOverlay()) SaveStorageFile();
+    if (!RuntimeNotifySettingsChanged(placement, keys, false)) RuntimeInvalidateHost(placement);
+}
+
+const LuaWidget* WidgetEngine::ActivePlacement(lua_State* state) const
+{
+    if (!d2dState_ || d2dState_->currentWidgetId.empty()) return nullptr;
+    const int index = FindWidget(d2dState_->currentWidgetId);
+    if (index < 0) return nullptr;
+    const auto& widget = widgets_[index];
+    return widget.IsPlacement() && widget.state == state ? &widget : nullptr;
+}
+
+bool WidgetEngine::AttachPlacement(LuaWidget placement, const LuaWidget& owner)
+{
+    if (!owner.valid || !owner.IsInstanceOwner() ||
+        owner.packageRoot != placement.packageRoot ||
+        owner.permissions != placement.permissions ||
+        owner.packageId != placement.packageId || owner.filePath != placement.filePath)
+        return false;
+    placement.instanceOwner = owner.widgetId;
+    placement.runtimeToken = ++nextWidgetRuntimeToken_;
+    placement.state = owner.state;
+    placement.ref = owner.ref;
+    placement.lifecycle.BorrowModel(owner.lifecycle);
+    placement.quota = owner.quota;
+    placement.storageWriteBudget = owner.storageWriteBudget;
+    placement.name = owner.name;
+    placement.packageImageContentKeys = owner.packageImageContentKeys;
+    placement.valid = true;
+    placement.customStyle = owner.customStyle;
+    placement.lockAppearance = owner.lockAppearance;
+    placement.followPersonalizationDefault = owner.followPersonalizationDefault;
+    placement.hasBackgroundLayer = owner.hasBackgroundLayer;
+    placement.barPresentation = owner.barPresentation;
+    placement.barPresentation.statusRevision = placement.barPresentation.dockRevision = ++barRevision_;
+    placement.outline = owner.outline;
+    placement.scriptSettings = owner.scriptSettings;
+    placement.scriptSettingGroups = owner.scriptSettingGroups;
+    placement.scriptPresets = owner.scriptPresets;
+    placement.lastModified = owner.lastModified;
+    placement.manifest.refreshIntervalMs = 0;
+    if (d2dState_)
+        placement.layoutMetrics = snowdesktop::widget_runtime::CaptureLayoutMetrics(*d2dState_);
+    PurgeOpaqueWidgetSettings(placement);
+    RestoreLogicalSlotReferences(placement);
+    widgetHostFailures_.erase(placement.widgetId);
+    widgets_.push_back(std::move(placement));
+    return true;
+}
+
+void WidgetEngine::RefreshInstanceVisibility(const std::wstring& ownerId)
+{
+    const int index = FindWidget(ownerId);
+    if (index < 0 || !widgets_[index].IsInstanceOwner()) return;
+    const bool visible = std::any_of(widgets_.begin(), widgets_.end(), [&](const LuaWidget& entry) {
+        return entry.IsPlacement() && entry.instanceOwner == ownerId && entry.hostVisible;
+    });
+    const bool sampling = std::any_of(widgets_.begin(), widgets_.end(), [&](const LuaWidget& entry) {
+        return entry.IsPlacement() && entry.instanceOwner == ownerId && entry.hostVisible && !entry.hostSamplingPaused;
+    });
+    SetWidgetSamplingPaused(ownerId, !sampling);
+    ApplyWidgetHostVisibility(widgets_[index], visible);
 }
 
 void WidgetEngine::ActivateWidgetState(const std::wstring& widgetId)
@@ -630,7 +789,7 @@ void WidgetEngine::DisposeWidgetLifecycle(
 {
     snowdesktop::performance::Scope performanceScope(
         "widget.lifecycle", "dispose", widget.widgetId);
-    if (!widget.state) return;
+    if (!widget.state || widget.IsPlacement()) return;
     PreviewExecutionScope previewScope(
         widget.preview ? &widget.previewStorage : nullptr);
     WidgetExecutionContextGuard contextGuard(d2dState_, widget.widgetId);
@@ -947,6 +1106,27 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     }
     pending.permissions.insert(
         grant.permissions.begin(), grant.permissions.end());
+
+    if (pending.manifest.singleInstance && !preview && !snowdesktop::widget_runtime::IsDryLoad())
+    {
+        const auto ownerId = SingleInstanceId(pending.packageId);
+        if (ownerId != widgetId)
+        {
+            int index = FindWidget(ownerId);
+            if (index < 0)
+            {
+                if (!LoadWidget(path, ownerId, false, nullptr, packageRootOverride, nullptr, deterministicFailure))
+                {
+                    if (const auto failure = widgetHostFailures_.find(ownerId); failure != widgetHostFailures_.end())
+                        widgetHostFailures_[widgetId] = failure->second;
+                    return false;
+                }
+                index = FindWidget(ownerId);
+            }
+            return index >= 0 && AttachPlacement(std::move(pending), widgets_[index]);
+        }
+        pending.instanceOwner = ownerId;
+    }
 
     if (preview && previewConfiguration && d2dState_)
     {
@@ -1302,6 +1482,7 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
 
     LuaWidget w;
     w.widgetId = widgetId;
+    w.instanceOwner = std::move(pending.instanceOwner);
     w.runtimeToken = ++nextWidgetRuntimeToken_;
     if (w.runtimeToken == 0)
         w.runtimeToken = ++nextWidgetRuntimeToken_;
@@ -1464,7 +1645,9 @@ void WidgetEngine::RefreshChangedWidgetSources()
             (!widget.lastReloadAttempt || CompareFileTime(&*it->second, &*widget.lastReloadAttempt) != 0))
         {
             widget.lastReloadAttempt = it->second;
-            reload.push_back(widget.widgetId);
+            const auto& target = widget.IsPlacement() ? widget.instanceOwner : widget.widgetId;
+            if (std::find(reload.begin(), reload.end(), target) == reload.end())
+                reload.push_back(target);
         }
     }
     for (const auto& id : missing) RuntimeInvalidateHost(id);
@@ -1537,6 +1720,7 @@ void WidgetEngine::ApplyWidgetHostVisibility(
     }
 
     widget.hostVisible = visible;
+    if (widget.IsPlacement()) RefreshInstanceVisibility(widget.instanceOwner);
     if (sharedWork_ && !widget.sharedWorkScope.empty())
     {
         sharedWork_->SetVisible(widget.runtimeToken, visible);
@@ -1621,6 +1805,7 @@ void WidgetEngine::SetWidgetSamplingPaused(const std::wstring& widgetId, bool pa
     auto& widget = widgets_[index];
     if (widget.hostSamplingPaused == paused) return;
     widget.hostSamplingPaused = paused;
+    if (widget.IsPlacement()) RefreshInstanceVisibility(widget.instanceOwner);
     if (dataBroker_)
     {
         (void)dataBroker_->SetInstanceSamplingPaused(WideToUtf8(widgetId), paused,
@@ -1713,6 +1898,11 @@ bool WidgetEngine::ReloadWidget(const std::wstring& widgetId,
 {
     int idx = FindWidget(widgetId);
     if (idx < 0) return false;
+    if (widgets_[idx].IsPlacement())
+    {
+        const auto ownerId = widgets_[idx].instanceOwner;
+        return ReloadWidget(ownerId, deterministicFailure);
+    }
     WidgetExecutionContextGuard reloadContext(d2dState_, widgetId);
     const std::string packageId = widgets_[idx].packageId;
     if (!snowdesktop::widget_runtime::HasStorageOverlay())
@@ -1783,6 +1973,25 @@ bool WidgetEngine::ReloadWidget(const std::wstring& widgetId,
     // The new VM is now fully loaded. Only then retire the last-known-good VM.
     snowdesktop::widget_runtime::WidgetInvalidationBatch::Scope
         reloadScope(invalidationBatch_, invalidateCallback_);
+    struct SavedPlacement
+    {
+        std::wstring id;
+        bool desktop, bar, keepActive;
+    };
+    std::vector<SavedPlacement> placements;
+    if (widgets_[oldIndex].IsInstanceOwner())
+    {
+        if (!widgets_.back().IsInstanceOwner())
+            widgets_.back().instanceOwner = widgetId;
+        for (const auto& entry : widgets_)
+            if (entry.IsPlacement() && entry.instanceOwner == widgetId)
+                placements.push_back({entry.widgetId, entry.desktopVisible, entry.barVisible,
+                    entry.keepRuntimeActiveForHiddenPage});
+        reloadingInstance_ = true;
+        for (const auto& entry : placements)
+            RetireWidgetRuntime(entry.id, false);
+        reloadingInstance_ = false;
+    }
     LuaWidget& old = widgets_[oldIndex];
     ClearNativeMarqueeComposition(old);
     if (old.hostVisible)
@@ -1808,6 +2017,15 @@ bool WidgetEngine::ReloadWidget(const std::wstring& widgetId,
         old.state = nullptr;
     }
     widgets_.erase(widgets_.begin() + static_cast<std::ptrdiff_t>(oldIndex));
+    for (const auto& entry : placements)
+    {
+        if (!LoadWidget(path, entry.id)) continue;
+        SetWidgetDesktopVisible(entry.id, entry.desktop, entry.keepActive);
+        if (entry.bar) SetWidgetBarVisible(entry.id, true);
+        RuntimeInvalidateHost(entry.id);
+    }
+    if (!placements.empty() && !GetWidgetManifest(path).singleInstance)
+        RetireWidgetRuntime(widgetId, false);
     if (barVisible) SetWidgetBarVisible(widgetId, true);
     return true;
 }
@@ -1970,6 +2188,18 @@ void WidgetEngine::RuntimeInvalidateHost(const std::wstring& widgetId,
     snowdesktop::performance::Scope performanceScope(
         "widget.invalidate", surface.empty() ? "current" : surface, widgetId);
     if (snowdesktop::widget_runtime::IsDryLoad()) return;
+    if (widgetId.starts_with(L"mod-"))
+    {
+        const int owner = FindWidget(widgetId);
+        if (owner >= 0 && widgets_[owner].IsInstanceOwner())
+        {
+            snowdesktop::widget_runtime::WidgetInvalidationBatch::Scope scope(invalidationBatch_, invalidateCallback_);
+            for (const auto& view : widgets_)
+                if (view.IsPlacement() && view.instanceOwner == widgetId && view.hostVisible)
+                    RuntimeInvalidateHost(view.widgetId, std::nullopt, surface);
+            return;
+        }
+    }
     // Calls made while evaluating or interacting with an auxiliary surface
     // belong to that surface unless the caller explicitly names another one.
     // Keeping an empty surface here used to invalidate the panel and the

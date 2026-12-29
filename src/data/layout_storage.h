@@ -71,6 +71,7 @@ struct WidgetRecord
     std::string packageSourceExternalItemId;
     std::string packageSourceUrl;
     int barPosition = 0;
+    std::string barChoice;
     int barOrder = 0;
     int barVisibility = kAllBarMonitorRoles;
     bool barShortcut = false;

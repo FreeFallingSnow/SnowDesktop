@@ -469,6 +469,14 @@ WidgetEngineSettingsBackend::~WidgetEngineSettingsBackend()
     if (searches_) searches_->Shutdown();
 }
 
+void WidgetEngineSettingsBackend::CloseSettingsTarget(std::wstring_view widgetId)
+{
+    if (GetCurrentThreadId() != ownerThreadId_ || !widgetId.starts_with(L"mod-")) return;
+    const int index = engine_.FindWidget(std::wstring(widgetId));
+    if (index >= 0 && engine_.widgets_[index].IsInstanceOwner())
+        engine_.RetireWidgetRuntime(std::wstring(widgetId), false);
+}
+
 WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     std::wstring_view widgetId,
     WidgetSettingsBackendDescriptor& descriptor)
@@ -500,11 +508,13 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     descriptor.widgetName = widget.name;
     descriptor.generation = widget.runtimeToken;
     descriptor.preview = widget.preview;
-    descriptor.customStyle = widget.customStyle && !widget.lockAppearance;
+    descriptor.customStyle = !widget.IsInstanceOwner() && widget.customStyle && !widget.lockAppearance;
     descriptor.grantedPermissions.assign(widget.permissions.begin(), widget.permissions.end());
-    const auto appendFields = [](const auto& source, auto& destination) {
+    const auto appendFields = [&widget](const auto& source, auto& destination) {
         for (const auto& field : source)
             if (!field.key.empty() &&
+                (!widget.IsInstanceOwner() || std::ranges::find(widget.manifest.sharedSettings, field.key)
+                    != widget.manifest.sharedSettings.end()) &&
                 !IsReservedDeclarativeSettingKey(field.key) &&
                 (!field.dynamicOptions || !field.options.empty()))
                 destination.push_back(widget_settings_backend_detail::ConvertSetting(field));
@@ -515,7 +525,7 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
         descriptor.manifestGroups.push_back(ConvertGroup(group));
     for (const auto& group : widget.scriptSettingGroups)
         descriptor.scriptGroups.push_back(ConvertGroup(group));
-    if (!widget.lockAppearance)
+    if (!widget.IsInstanceOwner() && !widget.lockAppearance)
     {
         for (const auto& preset : widget.manifest.presets)
             descriptor.manifestPresets.push_back(ConvertPreset(preset, widget));
@@ -662,7 +672,9 @@ WidgetSettingBackendReadResult WidgetEngineSettingsBackend::ReadOrdinary(
     const auto& storage = widget.preview
         ? widget.previewStorage
         : engine_.WidgetSettingsReadStorageForBackend();
-    const std::string prefix = WideToUtf8(widget.widgetId) + ".";
+    std::string prefix = WideToUtf8(widget.widgetId) + ".";
+    if (widget.InheritsSetting(field.key) && !storage.contains(prefix + field.key))
+        prefix = WideToUtf8(widget.instanceOwner) + ".";
     const auto stored = storage.find(prefix + field.key);
     const auto marker = storage.find(prefix +
         TypedStorageMetadataKey(field.key));

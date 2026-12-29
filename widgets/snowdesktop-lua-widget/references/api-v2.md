@@ -275,6 +275,43 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   指针交互使用。
   `bottomBarHover` 只控制已启用底栏是否仅悬停显示。
 
+#### 单实例与多个位置
+
+清单省略 `instanceMode` 或使用 `"multiple"` 时，每次添加都会创建独立实例。
+使用 `"single"` 时，在 `requiredFeatures` 中声明 `widget.singleInstance`。
+同一配置内，同包的桌面、Dock 和状态栏位置共用一份 Lua 环境和 `setup` 模型。
+在 `setup` 里建立数据订阅和计时器。把交互状态按 `context.placementId` 区分，
+渲染时读取当前位置的配置。宿主使用独立的布局、焦点和命中区域。
+单实例启动和全局设置事件使用实例自己的上下文。最后一处移除时释放运行资源，
+全局偏好保留。预览环境独立，安装来源不改变权限要求。
+
+```json
+{
+  "instanceMode": "single",
+  "sharedSettings": ["chart", "gpuNumber"],
+  "barChoices": ["cpu", "gpu", "memory"],
+  "requiredFeatures": ["widget.singleInstance", "widget.barChoices", "widget.bar"]
+}
+```
+
+这是清单片段。将可继承的普通标量设置键列在 `sharedSettings` 中，宿主在设置的 Mod 分组显示该包。
+全局页面只展示名单中的声明式字段。位置的 `storage.get` 优先返回本地值，再取共享值和字段默认值。
+位置可单独修改功能、设备和显示方式。右键“跟随全局”一次清除当前位置对共享字段的覆盖。
+其余键仅在当前位置保存。凭据、文件句柄、实体引用和宿主管理的外观不用于跨位置共享。
+
+普通和单实例包都可声明 `widget.barChoices` 和有序 `barChoices`。
+两份键列表各最多 64 项，每个标识用 1–96 个英文字母、数字、下划线或连字符，不能重复或以双下划线开头。
+使用 `barChoice.<标识>` 作为每种语言的菜单标签。前景、测量和弹窗回调读取 `context.barChoice`。
+同包在同类栏、显示器范围重叠时，每项只能放一次。拖入时优先保留现有项，否则顺序选择空闲项。
+无空闲项时无法拖入。右键可以换到其他空闲项。位置选择保存在布局里。
+
+可选声明 `widget.barSystemReadout` 使用状态栏系统读数和详情。仍须提供 Lua 前景。
+`cpu`、`gpu`、`memory`、`processorPower` 需要 `system.performance.read`，
+`traffic` 需要 `system.network.read`，`diskIo` 需要 `system.storage.read`。
+宿主使用当前显示器的读数模式和状态栏显卡。要自绘指定显卡的读数，可设置普通整数
+`gpuNumber` 为非零。布尔设置 `temperatures` 为假时 CPU 和 GPU 也改用 Lua 前景。
+其他标识、缺少授权的读数和 Dock 使用 Lua 前景。只有系统读数使用原生详情页。
+
 #### 状态栏和 Dock
 
 在清单的 `optionalFeatures` 添加 `widget.bar`，并用 `widget.hasFeature("widget.bar")` 判断

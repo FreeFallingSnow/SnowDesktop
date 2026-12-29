@@ -27,6 +27,7 @@ namespace snowdesktop::widget_runtime { struct WidgetMultiplayer; class WidgetSh
 #include "widget_agent_actions.h"
 #include "widget/view/widget_native_marquee.h"
 
+#include <span>
 #include <windows.h>
 #include <d2d1_1.h>
 #include <dwrite.h>
@@ -898,6 +899,20 @@ public:
      * @return 拥有权限返回 true，否则返回 false
      */
     bool RuntimeHasPermission(const std::wstring& widgetId, const char* permission) const;
+    void SetBarChoiceProvider(std::function<std::string(const std::wstring&)> provider)
+    {
+        barChoiceProvider_ = std::move(provider);
+    }
+    std::string CurrentBarChoice(const std::wstring& id) const;
+    bool SupportsSystemReadout(const std::wstring& id, const std::string& key) const;
+    std::span<const std::string> BarChoices(const std::wstring& id) const;
+    std::wstring BarChoiceTitle(const std::wstring& id, const std::string& key) const;
+    static bool IsLegacyBuiltinHidden(const snowdesktop::widget::InstalledPackage& package);
+    static void RememberBuiltinUse(const std::wstring& packageId);
+    std::wstring ModSettingsTarget(const std::wstring& placement) const;
+    void FollowModSettings(const std::wstring& placement);
+    const LuaWidget* ActivePlacement(lua_State* state) const;
+    static std::wstring SingleInstanceId(const std::string& packageId);
     void ActivateWidgetState(const std::wstring& widgetId);
 
     /**
@@ -1543,6 +1558,8 @@ private:
         bool dock = false;
     };
     BarInteractionHover barInteractionHover_;
+    bool AttachPlacement(LuaWidget placement, const LuaWidget& owner);
+    void RefreshInstanceVisibility(const std::wstring& ownerId);
     int FindWidget(const std::wstring& widgetId) const;
     static WidgetEngine* SharedWorkContext(lua_State* state, bool write,
         LuaWidget*& owner, const char*& error);
@@ -1663,7 +1680,10 @@ private:
     D2DState* d2dState_ = nullptr;                     ///< Direct2D 渲染状态管理对象指针
     ComPtr<ID2D1DeviceContext> d2dContext_;            ///< Direct2D 设备上下文
     ComPtr<IDWriteFactory> dwriteFactory_;             ///< DirectWrite 工厂接口
-    std::vector<LuaWidget> widgets_;                   ///< 已加载的小部件实例列表
+    std::vector<LuaWidget> widgets_;
+    std::function<std::string(const std::wstring&)> barChoiceProvider_;
+    bool reloadingInstance_ = false;
+                   ///< 已加载的小部件实例列表
     std::unique_ptr<snowdesktop::widget_menu::BarCatalogue> barMenuCatalogue_;
     std::unordered_map<std::wstring,
         snowdesktop::widget_runtime::WidgetHostState>

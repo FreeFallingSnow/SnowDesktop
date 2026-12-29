@@ -4021,6 +4021,7 @@ struct SettingsWindowHost::Impl
                 if (const auto state = weak.lock(); state && state->alive.load() && state->owner && state->owner->themeTask &&
                     state->owner->themeTask->generation == generation) state->owner->themeTask->cancel.store(true);
             });
+            if (options.modPages) shell->SetModPages(options.modPages());
             shell->SetWidgetSettingsService(widgetSettingsService);
             ConfigurePageActions();
             RebuildSearchIndex();

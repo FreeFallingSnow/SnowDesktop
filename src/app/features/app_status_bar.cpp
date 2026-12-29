@@ -6,6 +6,7 @@
 #include "platform/runtime_module_policy.h"
 #include "diagnostics/diagnostic_log.h"
 #include "widget/runtime/widget_engine.h"
+#include "settings/general_settings.h"
 #include "settings/settings_snapshot.h"
 #include "shell/native_start_menu.h"
 #include "shell/power_user_menu.h"
@@ -1843,8 +1844,117 @@ void DesktopApp::HandleStatusBarPointerPressed(bool widgetHit)
     if (popupDamage) InvalidateFloatingPopupWindow();
 }
 
+void DesktopApp::MigrateStatusReadouts()
+{
+    if (!widgetEngine_ || !settingsController_ || !desktopItemsReady_ || gridPages_.empty() ||
+        exitRequested_ || layoutReload_.Pending()) return;
+    const std::wstring packageId = L"b83c5779-ecd2-4945-a7f8-fa10eae8e2cc";
+    auto settings = settingsController_->Snapshot()->values.general;
+    auto& bar = settings.statusBar;
+    struct Metric { const char* key; bool snowdesktop::StatusBarSettings::* enabled; };
+    using Bar = snowdesktop::StatusBarSettings;
+    constexpr Metric metrics[] = {{"cpu", &Bar::cpu}, {"gpu", &Bar::gpu}, {"memory", &Bar::memory},
+        {"processorPower", &Bar::processorPower}, {"traffic", &Bar::traffic}, {"diskIo", &Bar::diskIo}};
+    const auto package = WidgetEngine::GetWidgetPackage(packageId);
+    if (!package || !package->active || !package->enabled || !package->manifest.singleInstance) return;
+
+    std::vector<DesktopWidget> additions;
+    bool converted = false;
+    for (const auto& metric : metrics)
+    {
+        if (!(bar.*metric.enabled)) continue;
+        const auto previous = std::find_if(widgets_.begin(), widgets_.end(), [&](const DesktopWidget& candidate) {
+            return candidate.packageId == packageId &&
+                candidate.barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed &&
+                candidate.barPlacement.choice == metric.key;
+        });
+        const bool creating = previous == widgets_.end();
+        const auto id = creating ? L"readout-" + Utf8ToWide(metric.key) : previous->id;
+        if (creating && FindWidgetIndexById(id) < widgets_.size()) continue;
+        if (!widgetEngine_->EnsureWidgetLoaded(id, packageId)) continue;
+        if (!widgetEngine_->SupportsSystemReadout(id, metric.key))
+        {
+            if (creating) widgetEngine_->UnloadWidget(id);
+            continue;
+        }
+        if (creating)
+        {
+            DesktopWidget widget;
+            widget.id = id;
+            widget.packageId = packageId;
+            widget.type = DesktopWidgetType::LuaScript;
+            widget.title = WidgetEngine::GetWidgetDisplayName(packageId);
+            widget.showTitle = false;
+            widget.gridSpan = {4, 3};
+            widget.barPlacement.position = snowdesktop::WidgetBarPosition::StatusMixed;
+            widget.barPlacement.choice = metric.key;
+            widget.barPlacement.order = static_cast<int>(std::find(bar.metricOrder.begin(),
+                bar.metricOrder.end(), metric.key) - bar.metricOrder.begin());
+            for (const auto& field : snowdesktop::kStatusBarItemMonitorVisibilityFields)
+                if (std::string_view(field.key) == metric.key)
+                    widget.barPlacement.visibility = bar.itemMonitorVisibility.*field.member;
+            additions.push_back(std::move(widget));
+        }
+        const auto replacement = std::string(snowdesktop::kStatusBarMetricWidgetPrefix) + WideToUtf8(id);
+        std::erase(bar.metricOrder, replacement);
+        auto position = std::find(bar.metricOrder.begin(), bar.metricOrder.end(), metric.key);
+        if (position == bar.metricOrder.end()) bar.metricOrder.push_back(replacement);
+        else *position = replacement;
+        if (bar.foregroundAppNameBefore == metric.key) bar.foregroundAppNameBefore = replacement;
+        if (bar.foregroundAppNameAfter == metric.key) bar.foregroundAppNameAfter = replacement;
+        bar.*metric.enabled = false;
+        converted = true;
+    }
+    if (!converted) return;
+    const auto releaseNew = [&] {
+        for (const auto& entry : additions) widgetEngine_->UnloadWidget(entry.id);
+    };
+    // Commit the layout first. A restart between the two writes finds the
+    // existing exact choices above, so it cannot create a second set.
+    const auto source = GetGeneralSettingsPath();
+    if (!CopyFileW(source.c_str(), (source + L".before-readouts").c_str(), TRUE) &&
+        GetLastError() != ERROR_FILE_EXISTS)
+    {
+        releaseNew();
+        return;
+    }
+    if (!additions.empty())
+    {
+        const auto oldSize = widgets_.size();
+        widgets_.insert(widgets_.end(), additions.begin(), additions.end());
+        if (!SaveLayoutSlots(false, false))
+        {
+            widgets_.resize(oldSize);
+            releaseNew();
+            LayoutItems();
+            return;
+        }
+        if (!bar.gpuAdapterId.empty())
+        {
+            const auto owner = WidgetEngine::SingleInstanceId(package->manifest.id);
+            if (widgetEngine_->RuntimeGetStorageValue(owner, "gpuAdapter").empty())
+                widgetEngine_->RuntimeSetStorageValue(owner, "gpuAdapter", bar.gpuAdapterId);
+        }
+        ApplyPageMapping();
+        LayoutItems();
+    }
+    settingsController_->UpdateGeneral(std::move(settings), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+    (void)settingsController_->FlushPending();
+    RefreshBarWidgetPresentation();
+}
+
 void DesktopApp::SyncStatusBar()
 {
+    const auto& originalBar = generalSettings_.statusBar;
+    if (!migratingReadouts_ && desktopItemsReady_ && widgetEngine_ && (originalBar.cpu || originalBar.gpu ||
+        originalBar.memory || originalBar.traffic || originalBar.diskIo || originalBar.processorPower))
+    {
+        migratingReadouts_ = true;
+        uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
+            MigrateStatusReadouts();
+            migratingReadouts_ = false;
+        });
+    }
     RefreshBarMonitorRoles();
     const bool dockTrayRequired = generalSettings_.dockEnabled &&
         std::any_of(dockSettings_.trayApplications.begin(), dockSettings_.trayApplications.end(),

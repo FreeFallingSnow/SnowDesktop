@@ -1359,6 +1359,7 @@ struct WidgetsPageBackend::Impl final
                         Utf8ToWide(error), "settings.status.error");
             }
             packages = WidgetEngine::ListWidgetPackages();
+            std::erase_if(packages, WidgetEngine::IsLegacyBuiltinHidden);
             invalidPackages = WidgetEngine::ListInvalidWidgetPackages();
             workshopInstallFailures =
                 WidgetEngine::CachedSteamWorkshopInstallFailures();

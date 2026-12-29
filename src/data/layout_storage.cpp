@@ -445,6 +445,7 @@ bool DecodeWidgets(const JsonValue& root, Document& document,
                 path + ".demoIconCategory", record.demoIconCategory,
                 error) ||
             !ReadString(object, "dockIconAssetId", path + ".dockIconAssetId", record.dockIconAssetId, error) ||
+            !ReadString(object, "barChoice", path + ".barChoice", record.barChoice, error) ||
             !ReadInteger(object, "barPosition", path + ".barPosition", record.barPosition, error) ||
             !ReadString(object, "dockReturnPage", path + ".dockReturnPage", record.dockReturnPage, error) ||
             !ReadInteger(object, "dockReturnColumn", path + ".dockReturnColumn", record.dockReturnColumn, error) ||

@@ -81,6 +81,8 @@ struct StatusBarPalette
     bool highContrast = false;
     D2D1_COLOR_F background{}, foreground{}, highlight{}, highlightText{};
 };
+void ApplyWidgetReadouts(std::vector<StatusBarItem>&, const StatusBarSettings&,
+    const StatusBarSnapshot&, const StatusBarMonitorLayout&);
 std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings&, const StatusBarSnapshot&,
     std::span<const std::string> previewMetricOrder = {}, const StatusBarMonitorLayout* monitorLayout = nullptr,
     std::span<const std::string> previewLeftOrder = {});
