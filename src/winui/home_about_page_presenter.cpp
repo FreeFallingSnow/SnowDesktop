@@ -1276,6 +1276,13 @@ struct HomeAboutPagePresenter::Impl
         SetAutomation(exportLogsButton, exportLabel, exportLogsRow.help.Text());
         muxa::AutomationProperties::SetAutomationId(exportLogsButton, L"diagnostic-logs.export");
         autoCleanupRow.SetText(L("settings.logs.manage.automatic"), L("settings.logs.manage.hint"));
+        const auto localizeLogSwitch = [on = winrt::box_value(L("app.interact.on")),
+            off = winrt::box_value(L("app.interact.off"))](const muxc::ToggleSwitch& toggle) {
+            toggle.OnContent(on);
+            toggle.OffContent(off);
+        };
+        localizeLogSwitch(autoCleanup);
+        localizeLogSwitch(allLogsToggle);
         SetAutomation(autoCleanup, autoCleanupRow.label.Text(), autoCleanupRow.help.Text());
         muxa::AutomationProperties::SetAutomationId(autoCleanup, L"diagnostic-logs.automatic");
         for (auto* item : {&rotation, &countLimit, &sizeLimit, &dayLimit})
@@ -1299,6 +1306,7 @@ struct HomeAboutPagePresenter::Impl
         muxa::AutomationProperties::SetAutomationId(allLogsToggle, L"debug.logs.all");
         for (auto& entry : logEntries)
         {
+            localizeLogSwitch(entry.toggle);
             entry.row.SetText(L(entry.descriptor.labelKey));
             SetAutomation(entry.toggle, entry.row.label.Text());
             muxa::AutomationProperties::SetAutomationId(entry.toggle,
