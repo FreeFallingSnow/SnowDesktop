@@ -879,7 +879,7 @@ D2D1_COLOR_F ResolveEdgeHighlightReflection(
 bool DrawEdgeHighlight(ID2D1DeviceContext* context, const RECT& bounds,
     float cornerRadius, D2D1_COLOR_F color, float strokeWidth,
     float effectStrength, const EdgeLightSettings& edgeLight, HighlightEdge edge, bool smoothCorners,
-    const RECT* lightingBounds)
+    const RECT* lightingBounds, const RECT* resizeTarget)
 {
     const float strength = std::clamp(effectStrength, 0.0f, 1.0f);
     if (!context || strength <= 0.0005f ||
@@ -911,12 +911,37 @@ bool DrawEdgeHighlight(ID2D1DeviceContext* context, const RECT& bounds,
     if (lightingBounds && !IsRectEmpty(lightingBounds))
         lightingFrame = {lightingBounds->left - bounds.left, lightingBounds->top - bounds.top,
             lightingBounds->right - bounds.left, lightingBounds->bottom - bounds.top};
+    // During a collapse the destination rim is normally already in the cache.
+    // Keep corners and thickness at 1:1. Only the straight spans change length.
+    // Small panels and non-local lighting require the exact current contour.
+    LONG maskWidth = pixelWidth, maskHeight = pixelHeight;
+    float slice = 0.f;
+    if (resizeTarget && !lightingBounds && edge == HighlightEdge::All && smoothCorners &&
+        !IsRectEmpty(resizeTarget))
+    {
+        const LONG w = resizeTarget->right - resizeTarget->left;
+        const LONG h = resizeTarget->bottom - resizeTarget->top;
+        if (w <= pixelWidth && h <= pixelHeight && (w < pixelWidth || h < pixelHeight))
+        {
+            const float half = .5f * static_cast<float>(std::min(w, h));
+            const smooth_corners::Corner corner(cornerRadius, half);
+            const flat_glass_rim::Evaluator rim(material);
+            const float band = std::ceil(std::max({corner.extent, rim.InnerSupport(strokeWidth, false),
+                material.shadowStrength > 0.f ? rim.InnerSupport(strokeWidth, true) : 0.f}) + 1.f);
+            if (band < half)
+            {
+                slice = band + static_cast<float>(flat_glass_rim::kPanelOverdraw);
+                maskWidth = w;
+                maskHeight = h;
+            }
+        }
+    }
     const ComPtr<ID2D1Bitmap1> mask = GetEdgeHighlightMask(context,
-        static_cast<UINT32>(pixelWidth), static_cast<UINT32>(pixelHeight),
+        static_cast<UINT32>(maskWidth), static_cast<UINT32>(maskHeight),
         cornerRadius, strokeWidth, material, false, edge, smoothCorners, lightingFrame);
     const ComPtr<ID2D1Bitmap1> shadowMask = material.shadowStrength > 0.f
-        ? GetEdgeHighlightMask(context, static_cast<UINT32>(pixelWidth),
-            static_cast<UINT32>(pixelHeight), cornerRadius, strokeWidth, material, true,
+        ? GetEdgeHighlightMask(context, static_cast<UINT32>(maskWidth),
+            static_cast<UINT32>(maskHeight), cornerRadius, strokeWidth, material, true,
             edge, smoothCorners, lightingFrame)
         : nullptr;
     ComPtr<ID2D1SolidColorBrush> shadowBrush;
@@ -972,9 +997,32 @@ bool DrawEdgeHighlight(ID2D1DeviceContext* context, const RECT& bounds,
         reflectionBounds = D2D1::RectF(outerRect.left - padding,
             outerRect.top - padding, outerRect.right + padding, outerRect.bottom + padding);
     }
-    context->FillOpacityMask(mask.Get(), reflectionBrush.Get(), &reflectionBounds, nullptr);
+    const auto paintRim = [&](ID2D1Bitmap1* bitmap, ID2D1Brush* brush) {
+        if (slice <= 0.f)
+        {
+            context->FillOpacityMask(bitmap, brush, &reflectionBounds, nullptr);
+            return;
+        }
+        const auto size = bitmap->GetPixelSize();
+        const auto cuts = [slice](float low, float high) {
+            return std::array{low, low + slice, high - slice, high};
+        };
+        const auto sx = cuts(0.f, static_cast<float>(size.width));
+        const auto sy = cuts(0.f, static_cast<float>(size.height));
+        const auto dx = cuts(reflectionBounds.left, reflectionBounds.right);
+        const auto dy = cuts(reflectionBounds.top, reflectionBounds.bottom);
+        for (size_t row = 0; row < 3; ++row)
+            for (size_t col = 0; col < 3; ++col)
+            {
+                if (row == 1 && col == 1) continue;
+                const auto src = D2D1::RectF(sx[col], sy[row], sx[col + 1], sy[row + 1]);
+                const auto dst = D2D1::RectF(dx[col], dy[row], dx[col + 1], dy[row + 1]);
+                context->FillOpacityMask(bitmap, brush, &dst, &src);
+            }
+    };
+    paintRim(mask.Get(), reflectionBrush.Get());
     if (shadowMask && shadowBrush)
-        context->FillOpacityMask(shadowMask.Get(), shadowBrush.Get(), &reflectionBounds, nullptr);
+        paintRim(shadowMask.Get(), shadowBrush.Get());
     context->SetAntialiasMode(previousAntialias);
     context->SetPrimitiveBlend(previousBlend);
     return true;

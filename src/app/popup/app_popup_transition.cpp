@@ -69,7 +69,16 @@ RECT Interpolate(RECT from, RECT to, float amount)
 Transition::Transition(Geometry from, Geometry target, double now, double durationScale)
     : from_(from), target_(target)
 {
-    progress_.SetVisible(true, now, true, durationScale);
+    // The entrance curve starts at three times the average speed. On return
+    // that spends a large part of the travel while the new page is being
+    // painted for the first time. Use the Dock's eased exit in both axes.
+    // Panel-only transitions (Lua) and growing pages keep their own timing.
+    const LONG widthDelta = (target.panel.right - target.panel.left) - (from.panel.right - from.panel.left);
+    const LONG heightDelta = (target.panel.bottom - target.panel.top) - (from.panel.bottom - from.panel.top);
+    const bool shrinking = !IsRectEmpty(&target.content) && widthDelta <= 0 && heightDelta <= 0 &&
+        (widthDelta < 0 || heightDelta < 0);
+    if (shrinking) progress_.SetVisible(true, now, false);
+    progress_.SetVisible(!shrinking, now, true, durationScale);
 }
 
 bool Transition::Advance(double now)
@@ -85,8 +94,9 @@ bool Transition::Targets(const Geometry& geometry) const
 
 RECT Transition::Panel(RECT target) const
 {
-    return EqualRect(&target, &target_.panel)
-        ? Interpolate(from_.panel, target, progress_.Amount()) : target;
+    if (!EqualRect(&target, &target_.panel)) return target;
+    return progress_.Visible() ? Interpolate(from_.panel, target, progress_.Amount())
+                               : Interpolate(target, from_.panel, progress_.Amount());
 }
 
 RECT Transition::ReservedPanel(RECT target) const

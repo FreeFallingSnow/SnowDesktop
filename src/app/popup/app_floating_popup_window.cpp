@@ -984,18 +984,21 @@ bool DesktopApp::RenderFloatingPopupCompositionFrame()
     else
     {
         const auto* collection = GetOpenPopupWidget();
-        bool stagedFan = false;
-        // The fan has no snapshot overlay. While its host is visible, reuse the
-        // transparent DComp layer and draw the moving scene on its sRGB buffer.
-        // The surrounding frame still publishes the matching glass with it.
-        if (collection && UsesCollectionPopupFan(*collection) &&
-            (popupAnimation_.IsAnimating() || popupFanFoldToken_) &&
+        bool stagedLiveScene = false;
+        // The fan and in-place page resize both reserve the animation envelope.
+        // Keep the transparent DComp layer and draw straight to the live sRGB
+        // buffer instead of recording and replaying a command list per pose.
+        const bool movingFan = collection && UsesCollectionPopupFan(*collection) &&
+            (popupAnimation_.IsAnimating() || popupFanFoldToken_);
+        const bool resizingPage = collection && GetCollectionPopupResizeTransition() &&
+            !popupAnimation_.IsAnimating() && !UsesCollectionPopupFan(*collection);
+        if ((movingFan || resizingPage) &&
             IsWindowVisible(floatingPopupHwnd_) && backdrop.HasSrgbContent(srgbKey) &&
             floatingPopupSurfaces_.Content() && !retireCollection && !retireLuaPanel &&
             !popupAnimationOverlay_.active && !IsLuaPanelHostedByFloatingWindow())
         {
-            snowdesktop::performance::Scope trace("popup", "paint.fan_scene");
-            stagedFan = backdrop.StageSrgbSceneFrame(floatingPopupHwnd_, srgbKey, bounds, d2dDevice_.Get(),
+            snowdesktop::performance::Scope trace("popup", movingFan ? "paint.fan_scene" : "paint.resize_scene");
+            stagedLiveScene = backdrop.StageSrgbSceneFrame(floatingPopupHwnd_, srgbKey, bounds, d2dDevice_.Get(),
                 [&](ID2D1DeviceContext* context, POINT offset) {
                     context->SetDpi(96.0f, 96.0f);
                     context->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
@@ -1015,7 +1018,7 @@ bool DesktopApp::RenderFloatingPopupCompositionFrame()
                     return S_OK;
                 });
         }
-        if (!stagedFan)
+        if (!stagedLiveScene)
         {
             popupFanBackdropCandidates_.clear();
             hr = floatingPopupSurfaces_.PrepareContent(dcompDevice_.Get(), bounds);
