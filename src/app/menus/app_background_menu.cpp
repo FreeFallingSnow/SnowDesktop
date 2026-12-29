@@ -1,3 +1,4 @@
+#include "app/widgets/system_readout_placements.h"
 #include "ui/input/private_pointer.h"
 #include "ui/menu/keyboard_context_menu.h"
 #include "app/app.h"
@@ -20,6 +21,7 @@
 #include "system/status_bar/status_bar_monitor_visibility.h"
 #include "system/status_bar/status_bar_presentation.h"
 #include "system/status_bar/status_bar_view.h"
+#include "widget/packages/widget_manifest_locale.h"
 #include "widget/packages/widget_package.h"
 #include "widget/packages/widget_size_rules.h"
 #include "widget/preview/widget_preview_scene.h"
@@ -838,6 +840,8 @@ DesktopApp::RenderWidgetMenuPreview(
     if (data->type == DesktopWidgetType::LuaScript)
     {
         previewEngine = std::make_unique<WidgetEngine>();
+        if (barPreview && !data->barPlacement.choice.empty())
+            previewEngine->SetBarChoiceProvider([choice = data->barPlacement.choice](const auto&) { return choice; });
         if (!previewEngine->InitPreview(context.Get(), dwriteFactory_.Get()) ||
             !previewEngine->EnsureWidgetPreviewLoaded(
                 data->id, data->packageId, previewStorage))
@@ -986,7 +990,8 @@ DesktopApp::RenderWidgetMenuPreview(
         const bool merged = statusBar_ && statusBar_->MergesDock(barMonitor);
         const bool strip = !dockPreview || merged;
         const auto dockLayout = DockLayoutForMonitor(barMonitor);
-        const auto& statusSettings = generalSettings_.statusBar;
+        auto statusSettings = generalSettings_.statusBar;
+        snowdesktop::system_readouts::SuppressMapped(statusSettings, widgets_);
         const auto statusLayout = statusSettings.MonitorLayout(BarRoleForMonitor(barMonitor));
         const auto barAppearance = strip && statusBar_ ? statusBar_->AppearanceForMonitor(barMonitor) :
             dockPreview ? CurrentDockAppearance(barMonitor) : globalAppearance;
@@ -1089,11 +1094,15 @@ DesktopApp::RenderWidgetMenuPreview(
                 }
             }
         };
+        const auto& choice = data->barPlacement.choice;
+        const bool readout = previewEngine->SupportsSystemReadout(data->id, choice);
         if (dockPreview && !merged)
         {
             const int endPadding = std::min(crossPadding + std::max(1, (crossPadding + 1) / 2), barLength / 4);
             const int islandGap = vertical ? std::max(1, crossPadding / 2) : std::max(4, spacing);
-            const int measured = previewEngine->MeasureWidgetDock(data->id, barMonitor, previewDpi, thickness, vertical);
+            const int measured = readout ? DockReadout(dwriteFactory_.Get(), systemDataProvider_.get(), choice,
+                statusSettings, statusLayout, previewDpi, thickness, nullptr, {}, {}, vertical) :
+                previewEngine->MeasureWidgetDock(data->id, barMonitor, previewDpi, thickness, vertical);
             const int reservedWidget = std::max(1, std::min(measured, barLength / 2));
             const bool detached = !edgeAttached && !dockLayout.singleIsland;
             const int split = detached ? islandGap : 0;
@@ -1121,8 +1130,10 @@ DesktopApp::RenderWidgetMenuPreview(
             InflateRect(&contentBounds, vertical ? -crossPadding : 0, vertical ? 0 : -crossPadding);
             const int start = widgetAxis + endPadding;
             const RECT frame = DockWidgetAxisRect(contentBounds, vertical, start, start + length);
-            rendered = length > 0 && previewEngine->RenderWidgetDock(data->id, context.Get(), frame,
-                barMonitor, previewDpi, vertical, contentTheme);
+            rendered = length > 0 && (readout ? DockReadout(dwriteFactory_.Get(), systemDataProvider_.get(), choice,
+                statusSettings, statusLayout, previewDpi, frame.bottom - frame.top, context.Get(), frame,
+                D2D1::ColorF(contentTheme == 1 ? 0x202020 : 0xf4f4f4), vertical) > 0 :
+                previewEngine->RenderWidgetDock(data->id, context.Get(), frame, barMonitor, previewDpi, vertical, contentTheme));
             targetBounds = frame;
             drawDockIcons(groups, appsAxis);
         }
@@ -1143,7 +1154,13 @@ DesktopApp::RenderWidgetMenuPreview(
                 snapshot.network = systemDataProvider_->NetworkStatus();
                 snapshot.audio = systemDataProvider_->AudioOutputVolume();
                 snapshot.power = systemDataProvider_->Power();
-                if (statusSettings.diskIo) snapshot.diskIo = systemDataProvider_->StorageIo();
+                if (statusSettings.diskIo || (readout && choice == "diskIo")) snapshot.diskIo = systemDataProvider_->StorageIo();
+                if (readout)
+                {
+                    snapshot.cpuTelemetry = systemDataProvider_->CpuTelemetry();
+                    snapshot.gpuTelemetry = systemDataProvider_->GpuTelemetry();
+                    snapshot.readoutPhase = GetTickCount64() / 3000;
+                }
             }
             if (statusBar_)
                 if (const auto tray = statusBar_->Tray()) snapshot.tray = tray->Current().icons;
@@ -1171,7 +1188,8 @@ DesktopApp::RenderWidgetMenuPreview(
             widgetItem.position = barPosition;
             if (content)
             {
-                widgetItem.length = dockPreview
+                if (readout) widgetItem.systemReadout = choice;
+                widgetItem.length = readout ? 1 : dockPreview
                     ? previewEngine->MeasureWidgetDock(data->id, barMonitor, previewDpi, thickness, false)
                     : previewEngine->MeasureWidgetStatusBar(data->id, barMonitor, previewDpi, thickness);
                 widgetItem.render = [&](ID2D1DeviceContext* target, RECT frame) {
@@ -1182,6 +1200,13 @@ DesktopApp::RenderWidgetMenuPreview(
             }
             else if (presentation) widgetItem.glyph = presentation->statusGlyph;
             AppendStatusBarWidgetItems(items, {std::move(widgetItem)}, merged, statusSettings.metricOrder, statusSettings.leftOrder);
+            if (readout)
+            {
+                ApplyWidgetReadouts(items, statusSettings, snapshot, statusLayout);
+                drewContent = std::ranges::any_of(items, [&](const auto& item) {
+                    return item.widget && item.widget->id == data->id && !item.readings.empty();
+                });
+            }
             ApplyStatusBarAppNameOrder(items, statusSettings.foregroundAppNameBefore, statusSettings.foregroundAppNameAfter, dockQuickSearch);
             const bool timeRight = statusSettings.timeNotificationRightAligned || merged;
             StatusBarDrawResources resources;
@@ -2025,8 +2050,15 @@ DesktopApp::BuildAddWidgetMenuPreview(
 
             const Card baseCard = model.cards.back();
             if (!desktop) model.cards.pop_back();
-            const auto appendBar = [&](snowdesktop::WidgetBarPosition position, const char* label) {
+            const auto appendBarPreset = [&](snowdesktop::WidgetBarPosition position, const char* label, const std::string& choice) {
                 Card card = baseCard;
+                if (!choice.empty())
+                {
+                    card.title = Utf8ToWide(snowdesktop::widget_l10n::TranslateManifest(
+                        manifest.locales, "barChoice." + choice, choice));
+                    card.applySettings.barChoice = choice;
+                    card.cacheKey += L":choice:" + Utf8ToWide(choice);
+                }
                 const bool dock = snowdesktop::IsDockWidgetPosition(position);
                 const auto& geometry = dock ? dockGeometry : statusGeometry;
                 const RECT barBounds = geometry.bounds;
@@ -2069,6 +2101,7 @@ DesktopApp::BuildAddWidgetMenuPreview(
                 card.render = [this, scene, rootId, storage = variant.storage, geometry](
                     int width, int height, UINT, const snowdesktop::component_preview::StagePlacement& stage,
                     const snowdesktop::component_preview::ApplySettings& settings, bool hovered) {
+                    if (auto* root = scene->FindWidget(rootId)) root->barPlacement.choice = settings.barChoice;
                     return RenderWidgetMenuPreview(scene, rootId, storage, width, height, geometry.dpi, stage,
                         hovered, settings.creationPresetId, settings.barPosition, geometry.vertical,
                         geometry.monitor, geometry.padding);
@@ -2083,6 +2116,20 @@ DesktopApp::BuildAddWidgetMenuPreview(
                         _LW(vertical ? "app.dock.bottom" : "app.dock.right")});
                 }
                 model.cards.push_back(std::move(card));
+            };
+            const auto appendBar = [&](snowdesktop::WidgetBarPosition position, const char* label) {
+                if (manifest.barChoices.empty()) return appendBarPreset(position, label, {});
+                const bool dock = snowdesktop::IsDockWidgetPosition(position);
+                for (const auto& choice : manifest.barChoices)
+                {
+                    if (std::ranges::any_of(widgets_, [&](const auto& existing) {
+                        const auto& placed = existing.barPlacement;
+                        return existing.packageId == packageId && placed.OnBar() &&
+                            snowdesktop::IsDockWidgetPosition(placed.position) == dock &&
+                            (placed.choice.empty() ? manifest.barChoices.front() : placed.choice) == choice;
+                    })) continue;
+                    appendBarPreset(position, label, choice);
+                }
             };
             if (barTarget)
                 appendBar(*barTarget, snowdesktop::IsDockWidgetPosition(*barTarget) ? "settings.nav.dock" : "settings.nav.statusBar");
@@ -2227,6 +2274,19 @@ UINT DesktopApp::ShowBarWidgetContextMenu(HMENU menu, POINT screenPoint, HWND ow
             for (const auto& row : widgetEngine_->BarMenuEntries())
             {
                 auto targets = row.targets;
+                const auto& choices = WidgetEngine::GetWidgetManifest(row.menu.packageId).barChoices;
+                const auto full = [&](bool dock) {
+                    return !choices.empty() && std::ranges::all_of(choices, [&](const auto& choice) {
+                        return std::ranges::any_of(widgets_, [&](const auto& entry) {
+                            const auto& placed = entry.barPlacement;
+                            return entry.packageId == row.menu.packageId && placed.OnBar() &&
+                                IsDockWidgetPosition(placed.position) == dock &&
+                                (placed.choice.empty() ? choices.front() : placed.choice) == choice;
+                        });
+                    });
+                };
+                if (targets.status && full(false)) targets.status.reset();
+                if (targets.dock && full(true)) targets.dock = false;
                 if (!allowStatus) targets.status.reset();
                 targets.dock = targets.dock && allowDock;
                 if (targets.status || targets.dock)

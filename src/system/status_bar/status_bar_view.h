@@ -81,6 +81,10 @@ struct StatusBarPalette
     bool highContrast = false;
     D2D1_COLOR_F background{}, foreground{}, highlight{}, highlightText{};
 };
+// A horizontal Dock uses the same readout layout, labels and text metrics as the wide strip.
+int DockReadout(IDWriteFactory*, widget_runtime::WidgetSystemDataProvider*, const std::string&,
+    const StatusBarSettings&, const StatusBarMonitorLayout&, UINT dpi, int height,
+    ID2D1DeviceContext* = nullptr, RECT bounds = {}, D2D1_COLOR_F color = {}, bool vertical = false);
 void ApplyWidgetReadouts(std::vector<StatusBarItem>&, const StatusBarSettings&,
     const StatusBarSnapshot&, const StatusBarMonitorLayout&);
 std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings&, const StatusBarSnapshot&,

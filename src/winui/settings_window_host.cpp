@@ -4022,6 +4022,7 @@ struct SettingsWindowHost::Impl
                     state->owner->themeTask->generation == generation) state->owner->themeTask->cancel.store(true);
             });
             if (options.modPages) shell->SetModPages(options.modPages());
+            shell->SetWidgetLocationProvider(options.widgetLocation);
             shell->SetWidgetSettingsService(widgetSettingsService);
             ConfigurePageActions();
             RebuildSearchIndex();

@@ -288,16 +288,21 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 ```json
 {
   "instanceMode": "single",
-  "sharedSettings": ["chart", "gpuNumber"],
+  "instanceSettings": ["refreshInterval"],
+  "desktopSettings": ["showHistory"],
+  "dockSettings": ["density"],
+  "statusBarSettings": ["units"],
+  "settingsPageIcon": "performance",
   "barChoices": ["cpu", "gpu", "memory"],
   "requiredFeatures": ["widget.singleInstance", "widget.barChoices", "widget.bar"]
 }
 ```
 
-这是清单片段。将可继承的普通标量设置键列在 `sharedSettings` 中，宿主在设置的 Mod 分组显示该包。
-全局页面只展示名单中的声明式字段。位置的 `storage.get` 优先返回本地值，再取共享值和字段默认值。
-位置可单独修改功能、设备和显示方式。右键“跟随全局”一次清除当前位置对共享字段的覆盖。
-其余键仅在当前位置保存。凭据、文件句柄、实体引用和宿主管理的外观不用于跨位置共享。
+单实例组件分别声明实例、桌面、Dock 和状态栏设置的字段键，未声明的范围不显示字段。
+实例页仅在声明非空的 `instanceSettings` 时注册到“扩展设置”，必须同时提供 `settingsPageIcon`。
+图标名支持 settings、widgets、display、performance、network、calendar、appearance。
+实例字段与位置字段不得重叠。实例标量的 `storage.get` 和 `storage.set` 始终访问实例存储。
+位置字段保存在各位置独立的存储中，使用各自的默认值。凭据、文件句柄、实体引用和宿主外观不用于跨位置共享。
 
 普通和单实例包都可声明 `widget.barChoices` 和有序 `barChoices`。
 两份键列表各最多 64 项，每个标识用 1–96 个英文字母、数字、下划线或连字符，不能重复或以双下划线开头。
@@ -308,8 +313,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 可选声明 `widget.barSystemReadout` 使用状态栏系统读数和详情。仍须提供 Lua 前景。
 `cpu`、`gpu`、`memory`、`processorPower` 需要 `system.performance.read`，
 `traffic` 需要 `system.network.read`，`diskIo` 需要 `system.storage.read`。
-宿主使用当前显示器的读数模式和状态栏显卡。要自绘指定显卡的读数，可设置普通整数
-`gpuNumber` 为非零。布尔设置 `temperatures` 为假时 CPU 和 GPU 也改用 Lua 前景。
+宿主使用当前显示器的读数模式和状态栏显卡。桌面面板字段不影响栏上读数。栏上预设按标识分别预览和添加，已占用项不再重复列出。
 其他标识、缺少授权的读数和 Dock 使用 Lua 前景。只有系统读数使用原生详情页。
 
 #### 状态栏和 Dock

@@ -547,7 +547,9 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
                     (std::max)(0, page->rows - widget.gridSpan.rows))};
             widgets_.push_back(std::move(widget));
         }
-        if (CommitBarWidgetDrop(createdId, {settings.barPosition, widgets_.size(), {}}))
+        snowdesktop::BarWidgetDropTarget target{settings.barPosition, widgets_.size(), {}};
+        target.choice = settings.barChoice;
+        if (CommitBarWidgetDrop(createdId, target))
             return createdId;
         if (std::erase_if(widgets_, [&](const auto& entry) { return entry.id == createdId; }))
         {

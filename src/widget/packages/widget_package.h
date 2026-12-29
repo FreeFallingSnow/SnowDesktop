@@ -142,7 +142,9 @@ struct PackageManifest
     std::vector<std::string> optionalPermissions;
     std::vector<std::string> networkDomains;
     bool singleInstance = false;
-    std::vector<std::string> sharedSettings;
+    std::vector<std::string> instanceSettings;
+    std::vector<std::string> desktopSettings, dockSettings, statusBarSettings;
+    std::string settingsPageIcon;
     std::vector<std::string> barChoices;
     std::vector<std::string> requiredFeatures;
     std::vector<std::string> optionalFeatures;

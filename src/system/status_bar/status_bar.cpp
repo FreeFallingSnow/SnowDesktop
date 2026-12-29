@@ -753,7 +753,7 @@ struct StatusBar::Impl
             }
             if (!interaction.hovered || *interaction.hovered >= items.size()) { tooltip.Hide(); return; }
             const auto& item = items[*interaction.hovered];
-            if (item.widget || (item.icon && item.icon->key == hoveredTray && (trayHoverCovered || trayHoverPopup.Visible())))
+            if ((item.widget && item.readings.empty()) || (item.icon && item.icon->key == hoveredTray && (trayHoverCovered || trayHoverPopup.Visible())))
             { tooltip.Hide(); return; }
             auto body = item.icon ? tray::TooltipText(*item.icon) : item.tip;
             auto key = item.icon ? "tray/" + item.icon->key : "bar/" + item.key;
@@ -3407,7 +3407,7 @@ struct StatusBar::Impl
                 for (const auto& item : self->items) if (PtInRect(&item.bounds, point))
                 {
                     const auto index = static_cast<std::size_t>(&item - self->items.data());
-                    if (item.widget)
+                    if (item.widget && item.readings.empty())
                     {
                         if (!item.widget->id.empty()) widgetHover = index;
                         break;
@@ -4332,7 +4332,9 @@ std::vector<StatusBar::PrivatePointerTarget> StatusBar::PrivatePointerTargets() 
             auto bounds = item.bounds;
             MapWindowPoints(window->hwnd, nullptr, reinterpret_cast<POINT*>(&bounds), 2);
             if (item.widget)
-                targets.push_back({window->hwnd, item.widget->id, bounds, IsDockWidgetPosition(item.widget->position), {}, {}});
+                targets.push_back({window->hwnd, item.widget->id, bounds, IsDockWidgetPosition(item.widget->position), item.tip,
+                    item.readings.empty() ? std::wstring{} : StatusBarDisplayText(item, window->height, window->TrayScale(),
+                        window->mergedDockHeight > 0)});
             else if (IsStatusBarMetric(item.action))
                 targets.push_back({window->hwnd, {}, bounds, false, item.tip,
                     StatusBarDisplayText(item, window->height, window->TrayScale(), window->mergedDockHeight > 0),

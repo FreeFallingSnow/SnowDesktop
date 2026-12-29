@@ -22,6 +22,92 @@ namespace snowdesktop::winui
 namespace mux = winrt::Microsoft::UI::Xaml;
 namespace muxc = winrt::Microsoft::UI::Xaml::Controls;
 using presenter_controls::SettingRow;
+struct StatusBarReadoutPage::Impl
+{
+    DockPageActions actions;
+    const StatusBarReadoutField* field = nullptr;
+    muxc::Border card;
+    muxc::ComboBox mode;
+    std::uint64_t generation = 0;
+    winrt::event_token token{};
+    bool syncing = true;
+    std::unique_ptr<BarMonitorOverridesEditor<StatusBarMonitorOverride, StatusBarMonitorLayout>> screens;
+
+    ~Impl() { if (token.value) mode.SelectionChanged(token); }
+
+    void Update(std::function<void(StatusBarSettings&)> edit) const
+    {
+        if (!syncing && generation && actions.updateGeneral)
+            actions.updateGeneral(generation, SettingsUpdateMode::PreviewAndCommit,
+                [edit = std::move(edit)](GeneralSettings& settings) { edit(settings.statusBar); });
+    }
+};
+
+StatusBarReadoutPage::StatusBarReadoutPage(std::string_view key, std::function<std::wstring(std::string_view)> localize,
+    const mux::Style& style, DockPageActions actions) : impl_(std::make_unique<Impl>())
+{
+    auto& ui = *impl_;
+    const auto* metric = StatusBarMetricForKey(key);
+    if (!metric) return;
+    ui.field = metric->readout;
+    ui.actions = std::move(actions);
+    muxc::StackPanel rows;
+    muxc::TextBlock title;
+    title.Text(localize(ui.field->label));
+    presenter_controls::InitializeSettingsGroup(ui.card, title, rows, style);
+    SettingRow primary;
+    primary.Initialize(ui.mode);
+    primary.SetText(localize(kBarMonitorRoleLabels[0]));
+    rows.Children().Append(primary.root);
+    using Override = StatusBarMonitorOverride;
+    using Layout = StatusBarMonitorLayout;
+    using Mode = StatusBarReadoutMode;
+    const auto* field = ui.field;
+    std::vector<std::pair<Mode, const char*>> choices;
+    for (int n = 0; n < field->ChoiceCount(); ++n)
+    {
+        choices.emplace_back(static_cast<Mode>(n), field->ChoiceLabel(n));
+        ui.mode.Items().Append(winrt::box_value(localize(field->ChoiceLabel(n))));
+    }
+    ui.token = ui.mode.SelectionChanged([this, field](const auto&, const auto&) {
+        const auto n = impl_->mode.SelectedIndex();
+        if (n >= 0 && n < field->ChoiceCount())
+            impl_->Update([=](auto& bar) { bar.*(field->member) = static_cast<Mode>(n); });
+    });
+    ui.screens = std::make_unique<BarMonitorOverridesEditor<Override, Layout>>(
+        localize, ui.actions, [this, field](BarMonitorRole role, auto edit) {
+            impl_->Update([=](auto& bar) {
+                auto& target = role == BarMonitorRole::Last ? bar.lastMonitorOverride : bar.otherMonitorOverride;
+                Override scoped;
+                scoped.*(field->overrideMember) = target.*(field->overrideMember);
+                edit(scoped);
+                target.*(field->overrideMember) = scoped.*(field->overrideMember);
+            });
+        });
+    ui.screens->AddChoice<Mode>(field->label, field->overrideMember, field->layoutMember, std::move(choices));
+    rows.Children().Append(ui.screens->Content());
+    presenter_controls::UpdateSettingsSubrows(rows, 0);
+}
+
+StatusBarReadoutPage::~StatusBarReadoutPage() = default;
+mux::UIElement StatusBarReadoutPage::Content() const { return impl_->card; }
+void StatusBarReadoutPage::ApplySnapshot(const SettingsSnapshot& snapshot)
+{
+    auto& ui = *impl_;
+    if (!ui.field) return;
+    ui.syncing = true;
+    ui.generation = snapshot.generation;
+    const auto& bar = snapshot.values.general.statusBar;
+    ui.mode.SelectedIndex(static_cast<int>(bar.*(ui.field->member)));
+    const auto member = ui.field->overrideMember;
+    StatusBarMonitorOverride last, other;
+    last.*member = bar.lastMonitorOverride.*member;
+    other.*member = bar.otherMonitorOverride.*member;
+    ui.screens->Update(last, other, bar.MonitorLayout(BarMonitorRole::First),
+        bar.MonitorLayout(BarMonitorRole::Last), bar.MonitorLayout(BarMonitorRole::Other));
+    ui.syncing = false;
+}
+
 struct StatusBarPagePresenter::Impl
 {
     std::function<std::wstring(std::string_view)> localize;

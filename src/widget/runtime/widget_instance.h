@@ -280,10 +280,10 @@ struct LuaWidget : LuaWidgetPanelState
     std::wstring instanceOwner;
     bool IsInstanceOwner() const noexcept { return !instanceOwner.empty() && instanceOwner == widgetId; }
     bool IsPlacement() const noexcept { return !instanceOwner.empty() && instanceOwner != widgetId; }
-    bool InheritsSetting(const std::string& key) const
+    bool UsesInstanceSetting(const std::string& key) const
     {
         if (!IsPlacement()) return false;
-        for (const auto& shared : manifest.sharedSettings)
+        for (const auto& shared : manifest.instanceSettings)
             if (shared == key) return true;
         return false;
     }

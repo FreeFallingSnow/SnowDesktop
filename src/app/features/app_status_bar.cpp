@@ -1,3 +1,4 @@
+#include "app/widgets/system_readout_placements.h"
 #include "app/app.h"
 #include "app/menus/bar_monitor_visibility_menu.h"
 #include "ui/menu/menu_fluent_glyphs.h"
@@ -1848,29 +1849,48 @@ void DesktopApp::MigrateStatusReadouts()
 {
     if (!widgetEngine_ || !settingsController_ || !desktopItemsReady_ || gridPages_.empty() ||
         exitRequested_ || layoutReload_.Pending()) return;
-    const std::wstring packageId = L"b83c5779-ecd2-4945-a7f8-fa10eae8e2cc";
+    const std::wstring packageId = snowdesktop::system_readouts::kPackage;
     auto settings = settingsController_->Snapshot()->values.general;
     auto& bar = settings.statusBar;
-    struct Metric { const char* key; bool snowdesktop::StatusBarSettings::* enabled; };
-    using Bar = snowdesktop::StatusBarSettings;
-    constexpr Metric metrics[] = {{"cpu", &Bar::cpu}, {"gpu", &Bar::gpu}, {"memory", &Bar::memory},
-        {"processorPower", &Bar::processorPower}, {"traffic", &Bar::traffic}, {"diskIo", &Bar::diskIo}};
+    const auto& metrics = snowdesktop::kStatusBarMetricFields;
     const auto package = WidgetEngine::GetWidgetPackage(packageId);
     if (!package || !package->active || !package->enabled || !package->manifest.singleInstance) return;
 
+    // During startup a saved placement takes precedence. In an active session
+    // an explicit off switch removes only the matching status bar placement.
+    if (migratingReadouts_)
+    {
+        std::vector<std::wstring> disabled;
+        for (const auto& entry : widgets_)
+        {
+            if (!snowdesktop::system_readouts::IsPlacement(entry)) continue;
+            const auto* metric = snowdesktop::StatusBarMetricForKey(entry.barPlacement.choice);
+            if (metric && !(bar.*(metric->enabled))) disabled.push_back(entry.id);
+        }
+        for (const auto& id : disabled)
+            DeleteWidgetFromContextMenu(id, packageId, DesktopWidgetType::LuaScript, {}, snowdesktop::WidgetBarPosition::StatusMixed);
+        if (!disabled.empty()) bar.metricOrder = settingsController_->Snapshot()->values.general.statusBar.metricOrder;
+    }
     std::vector<DesktopWidget> additions;
     bool converted = false;
     for (const auto& metric : metrics)
     {
-        if (!(bar.*metric.enabled)) continue;
         const auto previous = std::find_if(widgets_.begin(), widgets_.end(), [&](const DesktopWidget& candidate) {
             return candidate.packageId == packageId &&
                 candidate.barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed &&
                 candidate.barPlacement.choice == metric.key;
         });
         const bool creating = previous == widgets_.end();
-        const auto id = creating ? L"readout-" + Utf8ToWide(metric.key) : previous->id;
-        if (creating && FindWidgetIndexById(id) < widgets_.size()) continue;
+        if (!creating && !(bar.*metric.enabled))
+        {
+            bar.*metric.enabled = true;
+            converted = true;
+        }
+        if (!(bar.*metric.enabled)) continue;
+        auto id = creating ? L"readout-" + Utf8ToWide(metric.key) : previous->id;
+        if (creating && FindWidgetIndexById(id) < widgets_.size()) id = MakeNewWidgetId();
+        if (!creating && std::ranges::find(bar.metricOrder,
+            std::string(snowdesktop::kStatusBarMetricWidgetPrefix) + WideToUtf8(id)) != bar.metricOrder.end()) continue;
         if (!widgetEngine_->EnsureWidgetLoaded(id, packageId)) continue;
         if (!widgetEngine_->SupportsSystemReadout(id, metric.key))
         {
@@ -1902,7 +1922,6 @@ void DesktopApp::MigrateStatusReadouts()
         else *position = replacement;
         if (bar.foregroundAppNameBefore == metric.key) bar.foregroundAppNameBefore = replacement;
         if (bar.foregroundAppNameAfter == metric.key) bar.foregroundAppNameAfter = replacement;
-        bar.*metric.enabled = false;
         converted = true;
     }
     if (!converted) return;
@@ -1929,12 +1948,6 @@ void DesktopApp::MigrateStatusReadouts()
             LayoutItems();
             return;
         }
-        if (!bar.gpuAdapterId.empty())
-        {
-            const auto owner = WidgetEngine::SingleInstanceId(package->manifest.id);
-            if (widgetEngine_->RuntimeGetStorageValue(owner, "gpuAdapter").empty())
-                widgetEngine_->RuntimeSetStorageValue(owner, "gpuAdapter", bar.gpuAdapterId);
-        }
         ApplyPageMapping();
         LayoutItems();
     }
@@ -1946,11 +1959,21 @@ void DesktopApp::MigrateStatusReadouts()
 void DesktopApp::SyncStatusBar()
 {
     const auto& originalBar = generalSettings_.statusBar;
-    if (!migratingReadouts_ && desktopItemsReady_ && widgetEngine_ && (originalBar.cpu || originalBar.gpu ||
-        originalBar.memory || originalBar.traffic || originalBar.diskIo || originalBar.processorPower))
+    const auto needsSync = [&] {
+        for (const auto& metric : snowdesktop::kStatusBarMetricFields)
+        {
+            const bool mapped = std::ranges::any_of(widgets_, [&](const auto& entry) {
+                return snowdesktop::system_readouts::IsPlacement(entry) && entry.barPlacement.choice == metric.key;
+            });
+            if (mapped != originalBar.*(metric.enabled)) return true;
+        }
+        return false;
+    };
+    if (!migratingReadouts_ && desktopItemsReady_ && widgetEngine_ && needsSync())
     {
         migratingReadouts_ = true;
         uiAnimationScheduler_.ScheduleOnce(0, [this](auto) {
+            if (!migratingReadouts_) return;
             MigrateStatusReadouts();
             migratingReadouts_ = false;
         });
@@ -2182,6 +2205,7 @@ void DesktopApp::SyncStatusBar()
     }
     statusBar_->SetPresentationEnabled(!desktopStartupPresentationPending_);
     auto effectiveStatusBar = generalSettings_.statusBar;
+    snowdesktop::system_readouts::SuppressMapped(effectiveStatusBar, widgets_);
     const auto tooltipAppearance = snowdesktop::NativeTooltipAppearance();
     if (!snowdesktop::runtime_modules::Allowed(snowdesktop::runtime_modules::Module::Tray)) effectiveStatusBar.tray = false;
     statusBar_->Configure(effectiveStatusBar, personalizationSettings_, monitors,

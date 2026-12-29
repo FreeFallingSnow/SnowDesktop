@@ -234,6 +234,29 @@ inline constexpr StatusBarReadoutField kStatusBarDiskIoReadout{
     "diskIoReadoutMode", "statusBar.diskIoReadoutMode", &StatusBarSettings::diskIoReadoutMode,
     &StatusBarMonitorOverride::diskIoReadoutMode, &StatusBarMonitorLayout::diskIoReadoutMode};
 
+struct StatusBarMetricField
+{
+    const char* key;
+    bool StatusBarSettings::* enabled;
+    const StatusBarReadoutField* readout;
+    const wchar_t* glyph;
+};
+
+inline constexpr StatusBarMetricField kStatusBarMetricFields[] = {
+    {"cpu", &StatusBarSettings::cpu, &kStatusBarCpuReadout, L"\uE4AC"},
+    {"gpu", &StatusBarSettings::gpu, &kStatusBarGpuReadout, L"\uE4A2"},
+    {"memory", &StatusBarSettings::memory, &kStatusBarMemoryReadout, L"\uE9F3"},
+    {"processorPower", &StatusBarSettings::processorPower, &kStatusBarPowerReadout, L"\uE4AD"},
+    {"traffic", &StatusBarSettings::traffic, &kStatusBarTrafficReadout, L"\uE45F"},
+    {"diskIo", &StatusBarSettings::diskIo, &kStatusBarDiskIoReadout, L"\uE6E3"}};
+
+inline constexpr const StatusBarMetricField* StatusBarMetricForKey(std::string_view key)
+{
+    for (const auto& field : kStatusBarMetricFields)
+        if (field.key == key) return &field;
+    return nullptr;
+}
+
 inline constexpr const StatusBarReadoutField* kStatusBarReadoutFields[]{
     &kStatusBarCpuReadout, &kStatusBarMemoryReadout, &kStatusBarGpuReadout, &kStatusBarTrafficReadout,
     &kStatusBarPowerReadout, &kStatusBarDiskIoReadout};

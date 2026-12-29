@@ -267,6 +267,8 @@ std::string WidgetEngine::RuntimeGetStorageValue(const std::wstring& widgetId, c
     const std::string prefix = WideToUtf8(widgetId);
     const std::string fullKey = prefix + "." + key;
     int idx = FindWidget(widgetId);
+    if (idx >= 0 && widgets_[idx].UsesInstanceSetting(key))
+        return RuntimeGetStorageValue(widgets_[idx].instanceOwner, key);
     if (idx >= 0 && widgets_[idx].lockAppearance)
     {
         if (key == "followPersonalization") return "0";
@@ -287,11 +289,6 @@ std::string WidgetEngine::RuntimeGetStorageValue(const std::wstring& widgetId, c
 
     if (idx < 0) return {};
     const LuaWidget& widget = widgets_[idx];
-    if (widget.InheritsSetting(key))
-    {
-        const auto inherited = storage.find(WideToUtf8(widget.instanceOwner) + "." + key);
-        if (inherited != storage.end()) return inherited->second;
-    }
     if (key == "followPersonalization" && widget.customStyle &&
         widget.followPersonalizationDefault)
         return "1";
@@ -376,6 +373,12 @@ bool WidgetEngine::RuntimeGetTypedSettingDefault(
 void WidgetEngine::RuntimeSetStorageValue(const std::wstring& widgetId, const std::string& key, const std::string& value)
 {
     if (key.empty() || IsRemovedPanelEffectSettingKey(key)) return;
+    const auto placement = FindWidget(widgetId);
+    if (placement >= 0 && widgets_[placement].UsesInstanceSetting(key))
+    {
+        RuntimeSetStorageValue(widgets_[placement].instanceOwner, key, value);
+        return;
+    }
     std::string secretReference;
     if (RuntimeGetSecretReference(widgetId, key, secretReference)) return;
     std::string filesystemHandle;

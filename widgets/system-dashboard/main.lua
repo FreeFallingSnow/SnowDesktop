@@ -50,15 +50,12 @@ end
 
 local function sample(model)
     local cpu, ram, adapters = value(model.cpu), value(model.memory), value(model.gpu).adapters or {}
-    local index = tonumber(storage.get("gpuNumber")) or 0
     local selected = storage.get("gpuAdapter")
-    local gpu = adapters[index]
-    if index == 0 then
-        for _, candidate in ipairs(adapters) do
-            if candidate.id == selected then gpu = candidate break end
-            if not gpu or (candidate.dedicatedMemoryBytes or 0) > (gpu.dedicatedMemoryBytes or 0) then
-                gpu = candidate
-            end
+    local gpu
+    for _, candidate in ipairs(adapters) do
+        if candidate.id == selected then gpu = candidate break end
+        if not gpu or (candidate.dedicatedMemoryBytes or 0) > (gpu.dedicatedMemoryBytes or 0) then
+            gpu = candidate
         end
     end
     gpu = gpu or {}
@@ -87,7 +84,9 @@ local function sample(model)
         traffic = {network, "↑ " .. rate(net.uploadBytesPerSecond), "↓ " .. rate(net.downloadBytesPerSecond)},
         diskIo = {disk, l10n.tr("dash.read") .. " " .. rate(io.readBytesPerSecond),
             l10n.tr("dash.write") .. " " .. rate(io.writeBytesPerSecond)},
-        adapter = gpu.id,
+        adapter = gpu.id, adapterName = gpu.name, multiple = #adapters > 1,
+        cpuTemp = temperatures and number(cpuInfo.temperatureCelsius, "°C") or nil,
+        gpuTemp = temperatures and number(gpu.temperatureCelsius, "°C") or nil,
     }
 end
 
@@ -98,96 +97,155 @@ local function colors()
     return 0xF6F9FF, 0xC7D1DB, 0x62D4FF, 0xFF96B8, 0x65E0B7
 end
 
-local function label(x, y, width, text, size, color, bold)
+local function label(x, y, width, text, size, color, bold, align)
     local measured = draw.measureText(text, size, 0, bold == true)
     if measured.width > width * 0.91 then size = size * width * 0.91 / measured.width end
     draw.text(x, y, text, math.max(1, size), color, width, bold == true, true,
-        nil, nil, nil, {x = "center", y = "center"})
+        nil, nil, nil, {x = align or "center", y = "center"})
 end
 
-local function history(handle, options, x, y, width, height, color, scale)
-    if not handle then return end
-    local points = handle:history(options)
-    local lastX, lastY, lastTime
-    local drawn = false
-    for _, point in ipairs(points or {}) do
-        if point.value and point.ageMs <= 60000 then
-            local px = x + width * (1 - math.max(0, point.ageMs) / 60000)
-            local py = y + height * (1 - math.min(100, math.max(0, point.value)) / 100)
-            if lastX and point.timestamp - lastTime < 2200 then
-                draw.line(lastX, lastY, px, py, 1.8 * scale, color, 1)
-                drawn = true
-            end
-            lastX, lastY, lastTime = px, py, point.timestamp
-        else
-            lastX = nil
+local function history(handle, options, width, height, color, scale, dashed, preview)
+    local samples = handle and handle:history(options) or {}
+    if preview and #samples < 2 then
+        -- Offline thumbnails only. Live panels wait for real, consecutive samples.
+        for n = 0, 60 do
+            local a = dashed and 0.28 or 0.38
+            local y = 29 + 9 * math.sin(a * n) + 5 * math.sin(1.3 * n) +
+                33 * math.exp(-((n - (dashed and 24 or 40)) ^ 2) / 23)
+            samples[#samples + 1] = {timestamp = n * 1000, ageMs = (60 - n) * 1000, value = y + (dashed and 3 or 12)}
         end
     end
-    return drawn
+    local path, last, ready = {}, nil, false
+    local function flush()
+        if #path >= 2 then
+            ready = true
+            for i = 2, #path do
+                local a, b = path[i - 1], path[i]
+                if not dashed then
+                    draw.line(a.x, a.y, b.x, b.y, 1.5 * scale, color)
+                else
+                    local dx, dy = b.x - a.x, b.y - a.y
+                    local n = math.max(1, math.floor(math.sqrt(dx * dx + dy * dy) / (5 * scale)))
+                    for j = 0, n - 1 do
+                        draw.line(a.x + dx * j / n, a.y + dy * j / n,
+                            a.x + dx * (j + 0.62) / n, a.y + dy * (j + 0.62) / n, 1.5 * scale, color)
+                    end
+                end
+            end
+            path[#path + 1] = {op = "line", x = path[#path].x, y = height}
+            path[#path + 1] = {op = "line", x = path[1].x, y = height}
+            path[#path + 1] = {op = "close"}
+            draw.path(path, {fillColor = color, alpha = 0.10})
+        end
+        path, last = {}, nil
+    end
+    for _, point in ipairs(samples) do
+        if not point.value or point.ageMs > 60000 then flush()
+        else
+            if last and (point.timestamp <= last or point.timestamp - last > 2500) then flush() end
+            path[#path + 1] = {op = last and "line" or "move",
+                x = width * (1 - math.max(0, point.ageMs) / 60000),
+                y = height - 2 * scale - (height - 4 * scale) * math.max(0, math.min(1, point.value / 100))}
+            last = point.timestamp
+        end
+    end
+    flush()
+    return ready
 end
 
 local function dashboard(context, model)
     local w, h = layout.contentWidth(), layout.contentHeight()
     if context.surface == "popover" then w, h = layout.width(), layout.height() end
     local dpi = context.dpi.scaleX
-    local scale = math.max(0.4, math.min(w / 325, h / 250, dpi * 1.45))
-    local ink, muted, blue, pink, green = colors()
-    local accent = {blue, pink, green}
+    local ink, muted, accent = colors()
     local values = sample(model)
-    local pad = 14 * scale
-    local col = (w - 2 * pad) / 3
-    local small = h < 176 * dpi
-    local chart = enabled("chart") and h >= 224 * dpi and h >= 225 * scale
-    local head = small and 0 or 34 * scale
-    local foot = small and 0 or math.min(70 * scale, h * 0.24)
-    local gauges = chart and (h - head - foot) * 0.54 or h - head - foot
-    local cy = head + gauges * (small and 0.52 or 0.44)
-    local radius = math.min(col * 0.385, gauges * 0.365)
-    if not small then
-        label(w / 2, head * 0.57, w - pad * 2, l10n.tr("dash.name"), 14 * scale, ink, true)
+    local compact = h < 150 * dpi
+    local wide = w > h * 1.85
+    local tiny = compact and not wide
+    local scale = math.min(w / (tiny and 244 or 364), h / (tiny and 152 or 224), dpi * 1.26)
+    if scale <= 0 then return end
+    local columns = wide and 3 or 2
+    local rows = tiny and 2 or 6 / columns
+    local pad, gap = 16 * scale, 12 * scale
+    local header = compact and 0 or 40 * scale
+    local graph = not compact and enabled("chart") and
+        math.max(0, math.min(h * 0.37, h - header - rows * (wide and 60 or 66) * scale - 8 * scale)) or 0
+    if graph < 44 * scale then graph = 0 end
+    if graph > 0 then
+        for index = 0, 6 do
+            local x = w * index / 6
+            draw.line(x, 0, x, graph, 0.5 * scale, muted, 0.2)
+        end
+        for index = 0, 4 do
+            local y = graph * index / 4
+            draw.line(0, y, w, y, 0.5 * scale, muted, 0.2)
+        end
+        local cpu = history(model.cpu, nil, w, graph, accent, scale, false, context.preview)
+        local gpu = (context.preview or values.adapter) and history(model.gpu, {adapterId = values.adapter}, w, graph, accent, scale, true, context.preview)
+        if not cpu and not gpu then
+            label(w / 2, graph / 2, w - 2 * pad, l10n.tr("dash.waiting"), 12 * scale, muted)
+        end
     end
-    for i, key in ipairs({"cpu", "gpu", "memory"}) do
-        local cx = pad + (i - 0.5) * col
+    if not compact then
+        local y = graph + header / 2
+        label(pad, y, w - 2 * pad - 136 * scale, l10n.tr("dash.name"), 17 * scale, ink, true, "start")
+        if graph > 0 then
+            for n, key in ipairs({"CPU", "GPU"}) do
+                local x = w - pad - (2 - n) * 64 * scale - 51 * scale
+                if n == 1 then draw.line(x, y, x + 18 * scale, y, 1.5 * scale, accent)
+                else
+                    for j = 0, 2 do
+                        draw.line(x + j * 7 * scale, y, x + (j * 7 + 4) * scale, y, 1.5 * scale, accent)
+                    end
+                end
+                label(x + 23 * scale, y, 32 * scale, key, 12 * scale, muted, false, "start")
+            end
+        end
+    end
+    local top = graph + header + (compact and 8 * scale or 0)
+    local cellW = (w - pad * 2 - (columns - 1) * gap) / columns
+    local pitch = (h - top - 6 * scale) / rows
+    local cellH = pitch - 8 * scale
+    for n, key in ipairs({"cpu", "gpu", "memory", "processorPower", "traffic", "diskIo"}) do
+        if tiny and n > 4 then break end
+        local x = pad + (n - 1) % columns * (cellW + gap)
+        local y = top + math.floor((n - 1) / columns) * pitch
         local field = values[key]
-        local stroke = math.max(2, radius * 0.12)
-        draw.arc(cx, cy, radius, 132, 276, stroke, muted, 0.19)
-        if field[4] and field[4] > 0 then
-            draw.arc(cx, cy, radius, 132, 2.76 * math.min(100, field[4]), stroke, accent[i], 1)
+        local title, main = field[1], field[2]
+        local extra = key == "cpu" and values.cpuTemp or key == "gpu" and values.gpuTemp or
+            key == "memory" and field[5] or nil
+        if extra and extra ~= unavailable and not tiny then title = title .. "  ·  " .. extra end
+        if key == "processorPower" then
+            main = field[2] .. " / " .. field[3]
+            title = tiny and power or power .. "  ·  CPU / GPU"
         end
-        label(cx, cy - radius * 0.10, radius * 1.56, field[2], radius * 0.55, ink, true)
-        label(cx, cy + radius * 0.51, radius * 1.55, field[1], radius * 0.30, muted, true)
-        if not small then
-            label(cx, head + gauges * 0.89, col * 0.94, field[5], 11.5 * scale, muted)
-        end
-    end
-    if chart then
-        local top, width = head + gauges, w - pad * 2
-        local height = h - foot - top
-        local axis = top + 26 * scale
-        local plot = height - 36 * scale
-        label(pad + width * 0.23, top + 12 * scale, width * 0.45, l10n.tr("dash.history") .. " · 60 s",
-            11 * scale, muted, true)
-        label(pad + width * 0.76, top + 12 * scale, width * 0.16, "CPU", 11 * scale, blue, true)
-        label(pad + width * 0.925, top + 12 * scale, width * 0.15, "GPU", 11 * scale, pink, true)
-        for i = 0, 3 do
-            local y = axis + i * plot / 3
-            draw.line(pad, y, pad + width, y, scale, muted, 0.15)
-        end
-        local cpuReady = history(model.cpu, nil, pad, axis, width, plot, blue, scale)
-        local gpuReady = values.adapter and
-            history(model.gpu, {adapterId = values.adapter}, pad, axis, width, plot, pink, scale)
-        if not cpuReady and not gpuReady then
-            label(w / 2, axis + plot / 2, width, l10n.tr("dash.waiting"), 12 * scale, muted)
+        local inset = (tiny and 8 or 12) * scale
+        local width = cellW - inset * 2
+        draw.rect(x, y, cellW, cellH, ink, 7 * scale, 0.065)
+        if key == "traffic" or key == "diskIo" then
+            label(x + inset, y + cellH * 0.29, width, field[2], 15 * scale, ink, true, "start")
+            label(x + inset, y + cellH * 0.71, width, field[3], 15 * scale, ink, true, "start")
+        else
+            label(x + inset, y + cellH * 0.36, width, main, 22 * scale, ink, true, "start")
+            label(x + inset, y + cellH * 0.74, width, title, 12 * scale, muted, false, "start")
         end
     end
-    if small then return end
-    local top = h - foot
-    draw.line(w / 2, top + 7 * scale, w / 2, h - 12 * scale, scale, muted, 0.22)
-    for i, key in ipairs({"traffic", "diskIo"}) do
-        local cx = w * (i - 0.5) / 2
-        local field = values[key]
-        label(cx, top + foot * 0.26, w * 0.45, field[1], 11 * scale, muted, true)
-        label(cx, top + foot * 0.60, w * 0.45, field[2] .. "   " .. field[3], 13 * scale, ink, true)
+    if values.multiple and context.surface ~= "popover" then
+        interaction.region({key = "adapters", shape = {type = "rect", x = 0, y = 0, width = w, height = h},
+            events = {contextMenu = {id = "gpu.menu", scope = "component"}},
+            accessibility = {role = "group", label = values.adapterName or "GPU"}})
+    end
+end
+
+local function menu(_, model, request)
+    if request.id ~= "gpu.menu" then return nil end
+    local selected = storage.get("gpuAdapter")
+    local choices = {{id = "adapter.auto", label = l10n.tr("dash.auto"), checked = not selected or selected == ""}}
+    for _, gpu in ipairs(value(model.gpu).adapters or {}) do
+        choices[#choices + 1] = {id = "adapter." .. gpu.id, label = gpu.name, checked = selected == gpu.id}
+    end
+    if #choices > 2 then
+        return ui.menu({{label = "GPU", icon = utf8.char(0xE4A2), iconFont = "fluent", children = choices}})
     end
 end
 
@@ -206,7 +264,7 @@ local function bar(context, model)
     local first, second = field[2], field[3]
     if choice == "cpu" or choice == "gpu" then
         first = field[1] .. " " .. first
-        if not enabled("temperatures") or second == unavailable then second = nil end
+        if second == unavailable then second = nil end
     elseif choice == "memory" then
         first, second = "RAM " .. first, "VRAM " .. second
     elseif choice == "processorPower" then
@@ -236,14 +294,22 @@ return widget.define({
         {key = "chart", type = "bool", label = l10n.tr("dash.chart"), default = true,
          agentDescription = "Shows the last minute of CPU and GPU load when the dashboard is tall enough."},
         {key = "temperatures", type = "bool", label = l10n.tr("dash.temps"), default = true,
-         agentDescription = "Shows available CPU and GPU temperatures on gauges and bar readings."},
-        {key = "gpuNumber", type = "int", label = l10n.tr("dash.gpu"), default = 0, min = 0, max = 32,
-         agentDescription = "GPU adapter number, starting at 1. Zero uses the saved adapter or the one with most dedicated memory. An absent number leaves GPU readings empty."},
+         agentDescription = "Shows available CPU and GPU temperatures on this desktop panel when the card is large enough."},
     }},
-    setup = setup, render = dashboard,
+    setup = setup, render = dashboard, menu = menu,
     statusBar = {size = size, render = bar, panel = dashboard, panelWidth = 366, panelHeight = 340},
     dock = {size = size, render = bar},
-    event = function(_, _, event)
+    event = function(_, model, event)
+        if event.kind == "action" and event.id and event.id:sub(1, 8) == "adapter." then
+            local id = event.id:sub(9)
+            if id == "auto" then storage.set("gpuAdapter", "")
+            else
+                for _, adapter in ipairs(value(model.gpu).adapters or {}) do
+                    if id == adapter.id then storage.set("gpuAdapter", id) break end
+                end
+            end
+            widget.invalidate()
+        end
         if event.kind == "settings.changed" then widget.invalidate() end
     end,
     dispose = function(_, model)

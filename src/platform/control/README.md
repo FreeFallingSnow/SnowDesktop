@@ -197,6 +197,10 @@ as a physical click. This can minimize or restore real windows across monitors.
 Check the resulting desktop state before another click. Skip this operation
 when the capability or button is absent.
 
+Widget readouts on the status strip retain their `status-bar-widget` or merged
+`dock-widget` identity. Their `value` is the visible text for that monitor
+and rotation phase. Use the placement ID for menu, click and reorder actions.
+
 With `statusBarMetrics:1`, native readouts on standalone and merged bars appear
 as `status-bar-metric` buttons. Match `nativeControlKey` to `cpu`, `gpu`, `memory`,
 `processorPower`, `traffic` or `diskIo` on the intended monitor. The `value` field

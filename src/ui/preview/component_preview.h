@@ -81,6 +81,7 @@ struct ApplySettings
     bool previewPrivacyMode = false;
     /// Registered ordinary settings to validate again before creating a Lua instance.
     std::string creationPresetId;
+    std::string barChoice;
     /// Keeps the selected authored size so adding can resolve the current page again.
     std::string sizeVariantId;
     WidgetBarPosition barPosition = WidgetBarPosition::Desktop;

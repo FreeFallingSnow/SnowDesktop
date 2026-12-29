@@ -672,7 +672,17 @@ bool WidgetPackageValidator::ReadManifest(
     std::string instanceMode;
     ReadString(root, "instanceMode", instanceMode);
     manifest.singleInstance = instanceMode == "single";
-    manifest.sharedSettings = ReadStringArray(root, "sharedSettings", arraysValid);
+    manifest.instanceSettings = ReadStringArray(root, "instanceSettings", arraysValid);
+    manifest.desktopSettings = ReadStringArray(root, "desktopSettings", arraysValid);
+    manifest.dockSettings = ReadStringArray(root, "dockSettings", arraysValid);
+    manifest.statusBarSettings = ReadStringArray(root, "statusBarSettings", arraysValid);
+    ReadString(root, "settingsPageIcon", manifest.settingsPageIcon);
+    const auto& icon = manifest.settingsPageIcon;
+    const bool validIcon = icon == "settings" || icon == "widgets" || icon == "display" ||
+        icon == "performance" || icon == "network" || icon == "calendar" || icon == "appearance";
+    if (manifest.instanceSettings.empty() ? root.Find("settingsPageIcon") != nullptr : !validIcon)
+        report.Add(ValidationSeverity::Error, "manifest.settingsPageIcon", manifestPath,
+            "Shared settings pages require a settingsPageIcon: settings, widgets, display, performance, network, calendar or appearance.");
     manifest.barChoices = ReadStringArray(root, "barChoices", arraysValid);
     const auto requiresFeature = [&](std::string_view name) {
         return std::find(manifest.requiredFeatures.begin(), manifest.requiredFeatures.end(),
@@ -689,9 +699,16 @@ bool WidgetPackageValidator::ReadManifest(
     };
     if ((root.Find("instanceMode") && instanceMode != "multiple" && !manifest.singleInstance) ||
         (manifest.singleInstance && !requiresFeature("widget.singleInstance")) ||
-        (!manifest.singleInstance && root.Find("sharedSettings")) || !validKeys(manifest.sharedSettings))
+        (!manifest.singleInstance && root.Find("instanceSettings")) || !validKeys(manifest.instanceSettings))
         report.Add(ValidationSeverity::Error, "manifest.instanceMode", manifestPath,
             "Use multiple or single. Shared settings require single and widget.singleInstance.");
+    for (const auto* fields : {&manifest.desktopSettings, &manifest.dockSettings, &manifest.statusBarSettings})
+        if ((!manifest.singleInstance && !fields->empty()) || !validKeys(*fields) ||
+            std::any_of(fields->begin(), fields->end(), [&](const auto& key) {
+                return std::find(manifest.instanceSettings.begin(), manifest.instanceSettings.end(), key) != manifest.instanceSettings.end();
+            }))
+            report.Add(ValidationSeverity::Error, "manifest.placementSettings", manifestPath,
+                "Placement fields require a single instance, distinct keys and no instance fields.");
     if (root.Find("barChoices") && (manifest.barChoices.empty() ||
         !requiresFeature("widget.barChoices") || !validKeys(manifest.barChoices)))
         report.Add(ValidationSeverity::Error, "manifest.barChoices", manifestPath,

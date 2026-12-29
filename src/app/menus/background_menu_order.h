@@ -91,6 +91,7 @@ inline Position Resolve(const modern_menu::Item& item)
     case kContextWindowsPersonalization: return {Group::WindowsSettings, 10};
     case kContextWidgetEdit:
     case kContextWidgetOpenComponentPanel: return {Group::Manage, 0};
+    case kContextWidgetInstanceSettings: return {Group::Manage, 5};
     case kContextWidgetRename: return {Group::Manage, 10};
     case kContextWidgetDelete: return {Group::Manage, 20};
     case kContextSettingsCommand: return {Group::Manage, 30};
@@ -121,6 +122,7 @@ inline int QuickOrder(UINT command)
     case kContextPasteCommand: return 0;
     case kContextRefreshCommand: return 10;
     case kContextWidgetEdit: return 20;
+    case kContextWidgetInstanceSettings: return 25;
     case kContextWidgetRename: return 30;
     case kContextWidgetDelete: return 40;
     default: return 50;

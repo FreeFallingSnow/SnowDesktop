@@ -899,6 +899,10 @@ public:
      * @return 拥有权限返回 true，否则返回 false
      */
     bool RuntimeHasPermission(const std::wstring& widgetId, const char* permission) const;
+    void SetSettingsSurfaceProvider(std::function<std::string(const std::wstring&)> provider)
+    {
+        settingsSurfaceProvider_ = std::move(provider);
+    }
     void SetBarChoiceProvider(std::function<std::string(const std::wstring&)> provider)
     {
         barChoiceProvider_ = std::move(provider);
@@ -910,7 +914,6 @@ public:
     static bool IsLegacyBuiltinHidden(const snowdesktop::widget::InstalledPackage& package);
     static void RememberBuiltinUse(const std::wstring& packageId);
     std::wstring ModSettingsTarget(const std::wstring& placement) const;
-    void FollowModSettings(const std::wstring& placement);
     const LuaWidget* ActivePlacement(lua_State* state) const;
     static std::wstring SingleInstanceId(const std::string& packageId);
     void ActivateWidgetState(const std::wstring& widgetId);
@@ -1681,6 +1684,7 @@ private:
     ComPtr<ID2D1DeviceContext> d2dContext_;            ///< Direct2D 设备上下文
     ComPtr<IDWriteFactory> dwriteFactory_;             ///< DirectWrite 工厂接口
     std::vector<LuaWidget> widgets_;
+    std::function<std::string(const std::wstring&)> settingsSurfaceProvider_;
     std::function<std::string(const std::wstring&)> barChoiceProvider_;
     bool reloadingInstance_ = false;
                    ///< 已加载的小部件实例列表

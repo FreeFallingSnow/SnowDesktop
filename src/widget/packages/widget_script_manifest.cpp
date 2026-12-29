@@ -282,7 +282,10 @@ LuaWidgetManifest ReadWidgetScriptManifest(const std::wstring& fullPath,
     std::string instanceMode;
     readString(root, "instanceMode", instanceMode);
     manifest.singleInstance = instanceMode == "single";
-    manifest.sharedSettings = readStringArray(root, "sharedSettings");
+    manifest.instanceSettings = readStringArray(root, "instanceSettings");
+    manifest.desktopSettings = readStringArray(root, "desktopSettings");
+    manifest.dockSettings = readStringArray(root, "dockSettings");
+    manifest.statusBarSettings = readStringArray(root, "statusBarSettings");
     manifest.barChoices = readStringArray(root, "barChoices");
     manifest.optionalFeatures = readStringArray(root, "optionalFeatures");
     const auto supportsStorage = [](const auto& features) {

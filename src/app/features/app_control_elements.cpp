@@ -287,7 +287,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         result.coveredSurfaces.push_back("native-storage-popup");
     }
     const auto barWidget = [&](const std::wstring& id, HWND window, RECT frame,
-                               const std::string& root, bool dock) {
+                               const std::string& root, bool dock, std::wstring_view reading = {}) {
         const auto index = FindWidgetIndexById(id);
         if (index >= widgets_.size()) return;
         const auto* active = dock ? ResolveDockWidgetContent(widgets_[index]) : ResolveLuaWidgetContent(&widgets_[index]);
@@ -297,6 +297,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             {"hover", "click", "doubleClick", "contextMenu", "scroll", "drag", "drop"});
         element.widgetId = active->id;
         element.nativeControlKey = WideToUtf8(active->id);
+        if (!reading.empty()) element.value = WideToUtf8(std::wstring(reading));
     };
     if (statusBar_)
         for (const auto& target : statusBar_->PrivatePointerTargets())
@@ -307,7 +308,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             OffsetRect(&frame, -virtualLeft_, -virtualTop_);
             const auto root = "status-bar/" + Key(monitor.szDevice);
             if (!target.widgetId.empty())
-                barWidget(target.widgetId, target.window, frame, root, target.dock);
+                barWidget(target.widgetId, target.window, frame, root, target.dock, target.value);
             else if (target.action == snowdesktop::StatusBarAction::ControlCenter)
                 add(root + "/control-center", {}, "status-bar-control-center", "button",
                     _LW("statusBar.controlCenter"), frame, frame, target.window, {"click"}).nativeControlKey = "controlCenter";

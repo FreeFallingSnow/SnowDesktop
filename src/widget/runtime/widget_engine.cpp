@@ -499,24 +499,8 @@ bool WidgetEngine::SupportsSystemReadout(const std::wstring& id, const std::stri
 std::wstring WidgetEngine::ModSettingsTarget(const std::wstring& placement) const
 {
     const int index = FindWidget(placement);
-    if (index < 0 || widgets_[index].manifest.sharedSettings.empty()) return {};
+    if (index < 0 || widgets_[index].manifest.instanceSettings.empty()) return {};
     return widgets_[index].instanceOwner;
-}
-
-void WidgetEngine::FollowModSettings(const std::wstring& placement)
-{
-    const int index = FindWidget(placement);
-    if (index < 0 || !widgets_[index].IsPlacement()) return;
-    auto& storage = ActiveStorage();
-    const auto prefix = WideToUtf8(placement) + ".";
-    const auto keys = widgets_[index].manifest.sharedSettings;
-    for (const auto& key : keys)
-    {
-        storage.erase(prefix + key);
-        storage.erase(prefix + snowdesktop::widget_runtime::TypedStorageMetadataKey(key));
-    }
-    if (!snowdesktop::widget_runtime::HasStorageOverlay()) SaveStorageFile();
-    if (!RuntimeNotifySettingsChanged(placement, keys, false)) RuntimeInvalidateHost(placement);
 }
 
 const LuaWidget* WidgetEngine::ActivePlacement(lua_State* state) const

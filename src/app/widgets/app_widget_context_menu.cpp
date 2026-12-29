@@ -1165,8 +1165,7 @@ void DesktopApp::ShowWidgetContextMenu(
                 _LW(modTarget.empty() ? "app.interact.detailed_settings" : "app.widget.mod_local"), L"\uF6A9");
             if (!modTarget.empty())
             {
-                AppendWidgetContextMenuQuickAction(menu, 43005, _LW("app.widget.mod_global"), L"\uE713");
-                AppendMenuW(menu, MF_STRING, 43006, _LW("engine.editor.follow_global"));
+                AppendWidgetContextMenuQuickAction(menu, kContextWidgetInstanceSettings, _LW("app.widget.mod_global"), snowdesktop::menu_fluent_glyphs::kComputerManage);
             }
         }
         if (!AppendLuaWidgetContextMenuItems(menu, luaWidgetId, luaMenuItems, luaMenuActions))
@@ -1933,13 +1932,10 @@ void DesktopApp::ShowWidgetContextMenu(
             beginRename();
         return;
     }
-    case 43005:
+    case kContextWidgetInstanceSettings:
         needsDesktopFocus = false;
         if (!modTarget.empty() && currentLuaOwner() < widgets_.size())
             ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(modTarget));
-        break;
-    case 43006:
-        if (widgetEngine_ && currentLuaOwner() < widgets_.size()) widgetEngine_->FollowModSettings(luaWidgetId);
         break;
     case kContextWidgetEdit:
         needsDesktopFocus = false;

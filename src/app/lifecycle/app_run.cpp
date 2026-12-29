@@ -1284,13 +1284,28 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         return snowdesktop::debug_profile::Enabled() || !initializationExperimentDirectory_.empty();
     };
     settingsHostOptions.modPages = [] {
-        std::vector<std::pair<std::wstring, std::wstring>> pages;
+        snowdesktop::winui::SettingsWindowHostOptions::ModPages pages;
         for (const auto& package : WidgetEngine::ListWidgetPackages())
             if (package.enabled && package.active && package.manifest.singleInstance &&
-                !package.manifest.sharedSettings.empty())
+                !package.manifest.instanceSettings.empty())
                 pages.emplace_back(WidgetEngine::SingleInstanceId(package.manifest.id),
-                    WidgetEngine::GetWidgetDisplayName(Utf8ToWide(package.manifest.id)));
+                    std::make_pair(WidgetEngine::GetWidgetDisplayName(Utf8ToWide(package.manifest.id)),
+                        Utf8ToWide(package.manifest.settingsPageIcon)));
         return pages;
+    };
+    settingsHostOptions.widgetLocation = [this](std::wstring id) -> std::pair<std::wstring, std::pair<std::wstring, std::string>> {
+        const auto index = FindWidgetIndexById(id);
+        if (!widgetEngine_ || index >= widgets_.size()) return {};
+        const auto& placement = widgets_[index].barPlacement;
+        const auto package = WidgetEngine::GetWidgetPackage(widgets_[index].packageId);
+        if (!package || !package->manifest.singleInstance) return {};
+        std::wstring label = _LW(!placement.OnBar() ? "app.widget_preview.desktop" :
+            snowdesktop::IsDockWidgetPosition(placement.position) ? "settings.nav.dock" : "settings.nav.statusBar");
+        if (placement.OnBar() && !placement.choice.empty())
+            label += L" · " + widgetEngine_->BarChoiceTitle(id, placement.choice);
+        const auto readout = placement.OnBar() && widgetEngine_->SupportsSystemReadout(id, placement.choice)
+            ? placement.choice : std::string{};
+        return {widgetEngine_->ModSettingsTarget(id), {std::move(label), readout}};
     };
     settingsHostOptions.ensureWidgetSettingsInstance = [this](
         std::wstring_view instanceId) {
@@ -1301,7 +1316,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             const std::wstring id(instanceId.substr(4));
             const auto package = WidgetEngine::GetWidgetPackage(id);
             return package && package->active && package->enabled &&
-                package->manifest.singleInstance && !package->manifest.sharedSettings.empty() &&
+                package->manifest.singleInstance && !package->manifest.instanceSettings.empty() &&
                 WidgetEngine::SingleInstanceId(package->manifest.id) == instanceId &&
                 widgetEngine_->EnsureWidgetLoaded(std::wstring(instanceId), id);
         }
@@ -1577,6 +1592,11 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     {
         for (const auto& widget : widgets_)
             WidgetEngine::RememberBuiltinUse(widget.packageId);
+        widgetEngine_->SetSettingsSurfaceProvider([this](const std::wstring& id) -> std::string {
+            const auto index = FindWidgetIndexById(id);
+            if (index >= widgets_.size() || !widgets_[index].barPlacement.OnBar()) return "desktop";
+            return snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position) ? "dock" : "statusBar";
+        });
         widgetEngine_->SetBarChoiceProvider([this](const std::wstring& id) {
             if (barWidgetDrop_ && barWidgetDrop_->draggedId == id && !barWidgetDrop_->choice.empty())
                 return barWidgetDrop_->choice;
@@ -2023,7 +2043,12 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         WidgetEngine::SetWidgetPackageCatalogChangeCallback([window = hwnd_](bool filesChanged) {
             PostMessageW(window, kWidgetPackageCatalogChangedMessage, filesChanged ? 1 : 0, 0);
         });
-        if (desktopItemsReady_) MigrateStatusReadouts();
+        if (desktopItemsReady_)
+        {
+            // Initial reconciliation is layout-first, even if a refresh was queued during startup.
+            migratingReadouts_ = false;
+            MigrateStatusReadouts();
+        }
         QueueBarWidgetMenuCatalogueUpdate();
     }
     StartSteamWorkshopWatcher();

@@ -1453,17 +1453,21 @@ bool SettingsShell::ApplyHomeAboutStatusPatch(
     return generalPage_ || applied;
 }
 
-void SettingsShell::SetModPages(const std::vector<std::pair<std::wstring, std::wstring>>& pages)
+void SettingsShell::SetModPages(const std::vector<std::pair<std::wstring, std::pair<std::wstring, std::wstring>>>& pages)
 {
     auto children = ModsItem().MenuItems();
     children.Clear();
-    for (const auto& [id, title] : pages)
+    for (const auto& [id, page] : pages)
     {
+        const auto& [title, icon] = page;
         muxc::NavigationViewItem child;
+        child.Name(winrt::hstring(L"Extension_" + icon));
         child.Tag(winrt::box_value(winrt::hstring(id)));
         child.Content(winrt::box_value(winrt::hstring(title)));
         children.Append(child);
     }
+    navigationIconsHighContrast_.reset();
+    ApplyNavigationIcons();
     ModsItem().Visibility(pages.empty() ? mux::Visibility::Collapsed : mux::Visibility::Visible);
 }
 
@@ -1957,6 +1961,26 @@ bool SettingsShell::ApplySnapshot(
         }
         FontFamily(muxm::FontFamily{snowdesktop::app_fonts::XamlFamily()});
         sessionActive_ = snapshot.sessionActive;
+        if (snapshot.route.page == SettingsPage::WidgetSettings && widgetLocation_ && sessionActive_)
+        {
+            const auto next = widgetLocation_(snapshot.route.widgetInstanceId);
+            if (currentLocation_ != next || snapshot.route.widgetInstanceId != previousRoute.widgetInstanceId)
+            {
+                currentLocation_ = next;
+                readoutPage_.reset();
+                renderedPageRoute_.reset();
+                if (!next.second.second.empty())
+                    readoutPage_ = std::make_unique<snowdesktop::winui::StatusBarReadoutPage>(
+                        next.second.second, [this](std::string_view key) { return Localize(key); },
+                        Resources().Lookup(winrt::box_value(L"SettingsShellCardStyle")).as<mux::Style>(), dockPageActions_);
+            }
+            if (readoutPage_) readoutPage_->ApplySnapshot(snapshot);
+        }
+        else
+        {
+            currentLocation_ = {};
+            readoutPage_.reset();
+        }
         RenderConditionalPages();
         if (runtimeModulesPage_) runtimeModulesPage_->ApplySnapshot(snapshot);
         desktopStyleDockEnabled_ = snapshot.values.general.dockEnabled;
@@ -2833,6 +2857,7 @@ void SettingsShell::ApplyNavigationIcons()
         IconDescriptor{CalendarItem(), L"ms-appx:///Assets/Settings/Icons/calendar.svg", L"\xE787"},
         IconDescriptor{ScreenTimeItem(), L"ms-appx:///Assets/Settings/Icons/screen-time.svg", L"\xE81C"},
         IconDescriptor{GameModeItem(), L"ms-appx:///Assets/Settings/Icons/game-mode.svg", L"\xE7FC"},
+        IconDescriptor{ModsItem(), L"ms-appx:///Assets/Settings/Icons/appearance-widgets.svg", L"\xECA5"},
         IconDescriptor{WidgetsItem(),
             L"ms-appx:///Assets/Settings/Icons/widgets.svg", L"\xECA5"},
         IconDescriptor{WidgetBehaviorItem(),
@@ -2871,6 +2896,19 @@ void SettingsShell::ApplyNavigationIcons()
                 descriptor.asset));
         }
     }
+    for (const auto& entry : ModsItem().MenuItems())
+    {
+        const auto child = entry.as<muxc::NavigationViewItem>();
+        const auto name = child.Name();
+        const auto asset = name == L"Extension_performance" ? L"screen-time" : name == L"Extension_display" ? L"desktop" :
+            name == L"Extension_network" ? L"preview-browser" : name == L"Extension_calendar" ? L"calendar" :
+            name == L"Extension_appearance" ? L"appearance" : name == L"Extension_widgets" ? L"widgets" : L"general";
+        const auto glyph = name == L"Extension_performance" ? L"\xE9D9" : name == L"Extension_display" ? L"\xE7F4" :
+            name == L"Extension_network" ? L"\xE968" : name == L"Extension_calendar" ? L"\xE787" :
+            name == L"Extension_appearance" ? L"\xE790" : name == L"Extension_widgets" ? L"\xECA5" : L"\xE713";
+        if (highContrast) child.Icon(CreateHighContrastNavigationIcon(glyph));
+        else child.Icon(CreateColorNavigationIcon(std::wstring(L"ms-appx:///Assets/Settings/Icons/") + asset + L".svg"));
+    }
     navigationIconsHighContrast_ = highContrast;
 }
 
@@ -2878,7 +2916,14 @@ void SettingsShell::RenderPageHeaderIcon()
 {
     PageHeaderIconHost().Content(nullptr);
     PageHeaderIconHost().Visibility(mux::Visibility::Collapsed);
-    const auto item = NavigationItemForPage(navigation_.Route().page);
+    auto item = NavigationItemForPage(navigation_.Route().page);
+    if (navigation_.Route().page == SettingsPage::WidgetSettings)
+        for (const auto& entry : ModsItem().MenuItems())
+        {
+            const auto child = entry.as<muxc::NavigationViewItem>();
+            if (navigation_.Route().widgetInstanceId == std::wstring_view(winrt::unbox_value_or<winrt::hstring>(child.Tag(), L"")))
+                item = child;
+        }
     if (!item)
         return;
 
@@ -2910,12 +2955,23 @@ void SettingsShell::RenderBreadcrumb()
     const auto route = navigation_.Route();
     if (route.page == SettingsPage::WidgetSettings)
     {
-        breadcrumbRoutes_.push_back(
-            SettingsRoute::ForPage(SettingsPage::Widgets));
-        items.Append(winrt::box_value(PageTitleText(SettingsPage::Widgets)));
-        breadcrumbRoutes_.push_back(route);
+        const auto parent = SettingsRoute::ForPage(SettingsPage::Widgets);
+        const bool extension = route.widgetInstanceId.starts_with(L"mod-");
+        breadcrumbRoutes_.push_back(parent);
+        items.Append(winrt::box_value(extension ? Localize("app.widget.mod_group") : PageTitleText(SettingsPage::Widgets)));
         const auto name = PageSubjectName(SettingsPage::WidgetSettings);
         items.Append(winrt::box_value(name.empty() ? PageTitleText(SettingsPage::WidgetSettings) : name));
+        if (!extension && widgetLocation_)
+        {
+            const auto& instance = currentLocation_.first;
+            const auto& location = currentLocation_.second.first;
+            if (!location.empty())
+            {
+                breadcrumbRoutes_.push_back(instance.empty() ? parent : SettingsRoute::ForWidget(instance));
+                items.Append(winrt::box_value(location));
+            }
+        }
+        breadcrumbRoutes_.push_back(route);
     }
     if (route.page == SettingsPage::LargeIcon)
     {
@@ -3616,6 +3672,17 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         if (HasUnavailableWidgetSettings())
         {
             PageCards().Children().Append(RenderUnavailableWidgetSettings());
+        }
+        else if (readoutPage_)
+        {
+            PageCards().Children().Append(readoutPage_->Content());
+            if (widgetSettingsPage_ && widgetSettingsService_)
+                if (const auto snapshot = widgetSettingsService_->Snapshot(navigation_.Route().widgetInstanceId);
+                    snapshot && !snapshot->fields.empty())
+                {
+                    PageCards().Children().Append(widgetSettingsPage_->Content());
+                    widgetSettingsPage_->Activate();
+                }
         }
         else if (widgetSettingsPage_ &&
             widgetSettingsPage_->WidgetId() ==
