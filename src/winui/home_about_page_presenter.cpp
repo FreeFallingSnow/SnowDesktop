@@ -901,7 +901,7 @@ struct HomeAboutPagePresenter::Impl
     {
         const auto append = [](const muxc::StackPanel& rows, controls::SettingRow& row,
             const mux::UIElement& editor) {
-            row.Initialize(editor);
+            row.Initialize(editor, 0.0);
             row.SetControlAlignment(mux::HorizontalAlignment::Right);
             rows.Children().Append(row.root);
         };
