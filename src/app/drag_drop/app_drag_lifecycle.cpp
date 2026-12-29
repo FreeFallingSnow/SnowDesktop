@@ -1010,8 +1010,11 @@ void DesktopApp::ResetCompactCollectionHandoffDwell()
 void DesktopApp::ClearPopupDragTarget()
 {
     Slot* popupTarget = popupDragTarget_.Get();
-    if (popupTarget &&
-        dragSession_.TargetSlot() == popupTarget)
+    // The back/home buttons hit the folder view without an insertion slot.
+    // Detach that view before navigation destroys it. The drag image queries
+    // the current container before the next hit test resolves a new one.
+    if ((dockFolderPopupContainer_ && dragSession_.TargetContainer() == dockFolderPopupContainer_.get()) ||
+        (popupTarget && dragSession_.TargetSlot() == popupTarget))
     {
         dragSession_.UpdateTarget(
             nullptr, nullptr, HitRegion::None);
