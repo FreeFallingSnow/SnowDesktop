@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include "platform/runtime_module_types.h"
+#include "diagnostics/diagnostic_retention.h"
 #include "platform/auto_start_rules.h"
 #include "desktop/desktop_idle_hide_preferences.h"
 
@@ -64,6 +65,7 @@ struct GeneralSettings
     UINT touchSimulationModifiers = 0;
     UINT touchSimulationKey = snowdesktop::touch_simulation::DefaultKey;
     std::uint32_t diagnosticLogModules = 0;
+    snowdesktop::diagnostics::Retention diagnosticRetention;
     bool demoModeEnabled = false;
     bool doubleClickHideDesktop = false;
     static constexpr bool kDefaultShowDesktopOnWallpaperClick = true;

@@ -10,7 +10,8 @@
 #include <array>
 #include <fstream>
 #include <memory>
-#include <string_view>
+#include <cwchar>
+#include <iterator>
 
 namespace snowdesktop::diagnostics
 {
@@ -86,10 +87,11 @@ SnapshotResult SnapshotFile(const Path& source, const Path& destination,
 }
 }
 
-LogExportStatus ExportLogs(const Path& runtimeLog, const Path& destination) noexcept
+LogExportStatus ExportLogs(const Path& runtimeLog, const Path& destination, FileGroup group) noexcept
 try
 {
-    if (runtimeLog.empty() || _wcsicmp(destination.extension().c_str(), L".zip") != 0)
+    if (runtimeLog.filename() != L"SnowDesktop.log" || !runtimeLog.is_absolute() ||
+        _wcsicmp(destination.extension().c_str(), L".zip") != 0)
         return LogExportStatus::Failed;
 
     // A unique sibling workspace keeps the final replacement on one volume.
@@ -104,52 +106,16 @@ try
     const DeleteWorkspace workspace{directory};
     const auto staged = directory / L"files";
     const auto data = runtimeLog.parent_path();
-    const auto crash = data / L"crashdumps";
-    const auto wer = crash / L"wer";
-
+    const auto inventory = InspectFiles(data, group);
     bool copied = false;
-    bool skipped = false;
+    bool skipped = inventory.incomplete;
     std::uint64_t remaining = kMaxPayloadBytes;
-    const auto snapshot = [&](const Path& source, const Path& entry, bool allowAppend = true) {
-        const auto result = SnapshotFile(source, staged / entry, remaining, allowAppend);
-        copied |= result == SnapshotResult::Copied;
-        skipped |= result == SnapshotResult::Failed;
-    };
-    const auto safeDirectory = [&](const Path& path) {
-        const auto attributes = GetFileAttributesW(path.c_str());
-        if (attributes == INVALID_FILE_ATTRIBUTES)
-        {
-            skipped |= !IsMissing(GetLastError());
-            return false;
-        }
-        if (!(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
-        {
-            skipped = true;
-            return false;
-        }
-        return true;
-    };
-    const auto dumps = [&](const Path& source, const Path& prefix, std::wstring_view filePrefix) {
-        std::error_code error;
-        for (std::filesystem::directory_iterator it(source, error), end;
-             !error && it != end; it.increment(error))
-        {
-            const auto name = it->path().filename();
-            if (name.native().starts_with(filePrefix) && _wcsicmp(name.extension().c_str(), L".dmp") == 0)
-                snapshot(it->path(), prefix / name, false);
-        }
-        skipped |= static_cast<bool>(error);
-    };
-
-    snapshot(runtimeLog, L"SnowDesktop.log");
-    snapshot(Path(runtimeLog.native() + L".1"), L"SnowDesktop.log.1");
-    snapshot(data / L"SnowDesktop_crash.log", L"SnowDesktop_crash.log");
-    if (safeDirectory(crash))
+    for (const auto& file : inventory.files)
     {
-        snapshot(crash / L"crash.log", L"crashdumps/crash.log");
-        dumps(crash, L"crashdumps", L"SnowDesktop_");
-        if (safeDirectory(wer))
-            dumps(wer, L"crashdumps/wer", L"SnowDesktop.exe.");
+        const auto result = SnapshotFile(data / file.relative, staged / file.relative,
+            remaining, file.group != FileGroup::Dumps);
+        copied |= result == SnapshotResult::Copied;
+        skipped |= result != SnapshotResult::Copied;
     }
     if (!copied)
         return skipped ? LogExportStatus::Failed : LogExportStatus::Empty;

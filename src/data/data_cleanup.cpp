@@ -1,4 +1,5 @@
 #include "data_cleanup.h"
+#include "diagnostics/diagnostic_files.h"
 #include "atomic_file.h"
 #include "common/json_value.h"
 #include "drag_drop/drop_staging.h"
@@ -396,33 +397,7 @@ std::size_t Collect(const std::filesystem::path& data,
             if (stop.stop_requested()) return removed;
             if (OwnerExited(path.filename().wstring(), prefix) && drop_staging::RemoveTree(path)) ++removed;
         }
-    // Apply the same retention to self-written dumps and WER dumps. Keep the
-    // newest dump even if it alone exceeds the budget; never touch crash.log.
-    struct Dump { std::filesystem::path path; std::filesystem::file_time_type modified; std::uint64_t bytes; };
-    std::vector<Dump> dumps;
-    for (const auto& directory : {data / L"crashdumps", data / L"crashdumps" / L"wer"})
-        for (const auto& path : SafeSubdirectory(data, directory) ? Entries(directory) : std::vector<std::filesystem::path>{})
-        {
-            const auto name = path.filename().wstring();
-            if (_wcsicmp(path.extension().c_str(), L".dmp") != 0 ||
-                (!name.starts_with(L"SnowDesktop_") && !name.starts_with(L"SnowDesktop.exe."))) continue;
-            const DWORD attributes = GetFileAttributesW(path.c_str());
-            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) continue;
-            std::error_code error;
-            const auto bytes = std::filesystem::file_size(path, error);
-            if (error) continue;
-            const auto modified = std::filesystem::last_write_time(path, error);
-            if (!error) dumps.push_back({path, modified, bytes});
-        }
-    std::sort(dumps.begin(), dumps.end(), [](const auto& a, const auto& b) { return a.modified > b.modified; });
-    std::uint64_t bytes = 0; std::size_t kept = 0;
-    for (const auto& dump : dumps)
-    {
-        if (stop.stop_requested()) return removed;
-        if (dump.bytes && (kept == 0 || (kept < 5 && bytes + dump.bytes <= 128ull * 1024 * 1024)))
-        { bytes += dump.bytes; ++kept; continue; }
-        if (DeleteFileW(dump.path.c_str())) ++removed;
-    }
+    removed += diagnostics::PruneDumps(data, stop);
     return removed;
 }
 

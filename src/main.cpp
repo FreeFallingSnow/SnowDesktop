@@ -16,6 +16,7 @@
 #include "platform/application_version.h"
 #include "common/utils.h"
 #include "diagnostics/diagnostic_log.h"
+#include "diagnostics/diagnostic_retention.h"
 #include "platform/auto_start_elevation.h"
 #include "platform/auto_start_launch.h"
 #include "settings/settings_process.h"
@@ -471,7 +472,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
     // normal settings path also keeps portable/installed data isolated.
     GeneralSettings diagnosticSettings;
     if (LoadGeneralSettings(GetGeneralSettingsPath().c_str(), diagnosticSettings))
+    {
         snowdesktop::diagnostics::SetLogModules(diagnosticSettings.diagnosticLogModules);
+        snowdesktop::diagnostics::activeRetention.store(diagnosticSettings.diagnosticRetention);
+    }
     if (const auto result = snowdesktop::shell_extensions::TryRunHelper({}, {},
             [](snowdesktop::shell_start_pin::Action action, const std::wstring &path, HWND owner, POINT point) {
                 return snowdesktop::shell_start_pin::Invoke(

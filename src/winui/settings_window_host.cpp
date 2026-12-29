@@ -448,27 +448,37 @@ winrt::fire_and_forget ReadStorageEntriesInBackground(
     catch (...) {} // The settings dispatcher may already be closed.
 }
 
-winrt::fire_and_forget ExportLogsInBackground(
+winrt::fire_and_forget ManageFilesInBackground(
     mud::DispatcherQueue dispatcher, std::filesystem::path source,
-    std::filesystem::path destination, HomeAboutPageActions::LogExportCompletion completed)
+    std::filesystem::path destination, HomeAboutPageActions::FileAction action,
+    diagnostics::FileGroup group, HomeAboutPageActions::FileCompletion completed)
 {
+    using Action = HomeAboutPageActions::FileAction;
+    HomeAboutPageActions::FileResult result;
     try
     {
         co_await winrt::resume_background();
-        const auto status = diagnostics::ExportLogs(source, destination);
-        std::wstring savedPath;
-        if (status == diagnostics::LogExportStatus::Saved ||
-            status == diagnostics::LogExportStatus::Partial)
-            savedPath = destination.native();
-        (void)dispatcher.TryEnqueue([completed = std::move(completed), status,
-            savedPath = std::move(savedPath)]() mutable {
-            completed(status, std::move(savedPath));
+        const auto data = source.parent_path();
+        if (action == Action::Export)
+        {
+            result.status = diagnostics::ExportLogs(source, destination, group);
+            if (result.status == diagnostics::LogExportStatus::Saved ||
+                result.status == diagnostics::LogExportStatus::Partial)
+                result.path = destination.native();
+        }
+        else if (action == Action::Clear)
+            result.success = diagnostics::ClearFiles(data, group);
+        result.inventory = diagnostics::InspectFiles(data, diagnostics::FileGroup::All);
+        result.scanned = true;
+    }
+    catch (...) { result.success = false; }
+    try
+    {
+        (void)dispatcher.TryEnqueue([completed = std::move(completed), result = std::move(result)]() mutable {
+            completed(std::move(result));
         });
     }
-    catch (...)
-    {
-        // The settings dispatcher can shut down while an export finishes.
-    }
+    catch (...) { /* The settings dispatcher can shut down during file operations. */ }
 }
 } // namespace
 
@@ -2666,40 +2676,83 @@ struct SettingsWindowHost::Impl
                     generation, mode, std::move(edit));
             }
         };
-        homeAbout.exportLogs = [weak](std::uint64_t generation,
-            HomeAboutPageActions::LogExportCompletion completed) {
-            using Status = diagnostics::LogExportStatus;
+        homeAbout.manageFiles = [weak](std::uint64_t generation,
+            HomeAboutPageActions::FileAction action, diagnostics::FileGroup group,
+            HomeAboutPageActions::FileCompletion completed) {
+            using Action = HomeAboutPageActions::FileAction;
+            using Group = diagnostics::FileGroup;
             const auto state = weak.lock();
-            if (!state || !state->alive.load() || !state->owner ||
-                !state->owner->controller ||
-                !state->owner->controller->IsGenerationCurrent(generation))
-            {
-                completed(Status::Cancelled, {});
-                return;
-            }
+            const auto current = [weak, generation]() {
+                const auto live = weak.lock();
+                return live && live->alive.load() && live->owner && live->owner->controller &&
+                    live->owner->controller->IsGenerationCurrent(generation);
+            };
+            if (!state || !current()) { completed({}); return; }
             try
             {
                 auto& owner = *state->owner;
                 const std::filesystem::path source = owner.options.diagnosticLogPath
                     ? owner.options.diagnosticLogPath() : data_paths::GetDiagnosticLogPath();
-                SYSTEMTIME now{};
-                GetLocalTime(&now);
-                wchar_t name[64]{};
-                swprintf_s(name, L"SnowDesktop-logs-%04u%02u%02u-%02u%02u%02u.zip",
-                    now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
-                const auto destination = ShowSavePathDialog(owner.window,
-                    owner.L("settings.logs.export.button"), name,
-                    {{owner.L("app.settings.zip_file_type"), L"*.zip"}}, L"zip");
-                if (!destination || !state->alive.load() || !state->owner)
+                if (source.filename() != L"SnowDesktop.log" || !source.is_absolute())
                 {
-                    completed(Status::Cancelled, {});
+                    HomeAboutPageActions::FileResult failed;
+                    failed.success = false;
+                    completed(std::move(failed));
                     return;
                 }
-                ExportLogsInBackground(state->dispatcher, source, *destination, completed);
+                const auto data = source.parent_path();
+                if (action == Action::Clear)
+                {
+                    const auto label = owner.L(group == Group::Dumps ? "settings.logs.manage.dumps" :
+                        group == Group::Runtime ? "settings.logs.manage.runtime" : "settings.logs.manage.crash");
+                    owner.ShowGenerationConfirmation(generation, label,
+                        owner.L("settings.logs.manage.confirm") + L"\n\n" + label + L"\n" + data.native(),
+                        [current, source, group, completed, dispatcher = state->dispatcher](bool confirmed) {
+                            if (!confirmed || !current()) { completed({}); return; }
+                            ManageFilesInBackground(dispatcher, source, {}, Action::Clear, group, completed);
+                        }, true, owner.L("settings.logs.manage.clear"));
+                    return;
+                }
+                if (action == Action::Open)
+                {
+                    auto folder = data;
+                    if (group == Group::Dumps)
+                    {
+                        folder /= L"crashdumps";
+                        std::filesystem::create_directory(folder);
+                    }
+                    const auto attributes = GetFileAttributesW(folder.c_str());
+                    HomeAboutPageActions::FileResult opened;
+                    opened.success = attributes != INVALID_FILE_ATTRIBUTES &&
+                        (attributes & FILE_ATTRIBUTE_DIRECTORY) && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+                        reinterpret_cast<INT_PTR>(ShellExecuteW(owner.window, L"open",
+                            folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+                    completed(std::move(opened));
+                    return;
+                }
+                std::filesystem::path destination;
+                if (action == Action::Export)
+                {
+                    SYSTEMTIME now{};
+                    GetLocalTime(&now);
+                    wchar_t name[80]{};
+                    swprintf_s(name, L"SnowDesktop-%ls-%04u%02u%02u-%02u%02u%02u.zip",
+                        group == Group::Dumps ? L"dumps" : group == Group::Logs ? L"logs" : L"diagnostics",
+                        now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond);
+                    const auto selected = ShowSavePathDialog(owner.window,
+                        owner.L(group == Group::Dumps ? "settings.logs.manage.exportDumps" :
+                            group == Group::Logs ? "settings.logs.manage.logs" : "settings.logs.export.title"),
+                        name, {{owner.L("app.settings.zip_file_type"), L"*.zip"}}, L"zip");
+                    if (!selected || !current()) { completed({}); return; }
+                    destination = *selected;
+                }
+                ManageFilesInBackground(state->dispatcher, source, destination, action, group, completed);
             }
             catch (...)
             {
-                completed(Status::Failed, {});
+                HomeAboutPageActions::FileResult failed;
+                failed.success = false;
+                completed(std::move(failed));
             }
         };
         homeAbout.setAnimationDiagnostics = [weak](

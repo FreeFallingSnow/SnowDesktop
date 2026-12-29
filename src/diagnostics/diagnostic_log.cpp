@@ -1,4 +1,5 @@
 #include "diagnostic_log.h"
+#include "diagnostic_retention.h"
 #include "data/data_paths.h"
 
 #include <windows.h>
@@ -14,7 +15,7 @@ try
     static std::mutex logMutex;
     std::scoped_lock lock(logMutex);
 
-    constexpr LONGLONG kMaximumLogBytes = 1024 * 1024;
+    const LONGLONG kMaximumLogBytes = snowdesktop::diagnostics::activeRetention.load().logMiB * 1024LL * 1024;
     std::wstring filename = snowdesktop::data_paths::GetDiagnosticLogPath();
     const auto fallback = [&]() {
         wchar_t temporary[MAX_PATH + 1]{};

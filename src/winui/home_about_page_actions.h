@@ -19,9 +19,18 @@ namespace snowdesktop::winui
 struct HomeAboutPageActions
 {
     using GeneralEdit = std::function<void(GeneralSettings&)>;
-    using LogExportCompletion = std::function<void(diagnostics::LogExportStatus, std::wstring)>;
+    enum class FileAction { Inspect, Export, Clear, Open };
+    struct FileResult
+    {
+        diagnostics::LogExportStatus status = diagnostics::LogExportStatus::Cancelled;
+        std::wstring path;
+        diagnostics::Inventory inventory;
+        bool scanned = false;
+        bool success = true;
+    };
+    using FileCompletion = std::function<void(FileResult)>;
 
-    std::function<void(std::uint64_t generation, LogExportCompletion)> exportLogs;
+    std::function<void(std::uint64_t, FileAction, diagnostics::FileGroup, FileCompletion)> manageFiles;
 
     std::function<void(const SettingsRoute& route)> navigate;
     std::function<void(

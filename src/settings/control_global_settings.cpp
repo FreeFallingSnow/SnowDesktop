@@ -52,6 +52,13 @@ void Enrich(Value& schema, const std::string& path)
 {
     // Ranges below are the stored units from the native controls and shared
     // production rules, rather than their percentage presentation values.
+    if (Child(schema, "dumpCount"))
+    {
+        Range(schema, "dumpCount", 1, diagnostics::Retention::MaxCount);
+        Range(schema, "dumpMiB", 1, diagnostics::Retention::MaxMiB);
+        Range(schema, "dumpDays", 0, diagnostics::Retention::MaxDays);
+        Range(schema, "logMiB", 1, diagnostics::Retention::MaxLogMiB);
+    }
     if (Child(schema, "widgetAlpha"))
     {
         for (const auto* key : {"widgetBgR", "widgetBgG", "widgetBgB", "widgetBorderR", "widgetBorderG", "widgetBorderB",
@@ -327,6 +334,8 @@ void CheckCorrelatedValues(const SettingsValues& values, const SettingsValues& c
             throw Error("invalid_params", "The requested language is not installed", -32602);
         if (general->Find("font") && context.fontAvailable && !context.fontAvailable(values.general.font))
             throw Error("invalid_params", "The requested font is not installed", -32602);
+        if (general->Find("diagnosticRetention") && !values.general.diagnosticRetention.Valid())
+            throw Error("invalid_params", "Diagnostic retention limits are out of range", -32602);
         if (general->Find("diagnosticLogModules") && values.general.diagnosticLogModules != diagnostics::NormalizeLogModules(values.general.diagnosticLogModules))
             throw Error("invalid_params", "Unknown diagnostic log module flags", -32602);
         if ((general->Find("touchSimulationEnabled") || general->Find("touchSimulationModifiers") || general->Find("touchSimulationKey")) &&

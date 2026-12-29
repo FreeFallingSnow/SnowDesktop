@@ -459,6 +459,9 @@ set(SNOWDESKTOP_SOURCES
     src/desktop/desktop_icon_settings.cpp
     src/common/utf8.cpp
     src/diagnostics/diagnostic_log.cpp
+    src/diagnostics/diagnostic_files.cpp
+    src/diagnostics/diagnostic_files.h
+    src/diagnostics/diagnostic_retention.h
     src/diagnostics/diagnostic_log_export.cpp
     src/diagnostics/diagnostic_log_export.h
     src/diagnostics/input_diagnostics.cpp

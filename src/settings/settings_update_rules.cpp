@@ -69,6 +69,7 @@ bool IsGeneralShortcutOnlyCommit(
         before.nativeDesktopArrangeSplitRows == after.nativeDesktopArrangeSplitRows &&
         before.nativeDesktopArrangeStartNewLine == after.nativeDesktopArrangeStartNewLine &&
         before.diagnosticLogModules == after.diagnosticLogModules &&
+        before.diagnosticRetention == after.diagnosticRetention &&
         before.demoModeEnabled == after.demoModeEnabled &&
         before.doubleClickHideDesktop == after.doubleClickHideDesktop &&
         before.desktopPassthroughHoldAltEnabled == after.desktopPassthroughHoldAltEnabled &&
@@ -111,7 +112,8 @@ bool IsGeneralShortcutOnlyCommit(
 bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
     const GeneralSettings& after) noexcept
 {
-    return before.diagnosticLogModules != after.diagnosticLogModules &&
+    return (before.diagnosticLogModules != after.diagnosticLogModules ||
+        before.diagnosticRetention != after.diagnosticRetention) &&
         before.gameMode == after.gameMode &&
         before.agentOperationsEnabled == after.agentOperationsEnabled &&
         before.steamShowRunningStatus == after.steamShowRunningStatus &&

@@ -1,6 +1,7 @@
 #include "app/widgets/system_readout_placements.h"
 #include "app/widgets/lua_floating_windows.h"
 #include "platform/force_restart_hotkey.h"
+#include "diagnostics/diagnostic_retention.h"
 #include "ui/input/touch_simulator.h"
 #include "ui/input/private_pointer.h"
 #include "platform/application_version.h"
@@ -1280,7 +1281,8 @@ public:
         {
             app_.generalSettings_ = snapshot.values.general;
             snowdesktop::diagnostics::SetLogModules(app_.generalSettings_.diagnosticLogModules);
-            const auto message = L"Detailed log modules changed mask=" +
+            snowdesktop::diagnostics::activeRetention.store(app_.generalSettings_.diagnosticRetention);
+            const auto message = L"Diagnostic settings changed mask=" +
                 std::to_wstring(app_.generalSettings_.diagnosticLogModules);
             WriteDiagnosticLogEntry(message.c_str());
             return snowdesktop::SettingsActionResult::Success(domains);
@@ -2558,6 +2560,7 @@ void DesktopApp::LoadGeneralSettingsAndApply()
         applicationControlRuntime_->RevokeAccess();
     ApplyRuntimeModulePolicy();
     snowdesktop::diagnostics::SetLogModules(settings.diagnosticLogModules);
+    snowdesktop::diagnostics::activeRetention.store(settings.diagnosticRetention);
     snowdesktop::app_fonts::Select(settings.font, std::filesystem::path(GetExecutableDirectoryPath()) / L"Assets", GetDataDirectoryPath());
     SyncStatusBarWhenDesktopReady();
     snowdesktop::shell_extensions::SharedMenuService().Configure(generalSettings_.shellExtensions);

@@ -126,12 +126,22 @@ inline constexpr auto Fields<animation::SpeedOverrides> = std::to_array<Descript
 });
 
 template<>
+inline constexpr auto Fields<diagnostics::Retention> = std::to_array<Description>({
+    {"dumpCount", "Maximum number of nonempty application and Windows dumps retained together in this profile. Newer files take priority. Applies only during automatic cleanup."},
+    {"dumpMiB", "Combined dump size budget in MiB during automatic cleanup. The newest unexpired nonempty dump is kept even when it exceeds the entire budget."},
+    {"dumpDays", "Age limit in days since last modification during automatic cleanup. Zero disables expiration. A positive age limit also applies to the newest dump."},
+    {"logMiB", "Rotate the runtime log before the next write once it reaches this many MiB. Keep one previous log. This applies to all runtime log levels, independently of dump cleanup and detailed logging. Crash text uses a separate file."},
+    {"automatic", "Apply dump limits after successful dump creation and during background maintenance. Disabled skips automatic deletion including empty dumps. Manual clearing and archive export remain available. This does not affect dump capture or text logs."},
+});
+
+template<>
 inline constexpr auto Fields<GeneralSettings> = std::to_array<Description>({
     {"agentOperationsEnabled", "Allows local agent requests when enabled by the user in Settings > Agent Operations. This value is read-only over the control interface. Turning it off denies new requests and cancels private input, capture and demo export."},
     {"steamShowRunningStatus", "Shows SnowDesktop as running in Steam when a compatible bridge connects. If the connection fails or is lost, SnowDesktop retries after 30 seconds with a fresh bridge process. Turning this off stops the running-status bridge and automatic invitation acceptance. Explicit Steam joins still work when idle or hosting alone."},
     {"steamRoomVisible", "Shows the Steam room card while idle and keeps the service listening in the background when Steam running status is enabled and the bridge is available. The card always appears while in a room so you can leave. Leaving restores the saved visibility preference. Friend invitations can automatically join a room when idle or hosting alone. For reciprocal invitations within 15 seconds, the lower Steam ID keeps its room. Connected pairs stay together."},
     {"runtimeModules", "Controls which optional runtime modules may load. Use runtime-services for their actual state."},
     {"diagnosticLogModules", "Selects which diagnostic modules emit detailed logs. The mask is saved in the active data profile and can also be changed in Advanced Settings > Detailed Logs. Warnings and errors are recorded regardless of this mask. Unknown flag bits are rejected."},
+    {"diagnosticRetention", "Controls crash dump cleanup and runtime log rotation for the active data profile. Limits apply on the next corresponding file operation."},
     {"autoStartEnabled", "Reports the Windows logon-task state. Use the set-auto-start action to change it."},
     {"autoStartPriority", "Reports the enabled shared Windows logon task priority from 0 to 10, or -1 when unavailable. Use set-auto-start-priority to select 7 (Low), 1 (High), or 0 (Realtime). Windows checks task write access. If an elevated update is denied, SnowDesktop can repair its task's access list for the same account. The change takes effect on the next logon launch and follows the task when the selected installation changes. Realtime can reduce system responsiveness."},
     {"softwareDesktopEnabled", "Enables SnowDesktop's desktop presentation. Turning it off restores normal Windows desktop operation."},

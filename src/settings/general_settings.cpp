@@ -129,6 +129,20 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
     else
         settings.diagnosticLogModules = 0;
 
+    using snowdesktop::diagnostics::Retention;
+    auto& retention = settings.diagnosticRetention;
+    retention = {};
+    ReadBoolField(text, "dumpCleanupEnabled", retention.automatic);
+    int retentionValue = 0;
+    if (ReadIntField(text, "dumpCount", retentionValue) && retentionValue >= 1 && retentionValue <= Retention::MaxCount)
+        retention.dumpCount = static_cast<std::uint16_t>(retentionValue);
+    if (ReadIntField(text, "dumpMiB", retentionValue) && retentionValue >= 1 && retentionValue <= Retention::MaxMiB)
+        retention.dumpMiB = static_cast<std::uint16_t>(retentionValue);
+    if (ReadIntField(text, "dumpDays", retentionValue) && retentionValue >= 0 && retentionValue <= Retention::MaxDays)
+        retention.dumpDays = static_cast<std::uint16_t>(retentionValue);
+    if (ReadIntField(text, "logMiB", retentionValue) && retentionValue >= 1 && retentionValue <= Retention::MaxLogMiB)
+        retention.logMiB = static_cast<std::uint8_t>(retentionValue);
+
     settings.agentOperationsEnabled = false;
     ReadBoolField(text, "agentOperationsEnabled", settings.agentOperationsEnabled);
     settings.steamShowRunningStatus = false;
@@ -556,6 +570,12 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"tooltipFontSize\": " << snowdesktop::NormalizeTooltipFontSize(settings.tooltipFontSize) << ",\n";
     file << "  \"collectionPopupTheme\": "
          << settings.collectionPopupTheme << ",\n";
+    const auto& retention = settings.diagnosticRetention;
+    file << "  \"dumpCleanupEnabled\": " << (retention.automatic ? "true" : "false") << ",\n";
+    file << "  \"dumpCount\": " << retention.dumpCount << ",\n";
+    file << "  \"dumpMiB\": " << retention.dumpMiB << ",\n";
+    file << "  \"dumpDays\": " << retention.dumpDays << ",\n";
+    file << "  \"logMiB\": " << static_cast<unsigned>(retention.logMiB) << ",\n";
     file << "  \"diagnosticLogModules\": "
          << snowdesktop::diagnostics::NormalizeLogModules(settings.diagnosticLogModules) << ",\n";
     file << "  \"agentOperationsEnabled\": " << (settings.agentOperationsEnabled ? "true" : "false") << ",\n";

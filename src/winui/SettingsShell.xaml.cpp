@@ -3795,7 +3795,11 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
         if (homeAboutPage_)
         {
             PageCards().Children().Append(homeAboutPage_->DiagnosticLogsContent());
-            for (const auto* id : {"diagnostic-logs.export", "debug.logs", "debug.logs.all"})
+            for (const auto* id : {"diagnostic-logs.export", "debug.logs", "debug.logs.all",
+                     "diagnostic-logs.exportText", "diagnostic-logs.exportDumps", "diagnostic-logs.refresh",
+                     "diagnostic-logs.runtime", "diagnostic-logs.crash", "diagnostic-logs.dumps",
+                     "diagnostic-logs.rotate", "diagnostic-logs.automatic", "diagnostic-logs.count",
+                     "diagnostic-logs.size", "diagnostic-logs.days"})
                 RegisterFocusTarget(id, homeAboutPage_->FocusTarget(SettingsPage::DiagnosticLogs, id));
             for (const auto& descriptor : snowdesktop::diagnostics::LogModules)
             {

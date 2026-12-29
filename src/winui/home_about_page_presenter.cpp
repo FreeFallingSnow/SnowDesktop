@@ -1,7 +1,9 @@
 #include "pch.h"
 #include "hotkey_recorder.h"
+#include "common/l10n.h"
 #include "settings/settings_snapshot.h"
 #include "diagnostics/diagnostic_log_modules.h"
+#include "diagnostics/diagnostic_retention.h"
 
 #include "home_about_page_presenter.h"
 #include "ui/input/touch_simulator.h"
@@ -9,6 +11,10 @@
 
 #include <winrt/Microsoft.UI.Xaml.Automation.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cwchar>
+#include <type_traits>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -134,6 +140,51 @@ struct HomeAboutPagePresenter::Impl
         muxc::ToggleSwitch toggle{nullptr};
         winrt::event_token token{};
     };
+    using FileAction = HomeAboutPageActions::FileAction;
+    using Group = diagnostics::FileGroup;
+    using Retention = diagnostics::Retention;
+    struct FileRow
+    {
+        Group group;
+        const char* key;
+        const char* id;
+        controls::SettingRow row;
+        muxc::Button clear{nullptr};
+        muxc::Button open{nullptr};
+
+        FileRow(Group kind, const char* title, const char* focus)
+            : group(kind), key(title), id(focus) {}
+    };
+    struct Limit
+    {
+        const char* key;
+        const char* id;
+        int minimum;
+        int maximum;
+        controls::SettingRow row;
+        muxc::NumberBox number{nullptr};
+        Limit(const char* title, const char* focus, int low, int high)
+            : key(title), id(focus), minimum(low), maximum(high) {}
+    };
+    Section logStorage, dumpStorage;
+    FileRow runtimeFiles{Group::Runtime, L10N_KEY("settings.logs.manage.runtime"), "diagnostic-logs.runtime"};
+    FileRow crashFiles{Group::CrashLog, L10N_KEY("settings.logs.manage.crash"), "diagnostic-logs.crash"};
+    FileRow dumpFiles{Group::Dumps, L10N_KEY("settings.logs.manage.dumps"), "diagnostic-logs.dumps"};
+    Limit rotation{L10N_KEY("settings.logs.manage.rotate"), "diagnostic-logs.rotate", 1, Retention::MaxLogMiB};
+    Limit countLimit{L10N_KEY("settings.logs.manage.count"), "diagnostic-logs.count", 1, Retention::MaxCount};
+    Limit sizeLimit{L10N_KEY("settings.logs.manage.size"), "diagnostic-logs.size", 1, Retention::MaxMiB};
+    Limit dayLimit{L10N_KEY("settings.logs.manage.days"), "diagnostic-logs.days", 0, Retention::MaxDays};
+    controls::SettingRow exportTextRow, exportDumpsRow, usageRow, autoCleanupRow, dumpDefaults;
+    muxc::Button exportText{nullptr}, exportDumps{nullptr}, refreshFiles{nullptr};
+    muxc::Button resetDumps{nullptr}, resetLogs{nullptr};
+    muxc::ToggleSwitch autoCleanup{nullptr};
+    std::vector<std::function<void()>> fileRevokers;
+    Retention retention;
+    diagnostics::Inventory inventory;
+    bool hasInventory = false;
+    bool fileError = false;
+    bool cleared = false;
+    FileAction pendingAction = FileAction::Inspect;
     Section logSection;
     Section logExportSection;
     controls::SettingRow exportLogsRow;
@@ -500,11 +551,12 @@ struct HomeAboutPagePresenter::Impl
         exportLogsButton.UseSystemFocusVisuals(true);
         exportLogsRow.Initialize(exportLogsButton);
         logExportSection.content.Children().Append(exportLogsRow.root);
-        presenter_controls::UpdateSettingsSubrows(logExportSection.content, 0.0);
         exportLogsInfo = muxc::InfoBar{};
         presenter_controls::BindInfoBarVisibility(exportLogsInfo);
         exportLogsInfo.IsClosable(false);
         logsRoot.Children().Append(exportLogsInfo);
+        BuildFileControls();
+        controls::UpdateSettingsSubrows(logExportSection.content, 0.0);
 
         InitializeSection(logSection, cardStyle, logsRoot, false);
         logSection.title.Visibility(mux::Visibility::Collapsed);
@@ -640,22 +692,7 @@ struct HomeAboutPagePresenter::Impl
                 }
             });
         exportLogsToken = exportLogsButton.Click([this](const auto&, const auto&) {
-            if (!CanInvokeLogs() || logExportBusy || !actions.exportLogs)
-                return;
-            logExportBusy = true;
-            RenderLogExport();
-            const std::weak_ptr<LogExportLifetime> weak = logExportLifetime;
-            actions.exportLogs(generation, [weak, expected = generation](
-                diagnostics::LogExportStatus status, std::wstring path) {
-                const auto lifetime = weak.lock();
-                if (!lifetime || lifetime->owner->generation != expected)
-                    return;
-                auto& self = *lifetime->owner;
-                self.logExportBusy = false;
-                self.logExportStatus = status;
-                self.exportedLogsPath = std::move(path);
-                self.RenderLogExport();
-            });
+            RunFileAction(FileAction::Export, Group::All);
         });
         allLogsToken = allLogsToggle.Toggled([this](const auto&, const auto&) {
             if (updatingControls || !CanInvokeLogs() || !actions.updateGeneral) return;
@@ -819,15 +856,224 @@ struct HomeAboutPagePresenter::Impl
         return CanInvoke() && activePage == SettingsPage::DiagnosticLogs;
     }
 
+    static muxc::StackPanel ActionPanel()
+    {
+        muxc::StackPanel panel;
+        panel.Orientation(muxc::Orientation::Horizontal);
+        panel.Spacing(8);
+        panel.HorizontalAlignment(mux::HorizontalAlignment::Right);
+        return panel;
+    }
+
+    void BuildFileControls()
+    {
+        const auto append = [](const Section& section, controls::SettingRow& row,
+            const mux::UIElement& editor) {
+            row.Initialize(editor);
+            row.SetControlAlignment(mux::HorizontalAlignment::Right);
+            section.content.Children().Append(row.root);
+        };
+        const auto wire = [this](const muxc::Button& button, auto action) {
+            const auto token = button.Click([action](const auto&, const auto&) { action(); });
+            fileRevokers.emplace_back([button, token] { button.Click(token); });
+        };
+        const auto fileButton = [this, &wire](muxc::Button& button, FileAction action, Group group) {
+            button = muxc::Button{};
+            wire(button, [this, action, group] { RunFileAction(action, group); });
+        };
+        fileButton(exportText, FileAction::Export, Group::Logs);
+        fileButton(exportDumps, FileAction::Export, Group::Dumps);
+        fileButton(refreshFiles, FileAction::Inspect, Group::All);
+        append(logExportSection, exportTextRow, exportText);
+        append(logExportSection, exportDumpsRow, exportDumps);
+        append(logExportSection, usageRow, refreshFiles);
+
+        InitializeSection(logStorage, cardStyle, logsRoot, false);
+        InitializeSection(dumpStorage, cardStyle, logsRoot, false);
+        logStorage.title.Visibility(mux::Visibility::Collapsed);
+        dumpStorage.title.Visibility(mux::Visibility::Collapsed);
+        for (auto* item : {&runtimeFiles, &crashFiles, &dumpFiles})
+        {
+            auto panel = ActionPanel();
+            if (item->group != Group::CrashLog)
+            {
+                fileButton(item->open, FileAction::Open, item->group);
+                panel.Children().Append(item->open);
+            }
+            fileButton(item->clear, FileAction::Clear, item->group);
+            panel.Children().Append(item->clear);
+            append(item == &dumpFiles ? dumpStorage : logStorage, item->row, panel);
+        }
+
+        autoCleanup = muxc::ToggleSwitch{};
+        append(dumpStorage, autoCleanupRow, autoCleanup);
+        const auto toggleToken = autoCleanup.Toggled([this](const auto&, const auto&) {
+            if (updatingControls || !CanInvokeLogs() || !actions.updateGeneral) return;
+            actions.updateGeneral(generation, SettingsUpdateMode::Commit,
+                [on = autoCleanup.IsOn()](GeneralSettings& settings) {
+                    settings.diagnosticRetention.automatic = on;
+                });
+        });
+        fileRevokers.emplace_back([this, toggleToken] { autoCleanup.Toggled(toggleToken); });
+
+        resetDumps = muxc::Button{};
+        resetLogs = muxc::Button{};
+        for (auto* reset : {&resetDumps, &resetLogs})
+        {
+            wire(*reset, [this, dumps = reset == &resetDumps] {
+                if (!CanInvokeLogs() || !actions.updateGeneral) return;
+                actions.updateGeneral(generation, SettingsUpdateMode::Commit, [dumps](GeneralSettings& settings) {
+                    auto& value = settings.diagnosticRetention;
+                    if (dumps)
+                    {
+                        const auto log = value.logMiB;
+                        value = {};
+                        value.logMiB = log;
+                    }
+                    else value.logMiB = Retention{}.logMiB;
+                });
+            });
+        }
+        const auto limit = [this, &append](Limit& item, auto field, const muxc::Button& reset) {
+            item.number = muxc::NumberBox{};
+            item.number.Minimum(item.minimum);
+            item.number.Maximum(item.maximum);
+            item.number.SmallChange(1);
+            item.number.Width(112);
+            item.number.SpinButtonPlacementMode(muxc::NumberBoxSpinButtonPlacementMode::Compact);
+            auto panel = ActionPanel();
+            if (reset) panel.Children().Append(reset);
+            panel.Children().Append(item.number);
+            append(&item == &rotation ? logStorage : dumpStorage, item.row, panel);
+            const auto token = item.number.ValueChanged([this, field, control = item.number](const auto&, const auto&) {
+                if (updatingControls || !CanInvokeLogs() || !actions.updateGeneral) return;
+                const double raw = control.Value();
+                const double value = std::isfinite(raw)
+                    ? std::clamp(std::round(raw), control.Minimum(), control.Maximum())
+                    : static_cast<double>(retention.*field);
+                if (raw != value)
+                {
+                    updatingControls = true;
+                    control.Value(value);
+                    updatingControls = false;
+                }
+                if (value == retention.*field) return;
+                actions.updateGeneral(generation, SettingsUpdateMode::Commit,
+                    [field, value](GeneralSettings& settings) {
+                        auto& target = settings.diagnosticRetention.*field;
+                        target = static_cast<std::remove_reference_t<decltype(target)>>(value);
+                    });
+            });
+            fileRevokers.emplace_back([control = item.number, token] { control.ValueChanged(token); });
+        };
+        limit(rotation, &Retention::logMiB, resetLogs);
+        limit(countLimit, &Retention::dumpCount, nullptr);
+        limit(sizeLimit, &Retention::dumpMiB, nullptr);
+        limit(dayLimit, &Retention::dumpDays, nullptr);
+        // Keep reset available even with automatic cleanup disabled.
+        append(dumpStorage, dumpDefaults, resetDumps);
+        controls::UpdateSettingsSubrows(logStorage.content, 0.0);
+        controls::UpdateSettingsSubrows(dumpStorage.content, 0.0);
+    }
+
+    void RunFileAction(FileAction action, Group group)
+    {
+        if (!CanInvokeLogs() || logExportBusy || !actions.manageFiles) return;
+        logExportBusy = true;
+        pendingAction = action;
+        fileError = cleared = false;
+        logExportStatus = diagnostics::LogExportStatus::Cancelled;
+        exportedLogsPath.clear();
+        RenderLogExport();
+        const std::weak_ptr<LogExportLifetime> weak = logExportLifetime;
+        actions.manageFiles(generation, action, group,
+            [weak, action, expected = generation](HomeAboutPageActions::FileResult result) {
+                const auto lifetime = weak.lock();
+                if (!lifetime || lifetime->owner->generation != expected) return;
+                auto& self = *lifetime->owner;
+                self.logExportBusy = false;
+                self.logExportStatus = result.status;
+                self.exportedLogsPath = std::move(result.path);
+                self.fileError = !result.success;
+                self.cleared = action == FileAction::Clear && result.success && result.scanned;
+                if (result.scanned)
+                {
+                    self.inventory = std::move(result.inventory);
+                    self.hasInventory = true;
+                }
+                self.RenderLogExport();
+            });
+    }
+
+    std::wstring Usage(Group group) const
+    {
+        if (!hasInventory) return L"—";
+        std::uintmax_t bytes = 0;
+        std::size_t count = 0;
+        for (const auto& file : inventory.files)
+        {
+            if (group != Group::All && group != file.group) continue;
+            bytes += file.bytes;
+            ++count;
+        }
+        wchar_t size[64]{};
+        if (bytes < 1024) swprintf_s(size, L"%llu B", static_cast<unsigned long long>(bytes));
+        else if (bytes < 1024 * 1024) swprintf_s(size, L"%.1f KiB", static_cast<double>(bytes) / 1024);
+        else swprintf_s(size, L"%.2f MiB", static_cast<double>(bytes) / (1024 * 1024));
+        return L("settings.logs.manage.files") + L" " + std::to_wstring(count) + L"  ·  " + size;
+    }
+
+    void RenderFileRows()
+    {
+        const bool ready = !logExportBusy && static_cast<bool>(actions.manageFiles);
+        const auto button = [this, ready](const muxc::Button& control, const char* key,
+            const std::wstring& context, std::string id) {
+            const auto text = L(key);
+            control.Content(winrt::box_value(text));
+            control.IsEnabled(ready);
+            SetAutomation(control, context + L" " + text);
+            muxa::AutomationProperties::SetAutomationId(control, winrt::to_hstring(id));
+        };
+        exportLogsButton.IsEnabled(ready);
+        exportTextRow.SetText(L("settings.logs.manage.logs"),
+            L("settings.logs.manage.runtime") + L" · " + L("settings.logs.manage.crash"));
+        exportDumpsRow.SetText(L("settings.logs.manage.exportDumps"), L"*.dmp");
+        usageRow.SetText(L("settings.logs.manage.usage"), Usage(Group::All));
+        button(exportText, "settings.logs.export.button", L("settings.logs.manage.logs"), "diagnostic-logs.exportText");
+        button(exportDumps, "settings.logs.export.button", L("settings.logs.manage.exportDumps"), "diagnostic-logs.exportDumps");
+        button(refreshFiles, "app.menu.refresh", L("settings.logs.manage.usage"), "diagnostic-logs.refresh");
+        for (auto* item : {&runtimeFiles, &crashFiles, &dumpFiles})
+        {
+            const auto title = L(item->key);
+            item->row.SetText(title, Usage(item->group));
+            button(item->clear, "settings.logs.manage.clear", title, item->id);
+            item->clear.IsEnabled(ready && std::ranges::any_of(inventory.files,
+                [item](const auto& file) { return file.group == item->group; }));
+            if (item->open) button(item->open, "app.interact.open_folder", title, std::string(item->id) + ".open");
+        }
+    }
+
     void RenderLogExport()
     {
         using Status = diagnostics::LogExportStatus;
         using Severity = muxc::InfoBarSeverity;
-        exportLogsButton.IsEnabled(!logExportBusy && static_cast<bool>(actions.exportLogs));
+        RenderFileRows();
         std::string_view key;
         auto severity = Severity::Informational;
         if (logExportBusy)
-            key = "settings.logs.export.busy";
+        {
+            if (pendingAction == FileAction::Export) key = "settings.logs.export.busy";
+        }
+        else if (fileError || (pendingAction == FileAction::Inspect && inventory.incomplete))
+        {
+            key = "settings.logs.manage.failed";
+            severity = Severity::Warning;
+        }
+        else if (cleared)
+        {
+            key = "settings.logs.manage.done";
+            severity = Severity::Success;
+        }
         else
         {
             switch (logExportStatus)
@@ -917,6 +1163,17 @@ struct HomeAboutPagePresenter::Impl
         initializationToggle.IsEnabled(!profileEnabled);
         profileDataPath.Text(L("settings.debug.profile.data") + L"\n" + profileDirectory);
         desktopDirectoryRow.SetText(L("settings.debug.profile.desktop"), simulatedDesktop);
+        autoCleanup.IsOn(retention.automatic);
+        controls::SyncNumberBoxValue(rotation.number, retention.logMiB);
+        controls::SyncNumberBoxValue(countLimit.number, retention.dumpCount);
+        controls::SyncNumberBoxValue(sizeLimit.number, retention.dumpMiB);
+        controls::SyncNumberBoxValue(dayLimit.number, retention.dumpDays);
+        for (auto* item : {&countLimit, &sizeLimit, &dayLimit})
+            item->row.SetEnabled(retention.automatic);
+        auto defaults = Retention{};
+        resetLogs.IsEnabled(retention.logMiB != defaults.logMiB && static_cast<bool>(actions.updateGeneral));
+        defaults.logMiB = retention.logMiB;
+        resetDumps.IsEnabled(retention != defaults && static_cast<bool>(actions.updateGeneral));
         allLogsToggle.IsOn(snowdesktop::diagnostics::NormalizeLogModules(logModules) ==
             snowdesktop::diagnostics::AllLogModules);
         for (const auto& entry : logEntries)
@@ -1018,6 +1275,24 @@ struct HomeAboutPagePresenter::Impl
         exportLogsButton.Content(winrt::box_value(exportLabel));
         SetAutomation(exportLogsButton, exportLabel, exportLogsRow.help.Text());
         muxa::AutomationProperties::SetAutomationId(exportLogsButton, L"diagnostic-logs.export");
+        autoCleanupRow.SetText(L("settings.logs.manage.automatic"), L("settings.logs.manage.hint"));
+        SetAutomation(autoCleanup, autoCleanupRow.label.Text(), autoCleanupRow.help.Text());
+        muxa::AutomationProperties::SetAutomationId(autoCleanup, L"diagnostic-logs.automatic");
+        for (auto* item : {&rotation, &countLimit, &sizeLimit, &dayLimit})
+        {
+            const auto hint = item == &dayLimit ? L("settings.logs.manage.daysHint") :
+                item == &rotation ? L("settings.logs.manage.rotateHint") : std::wstring{};
+            item->row.SetText(L(item->key), hint);
+            SetAutomation(item->number, item->row.label.Text(), hint);
+            muxa::AutomationProperties::SetAutomationId(item->number, winrt::to_hstring(item->id));
+        }
+        dumpDefaults.SetText(L("settings.logs.manage.dumps"));
+        SetButtonText(resetLogs, "app.settings.restore_default", L"Restore defaults");
+        SetButtonText(resetDumps, "app.settings.restore_default", L"Restore defaults");
+        SetAutomation(resetLogs, L("settings.logs.manage.rotate") + L" " + L("app.settings.restore_default"));
+        SetAutomation(resetDumps, L("settings.logs.manage.dumps") + L" " + L("app.settings.restore_default"));
+        muxa::AutomationProperties::SetAutomationId(resetLogs, L"diagnostic-logs.resetLogs");
+        muxa::AutomationProperties::SetAutomationId(resetDumps, L"diagnostic-logs.resetDumps");
         allLogsRow.SetText(L("settings.debug.logs.all"), L("settings.debug.logs.description"));
         SetAutomation(allLogsToggle, allLogsRow.label.Text(), allLogsRow.help.Text());
         RenderLogExport();
@@ -1119,6 +1394,8 @@ struct HomeAboutPagePresenter::Impl
         environments.clear();
         environmentId.clear();
         animationDiagnosticsStatus.clear();
+        inventory = {};
+        hasInventory = fileError = cleared = false;
         logExportBusy = false;
         logExportStatus = diagnostics::LogExportStatus::Cancelled;
         exportedLogsPath.clear();
@@ -1141,6 +1418,8 @@ struct HomeAboutPagePresenter::Impl
                 snapshot.domainRevisions.general)
         {
             generalRevision = snapshot.domainRevisions.general;
+            retention = snapshot.values.general.diagnosticRetention;
+            diagnostics::activeRetention.store(retention);
             logModules = snapshot.values.general.diagnosticLogModules;
             snowdesktop::diagnostics::SetLogModules(logModules);
             demoModeEnabled = snapshot.values.general.demoModeEnabled;
@@ -1158,6 +1437,7 @@ struct HomeAboutPagePresenter::Impl
                 touchSimulationRecorder.SetValue(touchChord, generation);
         }
         RenderStatus();
+        if (newGeneration && CanInvokeLogs()) RunFileAction(FileAction::Inspect, Group::All);
     }
 
     [[nodiscard]] bool ApplyStatusPatch(
@@ -1233,6 +1513,14 @@ struct HomeAboutPagePresenter::Impl
         if (page == SettingsPage::DiagnosticLogs)
         {
             if (focusId == "diagnostic-logs.export") return exportLogsButton;
+            if (focusId == "diagnostic-logs.exportText") return exportText;
+            if (focusId == "diagnostic-logs.exportDumps") return exportDumps;
+            if (focusId == "diagnostic-logs.automatic") return autoCleanup;
+            if (focusId == "diagnostic-logs.refresh") return refreshFiles;
+            for (const auto* item : {&runtimeFiles, &crashFiles, &dumpFiles})
+                if (focusId == item->id) return item->row.root;
+            for (const auto* item : {&rotation, &countLimit, &sizeLimit, &dayLimit})
+                if (focusId == item->id) return item->number;
             for (const auto& entry : logEntries)
                 if (focusId == "debug.logs." + std::string(entry.descriptor.id)) return entry.toggle;
             return allLogsToggle;
@@ -1252,6 +1540,8 @@ struct HomeAboutPagePresenter::Impl
             for (LinkEntry& link : links)
                 link.button.Click(link.clickToken);
             fullNotices.Click(fullNoticesToken);
+            for (auto& revoke : fileRevokers) revoke();
+            fileRevokers.clear();
             exportLogsButton.Click(exportLogsToken);
             checkUpdateButton.Click(checkUpdateToken);
             versionButton.Click(versionClickToken);
@@ -1301,6 +1591,8 @@ void HomeAboutPagePresenter::SetActions(HomeAboutPageActions actions)
     {
         impl_->actions = std::move(actions);
         impl_->RenderLogExport();
+        if (impl_->CanInvokeLogs() && !impl_->hasInventory)
+            impl_->RunFileAction(Impl::FileAction::Inspect, Impl::Group::All);
     }
 }
 
@@ -1344,7 +1636,13 @@ void HomeAboutPagePresenter::Activate(SettingsPage page) noexcept
         return;
     impl_->active = page == SettingsPage::About || page == SettingsPage::Debug ||
         page == SettingsPage::DiagnosticLogs;
+    const bool enteringLogs = impl_->activePage != page || !impl_->hasInventory;
     impl_->activePage = page;
+    if (enteringLogs && page == SettingsPage::DiagnosticLogs)
+    {
+        try { impl_->RunFileAction(Impl::FileAction::Inspect, Impl::Group::All); }
+        catch (...) { impl_->logExportBusy = false; }
+    }
 }
 
 void HomeAboutPagePresenter::Deactivate() noexcept
@@ -1354,6 +1652,7 @@ void HomeAboutPagePresenter::Deactivate() noexcept
         impl_->forceRestartRecorder.CancelCapture();
         impl_->touchSimulationRecorder.CancelCapture();
         impl_->active = false;
+        impl_->activePage = SettingsPage::Home;
     }
 }
 

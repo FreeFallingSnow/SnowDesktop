@@ -9,9 +9,9 @@
 #include <shobjidl.h>
 #include <dbghelp.h>
 #include <psapi.h>
-#include <algorithm>
+#include "diagnostic_files.h"
 #include <string>
-#include <vector>
+#include <filesystem>
 
 #include "data/data_paths.h"
 
@@ -38,19 +38,18 @@ inline void InstallCrashHandler()
  * @details 在崩溃时生成 .dmp 文件，配合 PDB 可在 Visual Studio / WinDbg 中
  *          精确还原崩溃现场（调用栈、局部变量、寄存器、线程状态）。
  *          文件命名为 SnowDesktop_<pid>_<tick>.dmp，写入用户数据目录下的
- *          crashdumps 子目录（首次崩溃时自动创建）。自动清理旧 dump，仅保留最近
- *          5 个，避免磁盘无限增长。
+ *          crashdumps 子目录（首次崩溃时自动创建）。与后台清理共用当前保留策略。
  * @param info 异常指针，传给 MiniDumpWriteDump 用于记录异常上下文
- * @param exeDir 可执行文件所在目录
+ * @param dumpDirectory 转储目录
  */
-inline void WriteMiniDump(EXCEPTION_POINTERS* info, const std::wstring& exeDir)
+inline void WriteMiniDump(EXCEPTION_POINTERS* info, const std::wstring& dumpDirectory)
 {
-    CreateDirectoryW(exeDir.c_str(), nullptr);
+    CreateDirectoryW(dumpDirectory.c_str(), nullptr);
 
     wchar_t name[96];
     wsprintfW(name, L"SnowDesktop_%lu_%lu.dmp",
         GetCurrentProcessId(), GetTickCount());
-    std::wstring path = exeDir + L"\\" + name;
+    std::wstring path = dumpDirectory + L"\\" + name;
 
     HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
         nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -75,27 +74,9 @@ inline void WriteMiniDump(EXCEPTION_POINTERS* info, const std::wstring& exeDir)
         return;
     }
 
-    // --- 清理旧 dump，仅保留最近 5 个 ---
-    std::vector<std::pair<std::wstring, FILETIME>> dumps;
-    WIN32_FIND_DATAW fd{};
-    HANDLE h = FindFirstFileW((exeDir + L"\\SnowDesktop_*.dmp").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do
-    {
-        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-            dumps.emplace_back(fd.cFileName, fd.ftLastWriteTime);
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-
-    constexpr size_t kMaxDumps = 5;
-    if (dumps.size() <= kMaxDumps) return;
-
-    std::sort(dumps.begin(), dumps.end(),
-        [](const auto& a, const auto& b) {
-            return CompareFileTime(&a.second, &b.second) < 0;
-        });
-    for (size_t i = 0; i + kMaxDumps < dumps.size(); ++i)
-        DeleteFileW((exeDir + L"\\" + dumps[i].first).c_str());
+    // Use the same cached policy as scheduled cleanup, without reading settings.
+    try { snowdesktop::diagnostics::PruneDumps(std::filesystem::path(dumpDirectory).parent_path()); }
+    catch (...) {}
 }
 
 /**
