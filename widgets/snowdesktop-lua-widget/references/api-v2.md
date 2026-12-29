@@ -322,7 +322,10 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 右键显示方式写入组件存储。需要在组件设置页同步管理时，为每项声明 `<标识>ReadoutMode`，
 例如 `cpuReadoutMode`，分屏字段使用 `storage.monitorKey` 生成。选项值均为字符串。
 `0` 自适应，`1` 单行，`2` 交替。CPU、GPU、内存、功耗还支持 `3` 仅第一项、`4` 仅第二项。
-末屏和其余屏默认 `follow`，跟随首屏。单实例包可用 `instanceSettings` 共享这组字段。
+末屏和其余屏默认 `follow`，跟随本栏首屏。单实例包需要分栏配置时，在 `requiredFeatures` 中加入
+`widget.dockReadoutModes`，并在 `instanceSettings` 中按读数声明独立的 Dock 字段，例如 `dock_cpuReadoutMode`。此时 `cpuReadoutMode` 只控制状态栏，
+Dock 的末屏和其余屏使用 `storage.monitorKey("dock_cpuReadoutMode", role)`。
+同一读数的两栏各自保存，右键、预览和设置页使用相同的字段。省略 Dock 首屏字段时，两栏沿用原来的共用设置。
 
 #### 状态栏和 Dock
 

@@ -1860,13 +1860,18 @@ void DesktopApp::MigrateStatusReadouts()
         std::vector<std::pair<std::string, std::string>> values;
         for (const auto* field : snowdesktop::kStatusBarReadoutFields)
         {
-            values.emplace_back(field->key, std::to_string(static_cast<int>(old.*(field->member))));
+            const auto seed = [&](BarMonitorRole role, const std::string& value) {
+                const auto screen = snowdesktop::bar_readouts::Role(role);
+                values.emplace_back(snowdesktop::widget_runtime::MonitorStorageKey(field->key, screen), value);
+                values.emplace_back(snowdesktop::widget_runtime::MonitorStorageKey(
+                    snowdesktop::bar_readouts::DockKey(*field), screen), value);
+            };
+            seed(BarMonitorRole::First, std::to_string(static_cast<int>(old.*(field->member))));
             for (const auto role : {BarMonitorRole::Last, BarMonitorRole::Other})
             {
                 const auto& scoped = role == BarMonitorRole::Last ? old.lastMonitorOverride : old.otherMonitorOverride;
                 const auto mode = scoped.*(field->overrideMember);
-                values.emplace_back(snowdesktop::widget_runtime::MonitorStorageKey(field->key,
-                    snowdesktop::bar_readouts::Role(role)), mode ? std::to_string(static_cast<int>(*mode)) : "follow");
+                seed(role, mode ? std::to_string(static_cast<int>(*mode)) : "follow");
             }
         }
         if (!widgetEngine_->StoreWidgetPreferences(owner, values, true)) return;

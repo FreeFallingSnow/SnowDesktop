@@ -1101,10 +1101,15 @@ DesktopApp::RenderWidgetMenuPreview(
         {
             if (const auto* metric = StatusBarMetricForKey(choice))
             {
-                const auto owner = previewEngine->ModSettingsTarget(data->id);
-                statusLayout.*(metric->readout->layoutMember) = !owner.empty() && widgetEngine_
-                    ? bar_readouts::Mode(*widgetEngine_, owner, *metric->readout, BarRoleForMonitor(barMonitor))
-                    : bar_readouts::Mode(*previewEngine, data->id, *metric->readout, BarRoleForMonitor(barMonitor));
+                // Preview VMs have no instance owner. Read the installed package's
+                // preferences without creating a placement or changing its storage.
+                const auto* manifest = widget_runtime::LoadedManifest(previewEngine.get(), data->id);
+                const bool shared = widgetEngine_ && manifest && manifest->singleInstance && !manifest->instanceSettings.empty();
+                const auto key = bar_readouts::ModeKey(*previewEngine, data->id, *metric->readout, dockPreview);
+                statusLayout.*(metric->readout->layoutMember) = bar_readouts::ReadMode(
+                    shared ? *widgetEngine_ : *previewEngine,
+                    shared ? WidgetEngine::SingleInstanceId(manifest->packageId) : data->id,
+                    *metric->readout, key, BarRoleForMonitor(barMonitor));
             }
         }
         if (dockPreview && !merged)

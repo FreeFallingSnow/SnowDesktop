@@ -282,6 +282,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.context",
     "widget.singleInstance",
     "widget.barSystemReadout",
+    "widget.dockReadoutModes",
     "widget.barChoices",
     "widget.creationPresets",
     "widget.size.aspectRatio",

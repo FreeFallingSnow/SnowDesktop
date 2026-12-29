@@ -289,11 +289,7 @@ end
 
 local settings = {
     instanceHeading = l10n.tr("dash.barModes"),
-    groups = {
-        {id = "first", label = l10n.tr("dash.first"), collapsible = true, defaultExpanded = true},
-        {id = "last", label = l10n.tr("dash.last"), collapsible = true, defaultExpanded = false},
-        {id = "other", label = l10n.tr("dash.other"), collapsible = true, defaultExpanded = false},
-    },
+    groups = {},
     fields = {
         {key = "chart", type = "bool", label = l10n.tr("dash.chart"), default = true,
          agentDescription = "Shows the last minute of CPU and GPU load when the dashboard is tall enough."},
@@ -313,13 +309,15 @@ local metrics = {
     {"trafficReadoutMode", l10n.tr("dash.trafficReadoutMode"), "download and upload rates"},
     {"diskIoReadoutMode", l10n.tr("dash.diskIoReadoutMode"), "disk read and write rates"},
 }
-local screens = {first = "the first monitor", last = "the last monitor", other = "all intermediate monitors"}
-for _, group in ipairs(settings.groups) do
-    local role = group.id
+local function addScreen(bar, role, label, screen)
+    local group = bar.prefix .. role
+    table.insert(settings.groups, {
+        id = group, label = bar.label .. " · " .. label, collapsible = true, defaultExpanded = false,
+    })
     for _, metric in ipairs(metrics) do
         local values = {"0", "1", "2"}
         local labels = {l10n.tr("dash.readoutAdaptive"), l10n.tr("dash.readoutSingleLine"), l10n.tr("dash.readoutAlternating")}
-        local help = "Displays " .. metric[3] .. " on " .. screens[role] .. " in the status bar and Dock. " ..
+        local help = "Displays " .. metric[3] .. " on " .. screen .. " in the " .. bar.name .. ". " ..
             "0 stacks both readings when space permits, otherwise " .. (metric[4] and "alternates them" or "uses one line") ..
             ". 1 uses one line. 2 alternates every three seconds."
         if metric[4] then
@@ -330,13 +328,23 @@ for _, group in ipairs(settings.groups) do
         if role ~= "first" then
             table.insert(values, 1, "follow")
             table.insert(labels, 1, l10n.tr("dash.follow"))
-            help = help .. " follow uses the first monitor's current selection."
+            help = help .. " follow uses the first monitor's selection for this bar only."
         end
         table.insert(settings.fields, {
-            key = storage.monitorKey(metric[1], role), group = role, type = "select", label = metric[2],
+            key = storage.monitorKey(bar.prefix .. metric[1], role), group = group,
+            type = "select", label = metric[2],
             options = values, optionLabels = labels, default = values[1], agentDescription = help,
         })
     end
+end
+
+for _, bar in ipairs({
+    {prefix = "", label = l10n.tr("dash.statusBar"), name = "status bar"},
+    {prefix = "dock_", label = l10n.tr("dash.dock"), name = "Dock"},
+}) do
+    addScreen(bar, "first", l10n.tr("dash.first"), "the first monitor")
+    addScreen(bar, "last", l10n.tr("dash.last"), "the last monitor")
+    addScreen(bar, "other", l10n.tr("dash.other"), "all intermediate monitors")
 end
 
 return widget.define({

@@ -20,7 +20,10 @@
   "instanceSettings": [
     "cpuReadoutMode", "gpuReadoutMode", "memoryReadoutMode", "processorPowerReadoutMode", "trafficReadoutMode", "diskIoReadoutMode",
     "cpuReadoutMode_last", "gpuReadoutMode_last", "memoryReadoutMode_last", "processorPowerReadoutMode_last", "trafficReadoutMode_last", "diskIoReadoutMode_last",
-    "cpuReadoutMode_other", "gpuReadoutMode_other", "memoryReadoutMode_other", "processorPowerReadoutMode_other", "trafficReadoutMode_other", "diskIoReadoutMode_other"
+    "cpuReadoutMode_other", "gpuReadoutMode_other", "memoryReadoutMode_other", "processorPowerReadoutMode_other", "trafficReadoutMode_other", "diskIoReadoutMode_other",
+    "dock_cpuReadoutMode", "dock_gpuReadoutMode", "dock_memoryReadoutMode", "dock_processorPowerReadoutMode", "dock_trafficReadoutMode", "dock_diskIoReadoutMode",
+    "dock_cpuReadoutMode_last", "dock_gpuReadoutMode_last", "dock_memoryReadoutMode_last", "dock_processorPowerReadoutMode_last", "dock_trafficReadoutMode_last", "dock_diskIoReadoutMode_last",
+    "dock_cpuReadoutMode_other", "dock_gpuReadoutMode_other", "dock_memoryReadoutMode_other", "dock_processorPowerReadoutMode_other", "dock_trafficReadoutMode_other", "dock_diskIoReadoutMode_other"
   ],
   "desktopSettings": ["chart", "temperatures"],
   "barChoices": [
@@ -68,7 +71,8 @@
     "data.system.network.traffic",
     "data.system.storage.io",
     "l10n.basic",
-    "widget.barSystemReadout"
+    "widget.barSystemReadout",
+    "widget.dockReadoutModes"
   ],
   "defaultSize": {
     "columns": 4,
@@ -80,7 +84,9 @@
   },
   "locales": {
     "zh-CN": {
-      "dash.barModes": "Dock 和状态栏的显示方式",
+      "dash.barModes": "显示方式",
+      "dash.statusBar": "状态栏",
+      "dash.dock": "Dock",
       "dash.first": "首屏",
       "dash.last": "末屏",
       "dash.other": "其余屏",
@@ -116,7 +122,9 @@
       "barChoice.diskIo": "磁盘 I/O"
     },
     "en-US": {
-      "dash.barModes": "Display modes for the Dock and status bar",
+      "dash.barModes": "Display modes",
+      "dash.statusBar": "Status bar",
+      "dash.dock": "Dock",
       "dash.first": "First monitor",
       "dash.last": "Last monitor",
       "dash.other": "Other monitors",
@@ -152,7 +160,9 @@
       "barChoice.diskIo": "Disk I/O"
     },
     "zh-TW": {
-      "dash.barModes": "Dock 和狀態列的顯示方式",
+      "dash.barModes": "顯示方式",
+      "dash.statusBar": "狀態列",
+      "dash.dock": "Dock",
       "dash.first": "首螢幕",
       "dash.last": "末螢幕",
       "dash.other": "其餘螢幕",
@@ -188,7 +198,9 @@
       "barChoice.diskIo": "磁碟 I/O"
     },
     "ja-JP": {
-      "dash.barModes": "Dock とステータスバーの表示方法",
+      "dash.barModes": "表示方法",
+      "dash.statusBar": "ステータスバー",
+      "dash.dock": "Dock",
       "dash.first": "最初の画面",
       "dash.last": "最後の画面",
       "dash.other": "その他の画面",
@@ -224,7 +236,9 @@
       "barChoice.diskIo": "ディスク I/O"
     },
     "ko-KR": {
-      "dash.barModes": "Dock 및 상태 표시줄의 표시 방식",
+      "dash.barModes": "표시 방식",
+      "dash.statusBar": "상태 표시줄",
+      "dash.dock": "Dock",
       "dash.first": "첫 번째 화면",
       "dash.last": "마지막 화면",
       "dash.other": "나머지 화면",
@@ -260,7 +274,9 @@
       "barChoice.diskIo": "디스크 I/O"
     },
     "de-DE": {
-      "dash.barModes": "Anzeige in Dock und Statusleiste",
+      "dash.barModes": "Anzeigemodi",
+      "dash.statusBar": "Statusleiste",
+      "dash.dock": "Dock",
       "dash.first": "Erster Bildschirm",
       "dash.last": "Letzter Bildschirm",
       "dash.other": "Übrige Bildschirme",
@@ -296,7 +312,9 @@
       "barChoice.diskIo": "Datenträger-I/O"
     },
     "fr-FR": {
-      "dash.barModes": "Affichage dans le Dock et la barre d’état",
+      "dash.barModes": "Modes d’affichage",
+      "dash.statusBar": "Barre d’état",
+      "dash.dock": "Dock",
       "dash.first": "Premier écran",
       "dash.last": "Dernier écran",
       "dash.other": "Autres écrans",
@@ -332,7 +350,9 @@
       "barChoice.diskIo": "E/S disque"
     },
     "es-ES": {
-      "dash.barModes": "Visualización en el Dock y la barra de estado",
+      "dash.barModes": "Modos de visualización",
+      "dash.statusBar": "Barra de estado",
+      "dash.dock": "Dock",
       "dash.first": "Primera pantalla",
       "dash.last": "Última pantalla",
       "dash.other": "Resto de pantallas",
@@ -368,7 +388,9 @@
       "barChoice.diskIo": "E/S de disco"
     },
     "es-419": {
-      "dash.barModes": "Visualización en el Dock y la barra de estado",
+      "dash.barModes": "Modos de visualización",
+      "dash.statusBar": "Barra de estado",
+      "dash.dock": "Dock",
       "dash.first": "Primera pantalla",
       "dash.last": "Última pantalla",
       "dash.other": "Otras pantallas",
@@ -404,7 +426,9 @@
       "barChoice.diskIo": "E/S de disco"
     },
     "pt-BR": {
-      "dash.barModes": "Exibição no Dock e na barra de status",
+      "dash.barModes": "Modos de exibição",
+      "dash.statusBar": "Barra de status",
+      "dash.dock": "Dock",
       "dash.first": "Primeira tela",
       "dash.last": "Última tela",
       "dash.other": "Demais telas",
@@ -440,7 +464,9 @@
       "barChoice.diskIo": "E/S do disco"
     },
     "ru-RU": {
-      "dash.barModes": "Отображение в Dock и строке состояния",
+      "dash.barModes": "Режимы отображения",
+      "dash.statusBar": "Строка состояния",
+      "dash.dock": "Dock",
       "dash.first": "Первый монитор",
       "dash.last": "Последний монитор",
       "dash.other": "Другие мониторы",
@@ -476,7 +502,9 @@
       "barChoice.diskIo": "Диск I/O"
     },
     "pl-PL": {
-      "dash.barModes": "Wyświetlanie w Docku i na pasku stanu",
+      "dash.barModes": "Tryby wyświetlania",
+      "dash.statusBar": "Pasek stanu",
+      "dash.dock": "Dock",
       "dash.first": "Pierwszy monitor",
       "dash.last": "Ostatni monitor",
       "dash.other": "Inne monitory",
@@ -512,7 +540,9 @@
       "barChoice.diskIo": "Dysk I/O"
     },
     "tr-TR": {
-      "dash.barModes": "Dock ve durum çubuğu görüntüleme biçimi",
+      "dash.barModes": "Görüntüleme biçimleri",
+      "dash.statusBar": "Durum çubuğu",
+      "dash.dock": "Dock",
       "dash.first": "İlk monitör",
       "dash.last": "Son monitör",
       "dash.other": "Diğer monitörler",

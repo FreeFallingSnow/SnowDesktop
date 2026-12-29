@@ -554,8 +554,10 @@ Monitor display modes moved from `general.statusBar` and its monitor overrides
 to this shared target. Inspect the target catalog for each metric's allowed
 string values. For example, `cpuReadoutMode` controls the first display,
 `cpuReadoutMode_last` the last and `cpuReadoutMode_other` all intermediate
-displays. On secondary roles `follow` inherits the first display. These
-preferences apply to both bars without an Advanced Features requirement.
+displays on the status bar. Dock settings are independent and use the same
+keys with a `dock_` prefix, e.g. `dock_cpuReadoutMode_last`. On secondary
+roles `follow` inherits the first display of the same bar. Neither bar
+requires Advanced Features for these settings.
 Changing a mode never adds a placement. The general status-bar visibility
 switches still operate on the corresponding status-bar placements.
 
