@@ -633,6 +633,36 @@ std::uint32_t QuantizeSixteenths(float value)
         std::clamp(value, 0.0f, 65535.0f) * 16.0f));
 }
 
+// Resizing normally moves the four corners without changing their contour.
+// Cache only distances on the existing quarter-pixel sampling grid. Lighting
+// still uses the actual position in this frame, including for the shadow.
+struct RimCornerDistances
+{
+    float radius = -1.f;
+    float extent = 0.f;
+    UINT32 stride = 0;
+    std::vector<float> values;
+
+    void Prepare(const smooth_corners::Corner& corner)
+    {
+        if (radius == corner.radius && extent == corner.extent) return;
+        radius = corner.radius;
+        extent = corner.extent;
+        stride = 4u * (static_cast<UINT32>(std::ceil(extent)) + flat_glass_rim::kPanelOverdraw);
+        values.assign(static_cast<std::size_t>(stride) * stride, (std::numeric_limits<float>::max)());
+    }
+
+    float At(const smooth_corners::Distance& contour, float x, float y)
+    {
+        constexpr float padding = static_cast<float>(flat_glass_rim::kPanelOverdraw);
+        const auto column = static_cast<UINT32>((x + padding) * 4.f);
+        const auto row = static_cast<UINT32>((y + padding) * 4.f);
+        float& distance = values[static_cast<std::size_t>(row) * stride + column];
+        if (distance == (std::numeric_limits<float>::max)()) distance = contour.At(x, y);
+        return distance;
+    }
+};
+
 std::vector<std::uint8_t> GenerateEdgeHighlightMask(
     UINT32 width, UINT32 height, float cornerRadius, float bevelDepth,
     const EdgeLightSettings& edgeLight, bool occlusion, HighlightEdge edge, bool smoothCorners,
@@ -651,6 +681,16 @@ std::vector<std::uint8_t> GenerateEdgeHighlightMask(
     const float lightHeight = lightingFrame[3] > lightingFrame[1]
         ? static_cast<float>(lightingFrame[3] - lightingFrame[1]) : hf;
     const smooth_corners::Distance smoothDistance(wf, hf, cornerRadius);
+    const smooth_corners::Corner corner(cornerRadius, std::min(wf, hf) * .5f);
+    RimCornerDistances* distances = nullptr;
+    if (edge == HighlightEdge::All && smoothCorners && corner.extent <= 64.f)
+    {
+        // One bounded CPU table per painting thread. Large radii use the
+        // original contour directly and never grow this allocation.
+        thread_local RimCornerDistances cache;
+        cache.Prepare(corner);
+        distances = &cache;
+    }
     const auto distanceAt = [&](float x, float y) {
         // Keep the reflection peak on the actual allocation boundary. Clip
         // its exterior half below; shifting the peak inward changes the visual
@@ -659,13 +699,24 @@ std::vector<std::uint8_t> GenerateEdgeHighlightMask(
         if (edge == HighlightEdge::Bottom) return y - hf;
         if (edge == HighlightEdge::Left) return -x;
         if (edge == HighlightEdge::Right) return x - wf;
-        return smoothCorners ? smoothDistance.At(x, y)
-            : EvaluateRoundedRectDistance(x, y, wf, hf, cornerRadius).distance;
+        if (!smoothCorners) return EvaluateRoundedRectDistance(x, y, wf, hf, cornerRadius).distance;
+        const float u = std::min(x, wf - x), v = std::min(y, hf - y);
+        if (u >= corner.extent || v >= corner.extent) return -std::min(u, v);
+        return distances ? distances->At(smoothDistance, u, v) : smoothDistance.At(x, y);
     };
+    // The central rectangle is beyond the support of both the straight
+    // edges and the curved corners. Leave its already-zero bytes untouched.
+    const UINT32 inset = padding + static_cast<UINT32>(std::ceil(innerSupport + 1.f));
+    const UINT32 cornerBand = padding + static_cast<UINT32>(std::ceil(
+        smoothCorners ? corner.extent : cornerRadius));
     for (UINT32 y = 0; y < bitmapHeight; ++y)
     {
+        const UINT32 rowDepth = std::min(y, bitmapHeight - 1 - y);
+        const UINT32 band = rowDepth < cornerBand ? std::max(inset, cornerBand) : inset;
+        const bool skipBody = edge == HighlightEdge::All && rowDepth >= inset && band < bitmapWidth / 2;
         for (UINT32 x = 0; x < bitmapWidth; ++x)
         {
+            if (skipBody && x == band) x = bitmapWidth - band;
             const float px = static_cast<float>(x) - static_cast<float>(padding);
             const float py = static_cast<float>(y) - static_cast<float>(padding);
             if (edge != HighlightEdge::All && (px < 0.f || py < 0.f || px >= wf || py >= hf)) continue;

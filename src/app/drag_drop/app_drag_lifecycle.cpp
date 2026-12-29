@@ -621,6 +621,18 @@ void DesktopApp::PresentPointerInteractionFrame(
         !dragDropController_.IsTransportActive() && IsCollectionPopupHostedByFloatingWindow() &&
         presentedPointerInteractionKind_ == PointerInteractionKind::Item &&
         presentedPointerInteractionBoundsReliable_ && IsRectEmpty(&presentedPointerInteractionBounds_);
+    const bool canPresentLocalItem = canUpdateItemFeedback && !desktopGridFeedback &&
+        !pageNavDragHintChanged && startupInitializationComplete_ &&
+        !compositionPaintInProgress_ && !desktopPointerPresentPending_ && !desktopWidgetCompositionFailurePending_ &&
+        !graphicsDeviceRecovery_.Pending() && !compositionRenderRecoveryPending_ &&
+        !handlingFloatingDockInput_ && !handlingFloatingPopupInput_;
+    const bool resizingInFolder = canPresentLocalItem && folderPreviewPopupResize_ &&
+        dockFolderPopupContainer_ && dragSession_.TargetContainer() == dockFolderPopupContainer_.get() &&
+        !dockRunningDrag_ && !floatingDockHoverTargetOwner_ &&
+        widgetPairAction_ == snowdesktop::widget_pair_drop::Action::None &&
+        !snowdesktop::group_tab_drag_preview::CarriesTabs(dragSession_.SourceList()) &&
+        IsCollectionPopupHostedByFloatingWindow() && IsCollectionPopupInteractive() &&
+        !popupAnimation_.IsAnimating() && IsPointOccludedByOpenPopup(lastMousePoint_);
     bool itemInteractionPresented = false;
     bool gridFeedbackPresentedLocally = false;
     bool localDockFeedback = false;
@@ -633,6 +645,16 @@ void DesktopApp::PresentPointerInteractionFrame(
         PresentDesktopPointerUpdate();
         if (itemDragFeedbackChanged)
             itemInteractionPresented = presentInteractionForeground();
+    }
+    else if (resizingInFolder)
+    {
+        // A folder delivery can replace the target before the next WM_MOUSEMOVE.
+        // The marker lives in the popup. Retire any previous desktop marker on
+        // the foreground even if its bounds were lost during the handoff.
+        snowdesktop::performance::Scope trace("popup", "resize.drag_feedback");
+        PresentDesktopPointerUpdate();
+        itemInteractionPresented = presentInteractionForeground();
+        localDockFeedback = itemInteractionPresented;
     }
     else if (desktopGridFeedback && (continuingOnGrid || resizingToGrid ||
         (!GetOpenPopupWidget() && !ShouldShowFloatingPopupWindow())))
@@ -666,12 +688,9 @@ void DesktopApp::PresentPointerInteractionFrame(
         itemInteractionPresented = presentInteractionForeground(true);
         gridFeedbackPresentedLocally = itemInteractionPresented;
     }
-    else if (canUpdateItemFeedback && !desktopGridFeedback && !pageNavDragHintChanged &&
+    else if (canPresentLocalItem &&
         presentedPointerInteractionKind_ == PointerInteractionKind::Item &&
-        presentedPointerInteractionBoundsReliable_ && !presentedPointerInteractionHidden_ &&
-        startupInitializationComplete_ && !compositionPaintInProgress_ && !desktopPointerPresentPending_ &&
-        !desktopWidgetCompositionFailurePending_ && !graphicsDeviceRecovery_.Pending() &&
-        !compositionRenderRecoveryPending_ && !handlingFloatingDockInput_ && !handlingFloatingPopupInput_)
+        presentedPointerInteractionBoundsReliable_ && !presentedPointerInteractionHidden_)
     {
         collectInteractionBounds();
         if (currentInteractionBoundsReliable &&
