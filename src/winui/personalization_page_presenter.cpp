@@ -220,6 +220,7 @@ struct PersonalizationPagePresenter::Impl
     std::vector<app_fonts::Choice> fonts;
     std::vector<std::size_t> visibleFonts;
     app_fonts::Selection selectedFont;
+    bool fontLabelPending = true;
     SettingsCard themeTargetsCard;
     SettingsCard popupThemeCard, dockThemeCard;
     std::shared_ptr<PanelAppearanceEditor> quickAppearanceEditor, popupAppearanceEditor, dockAppearanceEditor;
@@ -1277,7 +1278,7 @@ struct PersonalizationPagePresenter::Impl
             fontSearch.Text(L"");
             updatingControls = false;
             fontPopup.Width(std::clamp(fontPicker.ActualWidth(), 240.0, 520.0));
-            RefreshFonts();
+            RefreshFonts(true);
             fontSearch.Focus(mux::FocusState::Programmatic);
         });
         tooltipFontSizeToken = tooltipFontSize.ValueChanged([this](const auto&, const auto&) {
@@ -1660,9 +1661,25 @@ struct PersonalizationPagePresenter::Impl
         UpdateFontRestartNotice();
     }
 
-    void RefreshFonts()
+    void InvalidateFontLabel()
+    {
+        fontLabelPending = true;
+        if (page == SettingsPage::AppearanceDesktopIcons) RefreshFonts();
+    }
+
+    void RefreshFonts(bool opening = false)
     {
         if (!actions.listFonts) return;
+        // The theme, Dock and navigation pages share this presenter. Only
+        // Global Appearance displays the font, and only the flyout needs rows.
+        const bool populate = opening || fontFlyout.IsOpen();
+        if (!populate && selectedFont == app_fonts::Selection{})
+        {
+            fontPickerLabel.Text(L("font.system", L"System default"));
+            fontLabelPending = false;
+            UpdateFontRestartNotice();
+            return;
+        }
         const bool previous = updatingControls;
         updatingControls = true;
         fonts = actions.listFonts();
@@ -1675,7 +1692,8 @@ struct PersonalizationPagePresenter::Impl
             fontPickerLabel.Text(fonts.back().name);
         }
         else fontPickerLabel.Text(FontChoiceName(*selected));
-        FilterFonts();
+        if (populate) FilterFonts();
+        fontLabelPending = false;
         updatingControls = previous;
         UpdateFontRestartNotice();
     }
@@ -1714,10 +1732,10 @@ struct PersonalizationPagePresenter::Impl
     void PatchGeneral(const GeneralSettings& settings)
     {
         SyncTooltipFontSize(NormalizeTooltipFontSize(settings.tooltipFontSize));
-        if (selectedFont != settings.font || fonts.empty())
+        if (selectedFont != settings.font)
         {
             selectedFont = settings.font;
-            RefreshFonts();
+            InvalidateFontLabel();
         }
         const auto index = [this](const SurfaceTheme& theme, int legacy) {
             if (theme.mode != -2) return theme.mode + 1;
@@ -1881,7 +1899,7 @@ struct PersonalizationPagePresenter::Impl
         fontImportFolder.Content(winrt::box_value(L("font.importFolder")));
         fontRestartButton.Content(winrt::box_value(L("font.restartNow", L"Restart now")));
         fontRestart.Message(L("font.restartRequired", L"Restart SnowDesktop to apply this font."));
-        RefreshFonts();
+        InvalidateFontLabel();
         SetCardText(themeCard,
             "app.settings.global_theme", L"Global Theme");
         SetCardText(pinBorderCard, "settings.personalization.windowPinBorder", L"Pinned window border");
@@ -2535,7 +2553,7 @@ void PersonalizationPagePresenter::SetActions(
     {
         impl_->actions = std::move(actions);
         impl_->ConfigureThemes();
-        impl_->RefreshFonts();
+        impl_->InvalidateFontLabel();
     }
 }
 
@@ -2626,6 +2644,9 @@ void PersonalizationPagePresenter::Activate() noexcept
             {
                 switch (impl_->page)
                 {
+                case SettingsPage::AppearanceDesktopIcons:
+                    if (impl_->fontLabelPending) impl_->RefreshFonts();
+                    break;
                 case SettingsPage::ThemeManager:
                 case SettingsPage::Personalization:
                 case SettingsPage::AppearanceTheme:

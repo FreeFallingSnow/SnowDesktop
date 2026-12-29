@@ -25,6 +25,7 @@
 #include "icon_library_page_presenter.h"
 #include "icon_appearance_presenter.h"
 #include "personalization_page_presenter.h"
+#include "theme_library_actions.h"
 #include "settings_shell_navigation.h"
 #include "settings_focus_feedback.h"
 #include "widget_settings_presenter.h"
@@ -364,6 +365,9 @@ private:
     snowdesktop::winui::ScreenTimePageActions screenTimePageActions_;
     std::unique_ptr<snowdesktop::winui::ScreenTimePagePresenter> screenTimePage_;
     std::unique_ptr<snowdesktop::winui::ContextMenuPagePresenter> contextMenuPage_;
+    struct ThemeReadPass;
+    ThemeReadPass* themeReadPass_ = nullptr;
+    snowdesktop::winui::ThemeLibraryAction ShareThemeRead(snowdesktop::winui::ThemeLibraryAction action);
     snowdesktop::winui::PersonalizationPageActions
         personalizationPageActions_;
     snowdesktop::winui::DesktopPageActions desktopPageActions_;

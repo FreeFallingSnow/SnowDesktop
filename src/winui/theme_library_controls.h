@@ -36,10 +36,15 @@ public:
         : localize_(std::move(localize)), target_(std::move(target)), transfer_(transfer),
           modeCount_(modeCount), customIndex_(customIndex), cardStyle_(cardStyle)
     {
-        if (existing) choice_ = existing;
+        choice_ = existing ? existing : c::ComboBox{};
         root_.Spacing(8);
         if (transfer_)
         {
+            entries_ = c::StackPanel{};
+            filterLabel_ = c::TextBlock{};
+            filterChoice_ = c::ComboBox{};
+            empty_ = c::TextBlock{};
+            commands_ = c::Grid{};
             c::StackPanel filters;
             filters.Orientation(c::Orientation::Horizontal);
             filters.Spacing(12);
@@ -102,7 +107,7 @@ public:
             entries_.Spacing(8); root_.Children().Append(entries_);
             empty_.TextWrapping(x::TextWrapping::Wrap); root_.Children().Append(empty_);
         }
-        for (auto combo : {choice_, quick_, popup_}) combo.HorizontalAlignment(x::HorizontalAlignment::Stretch);
+        choice_.HorizontalAlignment(x::HorizontalAlignment::Stretch);
         if (transfer_)
         {
             AddCommand(ThemeLibraryCommand::Import, "themeLibrary.import");
@@ -112,62 +117,11 @@ public:
         else
         {
             saveBody_ = AppearanceSections::Section(saveRoot_, saveTitle_, &disclosures_, true);
-            name_.MaxLength(128); nameRow_.Initialize(name_); saveBody_.Children().Append(nameRow_.root);
-            if (Global())
-            {
-                c::StackPanel scopes; scopes.Spacing(8);
-                scopes.HorizontalAlignment(x::HorizontalAlignment::Right);
-                for (auto check : scopeChecks_)
-                {
-                    check.MinWidth(0);
-                    check.IsChecked(true); scopes.Children().Append(check);
-                    const auto checked = check.Checked([this](const auto&, const auto&) { PatchBindings(); });
-                    const auto unchecked = check.Unchecked([this](const auto&, const auto&) { PatchBindings(); });
-                    revoke_.push_back([check, checked, unchecked] { check.Checked(checked); check.Unchecked(unchecked); });
-                }
-                scopeRow_.Initialize(scopes);
-                scopeRow_.SetCompactEditor();
-                scopeRow_.SetControlAlignment(x::HorizontalAlignment::Right);
-                saveBody_.Children().Append(scopeRow_.root);
-                quickRow_.Initialize(quick_); popupRow_.Initialize(popup_);
-                saveBody_.Children().Append(quickRow_.root); saveBody_.Children().Append(popupRow_.root);
-                for (auto [combo, kind] : {std::pair{quick_, themes::Kind::QuickPanel}, {popup_, themes::Kind::Popup}})
-                {
-                    const auto token = combo.SelectionChanged([this, combo, kind](const auto&, const auto&) {
-                        if (syncing_ || !editing_ || !CustomSelected()) return;
-                        const auto id = Binding(combo, kind == themes::Kind::QuickPanel ? quickChoices_ : popupChoices_);
-                        if (const auto child = themes::Resolve(library_.themes, id))
-                        {
-                            EditSource source; source.theme = child; source.snapshot.emplace(child->id, *child);
-                            boundSources_[kind] = std::move(source);
-                            if (bindingChanged_) bindingChanged_(*child);
-                        }
-                    });
-                    revoke_.push_back([combo, token] { combo.SelectionChanged(token); });
-                }
-            }
-            saveActions_.ColumnSpacing(presenter_controls::kSettingControlGap);
-            saveActions_.HorizontalAlignment(x::HorizontalAlignment::Right);
-            saveActions_.MaxWidth(520);
-            saveBody_.Children().Append(saveActions_);
-            for (auto [command, key] : {std::pair{ThemeLibraryCommand::Update, "themeLibrary.saveTo"}, {ThemeLibraryCommand::SaveAs, "themeLibrary.create"}})
-            {
-                c::Button button; button.HorizontalAlignment(x::HorizontalAlignment::Stretch);
-                button.Content(winrt::box_value(L(key))); saveActions_.Children().Append(button);
-                const auto token = button.Click([this, command](const auto&, const auto&) { Run(command); });
-                revoke_.push_back([button, token] { button.Click(token); });
-                saveButtons_.push_back({command, key, button});
-            }
-            cancel_.HorizontalAlignment(x::HorizontalAlignment::Stretch); saveActions_.Children().Append(cancel_);
-            const auto cancelToken = cancel_.Click([this](const auto&, const auto&) {
-                if (EditingBound() && boundCancel_ && edit_.theme)
-                {
-                    if (const auto saved = themes::Resolve(library_.themes, edit_.theme->id)) boundCancel_(*saved);
-                    return;
-                }
-                if (edit_.theme && themes::Find(library_.themes, edit_.theme->id)) Run(ThemeLibraryCommand::Apply, edit_.theme->id);
+            const auto disclosure = disclosures_.front();
+            const auto expanding = disclosure.Expanding([this](const auto&, const auto&) {
+                EnsureSaveFields();
             });
-            revoke_.push_back([control = cancel_, cancelToken] { control.Click(cancelToken); });
+            revoke_.push_back([disclosure, expanding] { disclosure.Expanding(expanding); });
         }
         feedback_.IsOpen(false);
         presenter_controls::BindInfoBarVisibility(feedback_); root_.Children().Append(feedback_);
@@ -176,18 +130,12 @@ public:
             if (!transfer_) root_.Visibility(x::Visibility::Collapsed);
         });
         revoke_.push_back([control = feedback_, feedbackClosed] { control.Closed(feedbackClosed); });
-        saveFeedback_.IsOpen(false);
-        presenter_controls::BindInfoBarVisibility(saveFeedback_); if (!transfer_) saveBody_.Children().Append(saveFeedback_);
         const auto choiceToken = choice_.SelectionChanged([this](const auto&, const auto&) {
             if (syncing_) return;
             PatchButtons();
         });
         revoke_.push_back([control = choice_, choiceToken] { control.SelectionChanged(choiceToken); });
-        for (auto control : {choice_, quick_, popup_})
-        {
-            const auto token = control.DropDownOpened([this](const auto&, const auto&) { Refresh(); });
-            revoke_.push_back([control, token] { control.DropDownOpened(token); });
-        }
+        RefreshOnOpen(choice_);
         LocalizeText();
     }
     ~ThemeLibraryControls() { Close(); }
@@ -241,7 +189,7 @@ public:
                 choice_.Items().SetAt(0, winrt::box_value(label));
             }
             // Replacing the selected WinUI item clears the selection.
-            choice_.SelectedIndex(selected);
+            if (choice_.SelectedIndex() != selected) choice_.SelectedIndex(selected);
             syncing_ = syncing;
         }
         const bool before = inheritedCustom_;
@@ -249,7 +197,7 @@ public:
         if (value && (!before || (source.theme ? source.theme->id : std::string{}) != (edit_.theme ? edit_.theme->id : std::string{})))
         { edit_ = std::move(source); LoadDraft(); }
         else if (!value && before && choice_.SelectedIndex() != customIndex_)
-        { edit_.Reset(); name_.Text(L""); }
+        { edit_.Reset(); if (name_) name_.Text(L""); }
         PatchButtons();
     }
     EditSource BoundSource(themes::Kind kind) const
@@ -281,13 +229,16 @@ public:
     }
     void UseCurrentBinding(themes::Kind kind)
     {
-        if (Global() && CustomSelected()) (kind == themes::Kind::QuickPanel ? quick_ : popup_).SelectedIndex(0);
+        if (!Global() || !CustomSelected()) return;
+        EnsureSaveFields();
+        (kind == themes::Kind::QuickPanel ? quick_ : popup_).SelectedIndex(0);
     }
     void AdoptBinding(themes::Kind kind, const themes::Theme& child)
     {
         if (!Global() || !CustomSelected()) return;
         EditSource source; source.theme = child; source.snapshot.emplace(child.id, child);
         boundSources_[kind] = std::move(source);
+        EnsureSaveFields();
         Refresh();
         SelectBinding(kind == themes::Kind::QuickPanel ? quick_ : popup_,
             kind == themes::Kind::QuickPanel ? quickChoices_ : popupChoices_, child.id);
@@ -356,7 +307,7 @@ public:
                 library_ = result.library;
             }
             if (enteringCustom && !editing_) { edit_ = std::move(source); LoadDraft(); }
-            else if (!enteringCustom) { edit_.Reset(); boundSources_.clear(); name_.Text(L""); }
+            else if (!enteringCustom) { edit_.Reset(); boundSources_.clear(); if (name_) name_.Text(L""); }
             editing_ = enteringCustom;
             if (enteringCustom) CollapseCustom();
             nativeIndex_ = choice_.SelectedIndex(); PatchButtons(); return false;
@@ -390,7 +341,7 @@ public:
         if (result.succeeded) { library_ = result.library; sharing_ = result.sharingAvailable; workshop_ = result.workshopAvailable; publishedUrls_ = result.publishedUrls; RefreshChoices(); }
         else Feedback(result);
     }
-    void Reveal() const { if (transfer_) return; AppearanceSections::RevealWithin(saveRoot_, name_); }
+    void Reveal() const { if (!transfer_) disclosures_.front().IsExpanded(true); }
     void LocalizeText()
     {
         if (transfer_)
@@ -406,20 +357,9 @@ public:
             filterChoice_.SelectedIndex(static_cast<int>(filter_));
             syncing_ = previous;
         }
-        c::TextBlock cancelText; cancelText.Text(L("themeLibrary.cancelEdit"));
-        cancelText.TextWrapping(x::TextWrapping::Wrap); cancel_.Content(cancelText);
         editButton_.Content(winrt::box_value(L("themeLibrary.edit")));
-        if (!transfer_) nameRow_.SetText(L("themeLibrary.name"));
-        if (saveTitle_) saveTitle_.Text(L("themeLibrary.save"));
-        if (Global() && !transfer_)
-        {
-            scopeRow_.SetText(L("themeLibrary.appliesTo"));
-            constexpr const char* keys[] = {"themeLibrary.dock", "themeLibrary.statusBar", "themeLibrary.taskbar"};
-            for (std::size_t i = 0; i < scopeChecks_.size(); ++i) scopeChecks_[i].Content(winrt::box_value(L(keys[i])));
-            quickRow_.SetText(L("themeLibrary.quickPanel")); popupRow_.SetText(L("themeLibrary.popup"));
-        }
+        if (name_) LocalizeSaveFields();
         for (auto& button : buttons_) SetButtonText(button.control, L(button.key));
-        for (auto& button : saveButtons_) button.control.Content(winrt::box_value(L(button.key)));
         RefreshChoices();
     }
     void Close()
@@ -427,7 +367,8 @@ public:
         if (closed_) return;
         closed_ = true; alive_->store(false);
         for (auto& revoke : revoke_) revoke();
-        ClearEntries(); revoke_.clear(); action_ = {}; async_ = {}; flush_ = {}; changed_ = {}; boundSaved_ = {}; boundCancel_ = {}; boundBegin_ = {}; bindingChanged_ = {};
+        if (transfer_) ClearEntries();
+        revoke_.clear(); action_ = {}; async_ = {}; flush_ = {}; changed_ = {}; boundSaved_ = {}; boundCancel_ = {}; boundBegin_ = {}; bindingChanged_ = {};
     }
 private:
     Localize localize_;
@@ -449,36 +390,138 @@ private:
     std::vector<themes::Theme> choices_, quickChoices_, popupChoices_;
     c::StackPanel root_, saveRoot_, saveBody_{nullptr};
     c::TextBlock saveTitle_{nullptr};
-    c::ComboBox choice_, quick_, popup_;
-    c::StackPanel entries_;
+    c::ComboBox choice_{nullptr}, quick_{nullptr}, popup_{nullptr};
+    c::StackPanel entries_{nullptr};
     x::Style cardStyle_{nullptr};
     struct CardCommand { ThemeLibraryCommand command; std::string id; c::Control control; };
     std::vector<CardCommand> cardCommands_;
     std::vector<std::function<void()>> cardRevoke_;
-    c::TextBlock filterLabel_;
-    c::ComboBox filterChoice_;
+    c::TextBlock filterLabel_{nullptr};
+    c::ComboBox filterChoice_{nullptr};
     FilterTab filter_ = FilterTab::All;
-    c::TextBlock empty_;
-    c::Button cancel_;
+    c::TextBlock empty_{nullptr};
+    c::Button cancel_{nullptr};
     EditSource edit_;
     std::map<themes::Kind, EditSource> boundSources_;
     EditSource followSource_;
     bool authoringEnabled_ = true;
     bool editing_ = false, inheritedCustom_ = false, customVisible_ = false;
     std::vector<x::UIElement> customContent_;
-    c::TextBox name_;
+    c::TextBox name_{nullptr};
     c::Button editButton_;
     presenter_controls::SettingRow nameRow_, scopeRow_, quickRow_, popupRow_;
-    c::Grid saveActions_;
-    std::array<c::CheckBox, 3> scopeChecks_;
+    c::Grid saveActions_{nullptr};
+    std::array<c::CheckBox, 3> scopeChecks_{nullptr, nullptr, nullptr};
     std::vector<c::Expander> disclosures_;
-    c::Grid commands_;
-    c::InfoBar feedback_, saveFeedback_;
+    c::Grid commands_{nullptr};
+    c::InfoBar feedback_, saveFeedback_{nullptr};
     struct Command { ThemeLibraryCommand command; const char* key; c::Button control; };
     struct SaveButton { ThemeLibraryCommand command; const char* key; c::Button control; };
     std::vector<Command> buttons_;
     std::vector<SaveButton> saveButtons_;
     std::vector<std::function<void()>> revoke_;
+
+    void RefreshOnOpen(const c::ComboBox& control)
+    {
+        const auto token = control.DropDownOpened([this](const auto&, const auto&) { Refresh(); });
+        revoke_.push_back([control, token] { control.DropDownOpened(token); });
+    }
+
+    // Only the preset selector and disclosure belong to the initial view.
+    // Edits can establish bindings before the user opens the save form.
+    void EnsureSaveFields()
+    {
+        if (name_ || closed_ || transfer_) return;
+        name_ = c::TextBox{};
+        saveActions_ = c::Grid{};
+        cancel_ = c::Button{};
+        name_.MaxLength(128); nameRow_.Initialize(name_); saveBody_.Children().Append(nameRow_.root);
+        if (Global())
+        {
+            quick_ = c::ComboBox{};
+            popup_ = c::ComboBox{};
+            for (const auto& combo : {quick_, popup_})
+            {
+                combo.HorizontalAlignment(x::HorizontalAlignment::Stretch);
+                RefreshOnOpen(combo);
+            }
+            c::StackPanel scopes; scopes.Spacing(8);
+            scopes.HorizontalAlignment(x::HorizontalAlignment::Right);
+            for (auto& check : scopeChecks_)
+            {
+                check = c::CheckBox{};
+                check.MinWidth(0);
+                check.IsChecked(true); scopes.Children().Append(check);
+                const auto checked = check.Checked([this](const auto&, const auto&) { PatchBindings(); });
+                const auto unchecked = check.Unchecked([this](const auto&, const auto&) { PatchBindings(); });
+                revoke_.push_back([check, checked, unchecked] { check.Checked(checked); check.Unchecked(unchecked); });
+            }
+            scopeRow_.Initialize(scopes);
+            scopeRow_.SetCompactEditor();
+            scopeRow_.SetControlAlignment(x::HorizontalAlignment::Right);
+            saveBody_.Children().Append(scopeRow_.root);
+            quickRow_.Initialize(quick_); popupRow_.Initialize(popup_);
+            saveBody_.Children().Append(quickRow_.root); saveBody_.Children().Append(popupRow_.root);
+            for (auto [combo, kind] : {std::pair{quick_, themes::Kind::QuickPanel}, {popup_, themes::Kind::Popup}})
+            {
+                const auto token = combo.SelectionChanged([this, combo, kind](const auto&, const auto&) {
+                    if (syncing_ || !editing_ || !CustomSelected()) return;
+                    const auto id = Binding(combo, kind == themes::Kind::QuickPanel ? quickChoices_ : popupChoices_);
+                    if (const auto child = themes::Resolve(library_.themes, id))
+                    {
+                        EditSource source; source.theme = child; source.snapshot.emplace(child->id, *child);
+                        boundSources_[kind] = std::move(source);
+                        if (bindingChanged_) bindingChanged_(*child);
+                    }
+                });
+                revoke_.push_back([combo, token] { combo.SelectionChanged(token); });
+            }
+        }
+        saveActions_.ColumnSpacing(presenter_controls::kSettingControlGap);
+        saveActions_.HorizontalAlignment(x::HorizontalAlignment::Right);
+        saveActions_.MaxWidth(520);
+        saveBody_.Children().Append(saveActions_);
+        for (auto [command, key] : {std::pair{ThemeLibraryCommand::Update, "themeLibrary.saveTo"}, {ThemeLibraryCommand::SaveAs, "themeLibrary.create"}})
+        {
+            c::Button button; button.HorizontalAlignment(x::HorizontalAlignment::Stretch);
+            saveActions_.Children().Append(button);
+            const auto token = button.Click([this, command](const auto&, const auto&) { Run(command); });
+            revoke_.push_back([button, token] { button.Click(token); });
+            saveButtons_.push_back({command, key, button});
+        }
+        cancel_.HorizontalAlignment(x::HorizontalAlignment::Stretch); saveActions_.Children().Append(cancel_);
+        const auto cancelToken = cancel_.Click([this](const auto&, const auto&) {
+            if (EditingBound() && boundCancel_ && edit_.theme)
+            {
+                if (const auto saved = themes::Resolve(library_.themes, edit_.theme->id)) boundCancel_(*saved);
+                return;
+            }
+            if (edit_.theme && themes::Find(library_.themes, edit_.theme->id)) Run(ThemeLibraryCommand::Apply, edit_.theme->id);
+        });
+        revoke_.push_back([control = cancel_, cancelToken] { control.Click(cancelToken); });
+        saveFeedback_ = c::InfoBar{};
+        saveFeedback_.IsOpen(false);
+        presenter_controls::BindInfoBarVisibility(saveFeedback_);
+        saveBody_.Children().Append(saveFeedback_);
+        LocalizeSaveFields();
+        RefreshBindings();
+        PatchBindings();
+        PatchButtons();
+    }
+
+    void LocalizeSaveFields()
+    {
+        c::TextBlock cancelText; cancelText.Text(L("themeLibrary.cancelEdit"));
+        cancelText.TextWrapping(x::TextWrapping::Wrap); cancel_.Content(cancelText);
+        nameRow_.SetText(L("themeLibrary.name"));
+        if (Global())
+        {
+            scopeRow_.SetText(L("themeLibrary.appliesTo"));
+            constexpr const char* keys[] = {"themeLibrary.dock", "themeLibrary.statusBar", "themeLibrary.taskbar"};
+            for (std::size_t i = 0; i < scopeChecks_.size(); ++i) scopeChecks_[i].Content(winrt::box_value(L(keys[i])));
+            quickRow_.SetText(L("themeLibrary.quickPanel")); popupRow_.SetText(L("themeLibrary.popup"));
+        }
+    }
 
     bool Global() const { return themes::TargetKind(target_) == themes::Kind::Global; }
     bool Subscribed(std::string_view id) const
@@ -528,7 +571,16 @@ private:
     {
         int index = id.empty() ? 0 : -1;
         for (std::size_t i = 0; i < choices.size(); ++i) if (choices[i].id == id) index = static_cast<int>(i + 1);
-        combo.SelectedIndex(index);
+        if (combo.SelectedIndex() != index) combo.SelectedIndex(index);
+    }
+    // Keep the native presets and unchanged boxed labels in place. Replacing a
+    // selected item clears WinUI's selection even if its text did not change.
+    static void SetLabel(const c::ComboBox& combo, unsigned index, const std::wstring& label)
+    {
+        const auto items = combo.Items();
+        if (index >= items.Size()) items.Append(winrt::box_value(label));
+        else if (winrt::unbox_value_or<winrt::hstring>(items.GetAt(index), winrt::hstring{}) != label)
+            items.SetAt(index, winrt::box_value(label));
     }
     void RefreshChoices(std::string preferred = {})
     {
@@ -544,8 +596,6 @@ private:
                     preferred = saved->id;
             }
         }
-        const auto quick = Binding(quick_, quickChoices_), popup = Binding(popup_, popupChoices_);
-        const bool quickUnset = quick_.SelectedIndex() < 0, popupUnset = popup_.SelectedIndex() < 0;
         choices_.clear();
         if (transfer_)
         {
@@ -561,41 +611,59 @@ private:
         }
         syncing_ = true;
         if (transfer_) ClearEntries();
-        else while (choice_.Items().Size() > static_cast<unsigned>(modeCount_)) choice_.Items().RemoveAtEnd();
         int selected = transfer_ ? (choices_.empty() ? -1 : 0) : nativeIndex_;
         for (std::size_t i = 0; i < choices_.size(); ++i)
         {
             if (transfer_) entries_.Children().Append(Entry(choices_[i]));
-            else choice_.Items().Append(winrt::box_value(Label(choices_[i])));
+            else SetLabel(choice_, static_cast<unsigned>(modeCount_ + i), Label(choices_[i]));
             if (choices_[i].id == preferred) selected = static_cast<int>(i) + (transfer_ ? 0 : modeCount_);
         }
-        if (!transfer_) choice_.SelectedIndex(selected);
-        if (transfer_) empty_.Visibility(choices_.empty() ? x::Visibility::Visible : x::Visibility::Collapsed);
-        if (Global() && !transfer_)
+        if (!transfer_)
         {
-            const auto quickSource = BoundSource(themes::Kind::QuickPanel), popupSource = BoundSource(themes::Kind::Popup);
-            quickChoices_ = CollapseVersionChoices(library_, publishedUrls_, themes::Choices(library_, themes::Kind::QuickPanel),
-                quick.empty() && quickSource.theme ? quickSource.theme->id : quick);
-            popupChoices_ = CollapseVersionChoices(library_, publishedUrls_, themes::Choices(library_, themes::Kind::Popup),
-                popup.empty() && popupSource.theme ? popupSource.theme->id : popup);
-            const auto fill = [this](auto combo, auto const& choices, const char* key, const auto& binding) {
-                combo.Items().Clear(); combo.Items().Append(winrt::box_value(L(key)));
-                for (auto const& theme : choices) combo.Items().Append(winrt::box_value(Label(theme)));
-                SelectBinding(combo, choices, binding);
-            };
-            fill(quick_, quickChoices_, "themeLibrary.currentQuick", quick);
-            fill(popup_, popupChoices_, "themeLibrary.currentPopup", popup);
-            if (quickUnset) quick_.SelectedIndex(-1);
-            if (popupUnset) popup_.SelectedIndex(-1);
+            const auto items = choice_.Items();
+            while (items.Size() > modeCount_ + choices_.size()) items.RemoveAtEnd();
+            if (choice_.SelectedIndex() != selected) choice_.SelectedIndex(selected);
         }
+        if (transfer_) empty_.Visibility(choices_.empty() ? x::Visibility::Visible : x::Visibility::Collapsed);
+        RefreshBindings();
         syncing_ = false; PatchButtons(); PatchBindings();
+    }
+    void RefreshBindings()
+    {
+        if (!quick_) return;
+        const bool previous = syncing_;
+        syncing_ = true;
+        const auto quick = Binding(quick_, quickChoices_), popup = Binding(popup_, popupChoices_);
+        const bool quickUnset = quick_.SelectedIndex() < 0, popupUnset = popup_.SelectedIndex() < 0;
+        const auto quickSource = BoundSource(themes::Kind::QuickPanel), popupSource = BoundSource(themes::Kind::Popup);
+        quickChoices_ = CollapseVersionChoices(library_, publishedUrls_, themes::Choices(library_, themes::Kind::QuickPanel),
+            quick.empty() && quickSource.theme ? quickSource.theme->id : quick);
+        popupChoices_ = CollapseVersionChoices(library_, publishedUrls_, themes::Choices(library_, themes::Kind::Popup),
+            popup.empty() && popupSource.theme ? popupSource.theme->id : popup);
+        const auto fill = [this](auto combo, auto const& choices, const char* key, const auto& binding, bool unset) {
+            unsigned index = 0;
+            SetLabel(combo, index++, L(key));
+            for (auto const& theme : choices) SetLabel(combo, index++, Label(theme));
+            const auto items = combo.Items();
+            while (items.Size() > index) items.RemoveAtEnd();
+            if (unset)
+            {
+                if (combo.SelectedIndex() != -1) combo.SelectedIndex(-1);
+            }
+            else SelectBinding(combo, choices, binding);
+        };
+        fill(quick_, quickChoices_, "themeLibrary.currentQuick", quick, quickUnset);
+        fill(popup_, popupChoices_, "themeLibrary.currentPopup", popup, popupUnset);
+        syncing_ = previous;
     }
     void LoadDraft()
     {
+        EnsureSaveFields();
         const auto selected = edit_.theme ? &*edit_.theme : nullptr;
         if (!selected)
         {
             name_.Text(L"");
+            if (!quick_) return;
             for (auto check : scopeChecks_) check.IsChecked(true);
             quick_.SelectedIndex(-1); popup_.SelectedIndex(-1); PatchBindings(); return;
         }
@@ -614,7 +682,7 @@ private:
     }
     void PatchBindings()
     {
-        if (!Global() || transfer_) return;
+        if (!quick_) return;
         const bool required = themes::FullScope(Scopes());
         quickRow_.root.Visibility(required ? x::Visibility::Visible : x::Visibility::Collapsed);
         popupRow_.root.Visibility(quickRow_.root.Visibility());
@@ -634,8 +702,6 @@ private:
                 ? x::Visibility::Visible : x::Visibility::Collapsed;
             for (auto content : customContent_) content.Visibility(contentVisibility);
             saveTitle_.Text(L(edit_.theme ? "themeLibrary.edit" : "themeLibrary.save"));
-            cancel_.Visibility(edit_.theme && themes::Find(library_.themes, edit_.theme->id) ? x::Visibility::Visible : x::Visibility::Collapsed);
-            cancel_.IsEnabled(!busy_);
         }
         const auto selected = Selected();
         const bool custom = selected && !themes::Builtin(selected->id);
@@ -674,6 +740,9 @@ private:
             if (button.command == ThemeLibraryCommand::UnbindWorkshop)
                 button.control.Visibility(publishedUrls_.contains(button.id) && !Subscribed(button.id) ? x::Visibility::Visible : x::Visibility::Collapsed);
         }
+        if (!saveActions_) return;
+        cancel_.Visibility(edit_.theme && themes::Find(library_.themes, edit_.theme->id) ? x::Visibility::Visible : x::Visibility::Collapsed);
+        cancel_.IsEnabled(!busy_);
         for (auto& button : saveButtons_)
         {
             const bool update = button.command == ThemeLibraryCommand::Update;
@@ -684,26 +753,39 @@ private:
                 const auto position = label.find(L"{name}");
                 if (position != std::wstring::npos) label.replace(position, 6, std::wstring(winrt::to_hstring(edit_.theme->name).c_str()));
             }
-            c::TextBlock text; text.Text(label); text.TextWrapping(x::TextWrapping::Wrap); button.control.Content(text);
-            button.control.HorizontalAlignment(x::HorizontalAlignment::Stretch);
+            auto text = button.control.Content().try_as<c::TextBlock>();
+            if (!text)
+            {
+                text = c::TextBlock{};
+                text.TextWrapping(x::TextWrapping::Wrap);
+                button.control.Content(text);
+            }
+            if (text.Text() != label) text.Text(label);
             button.control.IsEnabled(!busy_ && (!update || edit_.CanUpdate(library_)));
         }
-        if (!transfer_)
+        ArrangeSaveActions();
+    }
+    void ArrangeSaveActions()
+    {
+        // Keep save/update/cancel as one command group. Hidden actions do
+        // not retain a column, and long theme names wrap inside the group.
+        const auto columns = saveActions_.ColumnDefinitions();
+        int columnIndex = 0;
+        for (auto const& child : saveActions_.Children())
         {
-            // Keep save/update/cancel as one command group. Hidden actions do
-            // not retain a column, and long theme names wrap inside the group.
-            saveActions_.ColumnDefinitions().Clear();
-            int columnIndex = 0;
-            for (auto const& child : saveActions_.Children())
+            if (child.Visibility() != x::Visibility::Visible) continue;
+            if (columns.Size() <= static_cast<unsigned>(columnIndex))
             {
-                if (child.Visibility() != x::Visibility::Visible) continue;
                 c::ColumnDefinition column;
                 column.Width(x::GridLengthHelper::FromValueAndType(1, x::GridUnitType::Star));
-                saveActions_.ColumnDefinitions().Append(column);
-                c::Grid::SetColumn(child.as<x::FrameworkElement>(), columnIndex++);
+                columns.Append(column);
             }
-            saveActions_.MaxWidth(180.0 * std::max(1, columnIndex));
+            const auto element = child.as<x::FrameworkElement>();
+            if (c::Grid::GetColumn(element) != columnIndex) c::Grid::SetColumn(element, columnIndex);
+            ++columnIndex;
         }
+        while (columns.Size() > static_cast<unsigned>(columnIndex)) columns.RemoveAtEnd();
+        saveActions_.MaxWidth(180.0 * std::max(1, columnIndex));
     }
     void CollapseCustom()
     {

@@ -1379,9 +1379,52 @@ void SettingsShell::SetGeneralPageActions(
         generalPage_->SetActions(generalPageActions_);
 }
 
+// Several presenters on the same page query the same library while applying
+// and activating one snapshot. Never carry that read across navigation turns.
+struct SettingsShell::ThemeReadPass
+{
+    SettingsShell& shell;
+    ThemeReadPass* previous;
+    std::uint64_t generation;
+    bool invalidated = false;
+    std::optional<snowdesktop::winui::ThemeLibraryResult> result;
+
+    ThemeReadPass(SettingsShell& owner, std::uint64_t session)
+        : shell(owner), previous(owner.themeReadPass_), generation(session)
+    {
+        shell.themeReadPass_ = this;
+    }
+    ~ThemeReadPass() { shell.themeReadPass_ = previous; }
+};
+
+snowdesktop::winui::ThemeLibraryAction SettingsShell::ShareThemeRead(
+    snowdesktop::winui::ThemeLibraryAction action)
+{
+    using namespace snowdesktop::winui;
+    if (!action) return {};
+    return [weak = get_weak(), action = std::move(action)](
+        std::uint64_t generation, const ThemeLibraryRequest& request) {
+        const auto self = weak.get();
+        if (!self || self->closed_) return ThemeLibraryResult{};
+        auto* pass = self->themeReadPass_;
+        if (request.command != ThemeLibraryCommand::Refresh)
+        {
+            // A write may deliver a nested snapshot before the outer read returns.
+            for (; pass; pass = pass->previous) pass->invalidated = true;
+            return action(generation, request);
+        }
+        if (!pass || pass->invalidated || generation != pass->generation) return action(generation, request);
+        if (pass->result) return *pass->result;
+        auto result = action(generation, request);
+        if (result.succeeded) pass->result = result;
+        return result;
+    };
+}
+
 void SettingsShell::SetPersonalizationPageActions(
     snowdesktop::winui::PersonalizationPageActions actions)
 {
+    actions.themeLibrary = ShareThemeRead(std::move(actions.themeLibrary));
     personalizationPageActions_ = std::move(actions);
     if (personalizationPage_)
         personalizationPage_->SetActions(personalizationPageActions_);
@@ -1391,6 +1434,7 @@ void SettingsShell::SetPersonalizationPageActions(
 void SettingsShell::SetDesktopPageActions(
     snowdesktop::winui::DesktopPageActions actions)
 {
+    actions.themeLibrary = ShareThemeRead(std::move(actions.themeLibrary));
     desktopPageActions_ = std::move(actions);
     if (desktopPage_)
         desktopPage_->SetActions(desktopPageActions_);
@@ -1399,6 +1443,7 @@ void SettingsShell::SetDesktopPageActions(
 void SettingsShell::SetDockPageActions(
     snowdesktop::winui::DockPageActions actions)
 {
+    actions.themeLibrary = ShareThemeRead(std::move(actions.themeLibrary));
     actions.iconLibrary = iconLibraryAction_;
     actions.editIconAppearance = [this](std::wstring target) {
         auto route = snowdesktop::SettingsRoute::ForPage(snowdesktop::SettingsPage::AppearanceIconBeautification);
@@ -1979,7 +2024,10 @@ bool SettingsShell::ApplySnapshot(
         {
             return false;
         }
-        FontFamily(muxm::FontFamily{snowdesktop::app_fonts::XamlFamily()});
+        ThemeReadPass themeRead(*this, snapshot.generation);
+        const auto family = snowdesktop::app_fonts::XamlFamily();
+        if (const auto current = FontFamily(); !current || current.Source() != family)
+            FontFamily(muxm::FontFamily{family});
         sessionActive_ = snapshot.sessionActive;
         if (snapshot.route.page == SettingsPage::WidgetSettings && widgetLocation_ && sessionActive_)
         {
