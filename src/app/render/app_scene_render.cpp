@@ -134,7 +134,10 @@ void DesktopApp::DrawStaticBackground(
                 dragSession_.IsMoveAction() && di->selected)
                 continue;
 
-            const bool hovered = !desktopMarqueeActive && !mouseOverWidget &&
+            // A widget move updates only the foreground after the initial
+            // paint. Don't bake a transient icon hover into the background.
+            const bool hovered = (widgetAction_ != WidgetAction::Move || di->largeIcon) &&
+                !desktopMarqueeActive && !mouseOverWidget &&
                 PtInRect(&di->bounds, lastMousePoint_) != FALSE;
             const bool selected = di->selected && !desktopMarqueeActive;
             const auto titleLayers =

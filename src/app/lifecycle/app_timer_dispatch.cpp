@@ -874,24 +874,21 @@ void DesktopApp::OnTimer(WPARAM timerId)
             (generalSettings_.dockEnabled &&
                 (dockSettings_.HasAppearanceScenes() || observeDockExceptions));
         const bool taskbarObserverActive = IsSystemTaskbarHookRequired(dockSettings_);
-        // Drag feedback HWND moves produce window events of their own.
-        // Leave those revisions outstanding until the first guard tick after
-        // release. Do not postpone startup, a foreground switch or a scene
-        // change. Long drags still reconcile at least every 1.5 seconds.
+        // Only defer periodic checks. A window can uncover a widget without
+        // changing the foreground, and the new scene is known only after a scan.
         const bool movingCard = widgetAction_ == WidgetAction::Move && mouseDown_ &&
             customDesktopVisible_ && !foregroundChanged && windowObservationTick_ != 0 &&
             !layoutReload_.Pending() && (!taskbarObserverActive ||
                 taskbarAppliedMonitorSceneRevision_ == monitorSceneRevision_);
-        const bool deferObservation = movingCard && now - windowObservationTick_ < 1500;
-        const bool windowStateRefreshDue = !deferObservation &&
-            windowStateChanged &&
+        const bool deferPeriodic = movingCard && now - windowObservationTick_ < 1500;
+        const bool windowStateRefreshDue = windowStateChanged &&
             (windowObservationTick_ == 0 ||
                 now - windowObservationTick_ >= (observeDesktopWindows ? 100u : 250u));
-        if (!deferObservation && (observeDesktopWindows || taskbarObserverActive) &&
+        if ((observeDesktopWindows || taskbarObserverActive) &&
             (windowStateRefreshDue || windowObservationTick_ == 0 ||
-                now - windowObservationTick_ >= 1000))
+                (!deferPeriodic && now - windowObservationTick_ >= 1000)))
             RefreshWindowObservations();
-        else if (deferObservation && (windowStateChanged || now - windowObservationTick_ >= 1000))
+        else if (deferPeriodic && now - windowObservationTick_ >= 1000)
             snowdesktop::performance::Value("shared.taskbar", "guard.drag_deferred", {}, 1);
         // Sample the idle deadline with the window-visibility protections up
         // to date, on this 100 ms timer instead of the one-second maintenance tick.
@@ -906,7 +903,7 @@ void DesktopApp::OnTimer(WPARAM timerId)
         // Reconcile guard ownership after Dock/display changes and external
         // auto-hide changes, including when appearance effects are disabled.
         const bool controlRefreshDue = now - systemTaskbarBackdropRefreshTick_ >=
-            (deferObservation && systemTaskbarBackdropRefreshTick_ != 0 ? 1500u : 1000u);
+            (deferPeriodic && systemTaskbarBackdropRefreshTick_ != 0 ? 1500u : 1000u);
         if (controlRefreshDue || (taskbarObserverActive &&
             (foregroundChanged || windowStateRefreshDue ||
                 taskbarAppliedMonitorSceneRevision_ != monitorSceneRevision_ ||
