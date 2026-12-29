@@ -448,12 +448,21 @@ void DesktopApp::OnMouseLeave()
     }
     else if (hwnd_)
     {
-        if (dragDropController_.IsSelfDragActive() &&
-            snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(dragSession_))
+        // A shrinking preview can send WM_MOUSELEAVE even with the pointer
+        // held still. Capture keeps the drag alive across that boundary.
+        // The pointer frame owns the marker. Only hover chrome can be stale.
+        const bool folderHandoff = dragSession_.IsActive() && ownsInteractionCapture &&
+            !clearedDesktopHover && !dragDropController_.IsTransportActive() &&
+            (captureWindow == floatingPopupHwnd_ || (folderPreviewPopupResize_ && captureWindow == hwnd_)) &&
+            IsCollectionPopupHostedByFloatingWindow() && IsCollectionPopupInteractive() &&
+            (dockFolderPopupOpen_ || folderPreviewPopupResize_);
+        if (folderHandoff || (dragDropController_.IsSelfDragActive() &&
+            snowdesktop::desktop_drop_feedback::HasSuspendedDesktopIconPreview(dragSession_)))
         {
-            // The handoff erased the drag marker. A subsequent WM_MOUSELEAVE
-            // can still change hover chrome at the last desktop pointer.
             const RECT dirty = GetDesktopHoverDamage(lastMousePoint_, GetDockContainerAtPoint(lastMousePoint_));
+            if (folderHandoff)
+                snowdesktop::performance::Value("popup", "folder.leave_damage_px", {},
+                    static_cast<double>(dirty.right - dirty.left) * (dirty.bottom - dirty.top));
             if (!IsRectEmpty(&dirty)) InvalidateRect(hwnd_, &dirty, FALSE);
         }
         else InvalidateRect(hwnd_, nullptr, FALSE);

@@ -614,11 +614,19 @@ void DesktopApp::PresentPointerInteractionFrame(
         snowdesktop::desktop_drop_feedback::Target(dragSession_);
     // Invalidate the old popup marker on handoff once. Subsequent cell changes
     // belong to the desktop foreground until the pointer enters another surface.
-    const bool gridOutsidePopup = IsDraggingOnGridOutsideSettledPopup();
+    const bool gridOutsidePopup = IsDraggingOnGridOutsideSettledPopup() ||
+        (folderPreviewPopupResize_ && itemDragActive && !dragDropController_.IsTransportActive() &&
+            snowdesktop::desktop_drop_feedback::Target(dragSession_) &&
+            IsCollectionPopupHostedByFloatingWindow() && !IsPointOccludedByOpenPopup(lastMousePoint_));
     const bool continuingOnGrid = gridOutsidePopup && presentedGridOutsidePopup_ && !firstItemDragFeedback;
+    const bool returningFromGrid = presentedGridOutsidePopup_ && !gridOutsidePopup;
     presentedGridOutsidePopup_ = gridOutsidePopup;
-    const bool resizingToGrid = desktopGridFeedback && folderPreviewPopupResize_ &&
-        !dragDropController_.IsTransportActive() && IsCollectionPopupHostedByFloatingWindow() &&
+    // The pointer can leave a folder either by moving or by the panel
+    // shrinking under it. Clear the popup marker once on both paths.
+    const bool folderToGrid = desktopGridFeedback &&
+        (folderPreviewPopupResize_ || (dockFolderPopupOpen_ && gridOutsidePopup)) &&
+        !dragDropController_.IsTransportActive() && !floatingDockHoverTargetOwner_ &&
+        IsCollectionPopupHostedByFloatingWindow() &&
         presentedPointerInteractionKind_ == PointerInteractionKind::Item &&
         presentedPointerInteractionBoundsReliable_ && IsRectEmpty(&presentedPointerInteractionBounds_);
     const bool canPresentLocalItem = canUpdateItemFeedback && !desktopGridFeedback &&
@@ -626,7 +634,8 @@ void DesktopApp::PresentPointerInteractionFrame(
         !compositionPaintInProgress_ && !desktopPointerPresentPending_ && !desktopWidgetCompositionFailurePending_ &&
         !graphicsDeviceRecovery_.Pending() && !compositionRenderRecoveryPending_ &&
         !handlingFloatingDockInput_ && !handlingFloatingPopupInput_;
-    const bool resizingInFolder = canPresentLocalItem && folderPreviewPopupResize_ &&
+    const bool localFolderFeedback = canPresentLocalItem &&
+        (folderPreviewPopupResize_ || folderPreview_ || dockFolderPopupDragSourceContainer_ || returningFromGrid) &&
         dockFolderPopupContainer_ && dragSession_.TargetContainer() == dockFolderPopupContainer_.get() &&
         !dockRunningDrag_ && !floatingDockHoverTargetOwner_ &&
         widgetPairAction_ == snowdesktop::widget_pair_drop::Action::None &&
@@ -646,17 +655,17 @@ void DesktopApp::PresentPointerInteractionFrame(
         if (itemDragFeedbackChanged)
             itemInteractionPresented = presentInteractionForeground();
     }
-    else if (resizingInFolder)
+    else if (localFolderFeedback)
     {
         // A folder delivery can replace the target before the next WM_MOUSEMOVE.
         // The marker lives in the popup. Retire any previous desktop marker on
         // the foreground even if its bounds were lost during the handoff.
-        snowdesktop::performance::Scope trace("popup", "resize.drag_feedback");
+        snowdesktop::performance::Scope trace("popup", "folder.drag_feedback");
         PresentDesktopPointerUpdate();
         itemInteractionPresented = presentInteractionForeground();
         localDockFeedback = itemInteractionPresented;
     }
-    else if (desktopGridFeedback && (continuingOnGrid || resizingToGrid ||
+    else if (desktopGridFeedback && (continuingOnGrid || folderToGrid ||
         (!GetOpenPopupWidget() && !ShouldShowFloatingPopupWindow())))
     {
         // Keep pending hover/model invalidations synchronous, then update the
@@ -925,7 +934,7 @@ void DesktopApp::PresentPointerInteractionFrame(
             floatingDockLastPointerPresentPoint_ = lastMousePoint_;
             PresentFloatingDockPointerHosts(
                 previousHoverOwner, immediateFloatingDockPresent && !localDockFeedback &&
-                    !resizingToGrid && !dockRunningDrag_);
+                    !folderToGrid && !dockRunningDrag_);
         }
         else if (needsPointerFrame && !floatingDockHoverTailToken_)
         {

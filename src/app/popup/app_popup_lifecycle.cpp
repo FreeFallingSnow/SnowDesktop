@@ -620,8 +620,12 @@ void DesktopApp::InvalidateCollectionPopupDesktopScene(RECT previousBounds)
     // Navigating inside an existing floating popup replaces only its own
     // page. Keep the last desktop marker footprint for the target refresh,
     // including a grid landing uncovered when the new page is smaller.
+    // Equal-size listings consume the pending geometry without starting
+    // an animation. Their pixels still belong to the same popup surface.
+    const bool sameFolderFrame = (folderPreview_ || dockFolderPopupDragSourceContainer_) &&
+        EqualRect(&previousBounds, &popupRect_) && EqualRect(&floatingPopupCollectionRegion_, &popupRect_);
     if (dragSession_.IsActive() && !IsRectEmptyRect(previousBounds) &&
-        (folderPreviewPopupResize_ || (folderPreview_ && folderPreview_->pendingPopupResize)) &&
+        (sameFolderFrame || folderPreviewPopupResize_ || (folderPreview_ && folderPreview_->pendingPopupResize)) &&
         IsCollectionPopupHostedByFloatingWindow() && IsCollectionPopupInteractive() &&
         !popupAnimation_.IsAnimating() && PtInRect(&floatingPopupCollectionRegion_, lastMousePoint_) &&
         IsPointOccludedByOpenPopup(lastMousePoint_))
