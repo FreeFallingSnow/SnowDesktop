@@ -3463,5 +3463,6 @@
   "settings.logs.manage.files": "Dateien",
   "settings.logs.export.all": "Alles exportieren",
   "settings.logs.manage.title": "Dateiverwaltung",
-  "settings.logs.modules.title": "Detaillierte Protokollierung nach Modul"
+  "settings.logs.modules.title": "Detaillierte Protokollierung nach Modul",
+  "settings.logs.manage.crashFiles": "Absturzprotokolle und -abbilder"
 }

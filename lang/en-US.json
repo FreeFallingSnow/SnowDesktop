@@ -3463,5 +3463,6 @@
   "settings.logs.manage.files": "Files",
   "settings.logs.export.all": "Export all",
   "settings.logs.manage.title": "File management",
-  "settings.logs.modules.title": "Detailed logging by module"
+  "settings.logs.modules.title": "Detailed logging by module",
+  "settings.logs.manage.crashFiles": "Crash logs and dumps"
 }

@@ -3463,5 +3463,6 @@
   "settings.logs.manage.files": "Файлы",
   "settings.logs.export.all": "Экспортировать всё",
   "settings.logs.manage.title": "Управление файлами",
-  "settings.logs.modules.title": "Подробные журналы по модулям"
+  "settings.logs.modules.title": "Подробные журналы по модулям",
+  "settings.logs.manage.crashFiles": "Журналы и дампы сбоев"
 }

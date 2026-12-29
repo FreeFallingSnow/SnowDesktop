@@ -3463,5 +3463,6 @@
   "settings.logs.manage.files": "Arquivos",
   "settings.logs.export.all": "Exportar tudo",
   "settings.logs.manage.title": "Gerenciamento de arquivos",
-  "settings.logs.modules.title": "Registro detalhado por módulo"
+  "settings.logs.modules.title": "Registro detalhado por módulo",
+  "settings.logs.manage.crashFiles": "Logs e despejos de falha"
 }

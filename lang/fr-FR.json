@@ -3463,5 +3463,6 @@
   "settings.logs.manage.files": "Fichiers",
   "settings.logs.export.all": "Tout exporter",
   "settings.logs.manage.title": "Gestion des fichiers",
-  "settings.logs.modules.title": "Journalisation détaillée par module"
+  "settings.logs.modules.title": "Journalisation détaillée par module",
+  "settings.logs.manage.crashFiles": "Journaux et fichiers de vidage sur incident"
 }

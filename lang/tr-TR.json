@@ -3463,5 +3463,6 @@
   "settings.logs.manage.files": "Dosya sayısı",
   "settings.logs.export.all": "Tümünü dışa aktar",
   "settings.logs.manage.title": "Dosya yönetimi",
-  "settings.logs.modules.title": "Modüle göre ayrıntılı günlükler"
+  "settings.logs.modules.title": "Modüle göre ayrıntılı günlükler",
+  "settings.logs.manage.crashFiles": "Çökme günlükleri ve dökümleri"
 }

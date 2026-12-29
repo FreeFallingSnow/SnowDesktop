@@ -3463,5 +3463,6 @@
   "settings.logs.manage.files": "檔案數",
   "settings.logs.export.all": "全部匯出",
   "settings.logs.manage.title": "檔案管理",
-  "settings.logs.modules.title": "詳細記錄模組"
+  "settings.logs.modules.title": "詳細記錄模組",
+  "settings.logs.manage.crashFiles": "當機記錄與傾印"
 }

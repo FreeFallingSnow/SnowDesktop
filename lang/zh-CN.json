@@ -3463,5 +3463,6 @@
   "settings.logs.manage.files": "文件数",
   "settings.logs.export.all": "全部导出",
   "settings.logs.manage.title": "文件管理",
-  "settings.logs.modules.title": "详细日志模块"
+  "settings.logs.modules.title": "详细日志模块",
+  "settings.logs.manage.crashFiles": "崩溃日志和转储"
 }

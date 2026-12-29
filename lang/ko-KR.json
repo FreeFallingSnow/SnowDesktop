@@ -3463,5 +3463,6 @@
   "settings.logs.manage.files": "파일 수",
   "settings.logs.export.all": "모두 내보내기",
   "settings.logs.manage.title": "파일 관리",
-  "settings.logs.modules.title": "모듈별 상세 로그"
+  "settings.logs.modules.title": "모듈별 상세 로그",
+  "settings.logs.manage.crashFiles": "크래시 로그 및 덤프"
 }
