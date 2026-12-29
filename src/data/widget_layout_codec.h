@@ -16,15 +16,16 @@ inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
     widget.gridSpan = {std::max(1, saved.width), std::max(1, saved.height)};
     const auto barPosition = static_cast<WidgetBarPosition>(saved.barPosition);
     const bool dock = IsDockWidgetPosition(barPosition);
+    // Dock stack members carry a choice even though only their shell is placed.
+    if (widget.type == DesktopWidgetType::LuaScript && saved.barChoice.size() <= 96 &&
+        saved.barChoice.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos)
+        widget.barPlacement.choice = saved.barChoice;
     if ((widget.type == DesktopWidgetType::LuaScript &&
             saved.barPosition > static_cast<int>(WidgetBarPosition::Desktop) &&
             saved.barPosition <= static_cast<int>(WidgetBarPosition::StatusMixed)) ||
         (widget.type == DesktopWidgetType::LuaStack && dock))
     {
         widget.barPlacement.position = barPosition;
-        if (saved.barChoice.size() <= 96 && saved.barChoice.find_first_not_of(
-                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos)
-            widget.barPlacement.choice = saved.barChoice;
         widget.barPlacement.order = std::max(0, saved.barOrder);
         if (saved.barVisibility >= 1 && saved.barVisibility <= kAllBarMonitorRoles)
             widget.barPlacement.visibility = saved.barVisibility;
@@ -194,7 +195,7 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
              << ", \"nativeX\": " << p.x << ", \"nativeY\": " << p.y
              << ", \"nativeFitAxis\": " << p.fitAxis;
     }
-    if (w.barPlacement.OnBar() && !w.barPlacement.choice.empty())
+    if (w.type == DesktopWidgetType::LuaScript && !w.barPlacement.choice.empty())
         file << ", \"barChoice\": \"" << escape(std::wstring(w.barPlacement.choice.begin(), w.barPlacement.choice.end())) << "\"";
     if (w.barPlacement.OnBar())
         file << ", \"barPosition\": " << static_cast<int>(w.barPlacement.position)

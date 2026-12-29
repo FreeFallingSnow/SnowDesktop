@@ -1,3 +1,4 @@
+#include "widgets/lua_stack.h"
 #include "app/widgets/system_readout_placements.h"
 #include "app/widgets/lua_floating_windows.h"
 #include "app/shell/display_change_dispatch.h"
@@ -1595,8 +1596,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             WidgetEngine::RememberBuiltinUse(widget.packageId);
         widgetEngine_->SetSettingsSurfaceProvider([this](const std::wstring& id) -> std::string {
             const auto index = FindWidgetIndexById(id);
-            if (index >= widgets_.size() || !widgets_[index].barPlacement.OnBar()) return "desktop";
-            return snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position) ? "dock" : "statusBar";
+            return index < widgets_.size() ? snowdesktop::lua_stack::SettingsSurface(widgets_, widgets_[index]) : "desktop";
         });
         widgetEngine_->SetMonitorRoleProvider([this](HMONITOR monitor) -> std::string {
             const auto role = BarRoleForMonitor(monitor);

@@ -3144,7 +3144,8 @@ RECT DockContainer::WidgetDropZone(const snowdesktop::DockWidgetRegion& region, 
 }
 
 std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarget(
-    POINT point, const std::wstring& incomingId) const
+    POINT point,
+    const std::function<int(HMONITOR, int, unsigned, bool)>& measure) const
 {
     using namespace snowdesktop;
     if (!app_ || IsMergedWithStatusBar()) return {};
@@ -3220,10 +3221,7 @@ std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarg
     if (IsRectEmpty(&viewport)) return {};
 
     const int thickness = vertical ? viewport.right - viewport.left : viewport.bottom - viewport.top;
-    const auto incoming = app_->FindWidgetIndexById(incomingId);
-    const int measured = incoming < app_->widgets_.size()
-        ? app_->MeasureDockWidgetLength(app_->widgets_[incoming], GetMonitor(), thickness, WidgetDpi(), vertical)
-        : 0;
+    const int measured = measure(GetMonitor(), thickness, WidgetDpi(), vertical);
     const int itemExtent = measured > 0 ? measured : ItemPitch();
     const int boundary = empty ? DockWidgetAxisStart(viewport, vertical) :
         after ? DockWidgetAxisEnd(region.items.back().bounds, vertical) :

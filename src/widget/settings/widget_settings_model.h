@@ -286,6 +286,8 @@ struct WidgetSettingsSnapshot
     WidgetHostAppearanceState hostAppearance;
     bool defaultPresetWouldChange = false;
     std::string instanceHeading;
+    // Host cache identity only. The settings window receives the filtered fields.
+    std::string settingsSurface;
 
     bool operator==(const WidgetSettingsSnapshot&) const = default;
 };

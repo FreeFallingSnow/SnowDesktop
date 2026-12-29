@@ -1,4 +1,6 @@
+#include "widgets/lua_stack.h"
 #include "app/app.h"
+#include "app/widgets/system_readout_placements.h"
 #include "ui/render/app_font.h"
 #include "settings/settings_snapshot.h"
 #include "common/utils.h"
@@ -54,8 +56,8 @@ snowdesktop::control::Value DesktopApp::HandleControlSettings(
                 if (!shared) ++loadedCount;
                 const SettingsSearchTarget source{{"widget", WideToUtf8(loaded.widgetId)}, false, {},
                     WideToUtf8(shared ? WidgetEngine::GetWidgetDisplayName(Utf8ToWide(loaded.packageId)) : widgets_[index].title)};
-                const auto& keys = loaded.SettingsKeys(shared || !widgets_[index].barPlacement.OnBar() ? "desktop" :
-                    IsDockWidgetPosition(widgets_[index].barPlacement.position) ? "dock" : "statusBar");
+                const auto& keys = loaded.SettingsKeys(shared ? "desktop" :
+                    lua_stack::SettingsSurface(widgets_, widgets_[index]));
                 const auto addDeclarations = [&](const auto& fields) {
                     for (const auto& field : fields)
                         if (!field.key.empty() && !widget_runtime::IsReservedDeclarativeSettingKey(field.key) &&
@@ -116,7 +118,41 @@ snowdesktop::control::Value DesktopApp::HandleControlSettings(
             }, [fonts](const app_fonts::Selection& selection) {
                 const auto choices = fonts();
                 return std::any_of(choices.begin(), choices.end(), [&](const auto& choice) { return choice.selection == selection; });
-            }, [this] { return CanEditBarMonitorOverrides(); }};
+            }, [this] { return CanEditBarMonitorOverrides(); },
+            [this](const GeneralSettings& previous, const GeneralSettings& requested) -> std::function<bool()> {
+                const auto& before = previous.statusBar;
+                const auto& after = requested.statusBar;
+                const auto changes = system_readouts::Changes(before, after, widgets_);
+                if (!changes) return {};
+                if (before.pendingReadoutMigration || !desktopItemsReady_ || layoutReload_.Pending() ||
+                    applyingReadoutChanges_ || gridPages_.empty() || !widgetEngine_)
+                    throw Error("not_ready", "Status-bar placements are not ready");
+                for (const auto& field : kStatusBarItemMonitorVisibilityFields)
+                {
+                    const auto* metric = StatusBarMetricForKey(field.key);
+                    const auto mask = after.itemMonitorVisibility.*field.member;
+                    if (!metric || !(after.*(metric->enabled)) || before.itemMonitorVisibility.*field.member == mask)
+                        continue;
+                    unsigned count = 0;
+                    bool losesPosition = false;
+                    for (const auto& entry : widgets_)
+                        if (system_readouts::IsPlacement(entry) && entry.barPlacement.choice == field.key)
+                        {
+                            ++count;
+                            losesPosition |= !(entry.barPlacement.visibility & mask);
+                        }
+                    if (count > 1 && losesPosition)
+                        throw Error("invalid_params", "The requested display scope would remove a separate readout placement", -32602);
+                }
+                return [this, changes, before, after, layout = readoutLayoutGeneration_] {
+                    if (layout != readoutLayoutGeneration_) return false;
+                    // Consume this edit here instead of replaying its deferred UI callback.
+                    ++readoutLayoutGeneration_;
+                    ApplyStatusReadoutChanges(changes.toggles, changes.scopes, false);
+                    return !layoutSavePending_ && !system_readouts::Changes(before, after, widgets_) &&
+                        !HasSettingsDomain(settingsController_->Snapshot()->dirtyDomains, SettingsDomain::General);
+                };
+            }};
         return HandleGlobalSettings(method, params, target, context);
     }
     if (target.kind == "widget")
@@ -128,6 +164,15 @@ snowdesktop::control::Value DesktopApp::HandleControlSettings(
         if (!shared && (index >= widgets_.size() || widgets_[index].type != DesktopWidgetType::LuaScript))
             throw Error("invalid_target", "The target must be an existing declarative Lua component");
         if (!widgetSettingsService_) throw Error("settings_unavailable", "Component settings service is unavailable");
+        if (const auto cached = widgetSettingsService_->Snapshot(widgetId); cached && widgetEngine_)
+        {
+            const auto& loaded = widgetEngine_->GetWidgets();
+            const auto found = std::ranges::find(loaded, widgetId, &LuaWidget::widgetId);
+            if (found == loaded.end() || found->runtimeToken != cached->generation ||
+                (!shared && !cached->settingsSurface.empty() &&
+                 cached->settingsSurface != lua_stack::SettingsSurface(widgets_, widgets_[index])))
+                widgetSettingsService_->Close(widgetId);
+        }
         if (shared) return HandleWidgetSettings(method, params, target, *widgetSettingsService_, options.ensureWidgetSettingsInstance, {});
         const auto libraryIdentity = [](const themes::Library& library) {
             std::string detail;

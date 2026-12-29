@@ -16,6 +16,9 @@ bool IsStorageMember(const DesktopWidget& widget) noexcept;
 // still have exactly one parent. Owner follows the currently projected view.
 size_t StorageOwner(const std::vector<DesktopWidget>& widgets, std::wstring_view member, bool native);
 size_t Owner(const std::vector<DesktopWidget>& widgets, std::wstring_view member);
+// Stack children own their content choice. The shell owns the Dock lane and display scope.
+const WidgetBarPlacement& Placement(const std::vector<DesktopWidget>& widgets, const DesktopWidget& widget);
+const char* SettingsSurface(const std::vector<DesktopWidget>& widgets, const DesktopWidget& widget);
 bool PositionLocked(const std::vector<DesktopWidget>& widgets, const DesktopWidget& frame);
 size_t StorageMember(const std::vector<DesktopWidget>& widgets, const DesktopWidget& stack);
 size_t Active(const std::vector<DesktopWidget>& widgets, size_t owner, const MemberDrag* presentation = nullptr);

@@ -43,6 +43,7 @@ struct WidgetSettingsBackendDescriptor
     WidgetHostAppearanceState hostAppearance;
     bool hasContentThemeOverride = false;
     std::vector<std::string> grantedPermissions;
+    std::string settingsSurface;
 };
 
 enum class WidgetSettingsBackendStatus

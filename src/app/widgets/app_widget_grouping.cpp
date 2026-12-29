@@ -507,6 +507,7 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
     if (directBar)
     {
         const bool dock = snowdesktop::IsDockWidgetPosition(settings.barPosition);
+        widget.barPlacement.visibility = settings.barVisibility;
         const auto presentation = widgetEngine_->GetBarPresentation(createdId);
         if (!presentation || (dock ? !presentation->dock :
             (!presentation->statusContent && presentation->statusGlyph.empty())) ||

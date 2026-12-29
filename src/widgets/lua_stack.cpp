@@ -12,7 +12,9 @@ namespace
 {
 void ClearDockStackMemberPlacement(DesktopWidget& member)
 {
+    auto choice = std::move(member.barPlacement.choice);
     member.barPlacement = {};
+    member.barPlacement.choice = std::move(choice);
     member.gridCell = {};
     member.bounds = {};
     member.selected = false;
@@ -20,6 +22,8 @@ void ClearDockStackMemberPlacement(DesktopWidget& member)
 
 void SetDockPlacement(DesktopWidget& widget, WidgetBarPlacement placement)
 {
+    if (widget.type == DesktopWidgetType::LuaStack) placement.choice.clear();
+    else if (!widget.barPlacement.choice.empty()) placement.choice = widget.barPlacement.choice;
     ClearDockStackMemberPlacement(widget);
     placement.shortcut = false;
     widget.barPlacement = placement;
@@ -68,6 +72,24 @@ size_t Owner(const std::vector<DesktopWidget>& widgets, std::wstring_view member
         widgets[*first].barPlacement.Native() != child->IsProjectedStorage())
         return StorageOwner(widgets, member, child->IsProjectedStorage());
     return *first;
+}
+
+const WidgetBarPlacement& Placement(const std::vector<DesktopWidget>& widgets, const DesktopWidget& widget)
+{
+    if (widget.type == DesktopWidgetType::LuaScript && !widget.barPlacement.OnBar())
+    {
+        const auto parent = Owner(widgets, widget.id);
+        if (parent < widgets.size() && IsDockWidgetPosition(widgets[parent].barPlacement.position))
+            return widgets[parent].barPlacement;
+    }
+    return widget.barPlacement;
+}
+
+const char* SettingsSurface(const std::vector<DesktopWidget>& widgets, const DesktopWidget& widget)
+{
+    const auto& placed = Placement(widgets, widget);
+    if (!placed.OnBar()) return "desktop";
+    return IsDockWidgetPosition(placed.position) ? "dock" : "statusBar";
 }
 
 bool PositionLocked(const std::vector<DesktopWidget>& widgets, const DesktopWidget& frame)

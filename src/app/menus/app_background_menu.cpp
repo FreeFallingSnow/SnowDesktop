@@ -1,3 +1,4 @@
+#include "widgets/lua_stack.h"
 #include "app/widgets/bar_readout_settings.h"
 #include "app/widgets/system_readout_placements.h"
 #include "ui/input/private_pointer.h"
@@ -2144,10 +2145,11 @@ DesktopApp::BuildAddWidgetMenuPreview(
                 for (const auto& choice : manifest.barChoices)
                 {
                     if (std::ranges::any_of(widgets_, [&](const auto& existing) {
-                        const auto& placed = existing.barPlacement;
-                        return existing.packageId == packageId && placed.OnBar() &&
-                            snowdesktop::IsDockWidgetPosition(placed.position) == dock &&
-                            (placed.choice.empty() ? manifest.barChoices.front() : placed.choice) == choice;
+                        if (existing.packageId != packageId) return false;
+                        const auto& placed = snowdesktop::lua_stack::Placement(widgets_, existing);
+                        const auto& key = existing.barPlacement.choice;
+                        return placed.OnBar() && snowdesktop::IsDockWidgetPosition(placed.position) == dock &&
+                            (key.empty() ? manifest.barChoices.front() : key) == choice;
                     })) continue;
                     appendBarPreset(position, label, choice);
                 }

@@ -45,6 +45,20 @@ inline void SuppressMapped(StatusBarSettings& settings, std::span<const DesktopW
                 settings.*(metric->enabled) = false;
 }
 
+// Rebind existing entries only. An empty upgraded layout is authoritative.
+inline void RebindOrder(StatusBarSettings& bar, std::string_view key, const std::string& id)
+{
+    const auto replacement = std::string(kStatusBarMetricWidgetPrefix) + id;
+    if (std::ranges::find(bar.metricOrder, replacement) == bar.metricOrder.end())
+    {
+        auto at = std::ranges::find(bar.metricOrder, key);
+        if (at == bar.metricOrder.end()) bar.metricOrder.push_back(replacement);
+        else *at = replacement;
+    }
+    if (bar.foregroundAppNameBefore == key) bar.foregroundAppNameBefore = replacement;
+    if (bar.foregroundAppNameAfter == key) bar.foregroundAppNameAfter = replacement;
+}
+
 inline bool ReflectPlacements(StatusBarSettings& settings, std::span<const DesktopWidget> widgets)
 {
     bool changed = false;
@@ -72,5 +86,34 @@ inline bool ReflectPlacements(StatusBarSettings& settings, std::span<const Deskt
             }
     }
     return changed;
+}
+
+struct PlacementChanges
+{
+    unsigned toggles = 0;
+    unsigned scopes = 0;
+    explicit operator bool() const { return toggles || scopes; }
+};
+
+inline PlacementChanges Changes(const StatusBarSettings& previous, const StatusBarSettings& requested,
+    std::span<const DesktopWidget> widgets)
+{
+    PlacementChanges changes;
+    auto actual = requested;
+    ReflectPlacements(actual, widgets);
+    unsigned bit = 1;
+    for (const auto& metric : kStatusBarMetricFields)
+    {
+        if (previous.*metric.enabled != requested.*metric.enabled &&
+            requested.*metric.enabled != actual.*metric.enabled) changes.toggles |= bit;
+        if (requested.*metric.enabled)
+            for (const auto& field : kStatusBarItemMonitorVisibilityFields)
+                if (std::string_view(field.key) == metric.key &&
+                    previous.itemMonitorVisibility.*field.member != requested.itemMonitorVisibility.*field.member &&
+                    actual.itemMonitorVisibility.*field.member != requested.itemMonitorVisibility.*field.member)
+                    changes.scopes |= bit;
+        bit <<= 1;
+    }
+    return changes;
 }
 }

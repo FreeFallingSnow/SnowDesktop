@@ -544,6 +544,9 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
         candidate.desktop.dockEnabled = candidate.general.dockEnabled;
     CheckCorrelatedValues(candidate, current->values, allChanges, context);
     // All fields have been decoded and checked before the first mutation.
+    std::function<bool()> commitReadouts;
+    if (allChanges.Find("general") && context.prepareReadouts)
+        commitReadouts = context.prepareReadouts(current->values.general, candidate.general);
     // Domain stores can still fail independently; the result reports that
     // state rather than promising an atomic multi-file transaction.
     if (allChanges.Find("personalization")) context.controller.UpdatePersonalization(std::move(candidate.personalization), SettingsUpdateMode::PreviewAndCommit);
@@ -553,11 +556,15 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
     if (allChanges.Find("category")) context.controller.UpdateCategory(std::move(candidate.category), SettingsUpdateMode::PreviewAndCommit);
     if (allChanges.Find("desktop")) context.controller.UpdateDesktop(std::move(candidate.desktop), SettingsUpdateMode::PreviewAndCommit);
     const auto outcome = context.controller.FlushPending();
-    auto result = Response(target, *context.controller.Snapshot(), outcome.Succeeded() ? "applied" : "failed");
-    result.object["persistence"] = String(outcome.Succeeded() ? "completed" : "incomplete");
-    result.object.emplace("message", String(values_detail::Utf8(outcome.message)));
-    result.object.emplace("completedDomains", Number(static_cast<unsigned>(outcome.completedDomains)));
-    result.object.emplace("failedDomains", Number(static_cast<unsigned>(outcome.failedDomains)));
+    const bool layoutFailed = outcome.Succeeded() && commitReadouts && !commitReadouts();
+    const bool saved = outcome.Succeeded() && !layoutFailed;
+    auto result = Response(target, *context.controller.Snapshot(), saved ? "applied" : "failed");
+    result.object["persistence"] = String(saved ? "completed" : "incomplete");
+    result.object.emplace("message", String(layoutFailed ? "Could not commit status-bar readout placements" :
+        values_detail::Utf8(outcome.message)));
+    const unsigned failedLayout = layoutFailed ? static_cast<unsigned>(SettingsDomain::General) : 0;
+    result.object.emplace("completedDomains", Number(static_cast<unsigned>(outcome.completedDomains) & ~failedLayout));
+    result.object.emplace("failedDomains", Number(static_cast<unsigned>(outcome.failedDomains) | failedLayout));
     const auto* generalChanges = allChanges.Find("general");
     const bool storageChanged = generalChanges &&
         (generalChanges->Find("nativeStorageWidgetsEnabled") || generalChanges->Find("dockContentStorageEnabled"));

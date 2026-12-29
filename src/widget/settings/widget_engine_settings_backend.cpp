@@ -513,6 +513,7 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     descriptor.grantedPermissions.assign(widget.permissions.begin(), widget.permissions.end());
     const auto surface = engine_.settingsSurfaceProvider_ ? engine_.settingsSurfaceProvider_(widget.widgetId) : "desktop";
     const auto& keys = widget.SettingsKeys(surface);
+    if (widget.IsPlacement()) descriptor.settingsSurface = surface;
     if (widget.manifest.singleInstance && surface != "desktop") descriptor.customStyle = false;
     const auto appendFields = [&widget, &keys](const auto& source, auto& destination) {
         for (const auto& field : source)

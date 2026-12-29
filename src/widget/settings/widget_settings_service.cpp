@@ -195,6 +195,7 @@ WidgetSettingsBackendResult BuildSnapshot(
     snapshot.packageId = descriptor.packageId;
     snapshot.widgetName = descriptor.widgetName;
     snapshot.instanceHeading = descriptor.instanceHeading;
+    snapshot.settingsSurface = descriptor.settingsSurface;
     snapshot.generation = descriptor.generation;
     snapshot.preview = descriptor.preview;
     snapshot.customStyle = descriptor.customStyle;

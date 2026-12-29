@@ -92,6 +92,7 @@ catch (...) { /* Diagnostics must not change activation or release behavior. */ 
 
 struct DesktopApp::StatusBarActivationHold
 {
+    std::optional<DockPosition> dockEdge;
     std::function<void()> release;
     std::function<void()> keyboardFocusReturn;
     bool showMenuKeyTips = false;
@@ -236,10 +237,24 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
         }
         return;
     }
-    if (!statusBar_ || exitRequested_ || !generalSettings_.statusBar.enabled ||
-        (action == Action::ShowDesktop && !generalSettings_.statusBar.showDesktop) || !owner ||
-        !IsWindow(owner) || !IsWindowVisible(owner) ||
-        !statusBar_->IsInteractionAvailable(statusBarActivationMonitor_))
+    // Standalone Dock readouts use a desktop or floating Dock HWND. Only the
+    // fused strip is owned by StatusBar and can use its activation queue.
+    std::optional<DockPosition> dockEdge;
+    if (snowdesktop::IsStatusBarMetric(action) &&
+        (!statusBar_ || statusBar_->InteractionWindow(statusBarActivationMonitor_) != owner))
+    {
+        const POINT center{(anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2};
+        if (const auto* dock = GetDockContainerAtPoint({center.x - virtualLeft_, center.y - virtualTop_}))
+        {
+            dockEdge = dock->Position();
+            anchor = GetBarWidgetPopupAnchor(owner, statusBarActivationMonitor_, center, anchor).bounds;
+            OffsetRect(&anchor, virtualLeft_, virtualTop_);
+        }
+    }
+    if (exitRequested_ || !owner || !IsWindow(owner) || !IsWindowVisible(owner) ||
+        (action == Action::ShowDesktop && !generalSettings_.statusBar.showDesktop) ||
+        (!dockEdge && (!statusBar_ || !generalSettings_.statusBar.enabled ||
+            !statusBar_->IsInteractionAvailable(statusBarActivationMonitor_))))
     {
         TraceStatusBarShellActivation(action, generation, L"rejected", shortcutStarted, L"unavailable");
         statusBarActivationMonitor_ = nullptr;
@@ -262,7 +277,9 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
             hold->modeCheck = statusBar_->PrepareInputModeToggle(owner);
         pendingInputMethodSelection_ = hold;
     }
-    const auto keyboardTargets = statusBar_->KeyboardTargets(false);
+    hold->dockEdge = dockEdge;
+    const auto keyboardTargets = dockEdge ? std::vector<snowdesktop::StatusBarKeyboardTarget>{} :
+        statusBar_->KeyboardTargets(false);
     const auto keyboardSource = std::find_if(keyboardTargets.begin(), keyboardTargets.end(),
         [owner](const auto& target) { return target.window == owner && target.focused; });
     if (!trayDragCapture && keyboardSource != keyboardTargets.end())
@@ -281,11 +298,13 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
         const auto state = lifetime.lock();
         if (state && *state == generation) statusBarActivationMonitor_ = nullptr;
     };
-    if (!statusBar_->PostActivation(owner, [this, lifetime, generation, action, owner, anchor, hold] {
+    const auto dispatch = [this, lifetime, generation, action, owner, anchor, hold] {
         const auto current = lifetime.lock();
         if (!current || *current != generation) return;
         ContinueStatusBarActivation(action, owner, anchor, generation, hold);
-    })) statusBarActivationMonitor_ = nullptr;
+    };
+    if (dockEdge) uiAnimationScheduler_.ScheduleOnce(0, [dispatch](auto) { dispatch(); });
+    else if (!statusBar_->PostActivation(owner, dispatch)) statusBarActivationMonitor_ = nullptr;
 }
 
 void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action, HWND owner,
@@ -296,10 +315,18 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     const std::weak_ptr<std::uint64_t> lifetime = statusBarActivationGeneration_;
     // Queued callbacks share the hold, including callbacks discarded by an
     // outside click. Open surfaces subsequently own their interaction lifetime.
-    const auto current = [this, lifetime, generation, action, owner, monitor, trayDragCapture = hold->trayDragCapture] {
+    const auto current = [this, lifetime, generation, action, owner, monitor, anchor,
+        dockEdge = hold->dockEdge, trayDragCapture = hold->trayDragCapture] {
         const auto state = lifetime.lock();
-        return state && *state == generation && !exitRequested_ &&
-            generalSettings_.statusBar.enabled &&
+        if (!state || *state != generation || exitRequested_) return false;
+        if (dockEdge)
+        {
+            const auto* dock = GetDockContainerAtPoint({(anchor.left + anchor.right) / 2 - virtualLeft_,
+                (anchor.top + anchor.bottom) / 2 - virtualTop_});
+            return dock && dock->GetMonitor() == monitor && dock->Position() == *dockEdge &&
+                IsWindowVisible(owner) && IsDockContainerInteractionVisible(dock);
+        }
+        return generalSettings_.statusBar.enabled &&
             ((action != Action::ShowDesktop && action != Action::MenuShowDesktop) || generalSettings_.statusBar.showDesktop) &&
             (action != Action::MenuForegroundAppName || generalSettings_.statusBar.foregroundAppName) &&
             statusBar_ && IsWindow(owner) &&
@@ -543,9 +570,11 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     TraceStatusBarShellActivation(action, generation, L"continue", hold->shortcutStartedMilliseconds);
     const auto resume = [this, current, generation, action, owner, anchor, hold] {
         if (!current()) return;
-        statusBar_->PostActivation(owner, [this, current, generation, action, owner, anchor, hold] {
+        const auto dispatch = [this, current, generation, action, owner, anchor, hold] {
             if (current()) ContinueStatusBarActivation(action, owner, anchor, generation, hold);
-        });
+        };
+        if (hold->dockEdge) uiAnimationScheduler_.ScheduleOnce(0, [dispatch](auto) { dispatch(); });
+        else statusBar_->PostActivation(owner, dispatch);
     };
     // Native Start must finish dismissal before this surface takes focus.
     // In particular, a delayed Win toggle cannot be sent into the new menu.
@@ -1026,17 +1055,18 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     }
     else if (action == Action::Settings)
         ShowSettingsWindow(snowdesktop::SettingsRoute::ForPage(snowdesktop::SettingsPage::StatusBar));
-    else if (statusBar_ && statusBar_->IsInteractionAvailable(monitor))
+    else if (hold->dockEdge || (statusBar_ && statusBar_->IsInteractionAvailable(monitor)))
     {
         ensureSystemPanel();
         const auto& settings = generalSettings_.statusBar;
+        auto layout = settings.MonitorLayout(BarRoleForMonitor(monitor));
+        if (hold->dockEdge) layout.position = *hold->dockEdge;
         const bool clockAtRight = action == Action::Calendar &&
             (settings.timeNotificationRightAligned || IsStatusBarAppNameCentered(monitor, settings) ||
                 statusBar_->MergedStripBounds(monitor).has_value());
         systemPanel_->Show(action, owner, anchor,
             snowdesktop::ResolvePopupRuleTheme(generalSettings_.barPanelAppearanceOverride, collectionPopupAppearance_), settings,
-            settings.MonitorLayout(BarRoleForMonitor(monitor)),
-            action == Action::Tray ? EnsureDockTrayService() : statusBar_->Tray(),
+            layout, action == Action::Tray ? EnsureDockTrayService() : (statusBar_ ? statusBar_->Tray() : nullptr),
             systemDataProvider_, clockAtRight, hold->keyboardFocusReturn, hold->trayDragCapture);
     }
 }
@@ -1884,6 +1914,12 @@ void DesktopApp::MigrateStatusReadouts()
         // Layout was already committed, even if the subsequent settings
         // write was interrupted or an old settings file was restored later.
         auto settings = snapshot->values.general;
+        if (upgrade == snowdesktop::system_readouts::Upgrade::RetireOldSwitches)
+            for (const auto& entry : widgets_)
+                if (snowdesktop::system_readouts::IsPlacement(entry) &&
+                    snowdesktop::StatusBarMetricForKey(entry.barPlacement.choice))
+                    snowdesktop::system_readouts::RebindOrder(
+                        settings.statusBar, entry.barPlacement.choice, WideToUtf8(entry.id));
         snowdesktop::system_readouts::ReflectPlacements(settings.statusBar, widgets_);
         settingsController_->CommitReadoutMigration(std::move(settings));
         (void)settingsController_->FlushPending();
@@ -1898,22 +1934,7 @@ void DesktopApp::QueueStatusReadoutChanges(const snowdesktop::StatusBarSettings&
     // Only a committed switch/scope edit can change membership. Rendering,
     // reordering and restoring a layout must never create or retire a placement.
     if (!desktopItemsReady_ || layoutReload_.Pending() || !settingsController_) return;
-    unsigned toggles = 0, scopes = 0;
-    auto actual = requested;
-    snowdesktop::system_readouts::ReflectPlacements(actual, widgets_);
-    unsigned bit = 1;
-    for (const auto& metric : snowdesktop::kStatusBarMetricFields)
-    {
-        if (previous.*metric.enabled != requested.*metric.enabled &&
-            requested.*metric.enabled != actual.*metric.enabled) toggles |= bit;
-        if (requested.*metric.enabled)
-            for (const auto& field : snowdesktop::kStatusBarItemMonitorVisibilityFields)
-                if (std::string_view(field.key) == metric.key &&
-                    previous.itemMonitorVisibility.*field.member != requested.itemMonitorVisibility.*field.member &&
-                    actual.itemMonitorVisibility.*field.member != requested.itemMonitorVisibility.*field.member)
-                    scopes |= bit;
-        bit <<= 1;
-    }
+    const auto [toggles, scopes] = snowdesktop::system_readouts::Changes(previous, requested, widgets_);
     if (!toggles && !scopes) return;
     // Avoid nesting a layout write inside SettingsController::FlushPending.
     const auto generation = settingsController_->Snapshot()->generation;
@@ -2038,13 +2059,7 @@ void DesktopApp::ApplyStatusReadoutChanges(unsigned toggles, unsigned scopes, bo
                     widget.barPlacement.visibility = bar.itemMonitorVisibility.*field.member;
             additions.push_back(std::move(widget));
         }
-        const auto replacement = std::string(snowdesktop::kStatusBarMetricWidgetPrefix) + WideToUtf8(id);
-        std::erase(bar.metricOrder, replacement);
-        auto position = std::find(bar.metricOrder.begin(), bar.metricOrder.end(), metric.key);
-        if (position == bar.metricOrder.end()) bar.metricOrder.push_back(replacement);
-        else *position = replacement;
-        if (bar.foregroundAppNameBefore == metric.key) bar.foregroundAppNameBefore = replacement;
-        if (bar.foregroundAppNameAfter == metric.key) bar.foregroundAppNameAfter = replacement;
+        snowdesktop::system_readouts::RebindOrder(bar, metric.key, WideToUtf8(id));
     }
     const auto releaseNew = [&] {
         for (const auto& entry : additions) widgetEngine_->UnloadWidget(entry.id);
