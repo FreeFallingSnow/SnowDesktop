@@ -116,11 +116,12 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
             IsPointOccludedByOpenPopup(lastMousePoint_);
     }
 
-    // Resizing affordances are a separate foreground overlay and can change
-    // with the pointer even when their icon is not part of the selection.
+    // A collected item can retain a large-icon style and nonempty member
+    // bounds. IsLargeIconVisible never paints its resize handle on the root.
+    // Keep all standalone handles, including those the pointer just left.
     if (!dragSession_.IsActive() && CanEditLargeIcons())
         for (const auto& item : items_)
-            if (item.largeIcon && !IsRectEmpty(&item.bounds))
+            if (item.largeIcon && !IsRectEmpty(&item.bounds) && !IsItemInAnyWidget(item))
             {
                 const int padding = static_cast<int>(std::ceil(
                     8.f * std::max(.5f, GetItemLayoutScale(item.bounds)))) + 2;
