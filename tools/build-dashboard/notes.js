@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const kinds = {feature: "新功能", improvement: "优化", fix: "Bug 修复", internal: "内部调整"};
+const sections = {feature: "新功能", improvement: "优化", fix: "Bug 修复", "widget-api": "组件 API"};
+const kinds = {...sections, internal: "内部调整"};
 const states = {include: "纳入", hold: "暂缓", ignore: "忽略", withdraw: "已撤回", merged: "已合并"};
 const evidence = {pending: "未单列验证", checked: "已核对", user: "用户实测", failed: "验证失败"};
 const channels = {development: "全版开发记录", steam: "Steam 手选范围", github: "GitHub 正式版",
@@ -34,8 +35,8 @@ function when(utc) {
 function go(next, filter = "all") {
   tab = next;
   const choices = tab === "sources" ? {all:"全部提交", pending:"待整理", done:"已关联"}
-    : {all:"全部条目", visible:"纳入预览", feature:kinds.feature, improvement:kinds.improvement,
-       fix:kinds.fix, review:"待核对", hold:"暂缓", ignore:"已忽略", withdraw:"已撤回", merged:"已合并"};
+    : {all:"全部条目", visible:"纳入预览", ...sections,
+       review:"待核对", hold:"暂缓", ignore:"已忽略", withdraw:"已撤回", merged:"已合并"};
   options("filter", Object.entries(choices), filter);
   $("search").value = "";
   for (const btn of $("tabs").children) btn.setAttribute("aria-pressed", String(btn.dataset.tab === tab));
@@ -72,6 +73,7 @@ function addSource(parent, source) {
 function entryCard(r, open) {
   const badges = [[kinds[r.kind], r.kind], [r.omission ? "本稿略过" : states[r.state], ""],
     [evidence[r.evidence], review(r) ? "warn" : ""]];
+  if (r.section !== r.kind) badges.unshift([sections[r.section], ""]);
   if (!r.eligible) badges.push(["其他渠道", ""]);
   if (r.into) badges.push(["合入 " + r.into, ""]);
   if (r.conflict) badges.push(["存在未复核的失败记录", "warn"]);
@@ -114,7 +116,7 @@ function renderRecords() {
   const entries = tab === "entries", list = entries ? data.rows : data.commits;
   const matches = list.filter(item => {
     if (key !== "all") {
-      if (entries && !(item.state === key || item.kind === key || (key === "visible" && item.visible)
+      if (entries && !(item.state === key || item.section === key || (key === "visible" && item.visible)
         || (key === "review" && review(item)))) return false;
       if (!entries && ((key === "done") !== Boolean(item.entries.length))) return false;
     }
@@ -152,8 +154,8 @@ function preview() {
   } else if (format === "zh") {
     let last = "";
     for (const row of data.rows.filter(r => r.visible)) {
-      if (last !== row.kind) box.append(el("h2", kinds[row.kind]));
-      last = row.kind;
+      if (last !== row.section) box.append(el("h2", sections[row.section]));
+      last = row.section;
       const p = el("p");
       p.append(el("strong", row.title), " " + row.detail);
       box.append(p);

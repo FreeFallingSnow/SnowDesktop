@@ -4,6 +4,7 @@ import re
 VERSION = re.compile(r"[1-9]\d{0,4}\.\d{1,5}\.\d{1,5}\.0", re.ASCII)
 KINDS = {"feature": ("新功能", "New features"), "improvement": ("优化", "Improvements"),
          "fix": ("Bug 修复", "Bug fixes")}
+SECTIONS = {**KINDS, "widget-api": ("组件 API", "Widget API")}
 CHANNELS = ("development", "steam", "github")
 STATES = ("include", "hold", "ignore", "withdraw", "merged")
 EVIDENCE = ("pending", "checked", "user", "failed")
@@ -15,10 +16,10 @@ def drafts(rows):
 
     def render(en=False, steam=False):
         sections = []
-        for kind, labels in KINDS.items():
+        for section, labels in SECTIONS.items():
             lines = []
             for item in public:
-                if item["kind"] != kind:
+                if item["section"] != section:
                     continue
                 title = item["enTitle" if en else "title"]
                 detail = item["enDetail" if en else "detail"]
@@ -107,6 +108,8 @@ def project(book, channel, segment=None):
         if not history:
             continue
         row = history[-1].copy()
+        # Only overrides are stored. The change kind still governs fix evidence.
+        row.setdefault("section", row["kind"])
         refs = [sha for sha in row["commits"] if sha in active]
         for sha in refs:
             covered.setdefault(sha, []).append(name)
@@ -132,8 +135,8 @@ def project(book, channel, segment=None):
                          eligible=eligible, visible=visible, omission=omission,
                          tasks=sorted({sources[s].get("task") for s in refs if sources[s].get("task")}
                                       | set(row["tasks"]))))
-    order = list(KINDS) + ["internal"]
-    rows.sort(key=lambda r: (order.index(r["kind"]), r["rank"], r["id"]))
+    order = list(SECTIONS) + ["internal"]
+    rows.sort(key=lambda r: (order.index(r["section"]), r["rank"], r["id"]))
     commits = [dict(sources[sha], entries=covered.get(sha, [])) for sha in sequence]
     return dict(version=book["version"], revision=book["revision"], channel=channel,
                 segment=segment, steam=steam_summary(book),

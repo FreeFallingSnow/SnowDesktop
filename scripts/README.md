@@ -677,6 +677,7 @@ scripts\build.bat notes sync
 scripts\build.bat notes list --pending
 scripts\build.bat notes list --task task-A
 scripts\build.bat notes edit lock-widget --rev 0 --kind feature --commits abc1234,def5678 --title "右键选择「锁定组件」就能固定它的位置。" --detail "锁定后仍可点击组件里的按钮。" --rank 10
+scripts\build.bat notes edit page-api --rev 0 --kind feature --section widget-api --commits abc1234 --title "组件开发者可以订阅桌面页面变化，制作自己的页指示器。" --en-title "Widget developers can subscribe to desktop page changes to build custom page indicators."
 scripts\build.bat notes edit lock-widget --rev 1 --commits 123abcd --evidence checked --proof "候选交互记录中的锁定和点击场景" --reason "补充验证，保留原文"
 scripts\build.bat notes edit docs-internal --rev 0 --state ignore --task task-B --reason "只改内部文档"
 scripts\build.bat notes merge lock-tip --rev 1 --into lock-widget --into-rev 2 --reason "提示属于同一操作"
@@ -685,7 +686,8 @@ scripts\build.bat notes edit lock-widget --rev 3 --state withdraw --commits 4321
 
 - `sync` 索引开发历史，默认从首次登记时最近一次修改 `version.json` 的提交之父开始。手工提交后补跑，发现历史分叉先核对再用 `sync --base REF` 重定开发基线。自动索引失败按提示携带 `--receipt ID` 或 `--acceptance ID` 重试。缺失的旧关联不得根据提交标题猜测。
 - `edit` 条目名用简短小写英文、数字、点、下划线或短横线。新建用 `--rev 0`，修改传该条目当前 `rev` 和 `--reason`。旧修订冲突须重读。来源使用至少七位的唯一提交前缀，后续修订累加来源。只传 `--task` 会关联该任务在本版本中的所有协作提交，多个结果应明确传 `--commits`。两者同传可为手工提交补充任务归属。改变或撤回行为须带上对应的新提交，以便还原早期构建。
-- `--kind feature|improvement|fix` 对应新功能、优化和 Bug 修复。`--rank` 为 0–999，同类中数值小的优先，默认 50。`--state include|hold|ignore|withdraw` 控制去留。合并将来源转给保留条目，保留双方历史，重核最终描述。`--channels steam,github` 默认两个渠道，可限定一个。
+- `--kind feature|improvement|fix` 对应新功能、优化和 Bug 修复。`--rank` 为 0–999，同一公告分组中数值小的优先，默认 50。`--state include|hold|ignore|withdraw` 控制去留。合并将来源转给保留条目，保留双方历史，重核最终描述。`--channels steam,github` 默认两个渠道，可限定一个。
+- 按[公告分组](../.agents/rules/delivery.md#公告分组)给组件开发者条目加 `--section widget-api`。新条目默认按类型分组，修订时省略该参数沿用原分组，显式传 `--section auto` 恢复按类型分组。`list` 的 `section` 显示实际分组，`kind` 保留变化类型。组件 API 修复仍用 `--kind fix` 并核对基线与证据。
 - `--evidence pending|checked|user|failed` 独立于去留。后三者须有 `--proof` 简述实际依据，禁止写敏感内容。新增来源或合并后重新判断。存在未复核失败时预览排除该项，核实影响后可补证。公开标题和详情只填单行正文，首句由工具加粗。中文改写后用 `--en-title` 和 `--en-detail` 补齐英文。
 - 修复用 `--commits 修复提交 --introduced 引入提交` 分别记录。已核实具体基线受影响但无法确认引入点时，用 `--affected-base 基线源码 --reason "核实依据"`，可在后续修订中补充其他基线。起点不含该问题、同段引入又修复或证据待核对时，渠道稿件略过该修复并显示原因。开发记录仍保留。后续只补验收的提交加 `--evidence-only`，避免把上段已有的能力当作本段新增。
 

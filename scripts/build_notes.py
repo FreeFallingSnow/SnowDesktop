@@ -204,6 +204,11 @@ def edit(book, args):
     row["changeAt"] = row["at"] if new_source and not args.evidence_only else previous
     row["state"] = args.state or row.get("state", "include")
     row["kind"] = args.kind or row.get("kind", "internal" if row["state"] == "ignore" else "")
+    if args.section == "auto":
+        row.pop("section", None)
+    elif args.section:
+        check(row["kind"] in KINDS, "A section needs a public change kind")
+        row["section"] = args.section
     if args.introduced or args.affected_base:
         check(row["kind"] == "fix", "Only fixes take regression evidence")
     if args.introduced:
@@ -283,6 +288,8 @@ def parser():
     change.add_argument("id")
     change.add_argument("--rev", type=int, required=True)
     change.add_argument("--kind", choices=KINDS)
+    change.add_argument("--section", choices=("auto", "widget-api"),
+                        help="Group widget API changes separately or restore grouping by kind")
     change.add_argument("--commits")
     change.add_argument("--task")
     change.add_argument("--introduced", help="Source that introduced the regression")
@@ -350,7 +357,7 @@ def output(view, args):
                   base=view["base"], target=view["target"], commits=len(commits),
                   pending=[{"sha": c["sha"][:12], "task": c.get("task"), "subject": c["subject"]} for c in pending])
     if not args.pending:
-        result["entries"] = [{k: r[k] for k in ("id", "rev", "kind", "title", "state", "visible", "omission",
+        result["entries"] = [{k: r[k] for k in ("id", "rev", "kind", "section", "title", "state", "visible", "omission",
                                                 "evidence", "conflict", "tasks")} for r in rows]
         result["steam"] = view["steam"]
     print(json.dumps(result, ensure_ascii=False))
