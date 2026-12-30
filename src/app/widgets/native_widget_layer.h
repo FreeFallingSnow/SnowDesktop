@@ -69,6 +69,7 @@ public:
     NativeWidgetLayer(WidgetEngine& engine, Services services);
     ~NativeWidgetLayer();
     void Refresh();
+    void UpdateGridLimits(const DesktopWidget& widget);
     void RefreshInteraction();
     HWND PrivateDesktopTarget() const;
     void MarkStorageDragPaint(const std::wstring& owner);

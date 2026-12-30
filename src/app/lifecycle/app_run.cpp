@@ -1660,6 +1660,18 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         widgetEngine_->SetWidgetTitleCallback([this](const std::wstring& widgetId, const std::wstring& title) {
             LuaSetWidgetTitle(widgetId, title);
         });
+        widgetEngine_->SetWidgetReloadedCallback([this](const std::wstring& id) {
+            const auto index = FindWidgetIndexById(id);
+            if (index >= widgets_.size()) return;
+            // Only replace resize constraints. A tighter limit must not
+            // relocate the widget or displace its neighbours during reload.
+            auto& widget = widgets_[index];
+            ConfigureWidgetGridLimits(widget);
+            const auto owner = FindWidgetIndexById(ResolveLuaWidgetFrameOwner(widget).id);
+            if (owner >= widgets_.size()) return;
+            if (owner != index) ConfigureWidgetGridLimits(widgets_[owner]);
+            if (nativeWidgets_) nativeWidgets_->UpdateGridLimits(widgets_[owner]);
+        });
         widgetEngine_->SetInvalidateCallback([this](
                 const std::wstring& widgetId,
                 const std::optional<RECT>& requestedDirty,

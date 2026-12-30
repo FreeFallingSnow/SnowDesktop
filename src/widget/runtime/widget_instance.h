@@ -328,7 +328,17 @@ struct LuaWidget : LuaWidgetPanelState
     std::vector<LuaWidgetManifest::SettingGroup> scriptSettingGroups; ///< Lua 顶层设置分组
     std::vector<LuaWidgetManifest::SettingPreset> scriptPresets; ///< Lua 顶层声明式预设
     bool sourceMissing = false;
-    std::optional<FILETIME> lastReloadAttempt;
+    struct SourceTimes
+    {
+        FILETIME script{}, manifest{};
+        bool Matches(const SourceTimes& other) const noexcept
+        {
+            return CompareFileTime(&script, &other.script) == 0 &&
+                CompareFileTime(&manifest, &other.manifest) == 0;
+        }
+    };
+    std::optional<SourceTimes> lastReloadAttempt;
+    FILETIME manifestModified{};
     FILETIME lastModified = {};          ///< 脚本文件最后修改时间，用于变更检测
     RECT lastBounds{};                   ///< 最后一次渲染时的边界矩形
     snowdesktop::widget_runtime::LayoutMetrics layoutMetrics;

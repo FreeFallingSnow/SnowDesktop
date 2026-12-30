@@ -78,6 +78,14 @@ std::vector<nw::Display> Displays()
     return displays;
 }
 
+void CopyGridLimits(nw::Item& it, const DesktopWidget& w)
+{
+    it.minCols = std::max(1, w.minGridSpan.columns);
+    it.minRows = std::max(1, w.minGridSpan.rows);
+    it.maxCols = w.maxGridSpan.columns;
+    it.maxRows = w.maxGridSpan.rows;
+}
+
 nw::Item Model(const DesktopWidget& w, float zoom)
 {
     nw::Item it;
@@ -93,10 +101,7 @@ nw::Item Model(const DesktopWidget& w, float zoom)
     const auto span = storage ? w.NativeSpan() : w.gridSpan;
     it.cols = span.columns;
     it.rows = span.rows;
-    it.minCols = std::max(1, w.minGridSpan.columns);
-    it.minRows = std::max(1, w.minGridSpan.rows);
-    it.maxCols = w.maxGridSpan.columns;
-    it.maxRows = w.maxGridSpan.rows;
+    CopyGridLimits(it, w);
     it.locked = storage ? w.nativeStorageLocked : w.positionLocked;
     it.hoverOnly = storage ? w.nativeStorageHoverOnly : w.showOnHoverOnly;
     return it;
@@ -1554,6 +1559,22 @@ void NativeWidgetLayer::InvalidateStorageDragPaint()
         window.full = window.dirty = changed = true;
     }
     if (changed) impl_->Wake();
+}
+
+void NativeWidgetLayer::UpdateGridLimits(const DesktopWidget& widget)
+{
+    const auto update = [&](Item& item) {
+        if (item.id == widget.id) CopyGridLimits(item, widget);
+    };
+    for (auto& item : impl_->items) update(item);
+    // Both commit and cancellation can restore a model captured before reload.
+    if (auto& drag = impl_->drag)
+    {
+        update(drag->before);
+        for (auto& item : drag->original) update(item);
+        for (auto& item : drag->candidate) update(item);
+        if (drag->remainingFrame) update(*drag->remainingFrame);
+    }
 }
 
 void NativeWidgetLayer::RefreshInteraction() { if (!impl_->items.empty()) impl_->Wake(); }

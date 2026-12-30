@@ -135,14 +135,22 @@ void DesktopApp::ConfigureWidgetGridLimits(DesktopWidget& widget) const
     }
     else if (widget.HasLuaRenderer() && !widget.packageId.empty())
     {
-        LuaWidgetManifest manifest = WidgetEngine::GetWidgetManifest(widget.packageId);
+        // Use the same generation as the renderer. During startup or when
+        // adding an instance there may not be a live VM yet.
+        const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), widget.id);
+        std::optional<LuaWidgetManifest> unloaded;
+        if (!manifest || manifest->packageId != WideToUtf8(widget.packageId))
+        {
+            unloaded.emplace(WidgetEngine::GetWidgetManifest(widget.packageId));
+            manifest = &*unloaded;
+        }
         widget.minGridSpan = {
-            std::max(1, manifest.minColumns),
-            std::max(1, manifest.minRows)
+            std::max(1, manifest->minColumns),
+            std::max(1, manifest->minRows)
         };
         widget.maxGridSpan = {
-            std::max(0, manifest.maxColumns),
-            std::max(0, manifest.maxRows)
+            std::max(0, manifest->maxColumns),
+            std::max(0, manifest->maxRows)
         };
     }
 }

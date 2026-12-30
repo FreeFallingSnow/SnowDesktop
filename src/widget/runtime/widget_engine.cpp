@@ -548,6 +548,7 @@ bool WidgetEngine::AttachPlacement(LuaWidget placement, const LuaWidget& owner)
     placement.scriptSettingGroups = owner.scriptSettingGroups;
     placement.scriptPresets = owner.scriptPresets;
     placement.lastModified = owner.lastModified;
+    placement.manifestModified = owner.manifestModified;
     placement.manifest.refreshIntervalMs = 0;
     if (d2dState_)
         placement.layoutMetrics = snowdesktop::widget_runtime::CaptureLayoutMetrics(*d2dState_);
@@ -1544,6 +1545,8 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     WIN32_FILE_ATTRIBUTE_DATA attr{};
     if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &attr))
         w.lastModified = attr.ftLastWriteTime;
+    if (GetFileAttributesExW((w.packageRoot / L"widget.json").c_str(), GetFileExInfoStandard, &attr))
+        w.manifestModified = attr.ftLastWriteTime;
     widgets_.push_back(std::move(w));
     if (!InitializeWidgetLifecycle(widgets_.back()))
     {
@@ -1609,7 +1612,9 @@ void WidgetEngine::RefreshChangedWidgetSources()
     const auto now = GetTickCount64();
     if (now < nextSourceCheck_) return;
     nextSourceCheck_ = now + 1000;
-    std::unordered_map<std::wstring, std::optional<FILETIME>> timestamps;
+    // Share both file probes across placements. Correcting either file must
+    // allow a retry after a failed reload of the same script.
+    std::unordered_map<std::wstring, std::optional<LuaWidget::SourceTimes>> timestamps;
     std::vector<std::wstring> reload, missing;
     for (auto& widget : widgets_)
     {
@@ -1620,7 +1625,17 @@ void WidgetEngine::RefreshChangedWidgetSources()
         {
             WIN32_FILE_ATTRIBUTE_DATA data{};
             if (GetFileAttributesExW(widget.filePath.c_str(), GetFileExInfoStandard, &data))
-                it->second = data.ftLastWriteTime;
+            {
+                const auto script = data.ftLastWriteTime;
+                if (!GetFileAttributesExW((widget.packageRoot / L"widget.json").c_str(), GetFileExInfoStandard, &data))
+                {
+                    // A package update may briefly remove the manifest. Keep
+                    // the current generation until both inputs are readable.
+                    timestamps.erase(it);
+                    continue;
+                }
+                it->second = LuaWidget::SourceTimes{script, data.ftLastWriteTime};
+            }
             else if (const DWORD error = GetLastError(); error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
             {
                 timestamps.erase(it);
@@ -1634,8 +1649,8 @@ void WidgetEngine::RefreshChangedWidgetSources()
             widget.valid = false;
             widget.lastReloadAttempt.reset();
         }
-        else if ((widget.sourceMissing || CompareFileTime(&*it->second, &widget.lastModified) != 0) &&
-            (!widget.lastReloadAttempt || CompareFileTime(&*it->second, &*widget.lastReloadAttempt) != 0))
+        else if ((widget.sourceMissing || !it->second->Matches({widget.lastModified, widget.manifestModified})) &&
+            (!widget.lastReloadAttempt || !it->second->Matches(*widget.lastReloadAttempt)))
         {
             widget.lastReloadAttempt = it->second;
             const auto& target = widget.IsPlacement() ? widget.instanceOwner : widget.widgetId;
@@ -2015,11 +2030,13 @@ bool WidgetEngine::ReloadWidget(const std::wstring& widgetId,
         if (!LoadWidget(path, entry.id)) continue;
         SetWidgetDesktopVisible(entry.id, entry.desktop, entry.keepActive);
         if (entry.bar) SetWidgetBarVisible(entry.id, true);
+        if (widgetReloadedCallback_) widgetReloadedCallback_(entry.id);
         RuntimeInvalidateHost(entry.id);
     }
     if (!placements.empty() && !GetWidgetManifest(path).singleInstance)
         RetireWidgetRuntime(widgetId, false);
     if (barVisible) SetWidgetBarVisible(widgetId, true);
+    if (placements.empty() && widgetReloadedCallback_) widgetReloadedCallback_(widgetId);
     return true;
 }
 

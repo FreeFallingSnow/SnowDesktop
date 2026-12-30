@@ -398,6 +398,10 @@ public:
     void SetEverythingSearchProvider(EverythingSearchProvider provider) { everythingSearchProvider_ = std::move(provider); }
     /** @brief 设置小部件标题变更回调 */
     void SetWidgetTitleCallback(WidgetTitleCallback callback) { setWidgetTitleCallback_ = std::move(callback); }
+    void SetWidgetReloadedCallback(std::function<void(const std::wstring&)> callback)
+    {
+        widgetReloadedCallback_ = std::move(callback);
+    }
     /** @brief 设置失效回调（请求宿主重绘） */
     void SetInvalidateCallback(InvalidateCallback callback) { invalidateCallback_ = std::move(callback); }
     /** @brief 设置桌面合成器滚动文字同步回调。 */
@@ -1714,6 +1718,7 @@ private:
     EverythingSearchProvider everythingSearchProvider_; ///< Everything 搜索提供者回调
     WidgetTitleCallback setWidgetTitleCallback_;       ///< 设置小部件标题的回调
     std::function<void(const std::wstring&)> widgetSettingOptionsChangedCallback_;
+    std::function<void(const std::wstring&)> widgetReloadedCallback_;
     WidgetTitleCallback openWidgetSettingsCallback_;   ///< 打开小部件设置面板的回调
     WidgetPanelOpenCallback openWidgetPanelCallback_;
     WidgetPanelCloseCallback closeWidgetPanelCallback_;
