@@ -35,13 +35,14 @@
 #include "settings/general_settings.h"
 #include "common/l10n.h"
 #include "platform/single_instance.h"
+#include "platform/version_conflict_prompt.h"
+#include "ui/render/choice_dialog.h"
+#include "theme/personalization.h"
 #include "widget/authoring/widget_author_preview.h"
 #include "ui/preview/native_component_preview_export.h"
 #include "winui/settings_visual_preview.h"
 #include "steam/steam_runtime_startup.h"
 #include "taskbar_hook/taskbar_symbol_resolver.h"
-
-#include <commctrl.h>
 
 #include <filesystem>
 #include <algorithm>
@@ -52,13 +53,6 @@
 namespace
 {
 using ExistingInstanceResolution = snowdesktop::single_instance::StartupResolution;
-
-enum class VersionConflictChoice
-{
-    Switch,
-    KeepRunning,
-    Cancel
-};
 
 void InitializeStartupLocale()
 {
@@ -96,23 +90,6 @@ bool ConfirmStartupRecovery(const char* key, std::string_view detail = {}, DWORD
         return snowdesktop::auto_start_launch::ConfirmStartupContinuation(fallback.warning,
             {fallback.startAnyway, fallback.cancel});
     }
-}
-
-std::wstring DisplayDataDirectory(const std::wstring& path)
-{
-    return path.empty()
-        ? std::wstring(_LW("app.run.other_version_unknown_path"))
-        : path;
-}
-
-std::wstring DeploymentSuffix(
-    const snowdesktop::single_instance::InstanceInfo& instance)
-{
-    if (!instance.packaged)
-        return {};
-    return _LFW(
-        "app.run.other_version_deployment_suffix",
-        _LW("app.run.other_version_installed"));
 }
 
 bool SameDeployment(
@@ -155,82 +132,6 @@ bool HandleSteamWidgetLobbyLaunch(
     return true;
 }
 
-VersionConflictChoice ShowVersionConflictPrompt(
-    const snowdesktop::single_instance::InstanceInfo& running,
-    const snowdesktop::single_instance::InstanceInfo& requested)
-{
-    InitializeStartupLocale();
-
-    const bool sharedData =
-        snowdesktop::single_instance::DataDirectoriesMatch(
-            running.dataDirectory, requested.dataDirectory);
-    std::wstring content = _LFW(
-        "app.run.other_version_details",
-        running.version,
-        DeploymentSuffix(running),
-        DisplayDataDirectory(running.dataDirectory),
-        requested.version,
-        DeploymentSuffix(requested),
-        DisplayDataDirectory(requested.dataDirectory));
-    content += L"\n\n";
-    content += sharedData
-        ? _LW("app.run.other_version_shared_data")
-        : _LW("app.run.other_version_separate_data");
-
-    const std::wstring instruction = _LFW(
-        "app.run.other_version_instruction",
-        running.version,
-        DeploymentSuffix(running));
-    const std::wstring switchButton = _LFW(
-        "app.run.other_version_switch",
-        requested.version,
-        DeploymentSuffix(requested));
-    const std::wstring keepButton = _LFW(
-        "app.run.other_version_keep",
-        running.version,
-        DeploymentSuffix(running));
-    const TASKDIALOG_BUTTON buttons[] = {
-        { 100, switchButton.c_str() },
-        { 101, keepButton.c_str() },
-    };
-
-    TASKDIALOGCONFIG dialog{};
-    dialog.cbSize = sizeof(dialog);
-    dialog.dwFlags =
-        TDF_ALLOW_DIALOG_CANCELLATION |
-        TDF_SIZE_TO_CONTENT |
-        TDF_USE_COMMAND_LINKS;
-    dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
-    dialog.pszWindowTitle =
-        _LW("app.run.other_version_title");
-    dialog.pszMainIcon = TD_WARNING_ICON;
-    dialog.pszMainInstruction = instruction.c_str();
-    dialog.pszContent = content.c_str();
-    dialog.cButtons = static_cast<UINT>(std::size(buttons));
-    dialog.pButtons = buttons;
-    dialog.nDefaultButton = 101;
-
-    int selectedButton = IDCANCEL;
-    if (SUCCEEDED(TaskDialogIndirect(
-            &dialog, &selectedButton, nullptr, nullptr)))
-    {
-        if (selectedButton == 100)
-            return VersionConflictChoice::Switch;
-        if (selectedButton == 101)
-            return VersionConflictChoice::KeepRunning;
-        return VersionConflictChoice::Cancel;
-    }
-
-    const int fallback = MessageBoxW(
-        nullptr, content.c_str(), instruction.c_str(),
-        MB_YESNOCANCEL | MB_ICONWARNING | MB_DEFBUTTON2);
-    if (fallback == IDYES)
-        return VersionConflictChoice::Switch;
-    if (fallback == IDNO)
-        return VersionConflictChoice::KeepRunning;
-    return VersionConflictChoice::Cancel;
-}
-
 ExistingInstanceResolution ResolveExistingInstance(
     const snowdesktop::single_instance::InstanceInfo& running,
     const snowdesktop::single_instance::InstanceInfo& requested,
@@ -254,24 +155,31 @@ ExistingInstanceResolution ResolveExistingInstance(
             return ExistingInstanceResolution::RetryLaunch;
         }
 
-        const std::wstring message = _LFW(
-            "app.run.other_version_switch_failed",
-            running.version,
-            DeploymentSuffix(running));
-        MessageBoxW(nullptr, message.c_str(),
-            _LW("app.run.other_version_title"),
-            MB_OK | MB_ICONERROR);
+        snowdesktop::single_instance::ShowVersionSwitchFailure(running);
         return ExistingInstanceResolution::ExitNewInstance;
     }
 
-    const VersionConflictChoice choice =
-        ShowVersionConflictPrompt(running, requested);
-    if (choice == VersionConflictChoice::KeepRunning)
+    // Each additional launch is a separate process. Only one may ask to
+    // replace this running instance, including while waiting for it to exit.
+    snowdesktop::single_instance::Guard promptGuard;
+    const auto promptName = L"Local\\FreeFallingSnow.SnowDesktop.VersionConflict.v1." +
+        std::to_wstring(running.processId);
+    const auto guardResult = promptGuard.Acquire(promptName.c_str());
+    if (guardResult == snowdesktop::single_instance::AcquireResult::Error)
+        WriteDiagnosticLogEntry((L"Version switch prompt lock failed: " + std::to_wstring(promptGuard.LastError())).c_str(),
+            DiagnosticLogLevel::Warning);
+    if (guardResult != snowdesktop::single_instance::AcquireResult::Primary)
+        return ExistingInstanceResolution::ExitNewInstance;
+
+    InitializeStartupLocale();
+    const int choice = snowdesktop::choice_dialog::Show(nullptr, PersonalizationSettings{},
+        snowdesktop::single_instance::VersionConflictPrompt(running, requested));
+    if (choice == IDNO)
     {
         snowdesktop::single_instance::NotifyExistingInstance(running);
         return ExistingInstanceResolution::ExitNewInstance;
     }
-    if (choice != VersionConflictChoice::Switch)
+    if (choice != IDYES)
         return ExistingInstanceResolution::ExitNewInstance;
 
     if (snowdesktop::single_instance::RequestExistingInstanceExit(
@@ -282,13 +190,7 @@ ExistingInstanceResolution ResolveExistingInstance(
         return ExistingInstanceResolution::RetryLaunch;
     }
 
-    const std::wstring message = _LFW(
-        "app.run.other_version_switch_failed",
-        running.version,
-        DeploymentSuffix(running));
-    MessageBoxW(nullptr, message.c_str(),
-        _LW("app.run.other_version_title"),
-        MB_OK | MB_ICONERROR);
+    snowdesktop::single_instance::ShowVersionSwitchFailure(running);
     return ExistingInstanceResolution::ExitNewInstance;
 }
 
@@ -587,13 +489,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCo
                         running, 30000))
                     return ExistingInstanceResolution::RetryLaunch;
 
-                const std::wstring message = _LFW(
-                    "app.run.other_version_switch_failed",
-                    running.version,
-                    DeploymentSuffix(running));
-                MessageBoxW(nullptr, message.c_str(),
-                    _LW("app.run.other_version_title"),
-                    MB_OK | MB_ICONERROR);
+                snowdesktop::single_instance::ShowVersionSwitchFailure(running);
                 return ExistingInstanceResolution::ExitNewInstance;
             }
 

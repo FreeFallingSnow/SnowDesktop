@@ -15,6 +15,7 @@
 #include "platform/control/control_protocol.h"
 #include "data/data_paths.h"
 #include "ui/menu/modern_menu.h"
+#include "ui/render/choice_dialog.h"
 #include "demo/builtin_scenes.h"
 #include "desktop/desktop_source.h"
 #include "widget/runtime/widget_engine.h"
@@ -188,7 +189,8 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     using namespace snowdesktop::control;
     if (!startupInitializationComplete_ || exitRequested_)
         throw Error("not_ready", "Application is starting or shutting down");
-    if (method == "ui.openTrayMenu" || method == "input.begin" || method == "input.pointer" || method == "input.keyboard" || method == "input.state" || method == "input.end")
+    if (method == "ui.openTrayMenu" || method == "ui.dismissChoiceDialog" ||
+        method == "input.begin" || method == "input.pointer" || method == "input.keyboard" || method == "input.state" || method == "input.end")
         return HandlePrivatePointer(method, params);
     if (method == "settings.search" || method == "settings.catalog" || method == "settings.get" ||
         method == "settings.update" || method == "settings.reset" || method == "settings.action")
@@ -278,6 +280,14 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     {
         Fields(params, {});
         auto result = ApplicationControlElements().ToJson();
+        if (const auto dialog = snowdesktop::choice_dialog::Inspect())
+        {
+            result.object.emplace("choiceDialog", Object({
+                {"id", String(dialog->id)}, {"title", String(WideToUtf8(dialog->title))},
+                {"bounds", Rect(dialog->bounds)}, {"canDismiss", Boolean(dialog->canDismiss)},
+                {"repeatCount", Number(dialog->repeatCount)},
+                {"theme", String(dialog->highContrast ? "high-contrast" : dialog->light ? "light" : "dark")}}));
+        }
         if (systemPanel_)
         {
             if (const auto scene = systemPanel_->InputMethodScene())

@@ -111,6 +111,13 @@ To detach a stack member, press the native move handle or bar item, wait for cap
 
 With `dockWidgetTooltips:1`, hover a `dock-widget` region that provides a tip on a standalone or merged Dock. Wait for the hover delay and use `capture.screenshot` to check the tip alongside any visible `stack-indicator` buttons.
 
+With `choiceDialogs:1`, check `ui.snapshot.choiceDialog` for an open desktop confirmation.
+Inspect its title, bounds, theme and repeatCount. To cancel your own prompt, wait for
+the gesture and menu to finish and call `ui.dismissChoiceDialog {sessionId,id}` with
+the exact current dialog ID and `canDismiss:true`. Recheck that it closed before
+ending input. The device cannot confirm a choice. Startup, settings and permission
+windows are separate.
+
 ## Screen capture
 
 - `capture.screenshot {monitorId?,includeSystemCursor?}` starts a PNG task. Omitting the monitor selects the primary display; cursor inclusion defaults to false.

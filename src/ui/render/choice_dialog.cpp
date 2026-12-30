@@ -1,6 +1,7 @@
 #include "choice_dialog.h"
 #include "platform/operation_feedback.h"
 #include "ui/input/private_pointer.h"
+#include "ui/menu/modern_menu_appearance_rules.h"
 #include "ui/preview/component_preview.h"
 #include "ui/render/native_form_style.h"
 
@@ -29,6 +30,12 @@ COLORREF Blend(COLORREF base, COLORREF ink, int percent)
         mix(GetBValue(base), GetBValue(ink)));
 }
 
+struct Dialog;
+// DialogBox dispatches desktop commands while its top-level control owner is
+// disabled. Keep the guard across setup and teardown, even without an HWND.
+thread_local Dialog* active = nullptr;
+thread_local unsigned long long nextId = 0;
+
 struct Dialog
 {
     Dialog(const PersonalizationSettings& style, Request& value, unsigned previewDpi = 0)
@@ -54,10 +61,15 @@ struct Dialog
     int result = IDCANCEL;
     std::size_t selected = 0;
     bool placing = false;
+    std::string dialogId;
+    bool privateInput = false;
+    bool closing = false;
+    unsigned repeatCount = 0;
 
     ~Dialog()
     {
         if (window) DestroyWindow(window);
+        if (active == this) active = nullptr;
         if (background) DeleteObject(background);
         if (heading) DeleteObject(heading);
         if (font) DeleteObject(font);
@@ -70,6 +82,11 @@ struct Dialog
 
     void Palette()
     {
+        // Use Windows app mode just like the settings XAML root. The caller's
+        // surface supplies geometry. Only offline previews pin a color scheme.
+        if (!preview)
+            appearance.contentTheme = modern_menu::appearance_rules::IsLightThemeForCurrentWindows(
+                modern_menu::Appearance::FollowSystem) ? 1 : 0;
         colors = native_form::ResolvePalette(appearance);
         const bool dark = appearance.contentTheme == 0;
         footer = colors.background;
@@ -296,10 +313,8 @@ struct Dialog
         titleBottom = inset + titleHeight;
         const int top = titleBottom + Px(12);
 
-        // Permission decisions are command links in the content area. Only
-        // cancellation belongs in the action strip. All other dialogs use
-        // equal-width actions, stacked only when translations require it.
-        links = request.tone == Tone::Permission && request.actions.back().id == IDCANCEL;
+        // With command links only cancellation belongs in the action strip.
+        links = request.tone == Tone::CommandLinks && request.actions.back().id == IDCANCEL;
         const int buttonWidth = (inner - (count - 1) * gap) / count;
         const bool stacked = links || std::ranges::any_of(request.actions, [&](const Action& action) {
             return action.label.find(L'\n') != std::wstring::npos ||
@@ -443,6 +458,8 @@ struct Dialog
 
     void Close(int id)
     {
+        if (closing) return;
+        closing = true;
         result = id;
         if (preview) DestroyWindow(window);
         else EndDialog(window, id);
@@ -504,6 +521,7 @@ struct Dialog
                 }
                 return TRUE;
             case WM_SETTINGCHANGE:
+            case WM_SYSCOLORCHANGE:
             case WM_THEMECHANGED:
                 self->Palette();
                 RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
@@ -555,12 +573,40 @@ struct Dialog
 };
 }
 
+std::optional<ActiveDialog> Inspect()
+{
+    RECT bounds{};
+    if (!active || active->closing || !active->window || !IsWindowVisible(active->window) ||
+        !GetWindowRect(active->window, &bounds)) return {};
+    return ActiveDialog{active->dialogId, active->request.title, bounds,
+        active->appearance.contentTheme == 1, active->colors.highContrast,
+        active->privateInput && private_pointer::Active(), active->repeatCount};
+}
+
+bool Dismiss(const std::string& id)
+{
+    const auto current = Inspect();
+    if (!current || !current->canDismiss || current->id != id) return false;
+    SendMessageW(active->window, WM_CLOSE, 0, 0);
+    return true;
+}
+
 int Show(HWND owner, const PersonalizationSettings& appearance, Request request, std::size_t* selected)
 {
     if (request.actions.empty()) return IDCANCEL;
+    if (active)
+    {
+        ++active->repeatCount;
+        if (!active->closing && active->window && IsWindowVisible(active->window))
+            private_pointer::SetInputForeground(active->window);
+        return IDCANCEL;
+    }
     // Nested dispatch (including a quit or a destroyed owner) must never be
     // interpreted as an affirmative button press.
     Dialog state(appearance, request);
+    state.dialogId = std::to_string(GetCurrentProcessId()) + "/" + std::to_string(++nextId);
+    state.privateInput = private_pointer::Active();
+    active = &state;
     Form form;
     const auto result = operation_feedback::ShowDialog(GetModuleHandleW(nullptr),
         &form.dialog, owner, Dialog::Procedure, reinterpret_cast<LPARAM>(&state));

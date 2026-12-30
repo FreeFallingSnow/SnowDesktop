@@ -6,6 +6,7 @@
 #include "app/dock/persistent_dock_host.h"
 #include "app_control_runtime.h"
 #include "ui/menu/menu_control_snapshot.h"
+#include "ui/render/choice_dialog.h"
 #include "ui/input/text_input_window.h"
 #include "system/panel/system_panel.h"
 #include <algorithm>
@@ -88,6 +89,10 @@ HWND DesktopApp::PrivatePointerWindowAt(POINT point) const
         if (control.depth > hitDepth && Contains(control.window, point)) { hit = control.window; hitDepth = control.depth; }
     }
     if (modal) return hit ? hit : modal;
+    // The private device may dismiss by dialog ID, never press an action
+    // or route a click to a desktop item hidden under the confirmation.
+    if (const auto dialog = snowdesktop::choice_dialog::Inspect();
+        dialog && PtInRect(&dialog->bounds, point)) return nullptr;
     // Only supported rows receive input. Other panel content blocks clicks
     // from reaching a desktop item beneath the panel.
     if (systemPanel_ && systemPanel_->ContainsPoint(point))
@@ -177,7 +182,8 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
     {
         Fields(params, {"monitorId", "x", "y", "showCursor", "crossMonitor"});
         if (device.Current().enabled || snowdesktop::private_pointer::Active() || mouseDown_ || dragSession_.IsActive() ||
-            widgetAction_ != WidgetAction::None || HasActiveContextMenuSession() || runtime.settings.Current().status == "running")
+            widgetAction_ != WidgetAction::None || HasActiveContextMenuSession() || snowdesktop::choice_dialog::Inspect() ||
+            runtime.settings.Current().status == "running")
             throw Error("busy", "Another input session or native interaction is active");
         if (desktopStartupPresentationPending_ || popupAnimation_.IsAnimating() || quickNavigation_->animation.IsAnimating())
             throw Error("not_ready", "Wait for the native presentation to settle");
@@ -246,6 +252,7 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
         return PrivatePointerState(false);
     }
     if (method == "ui.openTrayMenu") Fields(params, {"sessionId"});
+    else if (method == "ui.dismissChoiceDialog") Fields(params, {"sessionId", "id"});
     else if (method == "input.keyboard") Fields(params, {"sessionId", "type", "key", "text"});
     else Fields(params, {"sessionId", "type", "x", "y", "button", "delta"});
     if (Text(params, "sessionId") != runtime.privatePointerSessionId || !device.Current().enabled || device.Current().closing)
@@ -266,6 +273,15 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
     {
         device.End(); runtime.cursor.Hide();
         throw Error("display_changed", "The private pointer monitor changed; begin a new session");
+    }
+    if (method == "ui.dismissChoiceDialog")
+    {
+        const auto& state = device.Current();
+        if (state.pendingEvents || state.buttons || state.captured || HasActiveContextMenuSession())
+            throw Error("busy", "Finish the current input gesture or menu before dismissing the dialog");
+        if (!snowdesktop::choice_dialog::Dismiss(Text(params, "id")))
+            throw Error("dialog_not_found", "This private choice dialog is no longer current");
+        return Object({{"status", String("accepted")}});
     }
     if (method == "ui.openTrayMenu")
     {

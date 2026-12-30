@@ -386,6 +386,19 @@ Wait for the private pointer event queue to drain first; pending input returns `
 pointer dispatch continue through the menu's existing nested event pump. Native
 system-menu fallbacks and external dialogs remain outside this menu adapter.
 
+With capability `choiceDialogs:1`, `ui.snapshot.choiceDialog` is present while
+the desktop thread shows a shared confirmation. It includes an opaque per-opening
+`id`, `title`, screen `bounds`, `theme` (`light`, `dark` or `high-contrast`),
+`repeatCount` for additional requests while open and `canDismiss`. Read these
+live fields on each query independently of the element snapshot revision.
+Private clicks inside the dialog cannot reach its actions or the desktop below.
+After the gesture and menu finish, `ui.dismissChoiceDialog {sessionId,id}`
+requests the same cancellation as closing the window. Use the exact current
+ID from a dialog opened during private input with `canDismiss:true`. A pending
+gesture returns `busy` and an unavailable or stale ID returns `dialog_not_found`.
+Recheck the snapshot before ending input. Permission workers, startup processes,
+settings and external dialogs are outside this interface.
+
 ## Connection
 
 ### Offline preview composition (not a complete running desktop)

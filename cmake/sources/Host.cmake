@@ -425,6 +425,8 @@ set(SNOWDESKTOP_SOURCES
     src/data/stored_zip_archive.h
     src/data/portable_data_migration.cpp
     src/platform/single_instance.cpp
+    src/platform/version_conflict_prompt.cpp
+    src/platform/version_conflict_prompt.h
     src/platform/explorer_shell_launch.cpp
     src/platform/explorer_shell_launch.h
     src/platform/user_environment.cpp

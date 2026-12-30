@@ -125,7 +125,7 @@ WidgetConsentChoice ShowWidgetConsentDialog(
     // Snapshot text and appearance on the UI thread. The worker has no
     // owner and must never block the desktop thread while awaiting consent.
     snowdesktop::choice_dialog::Request prompt{presentation.instruction, presentation.content,
-        {{100, presentation.allowAllLabel}}, snowdesktop::choice_dialog::Tone::Permission,
+        {{100, presentation.allowAllLabel}}, snowdesktop::choice_dialog::Tone::CommandLinks,
         101, anchorScreenPoint};
     prompt.caption = presentation.title;
     if (presentation.showRequiredOnly)

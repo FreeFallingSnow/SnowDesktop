@@ -7,6 +7,8 @@
 #include "common/constants.h"
 #include "common/l10n.h"
 #include "theme/personalization.h"
+#include "platform/application_version.h"
+#include "platform/version_conflict_prompt.h"
 #include "preview_png_writer.h"
 #include "common/utils.h"
 #include "widget/preview/widget_preview_stage.h"
@@ -338,7 +340,14 @@ DesktopApp::ExportNativeComponentPreviews(
             return true;
         };
         const choice_dialog::Action cancel{IDCANCEL, _LW("settings.dialog.cancel")};
-        if (!render("remove", {_LW("app.widget.removal.title"), _LFW("app.widget.removal.content", L"SnowDesktop"),
+        single_instance::InstanceInfo running, requested;
+        running.version = ApplicationVersionWide();
+        running.dataDirectory = LR"(D:\SnowDesktop\Release\data)";
+        requested.version = L"1.0.21.0";
+        requested.packaged = true;
+        requested.dataDirectory = LR"(C:\Users\Example\AppData\Local\Packages\SnowDesktop\LocalState\data)";
+        if (!render("version-switch", single_instance::VersionConflictPrompt(running, requested)) ||
+            !render("remove", {_LW("app.widget.removal.title"), _LFW("app.widget.removal.content", L"SnowDesktop"),
                 {{IDYES, _LW("app.settings.delete")}, cancel}, choice_dialog::Tone::Destructive}) ||
             !render("display", {_LW("settings.bar.monitorOverrides.otherPrompt"),
                 std::wstring(_LW("settings.desktopStyle.island.title")) + L"\n" +
@@ -353,7 +362,7 @@ DesktopApp::ExportNativeComponentPreviews(
                     _LW("app.settings.widgets_permission_media_action") + L"\n\n" +
                     _LW("app.widget_permission.runtime_notice"),
                 {{100, _LW("app.widget_permission.allow")}, {102, _LW("app.widget_permission.allow_required")},
-                    {101, _LW("app.widget_permission.deny")}, cancel}, choice_dialog::Tone::Permission, 101}))
+                    {101, _LW("app.widget_permission.deny")}, cancel}, choice_dialog::Tone::CommandLinks, 101}))
             return result;
         result.stage = "complete";
         result.ok = true;

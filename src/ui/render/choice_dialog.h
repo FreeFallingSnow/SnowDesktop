@@ -12,7 +12,7 @@ namespace snowdesktop::component_preview { struct Bitmap; }
 
 namespace snowdesktop::choice_dialog
 {
-enum class Tone { Normal, Destructive, Warning, Permission };
+enum class Tone { Normal, Destructive, Warning, CommandLinks };
 
 struct Action
 {
@@ -35,6 +35,23 @@ struct Request
     std::vector<std::wstring> options;
 };
 
+// A snapshot describes the current thread's live dialog. Previews and consent
+// workers are independent of the desktop input session.
+struct ActiveDialog
+{
+    std::string id;
+    std::wstring title;
+    RECT bounds{};
+    bool light = false;
+    bool highContrast = false;
+    bool canDismiss = false;
+    unsigned repeatCount = 0;
+};
+
+std::optional<ActiveDialog> Inspect();
+bool Dismiss(const std::string& id);
+
+// Reentrant requests activate the original dialog and return IDCANCEL.
 // Closing, interrupted presentation and creation failure all return IDCANCEL.
 // A list requires an explicit selection before IDOK can be returned.
 int Show(HWND owner, const PersonalizationSettings& appearance, Request request,
