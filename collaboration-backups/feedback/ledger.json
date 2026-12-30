@@ -1531,6 +1531,20 @@
       "rev": 10,
       "action": "update",
       "utc": "2026-12-30T15:38:37.626098+00:00"
+    },
+    {
+      "title": "同批同一源码文件不同函数无法分别认领提交",
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "open",
+      "summary": "批次 fada3a89 只需在 PrepareWidgetDropFrame 的临时槽中赋予源 ID，claim src/system/status_bar/status_bar.cpp 报 Active file edit conflicts with task-d40e45a6964d4850869ef462742be3aa；当时该文件尚无 diff，使用 watch wait 等待。未确认实际函数重叠。",
+      "next": "核对文件观察是否能在前序成员就绪后安全接手，避免阻塞同批构建。",
+      "source": "observed",
+      "task": "music-bar-player-panel",
+      "id": "CF-055",
+      "rev": 11,
+      "action": "repeat",
+      "utc": "2026-12-30T16:20:28.731102+00:00"
     }
   ]
 }
