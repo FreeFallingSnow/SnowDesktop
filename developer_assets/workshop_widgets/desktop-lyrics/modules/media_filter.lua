@@ -51,9 +51,11 @@ local function family(value)
     local base=name:match("[^/\\]+$") or name
     return names[base] or shorts[base] or appIdFamily(name)
 end
+local bilibiliPC=label("com.bilibili.bilibiliPC")
 function M.excluded(session)
     if type(session)~="table" then return false end
     local artist,source=label(session.artist),label(session.sourceName)
+    if artist==bilibiliPC then return true end
     if source:match("^electron%.app%.") or artist:match("^electron%.app%.") then return true end
     local artistBase=artist
     if artist:match("^%a:[/\\]") or artist:match("^\\\\") then artistBase=artist:match("[^/\\]+$") or artist end
