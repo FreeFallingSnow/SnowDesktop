@@ -33,8 +33,8 @@ public:
     WidgetsPagePresenter& operator=(WidgetsPagePresenter&&) = delete;
 
     void SetActions(WidgetsPageActions actions);
-    void SetAgentAccessAction(std::function<void(bool)> change);
-    void ApplyAgentAccess(bool enabled);
+    void SetAgentActions(std::function<void(bool)> access, std::function<void(bool)> inputBorder);
+    void ApplyAgentSettings(bool enabled, bool showInputBorder);
 
     [[nodiscard]] winrt::Microsoft::UI::Xaml::UIElement
         Content() const noexcept;
@@ -46,6 +46,8 @@ public:
         AgentOperationsFocusTarget() const noexcept;
     [[nodiscard]] winrt::Microsoft::UI::Xaml::FrameworkElement
         AgentAccessFocusTarget() const noexcept;
+    [[nodiscard]] winrt::Microsoft::UI::Xaml::FrameworkElement
+        AgentInputBorderFocusTarget() const noexcept;
     [[nodiscard]] winrt::Microsoft::UI::Xaml::UIElement
         DebugContent() const noexcept;
 

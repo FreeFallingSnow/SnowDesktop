@@ -12,9 +12,13 @@ application UI thread. It never moves the OS cursor, injects `SendInput`, or tak
 system capture/focus. Normal physical operation keeps its existing Win32 path
 when there is no private session. During a session, SnowDesktop native hosts
 ignore physical pointer/keyboard input. Other applications receive it normally.
-A thin, click-through highlight marks every display while private input is
-active, including single-monitor sessions. `showCursor:false` hides the cursor
-and trail only. End the session promptly to release input and clear the edges.
+By default a thin, click-through border marks every display during private
+input, including single-monitor sessions. The user can change **Show a border
+during automated input** in **Settings > Agent Operations** at any time.
+`general.showAgentInputBorder` is read-only over the control interface. Hiding
+the border leaves input isolation and desktop passthrough unchanged.
+`showCursor:false` hides the cursor and trail only. End the session promptly
+to release input and clear the edges.
 
 - `input.begin {monitorId,x?,y?,showCursor?,crossMonitor?}` starts a fresh session on
   one entry from `capture.monitors`. Coordinates are physical screen pixels, including

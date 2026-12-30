@@ -233,8 +233,8 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
         try
         {
             // Input isolation applies to all native hosts, including displays
-            // outside a single-monitor session. Create the edges only once.
-            if (!runtime.privateInputEdges.ShowForPrivateInput(instance_))
+            // outside a single-monitor session. The local user controls the border.
+            if (generalSettings_.showAgentInputBorder && !runtime.privateInputEdges.ShowForPrivateInput(instance_))
                 throw Error("input_unavailable", "Private input screen edges could not be displayed");
             runtime.privatePointerScreens.clear();
             if (crossMonitor) runtime.privatePointerScreens = monitors;

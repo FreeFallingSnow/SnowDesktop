@@ -36,6 +36,23 @@ struct Runtime
     std::unique_ptr<winui::IWidgetsPageBackend> controlPackages;
     demo::ExportService demo;
     ~Runtime() { Stop(); }
+    void UpdatePrivateInputBorder(HINSTANCE instance, bool show) noexcept
+    {
+        const auto& state = privatePointer.Current();
+        if (!state.enabled || state.closing) return;
+        if (!show)
+        {
+            privateInputEdges.Hide();
+            return;
+        }
+        // If the user requests a visible indicator, never continue silently.
+        try
+        {
+            if (privateInputEdges.ShowForPrivateInput(instance)) return;
+        }
+        catch (...) {}
+        privatePointer.End();
+    }
     void HidePrivateInputVisuals() noexcept
     {
         if (privatePointerTimerHost && privatePointerTimer) KillTimer(privatePointerTimerHost, privatePointerTimer);

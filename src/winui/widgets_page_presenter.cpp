@@ -331,6 +331,10 @@ struct WidgetsPagePresenter::Impl
     muxc::ToggleSwitch agentAccessToggle{nullptr};
     std::function<void(bool)> agentAccessChanged;
     winrt::event_token agentAccessToken{};
+    presenter_controls::SettingRow agentInputBorderRow;
+    muxc::ToggleSwitch agentInputBorderToggle{nullptr};
+    std::function<void(bool)> agentInputBorderChanged;
+    winrt::event_token agentInputBorderToken{};
     SettingsCard controlSkillCard;
     presenter_controls::SettingRow controlSkillActionsRow;
     muxc::Button controlSkillApplyButton{nullptr};
@@ -864,6 +868,9 @@ struct WidgetsPagePresenter::Impl
         agentAccessToggle = muxc::ToggleSwitch{};
         agentAccessRow.Initialize(agentAccessToggle);
         controlIntroContent.Children().Append(agentAccessRow.root);
+        agentInputBorderToggle = muxc::ToggleSwitch{};
+        agentInputBorderRow.Initialize(agentInputBorderToggle);
+        controlIntroContent.Children().Append(agentInputBorderRow.root);
         presenter_controls::UpdateSettingsSubrows(controlIntroContent, 0.0);
         presenter_controls::InitializeSettingsGroup(
             controlIntroCard, nullptr, controlIntroContent, cardStyle);
@@ -1107,6 +1114,11 @@ struct WidgetsPagePresenter::Impl
             [this](const auto&, const auto&) {
                 if (!updatingControls && !closed && active && agentAccessChanged)
                     agentAccessChanged(agentAccessToggle.IsOn());
+            });
+        agentInputBorderToken = agentInputBorderToggle.Toggled(
+            [this](const auto&, const auto&) {
+                if (!updatingControls && !closed && active && agentInputBorderChanged)
+                    agentInputBorderChanged(agentInputBorderToggle.IsOn());
             });
         searchChangedToken = searchBox.TextChanged(
             [this](const auto&, const auto&) { SearchFromInput(); });
@@ -3627,6 +3639,11 @@ struct WidgetsPagePresenter::Impl
             L("settings.agentOperations.access.description",
                 L"Let local AI assistants read or change SnowDesktop through its control interface."));
         SetAutomation(agentAccessToggle, agentAccessRow.label.Text(), agentAccessRow.help.Text());
+        agentInputBorderRow.SetText(
+            L("settings.agentOperations.inputBorder", L"Show a border during automated input"),
+            L("settings.agentOperations.inputBorder.description",
+                L"Show a thin border around each screen while an agent controls the mouse or keyboard."));
+        SetAutomation(agentInputBorderToggle, agentInputBorderRow.label.Text(), agentInputBorderRow.help.Text());
         controlSkillCard.title.Text(L("settings.agentOperations.skill", L"SnowDesktop Control Skill"));
         controlSkillCard.description.Text(L"");
         controlSkillCard.description.Visibility(mux::Visibility::Collapsed);
@@ -3951,6 +3968,7 @@ struct WidgetsPagePresenter::Impl
             cancelTaskButton.Click(cancelTaskToken);
             developerRefreshButton.Click(developerRefreshToken);
             agentAccessToggle.Toggled(agentAccessToken);
+            agentInputBorderToggle.Toggled(agentInputBorderToken);
             controlSkillApplyButton.Click(controlSkillApplyToken);
             controlSkillRefreshButton.Click(controlSkillRefreshToken);
             agentSkillApplyButton.Click(agentSkillApplyToken);
@@ -4034,22 +4052,30 @@ mux::FrameworkElement WidgetsPagePresenter::AgentOperationsFocusTarget() const n
     return impl_->firstControlSkillTarget ? impl_->firstControlSkillTarget : impl_->controlSkillApplyButton;
 }
 
-void WidgetsPagePresenter::SetAgentAccessAction(std::function<void(bool)> change)
+void WidgetsPagePresenter::SetAgentActions(
+    std::function<void(bool)> access, std::function<void(bool)> inputBorder)
 {
-    impl_->agentAccessChanged = std::move(change);
+    impl_->agentAccessChanged = std::move(access);
+    impl_->agentInputBorderChanged = std::move(inputBorder);
 }
 
-void WidgetsPagePresenter::ApplyAgentAccess(bool enabled)
+void WidgetsPagePresenter::ApplyAgentSettings(bool enabled, bool showInputBorder)
 {
     const bool wasUpdating = impl_->updatingControls;
     impl_->updatingControls = true;
     impl_->agentAccessToggle.IsOn(enabled);
+    impl_->agentInputBorderToggle.IsOn(showInputBorder);
     impl_->updatingControls = wasUpdating;
 }
 
 mux::FrameworkElement WidgetsPagePresenter::AgentAccessFocusTarget() const noexcept
 {
     return impl_ ? impl_->agentAccessToggle : nullptr;
+}
+
+mux::FrameworkElement WidgetsPagePresenter::AgentInputBorderFocusTarget() const noexcept
+{
+    return impl_ ? impl_->agentInputBorderToggle : nullptr;
 }
 
 mux::UIElement WidgetsPagePresenter::DebugContent() const noexcept

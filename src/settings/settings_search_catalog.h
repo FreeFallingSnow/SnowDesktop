@@ -709,6 +709,7 @@ constexpr StaticSearchDefinition kStaticSearchDefinitions[] = {
         "settings.backup.clearData", "settings.backup.clearData.description"},
     {SettingsPage::AgentOperations, "agentOperations.skill", "settings.agentOperations.skill", "settings.agentOperations.description"},
     {SettingsPage::AgentOperations, "agentOperations.access", "settings.agentOperations.access", "settings.agentOperations.access.description"},
+    {SettingsPage::AgentOperations, "agentOperations.inputBorder", "settings.agentOperations.inputBorder", "settings.agentOperations.inputBorder.description"},
     {SettingsPage::RuntimeModules, "runtimeModules.taskbar", "modules.taskbar.name", "modules.taskbar.purpose"},
     {SettingsPage::RuntimeModules, "runtimeModules.tray", "modules.tray.name", "modules.tray.purpose"},
     {SettingsPage::RuntimeModules, "runtimeModules.windowMinimize", "modules.windowMinimize.name", "modules.windowMinimize.purpose"},

@@ -1276,6 +1276,20 @@ public:
                 }
             }
         }
+        if (domains == SettingsDomain::General &&
+            app_.generalSettings_.showAgentInputBorder != snapshot.values.general.showAgentInputBorder)
+        {
+            // A border-only change must not reapply desktop presentation during a gesture.
+            auto updated = app_.generalSettings_;
+            updated.showAgentInputBorder = snapshot.values.general.showAgentInputBorder;
+            if (updated == snapshot.values.general)
+            {
+                app_.generalSettings_.showAgentInputBorder = updated.showAgentInputBorder;
+                if (app_.applicationControlRuntime_)
+                    app_.applicationControlRuntime_->UpdatePrivateInputBorder(app_.instance_, updated.showAgentInputBorder);
+                return snowdesktop::SettingsActionResult::Success(domains);
+            }
+        }
         if (domains == SettingsDomain::General && unchangedDockContentStorage &&
             snowdesktop::settings_update_rules::IsGeneralLoggingOnlyCommit(
                 app_.generalSettings_, snapshot.values.general))
@@ -1447,10 +1461,15 @@ public:
         {
             const bool revokeAgentAccess = app_.generalSettings_.agentOperationsEnabled &&
                 !snapshot.values.general.agentOperationsEnabled;
+            const bool borderChanged = app_.generalSettings_.showAgentInputBorder !=
+                snapshot.values.general.showAgentInputBorder;
             updateTouchSimulation(snapshot.values.general);
             app_.generalSettings_ = snapshot.values.general;
             if (revokeAgentAccess && app_.applicationControlRuntime_)
                 app_.applicationControlRuntime_->RevokeAccess();
+            else if (borderChanged && app_.applicationControlRuntime_)
+                app_.applicationControlRuntime_->UpdatePrivateInputBorder(
+                    app_.instance_, app_.generalSettings_.showAgentInputBorder);
             app_.ApplyScreenTimeEnabled();
         }
 
@@ -2576,9 +2595,12 @@ void DesktopApp::LoadGeneralSettingsAndApply()
     LoadGeneralSettings(GetGeneralSettingsPath().c_str(), settings);
     const bool revokeAgentAccess = generalSettings_.agentOperationsEnabled &&
         !settings.agentOperationsEnabled;
+    const bool borderChanged = generalSettings_.showAgentInputBorder != settings.showAgentInputBorder;
     generalSettings_ = settings;
     if (revokeAgentAccess && applicationControlRuntime_)
         applicationControlRuntime_->RevokeAccess();
+    else if (borderChanged && applicationControlRuntime_)
+        applicationControlRuntime_->UpdatePrivateInputBorder(instance_, settings.showAgentInputBorder);
     ApplyRuntimeModulePolicy();
     snowdesktop::diagnostics::SetLogModules(settings.diagnosticLogModules);
     snowdesktop::diagnostics::activeRetention.store(settings.diagnosticRetention);

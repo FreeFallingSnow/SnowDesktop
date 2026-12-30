@@ -43,6 +43,7 @@ struct GeneralSettings
     bool autoStartEnabled = false;
     int autoStartPriority = snowdesktop::kUnavailableAutoStartPriority;
     bool agentOperationsEnabled = false;
+    bool showAgentInputBorder = true;
     bool steamShowRunningStatus = false;
     bool steamRoomVisible = false;
     snowdesktop::runtime_modules::Policy runtimeModules;

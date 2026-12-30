@@ -273,6 +273,7 @@ private:
     snowdesktop::winui::RuntimeModulesQuery runtimeModulesQuery_;
     std::unique_ptr<snowdesktop::winui::RuntimeModulesPagePresenter> runtimeModulesPage_;
     bool agentOperationsEnabled_ = false;
+    bool showAgentInputBorder_ = true;
     snowdesktop::runtime_modules::Policy runtimeModulePolicy_;
     winrt::Microsoft::UI::Xaml::Controls::InfoBar moduleNotice_{nullptr};
     winrt::Microsoft::UI::Xaml::Controls::InfoBar moduleLoadNotice_{nullptr};

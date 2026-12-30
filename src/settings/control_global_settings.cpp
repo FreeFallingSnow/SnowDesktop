@@ -161,6 +161,7 @@ void Enrich(Value& schema, const std::string& path)
         Range(schema, "autoStartPriority", kUnavailableAutoStartPriority, 10);
         ReadOnly(schema, "autoStartPriority", "Windows-owned projection; use set-auto-start-priority action");
         ReadOnly(schema, "agentOperationsEnabled", "Only the SnowDesktop Settings > Agent Operations page can change local agent access");
+        ReadOnly(schema, "showAgentInputBorder", "Only the SnowDesktop Settings > Agent Operations page can change the input border");
         if (auto* font = Child(schema, "font")) font->object["restartRequired"] = Boolean(true);
         if (auto* language = Child(schema, "language")) language->object["maxLength"] = Number(84);
     }

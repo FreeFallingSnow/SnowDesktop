@@ -16,8 +16,8 @@ namespace
 constexpr UINT DispatchMessageId = WM_APP + 0x681;
 constexpr UINT_PTR AsyncTimerId = 1;
 constexpr std::uint32_t Magic = 0x53444950; // SDIP
-// Desktop style preferences and the target monitor role travel with settings.
-constexpr std::uint32_t Version = 86;
+// General settings include the user's private input border preference.
+constexpr std::uint32_t Version = 87;
 constexpr std::size_t HeaderSize = 24;
 constexpr std::size_t MaximumQueuedBytes = MaximumFrameBytes * 2;
 constexpr std::size_t MaximumQueuedItems = 1024;

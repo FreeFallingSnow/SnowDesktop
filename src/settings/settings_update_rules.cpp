@@ -56,6 +56,7 @@ bool IsGeneralShortcutOnlyCommit(
         before.gridPreviewHotkeyVirtualKey != after.gridPreviewHotkeyVirtualKey;
     return shortcutOrGameModeChanged &&
         before.agentOperationsEnabled == after.agentOperationsEnabled &&
+        before.showAgentInputBorder == after.showAgentInputBorder &&
         before.steamShowRunningStatus == after.steamShowRunningStatus &&
         before.steamRoomVisible == after.steamRoomVisible &&
         before.runtimeModules == after.runtimeModules &&
@@ -116,6 +117,7 @@ bool IsGeneralLoggingOnlyCommit(const GeneralSettings& before,
         before.diagnosticRetention != after.diagnosticRetention) &&
         before.gameMode == after.gameMode &&
         before.agentOperationsEnabled == after.agentOperationsEnabled &&
+        before.showAgentInputBorder == after.showAgentInputBorder &&
         before.steamShowRunningStatus == after.steamShowRunningStatus &&
         before.steamRoomVisible == after.steamRoomVisible &&
         before.runtimeModules == after.runtimeModules &&

@@ -145,6 +145,8 @@ bool LoadGeneralSettings(const wchar_t* path, GeneralSettings& settings)
 
     settings.agentOperationsEnabled = false;
     ReadBoolField(text, "agentOperationsEnabled", settings.agentOperationsEnabled);
+    settings.showAgentInputBorder = true;
+    ReadBoolField(text, "showAgentInputBorder", settings.showAgentInputBorder);
     settings.steamShowRunningStatus = false;
     ReadBoolField(text, "steamShowRunningStatus", settings.steamShowRunningStatus);
     settings.steamRoomVisible = false;
@@ -579,6 +581,7 @@ bool SaveGeneralSettings(const wchar_t* path, const GeneralSettings& settings)
     file << "  \"diagnosticLogModules\": "
          << snowdesktop::diagnostics::NormalizeLogModules(settings.diagnosticLogModules) << ",\n";
     file << "  \"agentOperationsEnabled\": " << (settings.agentOperationsEnabled ? "true" : "false") << ",\n";
+    file << "  \"showAgentInputBorder\": " << (settings.showAgentInputBorder ? "true" : "false") << ",\n";
     file << "  \"steamShowRunningStatus\": " << (settings.steamShowRunningStatus ? "true" : "false") << ",\n";
     file << "  \"steamRoomVisible\": " << (settings.steamRoomVisible ? "true" : "false") << ",\n";
     for (std::size_t i = 0; i < snowdesktop::runtime_modules::kCount; ++i)

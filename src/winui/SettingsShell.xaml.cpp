@@ -763,15 +763,19 @@ void SettingsShell::EnsurePresentersForPage(SettingsPage page)
                     L"SettingsShellFontAwesomeGlyphTemplate"))
                     .as<mux::DataTemplate>());
         widgetsPage_->SetActions(widgetsPageActions_);
-        widgetsPage_->SetAgentAccessAction([weak = get_weak()](bool enabled) {
-            if (const auto shell = weak.get(); shell && !shell->closed_ &&
-                shell->generalPageActions_.commitGeneral)
-            {
-                shell->generalPageActions_.commitGeneral(shell->navigation_.Generation(),
-                    [enabled](GeneralSettings& general) { general.agentOperationsEnabled = enabled; });
-            }
-        });
-        widgetsPage_->ApplyAgentAccess(agentOperationsEnabled_);
+        const auto agentToggle = [weak = get_weak()](bool GeneralSettings::*field) {
+            return [weak, field](bool enabled) {
+                if (const auto shell = weak.get(); shell && !shell->closed_ &&
+                    shell->generalPageActions_.commitGeneral)
+                {
+                    shell->generalPageActions_.commitGeneral(shell->navigation_.Generation(),
+                        [field, enabled](GeneralSettings& general) { general.*field = enabled; });
+                }
+            };
+        };
+        widgetsPage_->SetAgentActions(agentToggle(&GeneralSettings::agentOperationsEnabled),
+            agentToggle(&GeneralSettings::showAgentInputBorder));
+        widgetsPage_->ApplyAgentSettings(agentOperationsEnabled_, showAgentInputBorder_);
     };
     const auto ensureBackup = [&]() {
         if (backupDataPage_)
@@ -2047,10 +2051,11 @@ bool SettingsShell::ApplySnapshot(
         RenderConditionalPages();
         if (runtimeModulesPage_) runtimeModulesPage_->ApplySnapshot(snapshot);
         agentOperationsEnabled_ = snapshot.values.general.agentOperationsEnabled;
+        showAgentInputBorder_ = snapshot.values.general.showAgentInputBorder;
         if (sessionActive_)
             EnsurePresentersForPage(navigation_.Route().page);
         if (widgetsPage_)
-            widgetsPage_->ApplyAgentAccess(agentOperationsEnabled_);
+            widgetsPage_->ApplyAgentSettings(agentOperationsEnabled_, showAgentInputBorder_);
         if (runtimeModulesPage_) runtimeModulesPage_->ApplySnapshot(snapshot);
         if (generalPage_)
             generalPage_->ApplySnapshot(snapshot);
@@ -3870,6 +3875,7 @@ void SettingsShell::RenderPageCards(bool forcePageCards)
             widgetsPage_->Activate(navigation_.Generation());
             RegisterFocusTarget("agentOperations.skill", widgetsPage_->AgentOperationsFocusTarget());
             RegisterFocusTarget("agentOperations.access", widgetsPage_->AgentAccessFocusTarget());
+            RegisterFocusTarget("agentOperations.inputBorder", widgetsPage_->AgentInputBorderFocusTarget());
         }
         break;
     case SettingsPage::DeveloperTools:

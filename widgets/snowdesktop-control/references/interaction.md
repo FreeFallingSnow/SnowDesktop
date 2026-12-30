@@ -27,10 +27,11 @@ These extensions share the application control endpoint. Discover support using 
 
 ## Private input
 
-While a private session is active, a thin highlight surrounds each screen.
-It stays visible with `showCursor:false` because SnowDesktop ignores physical
-input on all displays until the session ends. Always call `input.end` in a
-cleanup block, including after an error. The edges do not accept clicks.
+By default a thin border surrounds each screen during private input, even
+with `showCursor:false`. Users can hide it in Settings > Agent Operations.
+Check `input.state` to determine whether a session is active. SnowDesktop
+ignores physical input on all displays until the session ends, whether or
+not the border is visible. Always call `input.end` in a cleanup block.
 
 1. Get an exact monitor ID and physical screen bounds from `capture.monitors`.
 2. Start `input.begin {monitorId,x?,y?,showCursor?,crossMonitor?}` on the source monitor. Supply x and y together. Retain the returned `sessionId`. For a drag between monitors, check `api.describe.capabilities.crossMonitorPointer:1` and set `crossMonitor:true`. Keep one session through button release, sending moves only to physical points on the reported displays. Skip gaps between displays. If the display layout changes, refresh `capture.monitors` and begin again. Leave the option out for single-monitor input or older hosts.
