@@ -173,15 +173,41 @@ bool DesktopApp::RenderDesktopForegroundComposition(
         dcompUpdate = &clippedUpdate;
     }
 
+    // A widget move shows the rails even without hovering an edge. The
+    // landing marker can be on another monitor, so keep each rail a separate
+    // foreground patch in the same commit as the local drop.
+    const bool retireWidgetMove = presentedWidgetDragFeedback_.active &&
+        !presentedWidgetDragFeedback_.resize && widgetAction_ == WidgetAction::None;
+    const auto renderPatch = [&](const RECT* patch) {
+        return RenderDesktopOutputScene(true, patch, [&](ID2D1DeviceContext* context) {
+            drawing_.Reset();
+            DrawDesktopForeground(context, hiddenMode, patch);
+        });
+    };
+
     // Tooltips and bar widget placement can change outside the requested
     // update. Repair the old and new overlay pixels before the scene commits.
     for (int pass = 0; pass < 3; ++pass)
     {
         desktopForegroundTooltipDamage_.BeginDraw();
-        const HRESULT hr = RenderDesktopOutputScene(true, dcompUpdate, [&](ID2D1DeviceContext* context) {
-            drawing_.Reset();
-            DrawDesktopForeground(context, hiddenMode, dcompUpdate);
-        });
+        HRESULT hr = renderPatch(dcompUpdate);
+        if (SUCCEEDED(hr) && pass == 0 && retireWidgetMove && dcompUpdate)
+        {
+            RECT previous{}, next{};
+            GetNavHotEdgeRects(previous, next);
+            // The last page can offer a temporary new page only during the
+            // drag. Its right rail still needs erasing after that option ends.
+            if (pageOffset_ == 0) previous = {};
+            for (const RECT& rail : {previous, next})
+            {
+                RECT overlap{};
+                if (IsRectEmpty(&rail) ||
+                    (IntersectRect(&overlap, &rail, dcompUpdate) && EqualRect(&overlap, &rail)))
+                    continue;
+                hr = renderPatch(&rail);
+                if (FAILED(hr)) break;
+            }
+        }
         desktopForegroundTooltipDamage_.EndDraw();
         if (FAILED(hr)) return false;
         if (dcompUpdate)
@@ -204,6 +230,8 @@ bool DesktopApp::RenderDesktopForegroundComposition(
             luaWidgetPanelAnimationOverlay_.FinishSrgbRetirement(
                 desktopBackdropCompositor_, UiCompositionAnimationHost::Desktop);
         if (!SyncDesktopWidgetCompositionZOrder()) return false;
+        if (retireWidgetMove && widgetAction_ == WidgetAction::None)
+            presentedWidgetDragFeedback_ = {};
         // Another transaction may change interaction pixels on this same
         // allocation. Only an actual pointer frame can retain its footprint.
         if (!presentingPointerInteractionFrame_)
