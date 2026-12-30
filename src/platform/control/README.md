@@ -35,8 +35,10 @@ ignore physical pointer/keyboard input; other applications receive it normally.
   key code (including Ctrl, Shift, Alt, navigation/editing keys and letters).
   `type:"text"` needs a nonempty valid Unicode `text` string of at most 4096 UTF-8 bytes
   without NUL. It delivers ordinary WM_CHAR messages; it does not paste via the
-  clipboard, set a search value or rename an object directly. Hold Ctrl through
-  the pointer release when demonstrating group creation, then release the key.
+  clipboard, set a search value or rename an object directly. To create a
+  Collection Group or File Group, drag one compatible component onto another
+  and release with no modifiers. To merge two Collections or two Desktop Files
+  components, hold Shift through the pointer release, then release Shift.
   Missing or changed logical focus fails rather than typing into another host.
   Capability `privateKeyboard:1` advertises this extension.
 - `input.state {includeTrace?:boolean}` returns coordinates/buttons, logical
