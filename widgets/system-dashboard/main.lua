@@ -182,7 +182,7 @@ local function chart(context, model, values, w, graph, pad, scale, ink, muted, c
         label(w / 2, (plotTop + graph) / 2, w - 2 * pad, l10n.tr("dash.waiting"), 12 * scale, muted)
     end
 
-    local y = plotTop / 2
+    local y = 16 * scale
     for n, key in ipairs({"CPU", "GPU"}) do
         local x = w - pad - (2 - n) * 64 * scale - 51 * scale
         if n == 1 then draw.line(x, y, x + 18 * scale, y, 1.5 * scale, cpuColor)
@@ -198,19 +198,32 @@ end
 local function card(x, y, w, h, key, field, extra, color, scale, ink, muted)
     local inset = math.min(w * 0.085, 12 * scale)
     local left, width = x + inset, w - 2 * inset
-    local font = math.min(13 * scale, h * 0.22)
+    -- Keep chrome at the grid scale, but let larger cards use the extra space for text.
+    local textScale = math.max(scale, math.min(width / 74, h / 70))
+    local wide = w >= 2.8 * h and width >= 176 * scale
+    local font = math.min(13 * textScale, h * (wide and 0.28 or 0.22))
     local title = field[1]
-    if extra and extra ~= unavailable then
+    if color and extra and extra ~= unavailable then
         local detail = title .. " " .. extra
-        if draw.measureText(detail, font, 0, false).width <= width * 0.91 then title = detail end
+        local base = math.min(font, 13 * scale)
+        if draw.measureText(detail, base, 0, false).width <= width * 0.91 then title = detail end
     end
     draw.rect(x, y, w, h, ink, 8 * scale, 0.075)
-    label(left, y + h * 0.2, width, title, font, muted, false, "start")
+    local right = left + width
+    if not wide then
+        label(left, y + h * 0.2, width, title, font, muted, false, "start")
+    end
     if color then
-        label(left, y + h * 0.55, width, field[2], math.min(26 * scale, h * 0.38), ink, true, "start")
+        if wide then
+            local middle = y + h * 0.43
+            label(left, middle, width * 0.6, title, font, muted, false, "start")
+            label(right, middle, width * 0.4, field[2], math.min(26 * textScale, h * 0.46), ink, true, "end")
+        else
+            label(left, y + h * 0.55, width, field[2], math.min(26 * textScale, h * 0.38), ink, true, "start")
+        end
         local load = field[4]
         if load then
-            local bar = math.min(4 * scale, h * 0.06)
+            local bar = math.min(4 * textScale, h * 0.06)
             local filled = width * math.max(0, math.min(1, load / 100))
             draw.rect(left, y + h * 0.82, width, bar, muted, bar / 2, 0.22)
             if filled > 0 then draw.rect(left, y + h * 0.82, filled, bar, color, bar / 2, 1) end
@@ -222,12 +235,28 @@ local function card(x, y, w, h, key, field, extra, color, scale, ink, muted)
     if key == "processorPower" then
         first, second = "CPU  " .. first, "GPU  " .. second
     end
-    local size = math.min(17 * scale, h * 0.24)
+    local size = math.min(17 * textScale, h * (wide and 0.3 or 0.24))
     local longest = math.max(draw.measureText(first, size, 0, true).width,
         draw.measureText(second, size, 0, true).width)
-    if longest > width * 0.91 then size = size * width * 0.91 / longest end
-    label(left, y + h * 0.5, width, first, size, ink, true, "start")
-    label(left, y + h * 0.79, width, second, size, ink, true, "start")
+    if wide then
+        local middle = y + h / 2
+        local titleWidth = math.min(width * 0.35, math.max(width * 0.23,
+            draw.measureText(title, font, 0, false).width / 0.91))
+        label(left, middle, titleWidth, title, font, muted, false, "start")
+        local slot = (width - titleWidth) / 2
+        local fit = math.min(size, size * slot * 0.91 / longest)
+        if fit >= font * 0.9 then
+            label(right - slot, middle, slot, first, fit, ink, true, "end")
+            label(right, middle, slot, second, fit, ink, true, "end")
+        else
+            label(right, y + h * 0.3, slot * 2, first, size, ink, true, "end")
+            label(right, y + h * 0.7, slot * 2, second, size, ink, true, "end")
+        end
+    else
+        if longest > width * 0.91 then size = size * width * 0.91 / longest end
+        label(left, y + h * 0.5, width, first, size, ink, true, "start")
+        label(left, y + h * 0.79, width, second, size, ink, true, "start")
+    end
 end
 
 -- Keep whole cards in view. A one-column list scrolls down, a wide strip scrolls across.
