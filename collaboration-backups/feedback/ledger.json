@@ -1470,6 +1470,21 @@
       "rev": 2,
       "action": "close",
       "utc": "2026-12-30T15:03:37.367661+00:00"
+    },
+    {
+      "title": "无关操作和短时事务仍会打断编辑等待",
+      "area": "任务与等待",
+      "priority": "P1",
+      "status": "open",
+      "summary": "scripts/test.bat list 提示 The checkout has no generated test inventory with BUILD_TESTING enabled. 同时列出部分测试名。已对照 CTestTestfile.cmake 与行为驱动核对五项测试，无额外配置。",
+      "next": "保持前次急件等待改进，补核对无生成清单时的声明级列表及错误输出。",
+      "source": "observed",
+      "task": "task-ce688fdd6c074a1cbe0d7c2c6362af3d",
+      "batch": "78aedb56657245439e31e939529a0fec",
+      "id": "CF-011",
+      "rev": 17,
+      "action": "repeat",
+      "utc": "2026-12-30T15:19:21.718670+00:00"
     }
   ]
 }
