@@ -126,6 +126,11 @@ local function history(handle, options, width, height, plotTop, color, scale, da
             samples[#samples + 1] = {timestamp = n * 1000, ageMs = (60 - n) * 1000, value = y + (dashed and 3 or 12)}
         end
     end
+    if #samples < 2 then return false end
+    -- Repaints can precede the next sample. Only show elapsed idle time after a real gap.
+    local gapMs = 2500
+    local latest = samples[#samples]
+    local finish = latest.timestamp + (latest.ageMs > gapMs and latest.ageMs or 0)
     local path, last, ready = {}, nil, false
     local function flush()
         if #path >= 2 then
@@ -153,9 +158,9 @@ local function history(handle, options, width, height, plotTop, color, scale, da
     for _, point in ipairs(samples) do
         if not point.value or point.ageMs > 60000 then flush()
         else
-            if last and (point.timestamp <= last or point.timestamp - last > 2500) then flush() end
+            if last and (point.timestamp <= last or point.timestamp - last > gapMs) then flush() end
             path[#path + 1] = {op = last and "line" or "move",
-                x = width * (1 - math.max(0, point.ageMs) / 60000),
+                x = width * (1 - (finish - point.timestamp) / 60000),
                 y = height - 2 * scale - (height - plotTop - 4 * scale) * math.max(0, math.min(1, point.value / 100))}
             last = point.timestamp
         end

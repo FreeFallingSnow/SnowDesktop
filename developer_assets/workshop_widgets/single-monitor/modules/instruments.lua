@@ -112,6 +112,12 @@ local function history(historyValues, field, now, x, y, width, height, maximum, 
         draw.line(x, y + height * i / 2, x + width, y + height * i / 2,
             scale * 0.003, palette.track, 0.2)
     end
+    local latest = historyValues[#historyValues]
+    if not latest then return end
+    -- Keep both rate channels on the same sample clock between timer ticks.
+    local gapMs = 3000
+    local age = now - latest.time
+    local finish = latest.timestamp + (age > gapMs and age or 0)
     local points, lastTime, endpoint = {}, nil, nil
     local function flush()
         if #points >= 2 then
@@ -127,10 +133,10 @@ local function history(historyValues, field, now, x, y, width, height, maximum, 
     for _, entry in ipairs(historyValues) do
         local value = entry[field]
         if value and entry.time >= now - 60000 then
-            if lastTime and entry.time - lastTime > 3000 then flush() end
-            local point = { x + width * math.max(0, math.min(1, (entry.time - now + 60000) / 60000)),
+            if lastTime and (entry.timestamp <= lastTime or entry.timestamp - lastTime > gapMs) then flush() end
+            local point = { x + width * math.max(0, 1 - (finish - entry.timestamp) / 60000),
                 y + height * (1 - math.min(1, value / maximum)) }
-            points[#points + 1], endpoint, lastTime = point, point, entry.time
+            points[#points + 1], endpoint, lastTime = point, point, entry.timestamp
         elseif entry.time >= now - 60000 then
             flush()
             lastTime, endpoint = nil, nil

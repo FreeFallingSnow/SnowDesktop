@@ -2900,25 +2900,40 @@ void SystemPanelModel::Resources()
     if(traffic&&(points.empty()||!fresh(points.back().timestampMs)||!valid(points.back().secondary)))values[1]=L"—";
     bodyStart_=0;auto& chart=Add("resource.chart",ui::Role::Chart,Rect(0,0,scene_.width,152));chart.fillPaths=true;
     double maximum=traffic||diskPanel?1024:100;
-    const auto end=std::max({now,points.empty()?now:points.back().timestampMs,secondary.empty()?now:secondary.back().timestampMs});
+    // Panel refreshes and independent CPU/GPU samples can arrive in either order.
+    // Advance each trace with its own samples, exposing idle time only after a gap.
+    constexpr std::int64_t gapMs = 2500;
+    constexpr auto windowMs = wr::WidgetResourceHistory::WindowMs;
+    const auto traceEnd = [now](const auto& history) {
+        if (history.empty() || history.back().timestampMs < now - gapMs) return now;
+        return history.back().timestampMs;
+    };
+    const std::array ends{traceEnd(points), traceEnd(secondary)};
     if (absolute)
         for (int channel = 0; channel < 2; ++channel)
             for (const auto& point : channel ? secondary : points)
             {
                 const auto& value = channelValue(point, channel);
-                if (point.timestampMs >= end - 60000 && point.timestampMs <= end && valid(value))
+                if (point.timestampMs >= ends[channel] - windowMs && point.timestampMs <= ends[channel] && valid(value))
                     maximum = std::max(maximum, *value);
             }
     for(int channel=0;channel<(pairChart?2:1);++channel)
     {
+        const auto end = ends[channel];
         std::vector<D2D1_POINT_2F> path;std::int64_t previous=0;
         const auto flush=[&]{if(!path.empty()){chart.paths.push_back(std::move(path));chart.dashedPaths.push_back(channel==1);}path.clear();};
         for(const auto& p:channel?secondary:points)
         {
-            const auto& value=channelValue(p, channel);const bool usable=valid(value)&&p.timestampMs>=end-60000&&p.timestampMs<=end;
-            if(!usable||(!path.empty()&&(p.timestampMs<=previous||p.timestampMs-previous>2500)))
-            {flush();}
-            if(usable){path.push_back({scene_.width*static_cast<float>(1.-static_cast<double>(end-p.timestampMs)/60000),150-148.f*static_cast<float>(std::clamp(*value/maximum,0.,1.))});previous=p.timestampMs;}
+            const auto& value = channelValue(p, channel);
+            if (!valid(value) || p.timestampMs < end - windowMs || p.timestampMs > end)
+            {
+                flush();
+                continue;
+            }
+            if (!path.empty() && (p.timestampMs <= previous || p.timestampMs - previous > gapMs)) flush();
+            const auto x = scene_.width * static_cast<float>(1. - static_cast<double>(end - p.timestampMs) / windowMs);
+            path.push_back({x, 150 - 148.f * static_cast<float>(std::clamp(*value / maximum, 0., 1.))});
+            previous = p.timestampMs;
         }
         flush();
     }
