@@ -89,15 +89,27 @@ inline std::optional<BarMonitorRole> DesktopStyleMonitorTarget(const GeneralSett
     return HasDesktopStyleMonitorOverrides(general, dock) ? std::optional{BarMonitorRole::First} : std::nullopt;
 }
 
+// A shared edit can fall back to First. An explicit all-monitor edit instead
+// applies each connected role's saved choices, once for all intermediate displays.
+template<class Apply>
+bool ApplyDesktopStyleTargets(std::optional<BarMonitorRole> role, std::size_t count, bool allMonitors, Apply apply)
+{
+    if (!allMonitors) return apply(role);
+    return apply(BarMonitorRole::First) &&
+        (count < 2 || apply(BarMonitorRole::Last)) &&
+        (count < 3 || apply(BarMonitorRole::Other));
+}
+
 template <typename T, typename Override>
 void SetDesktopStyleMonitorField(BarMonitorRole role, T& shared, Override& last, Override& other,
-    std::optional<T> Override::* member, T previous, T next)
+    std::optional<T> Override::* member, T previous, T next, std::size_t applyingToAll = 0)
 {
     if (previous == next) return;
     if (role == BarMonitorRole::First)
     {
-        if (!(last.*member)) last.*member = previous;
-        if (!(other.*member)) other.*member = previous;
+        // Freeze inherited values only for roles outside this edit.
+        if (applyingToAll < 2 && !(last.*member)) last.*member = previous;
+        if (applyingToAll < 3 && !(other.*member)) other.*member = previous;
         shared = next;
     }
     else
@@ -129,7 +141,7 @@ inline bool DesktopStyleDockVisible(const GeneralSettings& general, const DockSe
 
 inline bool ApplyScopedDesktopStylePreset(std::wstring_view key, GeneralSettings& general, DockSettings& dock,
     std::optional<DockPosition> companionPosition, std::optional<bool> companionAttached, std::optional<BarMonitorRole> requested,
-    std::size_t monitorCount)
+    std::size_t monitorCount, bool allMonitors = false)
 {
     const auto role = DesktopStyleMonitorTarget(general, dock, requested);
     auto options = dock.desktopStylePresets.For(role.value_or(BarMonitorRole::First));
@@ -148,8 +160,9 @@ inline bool ApplyScopedDesktopStylePreset(std::wstring_view key, GeneralSettings
     if (!ApplyDesktopStylePreset(key, presetGeneral, presetDock, options))
         return false;
 
+    const auto applyingToAll = allMonitors ? monitorCount : 0;
     const auto setDock = [&](auto& shared, auto member, auto previous, auto next) {
-        SetDesktopStyleMonitorField(*role, shared, dock.lastMonitorOverride, dock.otherMonitorOverride, member, previous, next);
+        SetDesktopStyleMonitorField(*role, shared, dock.lastMonitorOverride, dock.otherMonitorOverride, member, previous, next, applyingToAll);
     };
     setDock(dock.position, &DockMonitorOverride::position, oldDock.position, presetDock.position);
     setDock(dock.edgeAttached, &DockMonitorOverride::edgeAttached, oldDock.edgeAttached, presetDock.edgeAttached);
@@ -161,13 +174,13 @@ inline bool ApplyScopedDesktopStylePreset(std::wstring_view key, GeneralSettings
     setDock(dock.allowDesktopContentOverlap, &DockMonitorOverride::allowDesktopContentOverlap, oldDock.allowDesktopContentOverlap, presetDock.allowDesktopContentOverlap);
     auto& bar = general.statusBar;
     SetDesktopStyleMonitorField(*role, bar.position, bar.lastMonitorOverride, bar.otherMonitorOverride,
-        &StatusBarMonitorOverride::position, oldBar.position, presetGeneral.statusBar.position);
+        &StatusBarMonitorOverride::position, oldBar.position, presetGeneral.statusBar.position, applyingToAll);
     if (DesktopStyleBarField(key, true))
     {
         SetDesktopStyleMonitorField(*role, bar.reserveScreenSpace, bar.lastMonitorOverride, bar.otherMonitorOverride,
-            &StatusBarMonitorOverride::reserveScreenSpace, oldBar.reserveScreenSpace, presetGeneral.statusBar.reserveScreenSpace);
+            &StatusBarMonitorOverride::reserveScreenSpace, oldBar.reserveScreenSpace, presetGeneral.statusBar.reserveScreenSpace, applyingToAll);
         SetDesktopStyleMonitorField(*role, bar.showOnlyWhenSummoned, bar.lastMonitorOverride, bar.otherMonitorOverride,
-            &StatusBarMonitorOverride::showOnlyWhenSummoned, oldBar.showOnlyWhenSummoned, presetGeneral.statusBar.showOnlyWhenSummoned);
+            &StatusBarMonitorOverride::showOnlyWhenSummoned, oldBar.showOnlyWhenSummoned, presetGeneral.statusBar.showOnlyWhenSummoned, applyingToAll);
     }
     if (DesktopStyleDockVisible(general, dock, role, monitorCount) != presetGeneral.dockEnabled)
         SetDesktopStyleMonitorVisibility(*role, presetGeneral.dockEnabled,
@@ -178,7 +191,7 @@ inline bool ApplyScopedDesktopStylePreset(std::wstring_view key, GeneralSettings
 }
 
 inline bool ApplyScopedDesktopStyleAnimations(std::wstring_view key, const GeneralSettings& general,
-    DockSettings& dock, std::optional<BarMonitorRole> requested)
+    DockSettings& dock, std::optional<BarMonitorRole> requested, std::size_t applyingToAll = 0)
 {
     const auto role = DesktopStyleMonitorTarget(general, dock, requested);
     if (!role) return ApplyDesktopStyleAnimations(key, dock);
@@ -186,9 +199,9 @@ inline bool ApplyScopedDesktopStyleAnimations(std::wstring_view key, const Gener
     auto recommended = dock;
     if (!ApplyDesktopStyleAnimations(key, recommended)) return false;
     SetDesktopStyleMonitorField(*role, dock.hoverEffect, dock.lastMonitorOverride, dock.otherMonitorOverride,
-        &DockMonitorOverride::hoverEffect, old.hoverEffect, recommended.hoverEffect);
+        &DockMonitorOverride::hoverEffect, old.hoverEffect, recommended.hoverEffect, applyingToAll);
     SetDesktopStyleMonitorField(*role, dock.launchEffect, dock.lastMonitorOverride, dock.otherMonitorOverride,
-        &DockMonitorOverride::launchEffect, old.launchEffect, recommended.launchEffect);
+        &DockMonitorOverride::launchEffect, old.launchEffect, recommended.launchEffect, applyingToAll);
     return true;
 }
 

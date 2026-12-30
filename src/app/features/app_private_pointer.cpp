@@ -90,8 +90,7 @@ HWND DesktopApp::PrivatePointerWindowAt(POINT point) const
         if (control.depth > hitDepth && Contains(control.window, point)) { hit = control.window; hitDepth = control.depth; }
     }
     if (modal) return hit ? hit : modal;
-    // The private device may dismiss by dialog ID, never press an action
-    // or route a click to a desktop item hidden under the confirmation.
+    // Raw pointer events cannot select a dialog action or click through it.
     if (const auto dialog = snowdesktop::choice_dialog::Inspect();
         dialog && PtInRect(&dialog->bounds, point)) return nullptr;
     // Only supported rows receive input. Other panel content blocks clicks
@@ -268,6 +267,7 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
     if (method == "ui.openTrayMenu" || method == "ui.openCalendar" || method == "ui.dismissCalendar")
         Fields(params, {"sessionId"});
     else if (method == "ui.dismissChoiceDialog") Fields(params, {"sessionId", "id"});
+    else if (method == "ui.selectDesktopStyleScope") Fields(params, {"sessionId", "id", "scope"});
     else if (method == "input.keyboard") Fields(params, {"sessionId", "type", "key", "text"});
     else Fields(params, {"sessionId", "type", "x", "y", "button", "delta"});
     if (Text(params, "sessionId") != runtime.privatePointerSessionId || !device.Current().enabled || device.Current().closing)
@@ -315,12 +315,20 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
                 }
         throw Error("input_unavailable", "No visible built-in calendar clock on this monitor");
     }
-    if (method == "ui.dismissChoiceDialog")
+    if (method == "ui.dismissChoiceDialog" || method == "ui.selectDesktopStyleScope")
     {
         const auto& state = device.Current();
         if (state.pendingEvents || state.buttons || state.captured || HasActiveContextMenuSession())
-            throw Error("busy", "Finish the current input gesture or menu before dismissing the dialog");
-        if (!snowdesktop::choice_dialog::Dismiss(Text(params, "id")))
+            throw Error("busy", "Finish the current input gesture or menu before using the dialog");
+        if (method == "ui.selectDesktopStyleScope")
+        {
+            const auto scope = Text(params, "scope");
+            if (scope != "here" && scope != "all")
+                throw Error("invalid_params", "Scope must be here or all", -32602);
+            if (!snowdesktop::choice_dialog::SelectDesktopStyleScope(Text(params, "id"), scope == "all"))
+                throw Error("dialog_not_found", "No matching private desktop layout scope picker");
+        }
+        else if (!snowdesktop::choice_dialog::Dismiss(Text(params, "id")))
             throw Error("dialog_not_found", "This private choice dialog is no longer current");
         return Object({{"status", String("accepted")}});
     }

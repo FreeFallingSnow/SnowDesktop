@@ -423,6 +423,15 @@ gesture returns `busy` and an unavailable or stale ID returns `dialog_not_found`
 Recheck the snapshot before ending input. Permission workers, startup processes,
 settings and external dialogs are outside this interface.
 
+With `desktopStyleScope:1`, the layout picker opened from a secondary bar
+during private input exposes `ui.snapshot.choiceDialog.desktopStyleScope`.
+Read its localized `content`, `here` and `all` labels. After the menu and
+gesture finish, `ui.selectDesktopStyleScope {sessionId,id,scope}` selects
+`here` (the clicked display role) or `all` (all connected roles). This uses
+the live picker button and the current session and dialog IDs. Check the
+resulting settings and any new dialog. Selecting the scope cannot approve a
+Dock shutdown, an animation change, a permission grant or another prompt.
+
 ## Connection
 
 ### Offline preview composition (not a complete running desktop)
@@ -794,9 +803,12 @@ use named `{preset}` arguments. Desktop styles are `native`, `taskbar-dock`,
 `side`. Desktop-style arguments may include `dockPosition` (`bottom`, `top`,
 `left`, `right`) and `dockAttached`. These override the saved `taskbar-dock`
 preferences for that invocation. The action uses `dock.desktopStylePresets.first`.
-Settings and the bar menu use the selected role's `first`, `last`, or `other`
-options. Editing these options saves future choices without changing the live
-bars. Independent role edits require unlocked monitor settings. Each role saves
+The layout picker edits the island Dock display mode and the taskbar-dock
+position and attachment for the role selected beside Apply layout. From the
+secondary bar menu, applying to all monitors uses the saved `first`, `last`
+and, if present, `other` options together. This leaves Windows taskbar
+settings unchanged. Editing preset options saves future choices without changing
+the live bars. Independent role edits require unlocked monitor settings. Each role saves
 the Dock options in `companion`, `island`, `merged` and `side`, and separate
 status bar options in `islandStatus` and `sideStatus`. The interface maps the
 existing flags to three display modes. With `showOnlyWhenSummoned` off,

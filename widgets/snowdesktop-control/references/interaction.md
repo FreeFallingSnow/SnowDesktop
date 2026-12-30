@@ -139,8 +139,16 @@ With `choiceDialogs:1`, check `ui.snapshot.choiceDialog` for an open desktop con
 Inspect its title, bounds, theme and repeatCount. To cancel your own prompt, wait for
 the gesture and menu to finish and call `ui.dismissChoiceDialog {sessionId,id}` with
 the exact current dialog ID and `canDismiss:true`. Recheck that it closed before
-ending input. The device cannot confirm a choice. Startup, settings and permission
-windows are separate.
+ending input. Startup, settings and permission windows are separate.
+
+For a layout selected from a secondary bar, check for `desktopStyleScope:1`
+and read `ui.snapshot.choiceDialog.desktopStyleScope` before choosing a target.
+Check the layout in `content` and the localized `here` and `all` labels.
+After the gesture and menu finish, call `ui.selectDesktopStyleScope` with
+the current `sessionId`, dialog `id` and `scope` set to `here` for the clicked
+display role or `all` for all connected monitors. Each role uses its own
+preset options. Read back Dock and status bar settings and check for a new
+prompt. Other confirmations, including disabling Dock, remain cancel-only.
 
 ## Screen capture
 

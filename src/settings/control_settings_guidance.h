@@ -361,7 +361,7 @@ inline constexpr auto Fields<DesktopStylePreferences> = std::to_array<Descriptio
 });
 template<>
 inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
-    {"desktopStylePresets", "Profile-wide options for each layout preset and monitor role. Saving them leaves the active layout unchanged. Settings and the bar context menu use these choices when applying a preset."},
+    {"desktopStylePresets", "Saved per monitor role. Saving leaves the active layout unchanged. The layout picker edits the island Dock display mode and the taskbar-dock edge and attachment. Applying a preset from the bar menu to all monitors uses each connected role's saved options and preserves shared Windows taskbar settings."},
     {"position", "Selects the Dock edge. 0 is bottom, 1 top, 2 left, and 3 right. Desktop style and merged status bar constraints can change which positions are applicable."},
     {"edgeAttached", "Attaches the Dock to its monitor edge. Island distance and island backdrop settings apply to the detached presentation."},
     {"edgeDistanceScale", "Multiplies the detached Dock's nominal margin from the edge. It uses the desktop component margin as a baseline."},

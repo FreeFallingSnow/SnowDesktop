@@ -704,41 +704,55 @@ SettingsActionResult SettingsController::InvokeHostAction(
             MarkChanged(domains, SettingsUpdateMode::Commit);
         return SettingsActionResult::Success(domains);
     }
-    if (request.action == SettingsHostActions::Action::ApplyDesktopStylePreset ||
-        request.action == SettingsHostActions::Action::ApplyDesktopStyleAnimations)
-    {
-        if (request.desktopStyleMonitorRole && *request.desktopStyleMonitorRole != BarMonitorRole::First &&
-            *request.desktopStyleMonitorRole != BarMonitorRole::Last && *request.desktopStyleMonitorRole != BarMonitorRole::Other)
-            return SettingsActionResult::Failure(L"Invalid desktop style monitor role.");
-        auto general = state_->values_.general;
-        auto dock = state_->values_.dock;
-        const bool layout = request.action == SettingsHostActions::Action::ApplyDesktopStylePreset;
-        const auto role = DesktopStyleMonitorTarget(general, dock, request.desktopStyleMonitorRole);
-        const auto count = request.desktopStyleMonitorCount ? request.desktopStyleMonitorCount :
-            static_cast<std::size_t>(std::max(1, GetSystemMetrics(SM_CMONITORS)));
-        const bool wasVisible = DesktopStyleDockVisible(general, dock, role, count);
-        const bool valid = layout ? ApplyScopedDesktopStylePreset(request.value, general, dock,
-            request.desktopStyleDockPosition, request.desktopStyleDockAttached, role, count)
-            : ApplyScopedDesktopStyleAnimations(request.value, general, dock, role);
-        if (!valid) return SettingsActionResult::Failure(L"Unknown desktop style preset.");
-        if (layout && wasVisible && !DesktopStyleDockVisible(general, dock, role, count) && !request.boolValue)
-            return SettingsActionResult::Busy(L"Confirm before disabling Dock.");
-        state_->systemTaskbarAutoHideEdited_ = state_->systemTaskbarAutoHideEdited_ ||
-            dock.systemTaskbarAutoHide != state_->values_.dock.systemTaskbarAutoHide;
-        state_->values_.general = std::move(general);
-        state_->values_.dock = std::move(dock);
-        const auto domains = layout ? SettingsDomain::General | SettingsDomain::Dock : SettingsDomain::Dock;
-        // One publication and one commit, without an intermediate mixed layout.
-        state_->pendingPreviewDomains_ &= ~domains;
-        MarkChanged(domains, SettingsUpdateMode::Commit);
-        return SettingsActionResult::Success(domains);
-    }
+    if (request.action == Action::ApplyDesktopStylePreset || request.action == Action::ApplyDesktopStyleAnimations)
+        return ApplyDesktopStyle(request, false);
     if (!state_->hostActions_)
     {
         return SettingsActionResult::Failure(
             L"The settings host action is unavailable.");
     }
     return state_->hostActions_->Invoke(request);
+}
+
+SettingsActionResult SettingsController::ApplyDesktopStyle(
+    const SettingsHostActions::Request& request, bool allMonitors)
+{
+    using Action = SettingsHostActions::Action;
+    if (state_->externalReplacementPending_) return ExternalReplacementPendingResult();
+    const bool layout = request.action == Action::ApplyDesktopStylePreset;
+    if (!layout && request.action != Action::ApplyDesktopStyleAnimations)
+        return SettingsActionResult::Failure(L"Invalid desktop style action.");
+    const auto requested = request.desktopStyleMonitorRole;
+    if (requested && (allMonitors || (*requested != BarMonitorRole::First &&
+        *requested != BarMonitorRole::Last && *requested != BarMonitorRole::Other)))
+        return SettingsActionResult::Failure(L"Invalid desktop style monitor role.");
+    auto general = state_->values_.general;
+    auto dock = state_->values_.dock;
+    const auto count = request.desktopStyleMonitorCount ? request.desktopStyleMonitorCount :
+        static_cast<std::size_t>(std::max(1, GetSystemMetrics(SM_CMONITORS)));
+    const auto role = DesktopStyleMonitorTarget(general, dock, requested);
+    bool needsConfirmation = false;
+    const bool valid = ApplyDesktopStyleTargets(role, count, allMonitors, [&](std::optional<BarMonitorRole> target) {
+        if (!layout)
+            return ApplyScopedDesktopStyleAnimations(request.value, general, dock, target, allMonitors ? count : 0);
+        const bool wasVisible = DesktopStyleDockVisible(general, dock, target, count);
+        if (!ApplyScopedDesktopStylePreset(request.value, general, dock, request.desktopStyleDockPosition,
+            request.desktopStyleDockAttached, target, count, allMonitors)) return false;
+        if (wasVisible && !DesktopStyleDockVisible(general, dock, target, count)) needsConfirmation = true;
+        return true;
+    });
+    if (!valid) return SettingsActionResult::Failure(L"Unknown desktop style preset.");
+    if (needsConfirmation && !request.boolValue)
+        return SettingsActionResult::Busy(L"Confirm before disabling Dock.");
+    state_->systemTaskbarAutoHideEdited_ = state_->systemTaskbarAutoHideEdited_ ||
+        dock.systemTaskbarAutoHide != state_->values_.dock.systemTaskbarAutoHide;
+    state_->values_.general = std::move(general);
+    state_->values_.dock = std::move(dock);
+    const auto domains = layout ? SettingsDomain::General | SettingsDomain::Dock : SettingsDomain::Dock;
+    // Publish once, after every target has passed validation.
+    state_->pendingPreviewDomains_ &= ~domains;
+    MarkChanged(domains, SettingsUpdateMode::Commit);
+    return SettingsActionResult::Success(domains);
 }
 
 bool SettingsController::SynchronizePersonalization(

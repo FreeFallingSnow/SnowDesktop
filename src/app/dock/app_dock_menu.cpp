@@ -128,7 +128,7 @@ bool DesktopApp::CanEditBarMonitorOverrides() const
 }
 
 DesktopApp::BarMonitorEditTarget DesktopApp::ConfirmBarMonitorOverride(HMONITOR monitor,
-    BarMonitorRole role, bool inherited, const wchar_t* setting, bool allowShared, const wchar_t* sharedLabel)
+    BarMonitorRole role, bool inherited, const wchar_t* setting, bool allowShared, const wchar_t* desktopStyleAllLabel)
 {
     using Target = BarMonitorEditTarget;
     if (role == BarMonitorRole::First) return Target::Shared;
@@ -146,7 +146,10 @@ DesktopApp::BarMonitorEditTarget DesktopApp::ConfirmBarMonitorOverride(HMONITOR 
             _LW(last ? "settings.bar.monitorOverrides.lastPrompt" : "settings.bar.monitorOverrides.otherPrompt"),
             message, {{IDYES, _LW(last ? "settings.bar.monitorOverrides.applyLast" : "settings.bar.monitorOverrides.applyOther")}}};
         if (allowShared)
-            prompt.actions.push_back({IDNO, sharedLabel ? sharedLabel : _LW("settings.bar.monitorOverrides.applyShared")});
+        {
+            prompt.desktopStyleScope = desktopStyleAllLabel != nullptr;
+            prompt.actions.push_back({IDNO, desktopStyleAllLabel ? desktopStyleAllLabel : _LW("settings.bar.monitorOverrides.applyShared")});
+        }
         prompt.actions.push_back({IDCANCEL, _LW("settings.dialog.cancel")});
         selected = snowdesktop::choice_dialog::Show(ShellDialogOwnerHwnd(), collectionPopupAppearance_, std::move(prompt));
     }
@@ -832,26 +835,34 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
         request.action = snowdesktop::SettingsHostActions::Action::ApplyDesktopStylePreset;
         request.value = preset;
         request.desktopStyleMonitorCount = barMonitorRoles_.size();
-        if (request.desktopStyleMonitorCount > 1 && CanEditBarMonitorOverrides())
-            request.desktopStyleMonitorRole = BarMonitorRole::First;
-        const auto settings = settingsController_->Snapshot();
         const auto clickedRole = BarRoleForMonitor(monitor);
-        if (clickedRole != BarMonitorRole::First)
+        bool allMonitors = false;
+        if (clickedRole == BarMonitorRole::First)
         {
-            const bool independent = request.desktopStyleMonitorRole || snowdesktop::HasDesktopStyleMonitorOverrides(settings->values.general, settings->values.dock);
-            const wchar_t* shared = _LW(independent ? "app.dock.first_screen" : "settings.bar.monitorOverrides.applyShared");
+            if (request.desktopStyleMonitorCount > 1 && CanEditBarMonitorOverrides())
+                request.desktopStyleMonitorRole = clickedRole;
+        }
+        else
+        {
+            const auto applyAll = _LW("settings.desktopStyle.applyAll");
             if (BarMonitorOverrideAvailable())
             {
-                const auto target = ConfirmBarMonitorOverride(monitor, clickedRole, true, _LW(kDesktopStyleLabels[index]), true, shared);
+                const auto target = ConfirmBarMonitorOverride(monitor, clickedRole, true, _LW(kDesktopStyleLabels[index]), true, applyAll);
                 if (target == BarMonitorEditTarget::Cancel) return;
                 if (target == BarMonitorEditTarget::Independent) request.desktopStyleMonitorRole = clickedRole;
+                else allMonitors = true;
             }
-            else if (!snowdesktop::choice_dialog::Confirm(dialogOwner, collectionPopupAppearance_,
-                    _LW("settings.desktopStyle.applyLayout"), _LW(kDesktopStyleLabels[index]),
-                shared, _LW("settings.dialog.cancel"))) return;
+            else
+            {
+                if (!snowdesktop::choice_dialog::Confirm(dialogOwner, collectionPopupAppearance_,
+                        _LW("settings.desktopStyle.applyLayout"), _LW(kDesktopStyleLabels[index]),
+                        applyAll, _LW("settings.dialog.cancel"))) return;
+                allMonitors = true;
+            }
         }
-        const auto role = snowdesktop::DesktopStyleMonitorTarget(settings->values.general, settings->values.dock,
-            request.desktopStyleMonitorRole);
+        const auto settings = settingsController_->Snapshot();
+        const auto role = allMonitors ? std::nullopt : snowdesktop::DesktopStyleMonitorTarget(
+            settings->values.general, settings->values.dock, request.desktopStyleMonitorRole);
         if (preset == L"native" && snowdesktop::DesktopStyleDockVisible(settings->values.general,
             settings->values.dock, role, request.desktopStyleMonitorCount))
         {
@@ -861,14 +872,24 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
                 _LW("settings.dialog.cancel"))) return;
             request.boolValue = true;
         }
-        auto result = settingsController_->InvokeHostAction(request);
-        if (result.Succeeded()) result = settingsController_->FlushPending();
-        if (!result.Succeeded())
-        { snowdesktop::operation_feedback::ShowMessageBox(dialogOwner, result.message.c_str(), L"SnowDesktop", MB_OK | MB_ICONERROR); return; }
+        const auto applyStyle = [&] {
+            if (BarRoleForMonitor(monitor) != clickedRole || barMonitorRoles_.size() != request.desktopStyleMonitorCount)
+                return false;
+            auto result = settingsController_->ApplyDesktopStyle(request, allMonitors);
+            if (result.Succeeded()) result = settingsController_->FlushPending();
+            if (!result.Succeeded())
+                snowdesktop::operation_feedback::ShowMessageBox(dialogOwner, result.message.c_str(), L"SnowDesktop", MB_OK | MB_ICONERROR);
+            return result.Succeeded();
+        };
+        if (!applyStyle()) return;
         const auto applied = settingsController_->Snapshot();
         auto recommended = applied->values.dock;
-        if (snowdesktop::ApplyScopedDesktopStyleAnimations(preset, applied->values.general, recommended,
-            request.desktopStyleMonitorRole) && recommended != applied->values.dock)
+        const bool hasAnimations = snowdesktop::ApplyDesktopStyleTargets(request.desktopStyleMonitorRole,
+            request.desktopStyleMonitorCount, allMonitors, [&](std::optional<BarMonitorRole> target) {
+                return snowdesktop::ApplyScopedDesktopStyleAnimations(preset, applied->values.general, recommended,
+                    target, allMonitors ? request.desktopStyleMonitorCount : 0);
+            });
+        if (hasAnimations && recommended != applied->values.dock)
         {
             const auto description = std::wstring(_LW("settings.desktopStyle.animationPrompt.description")) + L"\n\n" + _LW(kDesktopStyleAnimations[index]);
             if (snowdesktop::choice_dialog::Confirm(dialogOwner, collectionPopupAppearance_,
@@ -876,9 +897,7 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
                 _LW("settings.desktopStyle.applyAnimations"), _LW("settings.desktopStyle.animationPrompt.keep")))
             {
                 request.action = snowdesktop::SettingsHostActions::Action::ApplyDesktopStyleAnimations;
-                result = settingsController_->InvokeHostAction(request);
-                if (result.Succeeded()) result = settingsController_->FlushPending();
-                if (!result.Succeeded()) snowdesktop::operation_feedback::ShowMessageBox(dialogOwner, result.message.c_str(), L"SnowDesktop", MB_OK | MB_ICONERROR);
+                applyStyle();
             }
         }
         return;

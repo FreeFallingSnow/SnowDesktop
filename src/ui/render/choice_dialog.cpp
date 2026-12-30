@@ -781,9 +781,29 @@ std::optional<ActiveDialog> Inspect()
     RECT bounds{};
     if (!active || active->closing || !active->window || !IsWindowVisible(active->window) ||
         !GetWindowRect(active->window, &bounds)) return {};
-    return ActiveDialog{active->dialogId, active->request.title, bounds,
+    ActiveDialog dialog{active->dialogId, active->request.title, bounds,
         active->appearance.contentTheme == 1, active->colors.highContrast,
         active->privateInput && private_pointer::Active(), active->repeatCount};
+    const auto& request = active->request;
+    if (dialog.canDismiss && request.desktopStyleScope && request.actions.size() == 3 &&
+        request.actions[0].id == IDYES && request.actions[1].id == IDNO && request.actions[2].id == IDCANCEL)
+    {
+        dialog.layout = request.content;
+        dialog.applyHere = request.actions[0].label;
+        dialog.applyAll = request.actions[1].label;
+    }
+    return dialog;
+}
+
+bool SelectDesktopStyleScope(const std::string& id, bool allMonitors)
+{
+    const auto current = Inspect();
+    if (!current || current->id != id || current->layout.empty()) return false;
+    const int action = allMonitors ? IDNO : IDYES;
+    const auto button = GetDlgItem(active->window, action);
+    if (!button || !IsWindowEnabled(button) || !IsWindowVisible(button)) return false;
+    SendMessageW(button, BM_CLICK, 0, 0);
+    return active && active->closing && active->result == action;
 }
 
 bool Dismiss(const std::string& id)

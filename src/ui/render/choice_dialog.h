@@ -42,6 +42,9 @@ struct Request
     // action need not be the safe initial Enter action.
     std::optional<int> primaryId;
     std::optional<Details> details;
+    // Only the bar menu's layout target picker opts in. Other confirmations
+    // (including disabling Dock) remain cancellation-only for private input.
+    bool desktopStyleScope = false;
 };
 
 // A snapshot describes the current thread's live dialog. Previews and consent
@@ -55,10 +58,12 @@ struct ActiveDialog
     bool highContrast = false;
     bool canDismiss = false;
     unsigned repeatCount = 0;
+    std::wstring layout, applyHere, applyAll;
 };
 
 std::optional<ActiveDialog> Inspect();
 bool Dismiss(const std::string& id);
+bool SelectDesktopStyleScope(const std::string& id, bool allMonitors);
 
 // Reentrant requests activate the original dialog and return IDCANCEL.
 // Closing, interrupted presentation and creation failure all return IDCANCEL.

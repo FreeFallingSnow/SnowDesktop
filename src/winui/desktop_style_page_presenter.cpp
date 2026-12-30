@@ -184,9 +184,9 @@ struct DesktopStylePagePresenter::Impl
     muxc::GridView presets;
     muxc::ComboBox presetMonitor;
     BarMonitorRole selectedRole = BarMonitorRole::First;
-    muxc::ComboBox presetDockMode, presetStatusMode;
-    SettingRow presetMonitorRow, presetDockModeRow, presetStatusModeRow;
-    muxc::StackPanel companionOptions;
+    muxc::ComboBox presetDockMode;
+    SettingRow presetDockModeRow;
+    muxc::StackPanel presetOptions;
     muxc::ComboBox companionPosition, companionForm;
     SettingRow companionPositionRow, companionFormRow;
     muxc::TextBlock presetChanges, presetsTitle;
@@ -357,24 +357,6 @@ struct DesktopStylePagePresenter::Impl
     {
         root.Spacing(presenter_controls::kSettingsSectionSpacing);
         const auto presetCard = Card(style);
-        presetMonitor.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        presetMonitorRow.Initialize(presetMonitor);
-        presenter_controls::StyleSettingsSubrow(presetMonitorRow.root, true, 0);
-        presetCard.Children().Append(presetMonitorRow.root);
-        const auto monitorToken = presetMonitor.SelectionChanged([this](const auto&, const auto&) {
-            const int index = presetMonitor.SelectedIndex();
-            if (!CanEdit() || index < 0 || index >= static_cast<int>(std::size(kBarMonitorRoleLabels))) return;
-            const auto role = static_cast<BarMonitorRole>(index);
-            if (!AllowRole(role))
-            {
-                UpdatePreset();
-                return;
-            }
-            selectedRole = role;
-            UpdatePreset();
-            RefreshPreviews();
-        });
-        revoke.push_back([control = presetMonitor, monitorToken] { control.SelectionChanged(monitorToken); });
         presets.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
         presets.SelectionMode(muxc::ListViewSelectionMode::Single);
         presets.IsTabStop(true);
@@ -387,31 +369,24 @@ struct DesktopStylePagePresenter::Impl
         muxc::ScrollViewer::SetVerticalScrollMode(presets, muxc::ScrollMode::Disabled);
         BuildPresetCards();
         presetCard.Children().Append(presets);
-        companionOptions.Spacing(8);
-        companionPosition.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        companionForm.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        companionPositionRow.Initialize(companionPosition);
-        companionFormRow.Initialize(companionForm);
-        companionOptions.Children().Append(companionPositionRow.root);
-        companionOptions.Children().Append(companionFormRow.root);
-        const auto addMode = [this](const muxc::ComboBox& control, SettingRow& row, bool status) {
+        const auto addPresetOption = [this](const muxc::ComboBox& control, SettingRow& row) {
             control.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
             row.Initialize(control);
-            companionOptions.Children().Append(row.root);
-            const auto token = control.SelectionChanged([this, control, status](const auto&, const auto&) {
-                const int index = control.SelectedIndex();
-                const auto field = ModeField(status);
-                if (!CanEdit() || !field || index < 0 || index >= static_cast<int>(kBarDisplayLabels.size())) return;
-                PresetBarVisibility flags;
-                SetBarDisplayMode(flags, static_cast<BarDisplayMode>(index));
-                SaveOption(field, flags);
-            });
-            revoke.push_back([control, token] { control.SelectionChanged(token); });
+            presenter_controls::StyleSettingsSubrow(row.root, true, 0);
+            presetOptions.Children().Append(row.root);
         };
-        addMode(presetDockMode, presetDockModeRow, false);
-        addMode(presetStatusMode, presetStatusModeRow, true);
-        presenter_controls::UpdateSettingsSubrows(companionOptions, 0);
-        presetCard.Children().Append(companionOptions);
+        addPresetOption(companionPosition, companionPositionRow);
+        addPresetOption(companionForm, companionFormRow);
+        addPresetOption(presetDockMode, presetDockModeRow);
+        presetCard.Children().Append(presetOptions);
+        const auto modeToken = presetDockMode.SelectionChanged([this](const auto&, const auto&) {
+            const int index = presetDockMode.SelectedIndex();
+            if (index < 0 || index >= static_cast<int>(kBarDisplayLabels.size())) return;
+            PresetBarVisibility flags;
+            SetBarDisplayMode(flags, static_cast<BarDisplayMode>(index));
+            SaveOption(&DesktopStyleOptions::island, flags);
+        });
+        revoke.push_back([control = presetDockMode, modeToken] { control.SelectionChanged(modeToken); });
         const auto positionToken = companionPosition.SelectionChanged([this](const auto&, const auto&) {
             const int index = companionPosition.SelectedIndex();
             if (index >= 0 && index <= 3)
@@ -431,11 +406,37 @@ struct DesktopStylePagePresenter::Impl
         changes.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
         changes.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
         presetDetails.Children().Append(changes);
-        apply.HorizontalAlignment(mux::HorizontalAlignment::Right);
+        muxc::Grid applyRow;
+        applyRow.ColumnSpacing(8);
+        applyRow.ColumnDefinitions().Append(muxc::ColumnDefinition{});
+        muxc::ColumnDefinition buttonColumn;
+        buttonColumn.Width(mux::GridLengthHelper::Auto());
+        applyRow.ColumnDefinitions().Append(buttonColumn);
+        presetMonitor.HorizontalAlignment(mux::HorizontalAlignment::Right);
+        presetMonitor.VerticalAlignment(mux::VerticalAlignment::Center);
+        presetMonitor.MinWidth(144);
+        applyRow.Children().Append(presetMonitor);
+        const auto monitorToken = presetMonitor.SelectionChanged([this](const auto&, const auto&) {
+            const int index = presetMonitor.SelectedIndex();
+            if (!CanEdit() || index < 0 || index >= static_cast<int>(std::size(kBarMonitorRoleLabels))) return;
+            const auto role = static_cast<BarMonitorRole>(index);
+            if (!AllowRole(role))
+            {
+                UpdatePreset();
+                return;
+            }
+            selectedRole = role;
+            UpdatePreset();
+            RefreshPreviews();
+        });
+        revoke.push_back([control = presetMonitor, monitorToken] { control.SelectionChanged(monitorToken); });
+        muxc::Grid::SetColumn(apply, 1);
+        apply.VerticalAlignment(mux::VerticalAlignment::Center);
         apply.UseSystemFocusVisuals(true);
         if (const auto resource = mux::Application::Current().Resources().TryLookup(winrt::box_value(L"AccentButtonStyle")))
             if (const auto accent = resource.try_as<mux::Style>()) apply.Style(accent);
-        presetDetails.Children().Append(apply);
+        applyRow.Children().Append(apply);
+        presetDetails.Children().Append(applyRow);
         const auto sizeToken = presets.SizeChanged([this](const auto&, const mux::SizeChangedEventArgs& event) {
             if (!closed) ArrangePresets(event.NewSize().Width);
         });
@@ -910,13 +911,6 @@ struct DesktopStylePagePresenter::Impl
         if (monitorCount > 1 && access.bridgeAvailable && access.registered) return selectedRole;
         return DesktopStyleMonitorTarget(general, dock, std::nullopt);
     }
-    auto ModeField(bool status) const -> PresetBarVisibility DesktopStyleOptions::*
-    {
-        const int index = presets.SelectedIndex();
-        if (index < 0 || index >= static_cast<int>(kPresets.size())) return nullptr;
-        const auto key = kPresets[static_cast<std::size_t>(index)];
-        return DesktopStyleBarField(std::wstring(key.begin(), key.end()), status);
-    }
     template<class T>
     void SaveOption(T DesktopStyleOptions::* member, T value)
     {
@@ -941,32 +935,26 @@ struct DesktopStylePagePresenter::Impl
         syncing = true;
         const auto access = actions.advancedFeatureStatus ? actions.advancedFeatureStatus() : GeneralAdvancedFeatureStatus{};
         if (!access.bridgeAvailable || !access.registered) selectedRole = BarMonitorRole::First;
-        presetMonitorRow.root.Visibility(access.bridgeAvailable ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        presetMonitor.Visibility(access.bridgeAvailable ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         presetMonitor.SelectedIndex(static_cast<int>(selectedRole));
-        presetMonitorRow.SetEnabled(hasSnapshot);
+        presetMonitor.IsEnabled(hasSnapshot);
         const auto& options = dock.desktopStylePresets.For(selectedRole);
         const auto companion = key == "taskbar-dock" ? mux::Visibility::Visible : mux::Visibility::Collapsed;
         companionPositionRow.root.Visibility(companion);
         companionFormRow.root.Visibility(companion);
         companionPosition.SelectedIndex(static_cast<int>(options.companionPosition));
         companionForm.SelectedIndex(options.companionAttached ? 1 : 0);
-        companionOptions.Visibility(ModeField(false) ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        const bool island = key == "island";
+        presetDockModeRow.root.Visibility(island ? mux::Visibility::Visible : mux::Visibility::Collapsed);
+        presetOptions.Visibility(island ? mux::Visibility::Visible : companion);
         auto detail = PresetTarget() ? L("settings.desktopStyle.scoped") + L"\n" + L(prefix + ".title")
                                      : L(prefix + ".changes");
-        const auto syncMode = [&](const muxc::ComboBox& control, SettingRow& row, bool status, const char* label) {
-            const auto field = ModeField(status);
-            row.root.Visibility(field ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-            if (!field) return;
-            row.SetText(L(label), status ? L"" : L("settings.desktopStyle.savedOptions"));
-            muxa::AutomationProperties::SetName(control, row.label.Text());
-            muxa::AutomationProperties::SetHelpText(control, row.help.Text());
-            const auto mode = GetBarDisplayMode(options.*field);
-            control.SelectedIndex(static_cast<int>(mode));
-            detail += L"\n" + L(label) + L"  " + L(kBarDisplayLabels[static_cast<std::size_t>(mode)]);
-        };
-        syncMode(presetDockMode, presetDockModeRow, false, key == "merged" ? "settings.bars.mergedMode" : "settings.bars.dockMode");
-        syncMode(presetStatusMode, presetStatusModeRow, true, "settings.bars.statusMode");
-        presenter_controls::UpdateSettingsSubrows(companionOptions, 0);
+        if (island)
+        {
+            const auto mode = GetBarDisplayMode(options.island);
+            presetDockMode.SelectedIndex(static_cast<int>(mode));
+            detail += L"\n" + L("settings.bars.dockMode") + L"  " + L(kBarDisplayLabels[static_cast<std::size_t>(mode)]);
+        }
         presetChanges.Text(detail);
         syncing = previous;
         muxa::AutomationProperties::SetName(apply, L(prefix + ".title") + L": " + L("settings.desktopStyle.applyLayout"));
@@ -1085,13 +1073,14 @@ struct DesktopStylePagePresenter::Impl
             for (const auto option : options) control.Items().Append(winrt::box_value(L(option)));
             control.SelectedIndex(selectedIndex >= 0 ? selectedIndex : 0);
         };
-        localizeDraft(presetMonitor, presetMonitorRow, "settings.desktopStyle.target",
-            {kBarMonitorRoleLabels[0], kBarMonitorRoleLabels[1], kBarMonitorRoleLabels[2]});
-        for (const auto& control : {presetDockMode, presetStatusMode})
-        {
-            control.Items().Clear();
-            for (const auto key : kBarDisplayLabels) control.Items().Append(winrt::box_value(L(key)));
-        }
+        muxa::AutomationProperties::SetName(presetMonitor, L("settings.desktopStyle.target"));
+        presetMonitor.Items().Clear();
+        for (const auto key : kBarMonitorRoleLabels) presetMonitor.Items().Append(winrt::box_value(L(key)));
+        presetMonitor.SelectedIndex(static_cast<int>(selectedRole));
+        presetDockModeRow.SetText(L("settings.bars.dockMode"), {});
+        muxa::AutomationProperties::SetName(presetDockMode, presetDockModeRow.label.Text());
+        presetDockMode.Items().Clear();
+        for (const auto key : kBarDisplayLabels) presetDockMode.Items().Append(winrt::box_value(L(key)));
         localizeDraft(companionPosition, companionPositionRow, "app.settings.dock_position",
             {"app.dock.bottom", "app.dock.top", "app.dock.left", "app.dock.right"});
         localizeDraft(companionForm, companionFormRow, "app.dock.layout", {"app.dock.island", "app.dock.edge"});

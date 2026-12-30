@@ -213,6 +213,7 @@ Value Describe()
     add("ui.dismissCalendar", true, "{sessionId:string}");
     add("ui.dismissMenu", true, "{}");
     add("ui.dismissChoiceDialog", true, "{sessionId:string,id:string}");
+    add("ui.selectDesktopStyleScope", true, "{sessionId:string,id:string,scope:string}");
     add("ui.settingsRefresh", false, "{}");
     add("ui.settingsState", false, "{id:string}");
     add("settings.search", false, "{query:string,offset?:integer,limit?:integer}", "settingsSearch");
@@ -266,7 +267,8 @@ Value Describe()
             {"previewRender", Number(1)}, {"monitorRecording", Number(1)},
             {"nativeWidgetControls", Number(1)}, {"demoElementTargets", Number(1)},
             {"trayMenu", Number(1)}, {"nativeDesktopWidgets", Number(1)}, {"nativeStorageWidgets", Number(1)},
-            {"choiceDialogs", Number(1)}, {"nativeDesktopDismiss", Number(1)}, {"desktopInteractionState", Number(1)},
+            {"choiceDialogs", Number(1)}, {"desktopStyleScope", Number(1)},
+            {"nativeDesktopDismiss", Number(1)}, {"desktopInteractionState", Number(1)},
             {"nativeWidgetHoverState", Number(1)}, {"nativeWidgetOrder", Number(1)},
             {"nativeWidgetGrid", Number(1)},
             {"desktopPresentationState", Number(1)}, {"barWidgets", Number(1)}, {"floatingWidgets", Number(1)},

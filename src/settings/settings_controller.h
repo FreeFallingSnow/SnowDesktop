@@ -73,6 +73,9 @@ public:
 
     [[nodiscard]] SettingsActionResult InvokeHostAction(
         const SettingsHostActions::Request& request);
+    // The desktop menu can target all connected monitors in one publication.
+    [[nodiscard]] SettingsActionResult ApplyDesktopStyle(
+        const SettingsHostActions::Request& request, bool allMonitors);
 
     // Reconcile changes made elsewhere in DesktopApp without creating writes.
     // A dirty domain is never overwritten and causes false to be returned.

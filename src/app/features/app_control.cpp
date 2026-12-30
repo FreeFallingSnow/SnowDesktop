@@ -189,7 +189,7 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     using namespace snowdesktop::control;
     if (!startupInitializationComplete_ || exitRequested_)
         throw Error("not_ready", "Application is starting or shutting down");
-    if (method == "ui.openTrayMenu" || method == "ui.dismissChoiceDialog" ||
+    if (method == "ui.openTrayMenu" || method == "ui.dismissChoiceDialog" || method == "ui.selectDesktopStyleScope" ||
         method == "ui.openCalendar" || method == "ui.dismissCalendar" ||
         method == "input.begin" || method == "input.pointer" || method == "input.keyboard" || method == "input.state" || method == "input.end")
         return HandlePrivatePointer(method, params);
@@ -283,11 +283,17 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
         auto result = ApplicationControlElements().ToJson();
         if (const auto dialog = snowdesktop::choice_dialog::Inspect())
         {
-            result.object.emplace("choiceDialog", Object({
+            auto choice = Object({
                 {"id", String(dialog->id)}, {"title", String(WideToUtf8(dialog->title))},
                 {"bounds", Rect(dialog->bounds)}, {"canDismiss", Boolean(dialog->canDismiss)},
                 {"repeatCount", Number(dialog->repeatCount)},
-                {"theme", String(dialog->highContrast ? "high-contrast" : dialog->light ? "light" : "dark")}}));
+                {"theme", String(dialog->highContrast ? "high-contrast" : dialog->light ? "light" : "dark")}});
+            if (!dialog->layout.empty())
+                choice.object.emplace("desktopStyleScope", Object({
+                    {"content", String(WideToUtf8(dialog->layout))},
+                    {"here", String(WideToUtf8(dialog->applyHere))},
+                    {"all", String(WideToUtf8(dialog->applyAll))}}));
+            result.object.emplace("choiceDialog", std::move(choice));
         }
         if (systemPanel_)
         {
