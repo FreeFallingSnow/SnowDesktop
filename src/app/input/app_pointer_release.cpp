@@ -1637,7 +1637,11 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             };
             sampleDrop();
             DWORD menuKeyState = MK_RBUTTON;
-            const bool commitMove = !rightDrop || ChooseRightDragDropAction(upPoint,
+            const auto barSource = rightDrop && barWidgetDrop_ && widgetEngine_ &&
+                !snowdesktop::IsDockWidgetPosition(barWidgetDrop_->position)
+                ? widgetEngine_->GetBarPresentation(barWidgetDrop_->draggedId) : std::nullopt;
+            const bool chooseBarMode = barSource && barSource->statusMode == WidgetBarPresentation::StatusMode::Both;
+            const bool commitMove = !rightDrop || chooseBarMode || ChooseRightDragDropAction(upPoint,
                 menuKeyState, DROPEFFECT_MOVE | DROPEFFECT_COPY, false);
             const auto menuPairAction = widgetPairAction_;
             if (commitMove && mouseDownWidgetIndex_ < widgets_.size() && barWidgetDrop_)
@@ -1646,7 +1650,7 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
                 // member for a Ctrl gesture and the wrapper for a whole stack.
                 const auto target = *barWidgetDrop_;
                 const auto* member = luaStackMemberDrag_.Armed() ? &luaStackMemberDrag_ : nullptr;
-                if (!CommitBarWidgetDrop(target.draggedId, target, member)) MessageBeep(MB_ICONWARNING);
+                DropDesktopWidgetOnBar(target, {upPoint.x + virtualLeft_, upPoint.y + virtualTop_}, member);
             }
             else if (commitMove && mouseDownWidgetIndex_ < widgets_.size() && luaStackMemberDrag_.Armed())
             {

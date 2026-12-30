@@ -1390,7 +1390,11 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
             lua_pop(state, 1);
             lua_getfield(state, -1, "mode");
             if (lua_type(state, -1) == LUA_TSTRING)
-                barPresentation.statusShortcut = std::string_view(lua_tostring(state, -1)) == "shortcut";
+            {
+                const std::string_view mode(lua_tostring(state, -1));
+                if (mode == "shortcut") barPresentation.statusMode = WidgetBarPresentation::StatusMode::Shortcut;
+                else if (mode == "both") barPresentation.statusMode = WidgetBarPresentation::StatusMode::Both;
+            }
             lua_pop(state, 1);
             lua_getfield(state, -1, "panelWidth");
             if (lua_isinteger(state, -1))

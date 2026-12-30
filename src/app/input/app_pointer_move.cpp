@@ -83,7 +83,13 @@ void DesktopApp::ShowBarWidgetDropHint(POINT point)
         hint = _LW("core.drag.create_lua_stack");
         highlighted = true;
     }
-    else if (barWidgetDesktopDropCell_) hint = _LW("core.drag.move_widget");
+    else if (barWidgetDesktopDropCell_)
+    {
+        const auto index = FindWidgetIndexById(barWidgetPointer_.DesktopDraggedId());
+        const bool removeShortcut = !barWidgetPointer_.DesktopMember() && index < widgets_.size() &&
+            widgets_[index].barPlacement.shortcut;
+        hint = removeShortcut ? _LW("core.drag.remove_status_map") : _LW("core.drag.move_widget");
+    }
     else { HideDragHintWindow(); return; }
 
     const auto source = barWidgetPointer_.dragging ? FindWidgetIndexById(barWidgetPointer_.id) : mouseDownWidgetIndex_;

@@ -2166,7 +2166,7 @@ void DesktopApp::RefreshNativeWidgets()
                 const POINT desktop{screen.x - virtualLeft_, screen.y - virtualTop_};
                 const auto& moving = member ? preview.memberId : it.id;
                 const auto bar = FindBarWidgetDropTarget(moving, desktop, member);
-                return bar && CommitBarWidgetDrop(moving, *bar, member);
+                return bar && DropDesktopWidgetOnBar(*bar, screen, member);
             }
             if (preview.kind == Destination::Stack)
                 return nativeWidgets_->TargetAt(screen, it.id) == preview.target &&

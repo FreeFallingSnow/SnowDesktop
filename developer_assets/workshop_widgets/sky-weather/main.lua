@@ -737,7 +737,7 @@ local function dispose(_context,m)
 end
 return widget.define({name=l10n.tr("lua_widget.sky_weather.name"),useCustomStyle=true,followPersonalizationDefault=true,showTitle=false,
     backgroundLayer={render=background,blurRadius=0},render=render,panel=panel,setup=setup,event=event,dispose=dispose,
-    statusBar={mode="shortcut",size=measureStatusWeather,render=renderStatusWeather,
+    statusBar={mode="both",size=measureStatusWeather,render=renderStatusWeather,
         panel=statusPanel,panelWidth=388,panelHeight=392,panelOptions={showHeader=false}},
     menu=function() return ui.menu({{id="cities",label=l10n.tr("lua_widget.sky_weather.choose_city"),icon=fluent.city,iconFont="fluent"},
         {id="refresh",label=l10n.tr("lua_widget.sky_weather.refresh"),icon=fluent.refresh,iconFont="fluent"},

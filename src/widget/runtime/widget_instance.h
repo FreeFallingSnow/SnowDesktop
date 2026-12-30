@@ -44,7 +44,9 @@ struct WidgetBarPresentation
 {
     std::wstring statusGlyph;
     std::wstring title;
-    bool statusShortcut = false;
+    enum class StatusMode { Placement, Shortcut, Both };
+    StatusMode statusMode = StatusMode::Placement;
+    bool KeepsDesktopByDefault() const noexcept { return statusMode != StatusMode::Placement; }
     bool statusContent = false;
     bool statusIcon = false;
     bool statusPanel = false;

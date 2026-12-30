@@ -889,8 +889,10 @@ private:
     bool PreviewDesktopBarWidgetDrop(std::wstring id, POINT point,
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr,
         bool dockEligibilityConfirmed = false);
+    bool DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& target, POINT screen,
+        const snowdesktop::lua_stack::MemberDrag* memberDrag);
     bool CommitBarWidgetDrop(const std::wstring& id, const snowdesktop::BarWidgetDropTarget& target,
-        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr);
+        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr, std::optional<bool> shortcutChoice = {});
     void CompleteStatusBarLeadingWidgetOrder(std::vector<std::string>& order,
         std::wstring_view except = {}) const;
     void UpdateBarWidgetStatusOrder(std::wstring_view id, const snowdesktop::BarWidgetDropTarget* target,

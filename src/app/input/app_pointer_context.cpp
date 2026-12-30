@@ -15,6 +15,7 @@
 #include "layout/page_navigation_rules.h"
 #include "ui/menu/right_click_contract.h"
 #include "widgets/lua_logical_slot.h"
+#include "widgets/lua_stack.h"
 #include "dock/dock_drop_rules.h"
 #include "app/widgets/widget_right_drag_actions.h"
 #include "drag_drop/right_drag_actions.h"
@@ -428,6 +429,54 @@ UINT DesktopApp::ShowRightDragChoices(std::span<const snowdesktop::right_drag_ac
     ClearMenuIcons();
     RestoreDesktopWindowLayer();
     return command;
+}
+
+bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& target, POINT screen,
+    const snowdesktop::lua_stack::MemberDrag* memberDrag)
+{
+    const auto& id = target.draggedId;
+    const auto index = FindWidgetIndexById(id);
+    if (index >= widgets_.size() || !widgetEngine_) return false;
+    const auto presentation = widgetEngine_->GetBarPresentation(id);
+    if (snowdesktop::IsDockWidgetPosition(target.position) || !presentation ||
+        presentation->statusMode != WidgetBarPresentation::StatusMode::Both)
+    {
+        const bool placed = CommitBarWidgetDrop(id, target, memberDrag);
+        if (!placed && widgetAction_ == WidgetAction::Move) MessageBeep(MB_ICONWARNING);
+        return placed;
+    }
+
+    // The menu pumps messages. Keep only stable identities and finish the
+    // gesture before showing it. Native desktop drops already released capture.
+    const auto source = widgets_[index].barPlacement;
+    const auto cell = widgets_[index].gridCell;
+    const auto package = widgets_[index].packageId;
+    const auto member = memberDrag ? std::optional{*memberDrag} : std::nullopt;
+    HideDragHintWindow();
+    if (widgetAction_ == WidgetAction::Move)
+    {
+        widgetAction_ = WidgetAction::None;
+        mouseDown_ = false;
+        mouseDownHit_ = nullptr;
+        ReleaseCapturePreservingPointerState();
+        CommitDragVisualEndBeforeShellOperation();
+    }
+    const std::vector<snowdesktop::right_drag_actions::Choice> choices{
+        {1, DROPEFFECT_MOVE, 0, L10N_KEY("app.widget.status_move")},
+        {3, DROPEFFECT_LINK, 0, L10N_KEY("app.widget.status_map")},
+    };
+    const auto selected = snowdesktop::right_drag_actions::Select(choices,
+        ShowRightDragChoices(choices, DesktopWidgetType::LuaScript, screen, false));
+    if (!selected || !widgetEngine_ || exitRequested_) return false;
+    const auto rebound = FindWidgetIndexById(id);
+    if (rebound >= widgets_.size()) return false;
+    const auto& current = widgets_[rebound];
+    if (current.packageId != package || current.barPlacement != source ||
+        current.gridCell.pageId != cell.pageId || current.gridCell.column != cell.column ||
+        current.gridCell.row != cell.row || (!member && IsGroupedWidget(current))) return false;
+    const auto active = widgetEngine_->GetBarPresentation(id);
+    if (!active || active->statusMode != WidgetBarPresentation::StatusMode::Both) return false;
+    return CommitBarWidgetDrop(id, target, member ? &*member : nullptr, selected->effect == DROPEFFECT_LINK);
 }
 
 bool DesktopApp::RouteNativeStorageRightDrop(size_t index, POINT screen)

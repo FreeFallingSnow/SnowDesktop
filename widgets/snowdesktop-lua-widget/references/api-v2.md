@@ -221,6 +221,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
   surface 内返回声明式树时还应分别探测 `view.surface.panel/dialog/popover`。
 - `widget.bar`：声明状态栏前景及面板，或在 Dock 两端呈现内容。桌面入口沿用 API v2。
 - `widget.statusBar.optionalPanel`：允许声明省略 `panel` 的状态栏条目。
+- `widget.statusBar.modeChoice`：允许用 `statusBar.mode="both"` 在桌面拖入状态栏时选择移动或映射。
 - `widget.menuItemVisibility`：作者可用 `ui.menu` 菜单项的 `visibleOn` 声明显示位置。
 
 ### `widget`
@@ -341,7 +342,12 @@ Dock 的末屏和其余屏使用 `storage.monitorKey("dock_cpuReadoutMode", role
   纯图标采用与原生状态栏按钮相同的尺寸。`icon(context, model)` 可在这个按钮槽内绘制前景，仍须声明 `glyph`。
   支持此回调的宿主使用自定义图形，旧宿主和绘制失败时使用 `glyph`。需要自定义宽度时使用 `render` 与 `size`。
   两种条目都支持 `mode="placement"`（默认）和 `mode="shortcut"`。前者将桌面实例移到状态栏，后者保留
-  桌面卡片并添加状态栏入口。声明 `panel` 时，点击图标或未绑定动作的自定义前景会以该条目为锚点打开独立面板，
+  桌面卡片并添加状态栏入口。声明 `widget.statusBar.modeChoice` 后也可用 `mode="both"`。
+  从桌面拖入时由用户选择移动或映射，取消保留原布局。直接从添加组件入口放入状态栏时默认映射。
+  选定的模式随布局保存，栏内排序不会改变模式。两种方式都沿用原实例及其存储。
+  兼容早期宿主时将该能力列入 `optionalFeatures`，用 `widget.hasFeature("widget.statusBar.modeChoice")`
+  探测后再传入 `"both"`，否则选择一种固定模式。只支持新宿主的包将该能力列入 `requiredFeatures`。
+  声明 `panel` 时，点击图标或未绑定动作的自定义前景会以该条目为锚点打开独立面板，
   并执行专用的 `panel(context, model)`。回调中的 `context.surface` 为 `"popover"`。可以即时绘制，
   或探测 `view.surface.popover` 后返回视图树。
   纯展示条目可以在 `optionalFeatures` 声明并通过 `widget.hasFeature("widget.statusBar.optionalPanel")`

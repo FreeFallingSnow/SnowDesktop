@@ -524,7 +524,7 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
             widgetEngine_->DeleteWidgetInstance(createdId);
             return {};
         }
-        if (!dock && presentation->statusShortcut && !generalSettings_.softwareDesktopEnabled && !customDesktopVisible_)
+        if (!dock && presentation->KeepsDesktopByDefault() && !generalSettings_.softwareDesktopEnabled && !customDesktopVisible_)
         {
             if (!placeNativeCard())
             {
@@ -533,7 +533,7 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
             }
             widgets_.push_back(std::move(widget));
         }
-        else if (!dock && presentation->statusShortcut)
+        else if (!dock && presentation->KeepsDesktopByDefault())
         {
             AddWidgetToGrid(std::move(widget), span);
         }

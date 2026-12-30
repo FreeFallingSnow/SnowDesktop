@@ -55,7 +55,10 @@ to provide the desktop `render` or `view` for older hosts.
   sequence. Provide `render` to draw custom
   foreground content. The host lets the user sort that entry among monitoring
   items and draws the bar material. For either kind, choose `shortcut` to keep
-  the desktop card or `placement` to move the instance onto the bar. Icons use
+  the desktop card or `placement` to move the instance onto the bar. With
+  `widget.statusBar.modeChoice`, set `mode="both"` to let users decide when
+  dropping the card onto the bar. Direct creation uses a shortcut. Reordering
+  and restoring a layout preserve the user's choice. Icons use
   the host's native button size. Give a clicked panel its own `panel` callback
   and layout. For a readout that needs no panel, probe `widget.statusBar.optionalPanel`
   before registering an entry without `panel`.

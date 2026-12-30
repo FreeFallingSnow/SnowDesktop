@@ -303,6 +303,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.bar",
     "widget.invalidate.dockRect",
     "widget.statusBar.optionalPanel",
+    "widget.statusBar.modeChoice",
     "widget.menuItemVisibility",
     "view.actionControls",
     "view.accessibility.metadata",
@@ -1367,9 +1368,9 @@ int LuaDefineWidget(lua_State* state)
             std::size_t modeLength = 0;
             const char* mode = lua_type(state, -1) == LUA_TSTRING
                 ? lua_tolstring(state, -1, &modeLength) : nullptr;
-            if (!mode || (std::string_view(mode, modeLength) != "placement" &&
-                std::string_view(mode, modeLength) != "shortcut"))
-                return luaL_error(state, "widget.define: 'statusBar.mode' must be 'placement' or 'shortcut'");
+            const std::string_view value(mode ? mode : "", modeLength);
+            if (value != "placement" && value != "shortcut" && value != "both")
+                return luaL_error(state, "widget.define: 'statusBar.mode' must be 'placement', 'shortcut' or 'both'");
         }
         lua_pop(state, 1);
         for (const char* field : {"panelWidth", "panelHeight"})

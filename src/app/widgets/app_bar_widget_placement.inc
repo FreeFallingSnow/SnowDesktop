@@ -794,7 +794,7 @@ bool AssignDockChoices(std::vector<DesktopWidget>& proposed, const DesktopWidget
 
 bool DesktopApp::CommitBarWidgetDrop(
     const std::wstring& id, const snowdesktop::BarWidgetDropTarget& target,
-    const snowdesktop::lua_stack::MemberDrag* memberDrag)
+    const snowdesktop::lua_stack::MemberDrag* memberDrag, std::optional<bool> shortcutChoice)
 {
     auto index = FindWidgetIndexById(id);
     if (index >= widgets_.size() || !widgetEngine_) return false;
@@ -809,7 +809,11 @@ bool DesktopApp::CommitBarWidgetDrop(
     if (!choice) return false;
     if (memberDrag && memberDrag->MemberIndex(widgets_) != index) return false;
     if (!target.stackTarget.empty()) return dock && CommitDockWidgetStack(id, target.stackTarget, memberDrag);
-    const bool shortcut = !dock && data->statusShortcut;
+    const auto& previous = widgets_[index].barPlacement;
+    const bool reordering = previous.OnBar() && !snowdesktop::IsDockWidgetPosition(previous.position);
+    const bool shortcut = !dock && shortcutChoice.value_or(
+        reordering && data->statusMode == WidgetBarPresentation::StatusMode::Both
+            ? previous.shortcut : data->KeepsDesktopByDefault());
     const auto ownerIndex = snowdesktop::lua_stack::Owner(widgets_, id);
     const bool detachDockMember = memberDrag && ownerIndex < widgets_.size() &&
         snowdesktop::IsDockWidgetPosition(widgets_[ownerIndex].barPlacement.position);

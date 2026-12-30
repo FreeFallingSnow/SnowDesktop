@@ -683,7 +683,7 @@
 ---@field blurRadius? number Explicit host-scaled blur radius from 0..48. Omit to inherit the glass material radius, or zero when glass is disabled.
 
 ---@class SnowWidgetStatusBar
----@field mode? 'placement'|'shortcut' Placement moves the instance into the bar. Shortcut keeps its desktop card.
+---@field mode? 'placement'|'shortcut'|'both' Placement moves the instance. Shortcut keeps its desktop card. With widget.statusBar.modeChoice, both lets users choose on desktop drop.
 ---@field glyph? string One glyph from the bundled Fluent icon face. Required when there is no render callback.
 ---@field size? fun(context: SnowWidgetContext, model: any): number Desired width of the custom status bar foreground in logical pixels. Glyph-only entries use the native button width.
 ---@field render? fun(context: SnowWidgetContext, model: any) Draws foreground content on the host's status bar material within the assigned slot.
