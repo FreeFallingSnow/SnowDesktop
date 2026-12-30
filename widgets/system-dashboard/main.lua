@@ -153,24 +153,7 @@ local function history(handle, options, width, height, color, scale, dashed, pre
     return ready
 end
 
-local function dashboard(context, model)
-    local w, h = layout.contentWidth(), layout.contentHeight()
-    if context.surface == "popover" then w, h = layout.width(), layout.height() end
-    local dpi = context.dpi.scaleX
-    local ink, muted, accent = colors()
-    local values = sample(model)
-    local compact = h < 150 * dpi
-    local wide = w > h * 1.85
-    local tiny = compact and not wide
-    local scale = math.min(w / (tiny and 244 or 364), h / (tiny and 152 or 224), dpi * 1.26)
-    if scale <= 0 then return end
-    local columns = wide and 3 or 2
-    local rows = tiny and 2 or 6 / columns
-    local pad, gap = 16 * scale, 12 * scale
-    local header = compact and 0 or 40 * scale
-    local graph = not compact and enabled("chart") and
-        math.max(0, math.min(h * 0.37, h - header - rows * (wide and 60 or 66) * scale - 8 * scale)) or 0
-    if graph < 44 * scale then graph = 0 end
+local function chart(context, model, values, w, graph, header, pad, scale, ink, muted, accent)
     if graph > 0 then
         for index = 0, 6 do
             local x = w * index / 6
@@ -186,12 +169,17 @@ local function dashboard(context, model)
             label(w / 2, graph / 2, w - 2 * pad, l10n.tr("dash.waiting"), 12 * scale, muted)
         end
     end
-    if not compact then
+    if header > 0 then
         local y = graph + header / 2
-        label(pad, y, w - 2 * pad - 136 * scale, l10n.tr("dash.name"), 17 * scale, ink, true, "start")
+        local titleWidth = w - 2 * pad - (graph > 0 and 136 * scale or 0)
+        local showTitle = titleWidth >= 112 * scale
+        if showTitle then
+            label(pad, y, titleWidth, l10n.tr("dash.name"), 17 * scale, ink, true, "start")
+        end
         if graph > 0 then
+            local right = showTitle and w - pad or w / 2 + 58 * scale
             for n, key in ipairs({"CPU", "GPU"}) do
-                local x = w - pad - (2 - n) * 64 * scale - 51 * scale
+                local x = right - (2 - n) * 64 * scale - 51 * scale
                 if n == 1 then draw.line(x, y, x + 18 * scale, y, 1.5 * scale, accent)
                 else
                     for j = 0, 2 do
@@ -202,32 +190,116 @@ local function dashboard(context, model)
             end
         end
     end
-    local top = graph + header + (compact and 8 * scale or 0)
+end
+
+local function smallCard(x, y, w, h, key, field, extra, color, scale, ink, muted)
+    local inset = math.min(w * 0.085, 12 * scale)
+    local left, width = x + inset, w - 2 * inset
+    local font = math.min(13 * scale, h * 0.23)
+    draw.rect(x, y, w, h, ink, 8 * scale, 0.075)
+    if color then
+        local title = field[1]
+        if extra and extra ~= unavailable then
+            local detail = title .. "  " .. extra
+            if draw.measureText(detail, font, 0, false).width <= width * 0.91 then title = detail end
+        end
+        label(left, y + h * 0.23, width, title, font, muted, false, "start")
+        label(left, y + h * 0.57, width, field[2], math.min(26 * scale, h * 0.38), ink, true, "start")
+        local load = field[4]
+        if load then
+            local bar = math.min(4 * scale, h * 0.06)
+            local filled = width * math.max(0, math.min(1, load / 100))
+            draw.rect(left, y + h * 0.82, width, bar, muted, bar / 2, 0.22)
+            if filled > 0 then draw.rect(left, y + h * 0.82, filled, bar, color, bar / 2, 1) end
+        end
+        return
+    end
+
+    local top = y
+    if h >= 60 * scale then
+        label(left, y + h * 0.19, width, field[1], font, muted, false, "start")
+        top, h = y + h * 0.3, h * 0.65
+    end
+    local first, second = field[2], field[3]
+    if key == "processorPower" then
+        first, second = "CPU  " .. first, "GPU  " .. second
+    end
+    local size = math.min(17 * scale, h * 0.32)
+    local longest = math.max(draw.measureText(first, size, 0, true).width,
+        draw.measureText(second, size, 0, true).width)
+    if longest > width * 0.91 then size = size * width * 0.91 / longest end
+    label(left, top + h * 0.29, width, first, size, ink, true, "start")
+    label(left, top + h * 0.71, width, second, size, ink, true, "start")
+end
+
+-- Choose whole rows in logical pixels, independently of the current readings.
+local function cardGrid(w, h)
+    if h >= 360 and h >= w * 1.45 then return 1, 6, true end
+    if w >= 320 and h >= 200 then return w > h * 1.85 and 3 or 2, 6, false end
+    if h < 146 then
+        if w >= 570 then return 6, 6, true end
+        if w < 258 then return 2, 4, true end
+    end
+    if w >= 258 and h < 200 then return 3, 6, true end
+    return 2, 6, true
+end
+
+local function dashboard(context, model)
+    local w, h = layout.contentWidth(), layout.contentHeight()
+    if context.surface == "popover" then w, h = layout.width(), layout.height() end
+    if w <= 0 or h <= 0 then return end
+    local dpi = context.dpi.scaleX
+    local ink, muted, accent, pink, green = colors()
+    local values = sample(model)
+    local columns, count, small = cardGrid(w / dpi, h / dpi)
+    local rows = count / columns
+    local scale = math.min(w / 364, h / 224, dpi * 1.26)
+    local pad, gap, gutter = 16, 12, 8
+    local header, minPitch = 40, columns == 3 and 60 or 66
+    if small then
+        scale = math.min(dpi * 1.25, w / math.max(138, columns * 86), h / (rows * 54))
+        pad, gap, gutter = 6, 5, 5
+        header, minPitch = 32, 58
+    end
+    pad, gap, gutter, header = pad * scale, gap * scale, gutter * scale, header * scale
+    -- Keep a minimum height for each card and cap the chart's aspect ratio in a tower.
+    local pitchBudget = minPitch * (small and math.min(scale, dpi) or scale)
+    local graph = enabled("chart") and math.min(h * 0.37, w * 0.8,
+        h - header - rows * pitchBudget - 8 * scale) or 0
+    if graph < 44 * scale then graph = 0 end
+    if small and graph == 0 then header = 0 end
+    chart(context, model, values, w, graph, header, pad, scale, ink, muted, accent)
+    local top = header > 0 and graph + header or pad
     local cellW = (w - pad * 2 - (columns - 1) * gap) / columns
-    local pitch = (h - top - 6 * scale) / rows
-    local cellH = pitch - 8 * scale
+    local pitch = (h - top - (small and pad - gutter or 6 * scale)) / rows
+    local cellH = pitch - gutter
+    local loadColors = {cpu = accent, gpu = pink, memory = green}
     for n, key in ipairs({"cpu", "gpu", "memory", "processorPower", "traffic", "diskIo"}) do
-        if tiny and n > 4 then break end
+        if n > count then break end
         local x = pad + (n - 1) % columns * (cellW + gap)
         local y = top + math.floor((n - 1) / columns) * pitch
         local field = values[key]
         local title, main = field[1], field[2]
         local extra = key == "cpu" and values.cpuTemp or key == "gpu" and values.gpuTemp or
             key == "memory" and field[5] or nil
-        if extra and extra ~= unavailable and not tiny then title = title .. "  ·  " .. extra end
-        if key == "processorPower" then
-            main = field[2] .. " / " .. field[3]
-            title = tiny and power or power .. "  ·  CPU / GPU"
-        end
-        local inset = (tiny and 8 or 12) * scale
-        local width = cellW - inset * 2
-        draw.rect(x, y, cellW, cellH, ink, 7 * scale, 0.065)
-        if key == "traffic" or key == "diskIo" then
-            label(x + inset, y + cellH * 0.29, width, field[2], 15 * scale, ink, true, "start")
-            label(x + inset, y + cellH * 0.71, width, field[3], 15 * scale, ink, true, "start")
+        if small then
+            smallCard(x, y, cellW, cellH, key, field, extra, loadColors[key], scale, ink, muted)
         else
-            label(x + inset, y + cellH * 0.36, width, main, 22 * scale, ink, true, "start")
-            label(x + inset, y + cellH * 0.74, width, title, 12 * scale, muted, false, "start")
+            local inset = 12 * scale
+            local width = cellW - inset * 2
+            draw.rect(x, y, cellW, cellH, ink, 7 * scale, 0.065)
+            if key == "traffic" or key == "diskIo" then
+                label(x + inset, y + cellH * 0.29, width, field[2], 15 * scale, ink, true, "start")
+                label(x + inset, y + cellH * 0.71, width, field[3], 15 * scale, ink, true, "start")
+            else
+                if extra and extra ~= unavailable then title = title .. "  ·  " .. extra end
+                if key == "processorPower" then
+                    main = field[2] .. " / " .. field[3]
+                    title = power .. "  ·  CPU / GPU"
+                end
+                label(x + inset, y + cellH * 0.36, width, main, 22 * scale, ink, true, "start")
+                label(x + inset, y + cellH * 0.74, width, title, 12 * scale, muted, false, "start")
+            end
         end
     end
     if values.multiple and context.surface ~= "popover" then
@@ -292,7 +364,7 @@ local settings = {
     groups = {},
     fields = {
         {key = "chart", type = "bool", label = l10n.tr("dash.chart"), default = true,
-         agentDescription = "Shows the last minute of CPU and GPU load when the dashboard is tall enough."},
+         agentDescription = "Shows the last minute of CPU and GPU load when space remains above the reading cards and their legend."},
         {key = "temperatures", type = "bool", label = l10n.tr("dash.temps"), default = true,
          agentDescription = "Shows available CPU and GPU temperatures on this desktop panel when the card is large enough."},
     },
