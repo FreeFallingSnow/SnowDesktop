@@ -1606,18 +1606,6 @@ struct StatusBar::Impl
                 const auto leading = buttonOrder.empty() ? std::span<const std::string>(owner.settings.leftOrder) : buttonOrder;
                 AppendStatusBarWidgetItems(next, owner.widgetItems(monitor, mergedDockHeight > 0, dpi,
                     client.bottom - client.top), mergedDockHeight > 0, order, leading);
-                for (const auto& item : next)
-                {
-                    if (!item.widget || item.widget->systemReadout.empty()) continue;
-                    const auto& key = item.widget->systemReadout;
-                    if ((key == "cpu" || key == "processorPower") && !snapshot.cpuTelemetry)
-                        snapshot.cpuTelemetry = owner.data->CpuTelemetry();
-                    if (key == "processorPower" && !snapshot.gpuTelemetry)
-                        snapshot.gpuTelemetry = owner.data->GpuTelemetry();
-                    if (key == "diskIo" && !snapshot.diskIo)
-                        snapshot.diskIo = owner.data->StorageIo();
-                }
-                ApplyWidgetReadouts(next, owner.settings, snapshot, monitorLayout);
             }
             const auto* appNameOrder = preview && preview->previewAppName ? &*preview->previewAppName :
                 preview && preview->previewOrder && preview->previewOrder->appName ? &*preview->previewOrder->appName : nullptr;

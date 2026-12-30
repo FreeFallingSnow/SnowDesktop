@@ -2035,7 +2035,10 @@ void DesktopApp::ApplyStatusReadoutChanges(unsigned toggles, unsigned scopes, bo
             failed = true;
             continue;
         }
-        if (!widgetEngine_->SupportsSystemReadout(id, metric.key))
+        const auto choices = widgetEngine_->BarChoices(id);
+        const char* permission = metric.key == std::string_view("traffic") ? "system.network.read" :
+            metric.key == std::string_view("diskIo") ? "system.storage.read" : "system.performance.read";
+        if (std::ranges::find(choices, metric.key) == choices.end() || !widgetEngine_->RuntimeHasPermission(id, permission))
         {
             if (creating) widgetEngine_->UnloadWidget(id);
             failed = true;

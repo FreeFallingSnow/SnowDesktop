@@ -922,7 +922,6 @@ public:
         barChoiceProvider_ = std::move(provider);
     }
     std::string CurrentBarChoice(const std::wstring& id) const;
-    bool SupportsSystemReadout(const std::wstring& id, const std::string& key) const;
     std::span<const std::string> BarChoices(const std::wstring& id) const;
     std::wstring BarChoiceTitle(const std::wstring& id, const std::string& key) const;
     static void RememberBuiltinUse(const std::wstring& packageId);

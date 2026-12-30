@@ -1047,6 +1047,8 @@
 ---@field y2? number Second control-point y for cubic.
 
 ---@class SnowDrawPathOptions
+---@field dash? 'solid'|'dash'|'dot'|'dashDot'|'dashDotDot' Requires draw.path.strokeStyle.
+---@field cap? 'flat'|'square'|'round'|'triangle' Applies to path ends and dashes. Requires draw.path.strokeStyle.
 ---@field fillColor? integer RGB fill color.
 ---@field strokeColor? integer RGB stroke color; defaults to white when neither color is supplied.
 ---@field thickness? number Positive bounded stroke width; defaults to 1.
@@ -2905,7 +2907,17 @@ function draw.animation(player, x, y, width, height, opacity) end
 ---@param alpha? number
 ---@param font? SnowFontResource
 ---@param inkAlignment? SnowDrawTextInkAlignment
-function draw.text(x, y, text, size, color, maxWidth, bold, singleLine, maxHeight, alpha, font, inkAlignment) end
+---@param style? SnowTextLayoutStyle
+function draw.text(x, y, text, size, color, maxWidth, bold, singleLine, maxHeight, alpha, font, inkAlignment, style) end
+
+---@class SnowTextLayoutStyle Requires draw.text.layout. Distances in pixels.
+---@field weight? integer Font weight from 1 to 999. Overrides bold.
+---@field align? 'start'|'center'|'end'
+---@field vertical? 'start'|'center'|'end'
+---@field lineHeight? number Uniform line spacing. Zero uses font metrics.
+---@field baseline? number Offset from the line top, defaults to 80% of lineHeight.
+---@field digitWidth? number Minimum advance of each ASCII digit.
+
 
 ---@class SnowDrawTextInkAlignment Requires draw.text.inkAlignment.
 ---@field x? 'start'|'center'|'end' Anchor x to the visual left edge, midpoint or right edge.
@@ -2922,8 +2934,9 @@ function draw.marqueeText(options) end
 ---@param maxWidth? number
 ---@param bold? boolean
 ---@param font? SnowFontResource
+---@param style? SnowTextLayoutStyle
 ---@return SnowTextMetrics
-function draw.measureText(text, size, maxWidth, bold, font) end
+function draw.measureText(text, size, maxWidth, bold, font, style) end
 
 ---@param image SnowImageResource
 ---@param x number

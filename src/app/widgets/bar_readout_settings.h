@@ -56,13 +56,4 @@ inline StatusBarReadoutMode Mode(const WidgetEngine& engine, const std::wstring&
 {
     return ReadMode(engine, Owner(engine, id), field, ModeKey(engine, id, field, dock), role, following);
 }
-
-inline StatusBarMonitorLayout Presentation(const WidgetEngine& engine, const std::wstring& id,
-    const std::string& choice, BarMonitorRole role, bool dock)
-{
-    StatusBarMonitorLayout layout{};
-    if (const auto* metric = StatusBarMetricForKey(choice))
-        layout.*(metric->readout->layoutMember) = Mode(engine, id, *metric->readout, role, dock);
-    return layout;
-}
 }

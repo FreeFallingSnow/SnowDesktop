@@ -56,9 +56,7 @@ bool SameReadoutWidths(const StatusBarItem& a, const StatusBarItem& b)
 
 bool HasBalancedReadoutUnits(const StatusBarItem& item)
 {
-    return (item.action == StatusBarAction::Cpu || item.action == StatusBarAction::Gpu ||
-        (item.widget && (item.widget->systemReadout == "cpu" || item.widget->systemReadout == "gpu"))) &&
-        item.readoutMode != StatusBarReadoutMode::SingleLine && item.readings.size() == 2 &&
+    return item.readoutMode != StatusBarReadoutMode::SingleLine && item.readings.size() == 2 &&
         item.readings.front().value.ends_with(L"%") && item.readings.back().value.ends_with(L" °C");
 }
 
@@ -86,7 +84,6 @@ bool StatusBarAlternatesReadings(const StatusBarItem& item, UINT height, float s
     return item.readoutMode == StatusBarReadoutMode::Alternating ||
         (item.readoutMode == StatusBarReadoutMode::Adaptive &&
             item.action != StatusBarAction::Traffic && item.action != StatusBarAction::DiskIo &&
-            (!item.widget || (item.widget->systemReadout != "traffic" && item.widget->systemReadout != "diskIo")) &&
             !StatusBarMetricUsesTwoLines(item, height, scale));
 }
 
@@ -473,40 +470,6 @@ static void AppendSystemReadouts(std::vector<StatusBarItem>& items, const Status
     for (auto item = firstMetric; item != items.end(); ++item)
         if (item->readings.size() > 1)
             item->alternateReadingIndex = snapshot.readoutPhase % item->readings.size();
-}
-
-void ApplyWidgetReadouts(std::vector<StatusBarItem>& items, const StatusBarSettings& settings,
-    const StatusBarSnapshot& snapshot, const StatusBarMonitorLayout& presentation)
-{
-    if (std::none_of(items.begin(), items.end(), [](const auto& item) {
-        return item.widget && !item.widget->systemReadout.empty();
-    })) return;
-    StatusBarSettings requested;
-    requested.gpuAdapterId = settings.gpuAdapterId;
-    std::vector<StatusBarItem> readings;
-    for (auto& item : items)
-    {
-        if (!item.widget || item.widget->systemReadout.empty()) continue;
-        const auto* metric = StatusBarMetricForKey(item.widget->systemReadout);
-        if (!metric) continue;
-        auto layout = presentation;
-        const int mode = item.widget->systemReadoutMode;
-        if (mode >= 0 && mode < metric->readout->ChoiceCount())
-            layout.*(metric->readout->layoutMember) = static_cast<StatusBarReadoutMode>(mode);
-        requested.*(metric->enabled) = true;
-        readings.clear();
-        AppendSystemReadouts(readings, requested, snapshot, layout);
-        requested.*(metric->enabled) = false;
-        if (readings.empty()) continue;
-        const auto* value = &readings.front();
-        item.text = value->text;
-        item.tip = value->tip;
-        item.readings = value->readings;
-        item.readoutMode = value->readoutMode;
-        item.alternateReadingIndex = value->alternateReadingIndex;
-        item.widget->render = {};
-        item.widget->tooltip = {};
-    }
 }
 
 std::vector<StatusBarItem> BuildStatusBarItems(const StatusBarSettings& s, const StatusBarSnapshot& snapshot,
@@ -1267,69 +1230,6 @@ static void DrawMetric(ID2D1DeviceContext* context, IDWriteFactory* text, IDWrit
     else
         DrawBarText(context, text, format, StatusBarDisplayText(item, h, scale, false),
             bounds, brush, true, DWRITE_TEXT_ALIGNMENT_LEADING, frameReusable, false, spacing);
-}
-
-int DockReadout(IDWriteFactory* text, widget_runtime::WidgetSystemDataProvider* data, const std::string& key,
-    const StatusBarSettings& settings, const StatusBarMonitorLayout& layout, UINT dpi, int height,
-    ID2D1DeviceContext* context, RECT bounds, D2D1_COLOR_F color, bool vertical)
-{
-    if (!text || !data || height <= 0 || key.empty()) return 0;
-    const float scale = static_cast<float>(dpi ? dpi : USER_DEFAULT_SCREEN_DPI) / USER_DEFAULT_SCREEN_DPI;
-    thread_local StatusBarDrawResources resources;
-    if (FAILED(resources.PrepareText(text, scale))) return 0;
-    StatusBarSnapshot snapshot;
-    snapshot.readoutPhase = GetTickCount64() / 3000;
-    if (key == "cpu") snapshot.cpu = data->Cpu();
-    if (key == "cpu" || key == "processorPower") snapshot.cpuTelemetry = data->CpuTelemetry();
-    if (key == "gpu" || key == "memory" || key == "processorPower") snapshot.gpu = data->Gpu(true);
-    if (key == "memory") snapshot.memory = data->Memory();
-    if (key == "processorPower") snapshot.gpuTelemetry = data->GpuTelemetry();
-    if (key == "diskIo") snapshot.diskIo = data->StorageIo();
-    if (key == "traffic") snapshot.traffic = data->NetworkTraffic();
-    std::vector<StatusBarItem> items(1);
-    auto& item = items.front();
-    item.widget.emplace().systemReadout = key;
-    ApplyWidgetReadouts(items, settings, snapshot, layout);
-    if (item.readings.empty()) return 0;
-    const auto h = static_cast<UINT>(height);
-    auto* format = resources.format.Get();
-    const auto digits = resources.readoutDigitAdvance;
-    if (vertical)
-    {
-        // Keep the selected readings, stacking each label over its value on a narrow edge.
-        const auto rows = VisibleReadouts(item, static_cast<UINT>(std::ceil(64 * scale)), scale);
-        const auto extent = static_cast<int>(std::ceil((rows.size() > 1 ? 72.f : 40.f) * scale));
-        if (!context || rows.empty()) return extent;
-        ComPtr<ID2D1SolidColorBrush> verticalBrush;
-        if (FAILED(context->CreateSolidColorBrush(color, &verticalBrush))) return 0;
-        const float width = static_cast<float>(bounds.right - bounds.left);
-        const float line = static_cast<float>(bounds.bottom - bounds.top) / (2.f * static_cast<float>(rows.size()));
-        float top = static_cast<float>(bounds.top);
-        for (const auto& row : rows)
-            for (const auto* part : {&row.label, &row.value})
-            {
-                const auto measured = MeasureBarTextWidth(text, format, *part, line, {}, nullptr);
-                const float fit = std::min(1.f, (width - 2.f) / std::max(1.f, measured));
-                if (fit <= 0.f) continue;
-                D2D1_MATRIX_3X2_F previous{};
-                context->GetTransform(&previous);
-                const auto center = D2D1::Point2F(bounds.left + width / 2.f, top + line / 2.f);
-                context->SetTransform(D2D1::Matrix3x2F::Scale(fit, fit, center) * previous);
-                const auto box = D2D1::RectF(center.x - width / (2.f * fit), top, center.x + width / (2.f * fit), top + line);
-                DrawBarText(context, text, format, *part, box, verticalBrush.Get(), true, DWRITE_TEXT_ALIGNMENT_CENTER);
-                context->SetTransform(previous);
-                top += line;
-            }
-        return extent;
-    }
-    if (!context)
-        return static_cast<int>(std::ceil(MeasureMetricWidth(text, format, digits, item, h, scale, false, nullptr)));
-    ComPtr<ID2D1SolidColorBrush> brush;
-    if (FAILED(context->CreateSolidColorBrush(color, &brush))) return 0;
-    const auto rect = D2D1::RectF(bounds.left + kTextInset * scale, static_cast<float>(bounds.top),
-        bounds.right - kTextInset * scale, static_cast<float>(bounds.bottom));
-    DrawMetric(context, text, format, brush.Get(), digits, item, rect, h, scale, nullptr);
-    return bounds.right - bounds.left;
 }
 
 HRESULT ArrangeStatusBarContent(IDWriteFactory* text, IDWriteTextFormat* format, float readoutDigitAdvance,

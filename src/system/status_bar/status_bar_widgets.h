@@ -31,8 +31,6 @@ struct StatusBarWidgetItem
     std::function<void(ID2D1DeviceContext*, RECT)> render;
     std::uint64_t contentRevision = 0;
     std::function<std::optional<StatusBarWidgetTooltip>(LONG, LONG)> tooltip;
-    std::string systemReadout;
-    int systemReadoutMode = -1;
 };
 
 struct BarWidgetDropCapabilities

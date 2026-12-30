@@ -1,5 +1,4 @@
 #include "widgets/lua_stack.h"
-#include "app/widgets/bar_readout_settings.h"
 #include "app/widgets/system_readout_placements.h"
 #include "ui/input/private_pointer.h"
 #include "ui/menu/keyboard_context_menu.h"
@@ -1096,30 +1095,11 @@ DesktopApp::RenderWidgetMenuPreview(
                 }
             }
         };
-        const auto& choice = data->barPlacement.choice;
-        const bool readout = previewEngine->SupportsSystemReadout(data->id, choice);
-        if (readout)
-        {
-            if (const auto* metric = StatusBarMetricForKey(choice))
-            {
-                // Preview VMs have no instance owner. Read the installed package's
-                // preferences without creating a placement or changing its storage.
-                const auto* manifest = widget_runtime::LoadedManifest(previewEngine.get(), data->id);
-                const bool shared = widgetEngine_ && manifest && manifest->singleInstance && !manifest->instanceSettings.empty();
-                const auto key = bar_readouts::ModeKey(*previewEngine, data->id, *metric->readout, dockPreview);
-                statusLayout.*(metric->readout->layoutMember) = bar_readouts::ReadMode(
-                    shared ? *widgetEngine_ : *previewEngine,
-                    shared ? WidgetEngine::SingleInstanceId(manifest->packageId) : data->id,
-                    *metric->readout, key, BarRoleForMonitor(barMonitor));
-            }
-        }
         if (dockPreview && !merged)
         {
             const int endPadding = std::min(crossPadding + std::max(1, (crossPadding + 1) / 2), barLength / 4);
             const int islandGap = vertical ? std::max(1, crossPadding / 2) : std::max(4, spacing);
-            const int measured = readout ? DockReadout(dwriteFactory_.Get(), systemDataProvider_.get(), choice,
-                statusSettings, statusLayout, previewDpi, thickness, nullptr, {}, {}, vertical) :
-                previewEngine->MeasureWidgetDock(data->id, barMonitor, previewDpi, thickness, vertical);
+            const int measured = previewEngine->MeasureWidgetDock(data->id, barMonitor, previewDpi, thickness, vertical);
             const int reservedWidget = std::max(1, std::min(measured, barLength / 2));
             const bool detached = !edgeAttached && !dockLayout.singleIsland;
             const int split = detached ? islandGap : 0;
@@ -1147,10 +1127,7 @@ DesktopApp::RenderWidgetMenuPreview(
             InflateRect(&contentBounds, vertical ? -crossPadding : 0, vertical ? 0 : -crossPadding);
             const int start = widgetAxis + endPadding;
             const RECT frame = DockWidgetAxisRect(contentBounds, vertical, start, start + length);
-            rendered = length > 0 && (readout ? DockReadout(dwriteFactory_.Get(), systemDataProvider_.get(), choice,
-                statusSettings, statusLayout, previewDpi, frame.bottom - frame.top, context.Get(), frame,
-                D2D1::ColorF(contentTheme == 1 ? 0x202020 : 0xf4f4f4), vertical) > 0 :
-                previewEngine->RenderWidgetDock(data->id, context.Get(), frame, barMonitor, previewDpi, vertical, contentTheme));
+            rendered = length > 0 && previewEngine->RenderWidgetDock(data->id, context.Get(), frame, barMonitor, previewDpi, vertical, contentTheme);
             targetBounds = frame;
             drawDockIcons(groups, appsAxis);
         }
@@ -1171,13 +1148,7 @@ DesktopApp::RenderWidgetMenuPreview(
                 snapshot.network = systemDataProvider_->NetworkStatus();
                 snapshot.audio = systemDataProvider_->AudioOutputVolume();
                 snapshot.power = systemDataProvider_->Power();
-                if (statusSettings.diskIo || (readout && choice == "diskIo")) snapshot.diskIo = systemDataProvider_->StorageIo();
-                if (readout)
-                {
-                    snapshot.cpuTelemetry = systemDataProvider_->CpuTelemetry();
-                    snapshot.gpuTelemetry = systemDataProvider_->GpuTelemetry();
-                    snapshot.readoutPhase = GetTickCount64() / 3000;
-                }
+                if (statusSettings.diskIo) snapshot.diskIo = systemDataProvider_->StorageIo();
             }
             if (statusBar_)
                 if (const auto tray = statusBar_->Tray()) snapshot.tray = tray->Current().icons;
@@ -1205,13 +1176,7 @@ DesktopApp::RenderWidgetMenuPreview(
             widgetItem.position = barPosition;
             if (content)
             {
-                if (readout)
-                {
-                    widgetItem.systemReadout = choice;
-                    if (const auto* metric = StatusBarMetricForKey(choice))
-                        widgetItem.systemReadoutMode = static_cast<int>(statusLayout.*(metric->readout->layoutMember));
-                }
-                widgetItem.length = readout ? 1 : dockPreview
+                widgetItem.length = dockPreview
                     ? previewEngine->MeasureWidgetDock(data->id, barMonitor, previewDpi, thickness, false)
                     : previewEngine->MeasureWidgetStatusBar(data->id, barMonitor, previewDpi, thickness, merged);
                 widgetItem.render = [&](ID2D1DeviceContext* target, RECT frame) {
@@ -1222,13 +1187,6 @@ DesktopApp::RenderWidgetMenuPreview(
             }
             else if (presentation) widgetItem.glyph = presentation->statusGlyph;
             AppendStatusBarWidgetItems(items, {std::move(widgetItem)}, merged, statusSettings.metricOrder, statusSettings.leftOrder);
-            if (readout)
-            {
-                ApplyWidgetReadouts(items, statusSettings, snapshot, statusLayout);
-                drewContent = std::ranges::any_of(items, [&](const auto& item) {
-                    return item.widget && item.widget->id == data->id && !item.readings.empty();
-                });
-            }
             ApplyStatusBarAppNameOrder(items, statusSettings.foregroundAppNameBefore, statusSettings.foregroundAppNameAfter, dockQuickSearch);
             const bool timeRight = statusSettings.timeNotificationRightAligned || merged;
             StatusBarDrawResources resources;

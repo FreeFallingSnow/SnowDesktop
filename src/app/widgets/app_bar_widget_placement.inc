@@ -255,9 +255,6 @@ int DesktopApp::MeasureDockWidgetLength(const DesktopWidget& widget, HMONITOR mo
 {
     const auto* active = ResolveDockWidgetContent(widget);
     if (!widgetEngine_ || !active || thickness <= 0) return 0;
-    if (widgetEngine_->SupportsSystemReadout(active->id, active->barPlacement.choice))
-        return snowdesktop::DockReadout(dwriteFactory_.Get(), systemDataProvider_.get(), active->barPlacement.choice,
-            generalSettings_.statusBar, snowdesktop::bar_readouts::Presentation(*widgetEngine_, active->id, active->barPlacement.choice, BarRoleForMonitor(monitor), true), dpi, thickness, nullptr, {}, {}, vertical);
     const int length = widgetEngine_->MeasureWidgetDock(active->id, monitor, dpi, thickness, vertical);
     if (length > 0) return length;
     const auto state = widgetEngine_->GetWidgetHostState(active->id, active->packageId);
@@ -290,15 +287,6 @@ void DesktopApp::DrawDockWidgetItem(ID2D1DeviceContext* context, const snowdeskt
     const auto* active = ResolveDockWidgetContent(widgets_[index]);
     if (!active) return;
     const int theme = CurrentDockAppearance(monitor).contentTheme;
-    if (widgetEngine_->SupportsSystemReadout(active->id, active->barPlacement.choice))
-    {
-        const auto color = snowdesktop::NativeTooltipHighContrast()
-            ? snowdesktop::NativeTooltipSystemColor(COLOR_WINDOWTEXT) : D2D1::ColorF(theme == 1 ? 0x202020 : 0xf4f4f4);
-        snowdesktop::DockReadout(dwriteFactory_.Get(), systemDataProvider_.get(), active->barPlacement.choice,
-            generalSettings_.statusBar, snowdesktop::bar_readouts::Presentation(*widgetEngine_, active->id, active->barPlacement.choice, BarRoleForMonitor(monitor), true), dpi,
-            bounds.bottom - bounds.top, context, bounds, color, vertical);
-        return;
-    }
     if (widgetEngine_->RenderWidgetDock(active->id, context, bounds, monitor, dpi, vertical, theme))
         return;
 
@@ -322,27 +310,6 @@ void DesktopApp::DrawDockWidgetItem(ID2D1DeviceContext* context, const snowdeskt
     DrawD2DTextEllipsis(context, vertical ? L"!" : _LW(copy.title), bounds,
         GetCollectionPopupTextFormat(scale, false), color,
         DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true);
-}
-
-namespace
-{
-snowdesktop::StatusBarAction ReadoutAction(const std::string& key)
-{
-    using Action = snowdesktop::StatusBarAction;
-    if (key == "cpu") return Action::Cpu;
-    if (key == "gpu") return Action::Gpu;
-    if (key == "memory") return Action::Memory;
-    if (key == "processorPower") return Action::ProcessorPower;
-    if (key == "traffic") return Action::Traffic;
-    if (key == "diskIo") return Action::DiskIo;
-    return Action::None;
-}
-
-bool UseStatusReadout(WidgetEngine& engine, const DesktopWidget& widget)
-{
-    const auto& key = widget.barPlacement.choice;
-    return engine.SupportsSystemReadout(widget.id, key);
-}
 }
 
 std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItems(
@@ -400,22 +367,13 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
             appendUnavailable(*widget, *widget, 0, false);
             continue;
         }
-        const bool systemReadout = data->statusContent && UseStatusReadout(*widgetEngine_, *widget);
-        const int length = systemReadout ? 1 :
-            data->statusContent ? widgetEngine_->MeasureWidgetStatusBar(widget->id, monitor, dpi, height, merged) : 0;
+        const int length = data->statusContent ? widgetEngine_->MeasureWidgetStatusBar(widget->id, monitor, dpi, height, merged) : 0;
         if (data->statusContent && length <= 0) continue;
         const auto position = data->statusContent ? snowdesktop::WidgetBarPosition::StatusMixed :
             widget->barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed ?
                 snowdesktop::WidgetBarPosition::StatusLeading : widget->barPlacement.position;
         snowdesktop::StatusBarWidgetItem item{widget->id, data->title, data->statusGlyph, position, length,
             {}, data->statusRevision, tooltip(widget->id, false)};
-        if (systemReadout)
-        {
-            item.systemReadout = widget->barPlacement.choice;
-            if (const auto* metric = snowdesktop::StatusBarMetricForKey(item.systemReadout))
-                item.systemReadoutMode = static_cast<int>(snowdesktop::bar_readouts::Mode(
-                    *widgetEngine_, widget->id, *metric->readout, BarRoleForMonitor(monitor), false));
-        }
         item.render = [this, id = widget->id, monitor, dpi, merged](ID2D1DeviceContext* context, RECT bounds) {
             if (widgetEngine_ && statusBar_)
                 widgetEngine_->RenderWidgetStatusBar(id, context, bounds, monitor, dpi,
@@ -428,8 +386,7 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
         {
             const auto* active = ResolveDockWidgetContent(*widget);
             if (!active) continue;
-            const int length = UseStatusReadout(*widgetEngine_, *active) ? 1 :
-                MeasureDockWidgetLength(*widget, monitor, height, dpi, false);
+            const int length = MeasureDockWidgetLength(*widget, monitor, height, dpi, false);
             if (length <= 0) continue;
             const auto data = widgetEngine_->GetBarPresentation(active->id);
             if (!data || !data->dock)
@@ -443,13 +400,6 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
                         CurrentDockAppearance(monitor).contentTheme);
                 }, data->dockRevision, tooltip(active->id, true,
                     widget->type == DesktopWidgetType::LuaStack ? widget->id : std::wstring{})});
-            if (UseStatusReadout(*widgetEngine_, *active))
-            {
-                result.back().systemReadout = active->barPlacement.choice;
-                if (const auto* metric = snowdesktop::StatusBarMetricForKey(result.back().systemReadout))
-                    result.back().systemReadoutMode = static_cast<int>(snowdesktop::bar_readouts::Mode(
-                        *widgetEngine_, active->id, *metric->readout, BarRoleForMonitor(monitor), true));
-            }
         }
     return result;
 }
@@ -670,13 +620,9 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
     const POINT screen{desktopPoint.x + virtualLeft_, desktopPoint.y + virtualTop_};
     if (statusBar_)
         if (auto target = statusBar_->FindWidgetDropTarget(screen, id, allowed,
-            [this, &dockWidget, &renderId, &dockChoice, &statusChoice](snowdesktop::WidgetBarPosition position,
+            [this, &dockWidget, &renderId](snowdesktop::WidgetBarPosition position,
                 HMONITOR monitor, UINT dpi, int height) -> LONG {
                 const bool dock = snowdesktop::IsDockWidgetPosition(position);
-                const auto& choice = dock ? dockChoice : statusChoice;
-                if (choice && widgetEngine_->SupportsSystemReadout(renderId, *choice))
-                    return snowdesktop::DockReadout(dwriteFactory_.Get(), systemDataProvider_.get(), *choice,
-                        generalSettings_.statusBar, snowdesktop::bar_readouts::Presentation(*widgetEngine_, renderId, *choice, BarRoleForMonitor(monitor), dock), dpi, height);
                 return dock
                     ? MeasureDockWidgetLength(dockWidget, monitor, height, dpi, false)
                     : widgetEngine_->MeasureWidgetStatusBar(renderId, monitor, dpi, height, statusBar_->MergesDock(monitor));
@@ -689,11 +635,6 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
         if (!dock || !IsDockContainerInteractionVisible(dock)) continue;
         if (auto target = dock->WidgetDropTarget(desktopPoint,
             [&](HMONITOR monitor, int thickness, unsigned dpi, bool vertical) -> int {
-                if (dockChoice && widgetEngine_->SupportsSystemReadout(renderId, *dockChoice))
-                    return snowdesktop::DockReadout(dwriteFactory_.Get(), systemDataProvider_.get(), *dockChoice,
-                        generalSettings_.statusBar, snowdesktop::bar_readouts::Presentation(
-                            *widgetEngine_, renderId, *dockChoice, BarRoleForMonitor(monitor), true),
-                        dpi, thickness, nullptr, {}, {}, vertical);
                 return MeasureDockWidgetLength(dockWidget, monitor, thickness, dpi, vertical);
             }))
         {
@@ -1481,8 +1422,15 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         _LW("app.lua_stack.remove_current"), L"\uF34C");
     constexpr UINT firstChoice = 43100, firstToggle = 43200, firstMode = 43300, follow = 43305, hideCurrent = 43306;
     const auto role = BarRoleForMonitor(monitor);
-    const auto* metric = UseStatusReadout(*widgetEngine_, *active)
-        ? snowdesktop::StatusBarMetricForKey(active->barPlacement.choice) : nullptr;
+    // The display-mode menu edits only settings explicitly declared by the package.
+    const auto* manifest = snowdesktop::widget_runtime::LoadedManifest(widgetEngine_.get(), contentId);
+    const auto modeField = [manifest](const std::string& key) -> const snowdesktop::StatusBarMetricField* {
+        const auto* info = snowdesktop::StatusBarMetricForKey(key);
+        if (!manifest || !info || !info->readout) return nullptr;
+        const auto& settings = manifest->instanceSettings;
+        return std::ranges::find(settings, info->readout->key) != settings.end() ? info : nullptr;
+    };
+    const auto* metric = modeField(active->barPlacement.choice);
     const auto* field = metric ? metric->readout : nullptr;
     const auto appendGroup = [&](HMENU group, const wchar_t* title, const wchar_t* icon) {
         const auto handle = reinterpret_cast<UINT_PTR>(group);
@@ -1529,8 +1477,8 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
             for (size_t n = 0; n < choices.size(); ++n)
             {
                 const auto& key = choices[n];
-                const auto* info = snowdesktop::StatusBarMetricForKey(key);
-                const auto glyph = info && widgetEngine_->SupportsSystemReadout(contentId, key)
+                const auto* info = modeField(key);
+                const auto glyph = info
                     ? info->glyph : snowdesktop::menu_fluent_glyphs::kContentLayout;
                 const auto label = widgetEngine_->BarChoiceTitle(contentId, key);
                 const auto enabled = matching(key) != widgets_.end();
@@ -1864,12 +1812,6 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto anchor = GetBarWidgetPopupAnchor(source, monitor, screen, bounds);
         const int x = screen.x - bounds.left;
         const int y = screen.y - bounds.top;
-        if (UseStatusReadout(*widgetEngine_, *active) &&
-            (activation == BarActivation::Click || activation == BarActivation::Keyboard))
-        {
-            ActivateStatusBar(ReadoutAction(active->barPlacement.choice), source, bounds);
-            return true;
-        }
         if (widgetEngine_->InvokeWidgetBarAction(contentId, monitor, x, y, dockWidget, anchor, activation)) return true;
         return !dockWidget && widgetEngine_->OpenStatusBarWidgetPanel(contentId, anchor, monitor,
             GetDpiForWindow(source), activation == BarActivation::Keyboard);

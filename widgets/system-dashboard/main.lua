@@ -405,43 +405,8 @@ local function menu(_, model, request)
     return ui.menu(items)
 end
 
-local function size(context)
-    if context.orientation == "vertical" then return 64 end
-    if context.barChoice == "traffic" or context.barChoice == "diskIo" then return 104 end
-    return context.logicalSize.height >= 30 and 84 or 122
-end
-
-local function bar(context, model)
-    local w, h = layout.width(), layout.height()
-    local ink, muted = colors()
-    local choice = context.barChoice or "cpu"
-    local field = sample(model)[choice]
-    if not field then return end
-    local first, second = field[2], field[3]
-    if choice == "cpu" or choice == "gpu" then
-        first = field[1] .. " " .. first
-        if second == unavailable then second = nil end
-    elseif choice == "memory" then
-        first, second = "RAM " .. first, "VRAM " .. second
-    elseif choice == "processorPower" then
-        first, second = "CPU " .. first, "GPU " .. second
-    end
-    local dpi = context.dpi.scaleX
-    if context.orientation == "vertical" and (choice == "cpu" or choice == "gpu") then
-        local font = math.min(12 * dpi, w * 0.28)
-        label(w / 2, h * 0.20, w - 2, field[1], font * 0.88, muted, true)
-        label(w / 2, h * (second and 0.49 or 0.62), w - 2, field[2], font, ink, true)
-        if second then label(w / 2, h * 0.78, w - 2, second, font * 0.92, muted) end
-        return
-    end
-    if not second or h < 29 * dpi then
-        label(w / 2, h / 2, w * 0.94, first .. (second and "  " .. second or ""), 12 * dpi, ink, true)
-    else
-        local font = math.min(13 * dpi, h * 0.40)
-        label(w / 2, h * 0.30, w * 0.95, first, font, ink, true)
-        label(w / 2, h * 0.71, w * 0.95, second, font, muted, true)
-    end
-end
+local details = module.require("modules/details.lua")
+local bar = module.require("modules/bar.lua")(details.readings)
 
 local settings = {
     instanceHeading = l10n.tr("dash.barModes"),
@@ -517,9 +482,9 @@ return widget.define({
     bg = 0x101925, alpha = 0.75, border = 0xE1ECFF, borderAlpha = 0.16, gradientEndA = 0.66,
     settings = settings,
     setup = setup, render = dashboard, menu = menu,
-    statusBar = {size = size, render = bar},
-    dock = {size = size, render = bar},
+    statusBar = bar, dock = bar, panel = details.render,
     event = function(_, model, event)
+        if details.action(model, event) then return end
         if event.kind == "schedule" and event.id == "cards.rotate" and next(rotating) then
             widget.invalidate()
         end

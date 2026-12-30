@@ -483,19 +483,6 @@ std::wstring WidgetEngine::BarChoiceTitle(const std::wstring& id, const std::str
     return Utf8ToWide(key);
 }
 
-bool WidgetEngine::SupportsSystemReadout(const std::wstring& id, const std::string& key) const
-{
-    const int index = FindWidget(id);
-    if (index < 0 || key.empty()) return false;
-    const auto& entry = widgets_[index];
-    if (!entry.valid || !WidgetDeclaresFeature(entry, "widget.barSystemReadout") ||
-        std::ranges::find(entry.manifest.barChoices, key) == entry.manifest.barChoices.end()) return false;
-    if (key == "traffic") return entry.permissions.contains("system.network.read");
-    if (key == "diskIo") return entry.permissions.contains("system.storage.read");
-    return (key == "cpu" || key == "gpu" || key == "memory" || key == "processorPower") &&
-        entry.permissions.contains("system.performance.read");
-}
-
 bool WidgetEngine::HasPositionSettings(const std::wstring& id, bool dock) const
 {
     const int index = FindWidget(id);

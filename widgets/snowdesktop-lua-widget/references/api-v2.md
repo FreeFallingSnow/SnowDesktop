@@ -317,11 +317,9 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 同包在同类栏、显示器范围重叠时，每项只能放一次。拖入时优先保留现有项，否则顺序选择空闲项。
 无空闲项时无法拖入。右键可以换到其他空闲项。位置选择保存在布局里。
 
-可选声明 `widget.barSystemReadout` 使用状态栏系统读数和详情。仍须提供 Lua 前景。
-`cpu`、`gpu`、`memory`、`processorPower` 需要 `system.performance.read`，
-`traffic` 需要 `system.network.read`，`diskIo` 需要 `system.storage.read`。
-宿主使用当前显示器的读数模式和状态栏显卡。桌面面板字段不影响栏上读数。栏上预设按标识分别预览和添加，已占用项不再重复列出。
-状态栏和 Dock 复用相同的读数样式。其他标识或缺少授权的读数使用 Lua 前景。只有系统读数使用原生详情页。
+栏上显示内容、测量及点击动作由组件定义。可在栏上注册普通 click 区域并调用 widget.openPanel 打开详情。
+再次点击同一个入口时，宿主按原有动画进度反向收放。组件通过订阅读取数据，不要求额外的面板订阅。
+
 右键显示方式写入组件存储。需要在组件设置页同步管理时，为每项声明 `<标识>ReadoutMode`，
 例如 `cpuReadoutMode`，分屏字段使用 `storage.monitorKey` 生成。选项值均为字符串。
 `0` 自适应，`1` 单行，`2` 交替。CPU、GPU、内存、功耗还支持 `3` 仅第一项、`4` 仅第二项。
@@ -3641,9 +3639,15 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
 即时绘制坐标以组件左上角为 `(0, 0)`：
 
 - `draw.text(x, y, text, size?, color?, maxWidth?, bold?, singleLine?,
-  maxHeight?, alpha?, font?, inkAlignment?)`
+  maxHeight?, alpha?, font?, inkAlignment?, style?)`
 
-  支持 `draw.text.inkAlignment` 时，可在最后传入 `{ x = "center", y = "center" }`
+  声明 `draw.text.layout` 后，文字绘制与测量可共用末尾的 style 表。weight 为 1–999 的字重，覆盖 bold。
+  align 和 vertical 分别控制布局框内的水平和垂直对齐，可选 start、center、end。
+  lineHeight 指定统一行高，baseline 指定从行顶到基线的距离，默认是行高的 80%。
+  digitWidth 指定 ASCII 数字最小前进宽度。距离单位为像素，范围 0–4096，基线不超过行高。
+  不传 style 时保留原排版。
+
+  支持 `draw.text.inkAlignment` 时，可在 inkAlignment 参数传入 `{ x = "center", y = "center" }`
   使 `(x, y)` 成为字形可见区域的中心。每轴可取 `"start"`、`"center"` 或 `"end"`，
   横向分别表示左缘、中点和右缘，纵向分别表示上缘、中点和下缘。省略某一轴时，
   该坐标仍表示常规绘制原点。宿主按实际参与绘制的布局计算边界，包含换行与省略号的结果。
@@ -3654,7 +3658,7 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
   speed?, gap?, alpha?, font?, inkCentered?}) -> scrolling`
 
   支持 `draw.text.inkAlignment` 时设置 `inkCentered = true` 可将可见文字在原滚动视区内垂直居中。
-- `draw.measureText(text, size?, maxWidth?, bold?, font?)`
+- `draw.measureText(text, size?, maxWidth?, bold?, font?, style?)`
 
   返回原有 `width`、`height` 行框度量。支持 `draw.textInkMetrics` 的宿主在
   渲染时还返回可选 `ink={left,top,width,height}`：相对于同参数 `draw.text`
@@ -3668,6 +3672,8 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
 - `draw.rect(...)`、`draw.strokeRect(...)`、`draw.line(...)`、`draw.circle(...)`
 - `draw.arc(cx, cy, radius, startDegrees, sweepDegrees, thickness?, color?, alpha?)`
 - `draw.path(commands, options?)`
+  声明 draw.path.strokeStyle 后，options.dash 可选 solid、dash、dot、dashDot、dashDotDot，
+  options.cap 可选 flat、square、round、triangle，同时控制两端与虚线段的端点。默认 solid 和 flat。
 - `draw.gradientRect(x, y, width, height, startColor?, endColor?, direction?, radius?, alpha?)`
 - `draw.gradientRect(x, y, width, height, stops, direction?, radius?, alpha?)`
 - `draw.shadow(x, y, width, height, color?, blur?, radius?, offsetX?, offsetY?, alpha?)`

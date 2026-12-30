@@ -8,6 +8,7 @@
 #include "widget/runtime/lua_runtime.h"
 
 #include <d2d1_1.h>
+#include <dwrite_1.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -67,6 +68,73 @@ float TextInkAnchorOffset(TextInkAnchor anchor, float start, float end)
     }
 }
 
+// Layout is shared by measurement and painting. Ink anchors still position
+// the resulting glyphs, independently of alignment inside the layout box.
+struct TextLayoutStyle
+{
+    DWRITE_FONT_WEIGHT weight{};
+    DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING;
+    DWRITE_PARAGRAPH_ALIGNMENT vertical = DWRITE_PARAGRAPH_ALIGNMENT_NEAR;
+    float lineHeight = 0, baseline = 0, digitWidth = 0;
+
+    void Apply(IDWriteTextLayout* layout, std::wstring_view text) const
+    {
+        layout->SetTextAlignment(align);
+        layout->SetParagraphAlignment(vertical);
+        if (lineHeight > 0) layout->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, lineHeight, baseline);
+        if (digitWidth == 0) return;
+        ComPtr<IDWriteTextLayout1> advanced;
+        if (FAILED(layout->QueryInterface(IID_PPV_ARGS(&advanced)))) return;
+        advanced->SetPairKerning(FALSE, {0, static_cast<UINT32>(text.size())});
+        constexpr std::wstring_view digits = L"0123456789";
+        for (auto i = text.find_first_of(digits); i != text.npos;)
+        {
+            const auto end = std::min(text.size(), text.find_first_not_of(digits, i));
+            advanced->SetCharacterSpacing(0, 0, digitWidth,
+                {static_cast<UINT32>(i), static_cast<UINT32>(end - i)});
+            i = text.find_first_of(digits, end);
+        }
+    }
+};
+
+TextLayoutStyle ReadTextStyle(lua_State* L, int index)
+{
+    TextLayoutStyle style;
+    if (lua_isnoneornil(L, index)) return style;
+    luaL_checktype(L, index, LUA_TTABLE);
+    std::string error;
+    if (!LuaTableUsesOnlyFields(L, index, {"weight", "align", "vertical", "lineHeight", "baseline", "digitWidth"},
+            "text layout", error))
+        luaL_argerror(L, index, error.c_str());
+    const auto number = [&](const char* key, float fallback) {
+        lua_getfield(L, index, key);
+        const float value = static_cast<float>(luaL_optnumber(L, -1, fallback));
+        lua_pop(L, 1);
+        if (!std::isfinite(value) || value < 0 || value > 4096) luaL_argerror(L, index, "invalid text metric");
+        return value;
+    };
+    lua_getfield(L, index, "weight");
+    if (!lua_isnil(L, -1))
+    {
+        const auto weight = luaL_checkinteger(L, -1);
+        if (weight < 1 || weight > 999) luaL_argerror(L, index, "weight must be 1 to 999");
+        style.weight = static_cast<DWRITE_FONT_WEIGHT>(weight);
+    }
+    lua_pop(L, 1);
+    static const char* const names[] = {"start", "end", "center", nullptr};
+    lua_getfield(L, index, "align");
+    style.align = static_cast<DWRITE_TEXT_ALIGNMENT>(luaL_checkoption(L, -1, "start", names));
+    lua_pop(L, 1);
+    lua_getfield(L, index, "vertical");
+    style.vertical = static_cast<DWRITE_PARAGRAPH_ALIGNMENT>(luaL_checkoption(L, -1, "start", names));
+    lua_pop(L, 1);
+    style.lineHeight = number("lineHeight", 0);
+    style.baseline = number("baseline", style.lineHeight * .8f);
+    style.digitWidth = number("digitWidth", 0);
+    if (style.baseline > style.lineHeight) luaL_argerror(L, index, "baseline exceeds lineHeight");
+    return style;
+}
+
 std::optional<std::wstring> ResolveDrawFont(lua_State* state, int index)
 {
     const auto* context = GetLuaDrawContext(state);
@@ -104,6 +172,7 @@ int lua_DrawText(lua_State* L)
     float requestedHeight = static_cast<float>(luaL_optnumber(L, 9, 0));
     float alpha = static_cast<float>(luaL_optnumber(L, 10, 1.0));
 
+    const auto style = ReadTextStyle(L, 13);
     TextInkAnchor inkX = TextInkAnchor::Origin;
     TextInkAnchor inkY = TextInkAnchor::Origin;
     if (!lua_isnoneornil(L, 12))
@@ -129,7 +198,7 @@ int lua_DrawText(lua_State* L)
     if (!s || !s->ctx || !s->dwrite) return 0;
 
     IDWriteTextFormat* format = GetCachedTextFormat(s, size,
-        bold ? DWRITE_FONT_WEIGHT_BOLD : s->itemFontWeight,
+        style.weight ? style.weight : (bold ? DWRITE_FONT_WEIGHT_BOLD : s->itemFontWeight),
         false, maxWidth > 0 && singleLine
             ? DWRITE_WORD_WRAPPING_NO_WRAP
             : DWRITE_WORD_WRAPPING_WRAP,
@@ -147,7 +216,8 @@ int lua_DrawText(lua_State* L)
     float bx = x + s->widgetRect.left;
     float by = y + s->widgetRect.top;
 
-    if (maxWidth > 0 || alignInk)
+    const bool styled = !lua_isnoneornil(L, 13);
+    if (maxWidth > 0 || alignInk || styled)
     {
         ComPtr<IDWriteTextLayout> layout;
         const float maxHeight = maxWidth <= 0 ? 200.0f :
@@ -160,6 +230,7 @@ int lua_DrawText(lua_State* L)
             ComPtr<IDWriteTextLayout> created;
             s->dwrite->CreateTextLayout(wtext.data(), static_cast<UINT32>(wtext.size() - 1),
                 format, options.width, options.height, &created);
+            if (created && styled) style.Apply(created.Get(), {wtext.data(), wtext.size() - 1});
             if (created && trim)
             {
                 ComPtr<IDWriteInlineObject> ellipsis;
@@ -172,7 +243,7 @@ int lua_DrawText(lua_State* L)
             }
             return created;
         };
-        layout = CurrentWidgetSurface(s) == "dock" ?
+        layout = !styled && CurrentWidgetSurface(s) == "dock" ?
             s->textLayoutCache.Resolve(s->currentWidgetId, "dock.text", text, format, options,
                 std::wstring_view(wtext.data(), wtext.size() - 1), {}, create) : create();
         if (layout)
@@ -202,6 +273,7 @@ int lua_MeasureText(lua_State* L)
     float size = static_cast<float>(luaL_optnumber(L, 2, 14));
     float maxWidth = static_cast<float>(luaL_optnumber(L, 3, 0));
     bool bold = lua_toboolean(L, 4) != 0;
+    const auto style = ReadTextStyle(L, 6);
     std::optional<std::wstring> privateFontPath;
     if (!lua_isnoneornil(L, 5))
     {
@@ -239,7 +311,7 @@ int lua_MeasureText(lua_State* L)
         return pushSize(0.0f, 0.0f);
 
     IDWriteTextFormat* format = GetCachedTextFormat(s, size,
-        bold ? DWRITE_FONT_WEIGHT_BOLD : s->itemFontWeight,
+        style.weight ? style.weight : (bold ? DWRITE_FONT_WEIGHT_BOLD : s->itemFontWeight),
         false, DWRITE_WORD_WRAPPING_WRAP, false, false, false,
         privateFontPath ? &*privateFontPath : nullptr);
     if (!format)
@@ -254,6 +326,7 @@ int lua_MeasureText(lua_State* L)
     if (FAILED(s->dwrite->CreateTextLayout(wtext.c_str(), static_cast<UINT32>(wtext.size() - 1),
         format, layoutWidth, 4096.0f, &layout)) || !layout)
         return pushSize(0.0f, size);
+    if (!lua_isnoneornil(L, 6)) style.Apply(layout.Get(), {wtext.data(), wtext.size() - 1});
 
     DWRITE_TEXT_METRICS metrics{};
     layout->GetMetrics(&metrics);
@@ -873,13 +946,14 @@ int lua_DrawPath(lua_State* state)
     std::optional<int> strokeColor;
     float thickness = 1.0f;
     float alpha = 1.0f;
+    auto style = D2D1::StrokeStyleProperties();
     D2D1_FILL_MODE fillMode = D2D1_FILL_MODE_ALTERNATE;
     if (!lua_isnoneornil(state, 2))
     {
         luaL_checktype(state, 2, LUA_TTABLE);
         if (!LuaTableUsesOnlyFields(state, 2,
                 { "fillColor", "strokeColor", "thickness", "alpha",
-                    "fillRule" }, "draw.path options", error))
+                    "fillRule", "dash", "cap" }, "draw.path options", error))
             return luaL_error(state, "draw.path: %s", error.c_str());
         lua_getfield(state, 2, "fillColor");
         if (!lua_isnil(state, -1))
@@ -898,6 +972,15 @@ int lua_DrawPath(lua_State* state)
         lua_getfield(state, 2, "alpha");
         if (!lua_isnil(state, -1))
             alpha = static_cast<float>(luaL_checknumber(state, -1));
+        lua_pop(state, 1);
+        static const char* const patterns[] = {"solid", "dash", "dot", "dashDot", "dashDotDot", nullptr};
+        static const char* const caps[] = {"flat", "square", "round", "triangle", nullptr};
+        lua_getfield(state, 2, "dash");
+        style.dashStyle = static_cast<D2D1_DASH_STYLE>(luaL_checkoption(state, -1, "solid", patterns));
+        lua_pop(state, 1);
+        lua_getfield(state, 2, "cap");
+        style.startCap = style.endCap = style.dashCap =
+            static_cast<D2D1_CAP_STYLE>(luaL_checkoption(state, -1, "flat", caps));
         lua_pop(state, 1);
         lua_getfield(state, 2, "fillRule");
         if (!lua_isnil(state, -1))
@@ -938,7 +1021,12 @@ int lua_DrawPath(lua_State* state)
     {
         if (ID2D1SolidColorBrush* brush = GetCachedBrush(
                 d2d, *strokeColor, alpha))
-            d2d->ctx->DrawGeometry(geometry.Get(), brush, thickness);
+        {
+            ComPtr<ID2D1StrokeStyle> stroke;
+            if (style.dashStyle != D2D1_DASH_STYLE_SOLID || style.startCap != D2D1_CAP_STYLE_FLAT)
+                factory->CreateStrokeStyle(style, nullptr, 0, &stroke);
+            d2d->ctx->DrawGeometry(geometry.Get(), brush, thickness, stroke.Get());
+        }
     }
     return 0;
 }
