@@ -1,0 +1,3719 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.21.0",
+  "revision": 1,
+  "sources": {
+    "92b3593964a72309f8cb845e58d10a3e4b9b9ea1": {
+      "subject": "chore(version): 开始 1.0.21.0 开发周期 / Start the 1.0.21.0 development cycle"
+    },
+    "ded26a753277ddbd5a8a0d67218aba4b0a376dc3": {
+      "subject": "try(widget): 居中待办编辑框，组件验证通过，待实机验证 / Center the ToDo editor, widget checks passed, runtime validation pending"
+    },
+    "08dca0480ad65bbbf3d954e787e8e33fee4685ee": {
+      "subject": "try(icon): 采集文件夹映射原图时跳过占位和回退底板（编译通过，待验证） / Skip placeholder and fallback plates during mapped folder source capture (build passed, validation pending)"
+    },
+    "1be6a0e89f3542a41c98520bfd04a37ae3833f44": {
+      "subject": "try(widget): 待办失焦时收起编辑框，编译通过，待验证 / Dismiss the ToDo editor on focus loss, build passed, validation pending"
+    },
+    "9deb749f6cc11298bacf0bcba07ebf3ffe2e1e47": {
+      "subject": "try(dock): 跨屏核对自启和 Win+D 后的保留栏层级（编译通过，待验证） / Check reserved bar order across displays at sign-in and Show Desktop (build passed, validation pending)"
+    },
+    "731df74f9abe120c22c2db642a3c93a303651e93": {
+      "subject": "try(widget): 点击空白清除待办选中并隐藏删除按钮，编译通过，待验证 / Clear ToDo selection and hide delete on background presses, build passed, validation pending"
+    },
+    "52de455d7a5cb16db0c4e3637d9952e89d9ba982": {
+      "subject": "try(dock): 跟踪跨进程属窗的动画遮蔽，编译通过，待验证 / Track cross-process owned window cloaks, build passed, validation pending"
+    },
+    "a05c44140eafd99306f1fc6486eb8f2f62dde76c": {
+      "subject": "fix(dock): 清理跨进程属窗脱离后整条窗口链的动画遮蔽 / Reconcile animation cloaks across detached cross-process window subtrees"
+    },
+    "cb1245674cda962b618c14d573d87b6edde28b54": {
+      "subject": "verify(dock): 记录用户确认修图轮椅恢复正常 / Record user confirmation of V7 window recovery"
+    },
+    "80b95a90e14be9fd32eb533eb8a48c2502a761af": {
+      "subject": "chore(steam): 记录 internal-dev Build 27373269 发布 / Record internal-dev Build 27373269 publication"
+    },
+    "f3f720edf079b4056259dce06b21608e71d0773b": {
+      "subject": "try(widget): 添加 Lua 多悬浮层与作者预览（编译通过，待验证） / Add Lua floating windows and author previews (build passed, validation pending)"
+    },
+    "c3e989328d5ee712571954561a1d89850b6b9f32": {
+      "subject": "try(l10n): 补齐悬浮层菜单翻译（编译通过，待验证） / Localize floating window menus (build passed, validation pending)"
+    },
+    "912b58e5fea38dd183e72a605f2b89369ba36dbd": {
+      "subject": "docs(widget): 约定实测组件交付前同步到 dev / Sync test widgets to dev before hands-on review"
+    },
+    "70059a00083329909161ece7a4dc1511cc3b5105": {
+      "subject": "try(desktop): 映射文件夹归入原生桌面余项（编译通过，待验证） / Sort mapped folders with remaining native icons (build passed, validation pending)"
+    },
+    "d4217fff20934fd63a62899281816abffbf3666d": {
+      "subject": "try(widget): 统一 Lua 弹窗圆角并开放 cornerRadius（编译通过，待验证） / Unify Lua popup corner radii and expose cornerRadius (build passed, validation pending)"
+    },
+    "3cecd833c2d8bf5c12faad73df081ac5c5a9083e": {
+      "subject": "try(startup): 启动绘制丢失设备时尝试一次 WARP 重建（编译通过，待验证） / Retry startup rendering once with WARP after device loss (build passed, validation pending)"
+    },
+    "ba97a7293c4dbcf7aaff4f035ca9f255a92c7d73": {
+      "subject": "try(drag): 文件拖出时支持异步传输（编译通过，待验证） / Support asynchronous outbound file drags (build passed, validation pending)"
+    },
+    "788438cdf8f33e853645a762bea49e9df504d9e6": {
+      "subject": "verify(drag): 用户确认大文件拖出时界面响应正常 / User confirmed responsive UI during large file drag-out"
+    },
+    "106b3b9effd01c8b7483d4ca6d39175f5dc489c9": {
+      "subject": "try(popup): 为直接唤起的文件夹预览接入入场动画（编译通过，待验证） / Animate directly opened folder previews (build passed, validation pending)"
+    },
+    "7f94d16b2a359bbed7c07986982480c498371a50": {
+      "subject": "try(desktop): 按实际承载窗口结束 Explorer 恢复并在恢复期间拒绝 Dock 唤出（编译通过，待验证） / Check the presentation parent at Explorer handoff and reject Dock reveal during recovery (build passed, validation pending)"
+    },
+    "052fda7732b9f1bca6b263cc423fc6e357cecbb4": {
+      "subject": "chore(steam): 记录 internal-dev Build 27383509 发布 / Record internal-dev Build 27383509 publication"
+    },
+    "f291e9c5cf067f12ad5011f21ac4eb0ea000fb59": {
+      "subject": "verify(desktop): 用户确认 Win10 重启 Explorer 后恢复正常且组件仍运行 / User confirmed recovery and running widgets after restarting Explorer on Windows 10"
+    },
+    "d67b1f13074e54181bda8712af1955a911db4e03": {
+      "subject": "feat(popup): 扇形收拢后从 Dock 展开预览和全部项目 / Fold the fan before expanding previews and all items from the Dock"
+    },
+    "ddccb2ebd7c614b793c59fe535ce79f0e7087728": {
+      "subject": "try(desktop): Explorer 恢复期间隐藏桌面组件和悬浮层（编译通过，待验证） / Hide desktop widgets and floating layers during Explorer recovery (build passed, validation pending)"
+    },
+    "6bdf00bb262aef81753244bcf2eaeb3ae273df88": {
+      "subject": "try(popup): 统一扇形拖放插入线位置与长度（编译通过，待验证） / Align fan drop indicators and unify their length (build passed, validation pending)"
+    },
+    "78b26c3c05b9985885517b3cd28d086d9db762ef": {
+      "subject": "try(dock): 区分回收收纳文件与取消固定（编译通过，待验证） / Separate recycling Dock files from unpinning (build passed, validation pending)"
+    },
+    "daa945986300f88acadff5451ecb256f3682646f": {
+      "subject": "verify(dock): 记录回收站拖放实测通过 / Record successful Dock Recycle Bin drop validation"
+    },
+    "a3aa227f2eabece39f263b234abb2c13b9e06ca9": {
+      "subject": "chore(steam): 记录 internal-dev Build 27384660 发布 / Record internal-dev Build 27384660 publication"
+    },
+    "3d83c3854ee5b2839223155172cd3e9f51978cc0": {
+      "subject": "try(taskbar): 推迟 Win10 自动隐藏接管（编译通过，待验证） / Defer Win10 auto-hide control (build passed, validation pending)"
+    },
+    "26cee4caa76dca14478eb29be41ab1de63b25828": {
+      "subject": "verify(taskbar): 记录 Win10 三次重启 Explorer 回验通过 / Record three successful Win10 Explorer restarts"
+    },
+    "c807b56a6735fde770b7214c7c4351cbe7705fb0": {
+      "subject": "chore(steam): 记录 internal-dev Build 27385512 发布 / Record internal-dev Build 27385512 publication"
+    },
+    "b40f6b3110579278e449b26a3f660cc4550b4fcf": {
+      "subject": "fix(dock): 避免 Win+D 恢复时遮蔽分发重入导致动画漏播 / Prevent reentrant cloak dispatch from skipping Win+D restore animations"
+    },
+    "6e6fff769c33ccb44909f053a984e7c5d04e0ecd": {
+      "subject": "chore(steam): 记录 internal-dev Build 27386560 发布 / Record internal-dev Build 27386560 publication"
+    },
+    "5c26e7c6f731a2a167fae9c50a8d163fdeb00fa3": {
+      "subject": "try(widget): 新增桌面小猫与可召回的悬浮宠物（组件验证通过，待实机验证） / Add Desktop Kitten with a recallable floating pet (widget checks passed, runtime validation pending)"
+    },
+    "80967c14357a375f1ee6aa817bd62e6fe93abca2": {
+      "subject": "try(widget): 由作者定义浮层菜单并支持小猫拖放、投喂和追棒（编译通过，待验证） / Let authors define floating menus and add kitten dragging, feeding and wand pursuit (build passed, validation pending)"
+    },
+    "937d36e7c113a8d549a32c3683db787d55da9658": {
+      "subject": "try(widget): 调整浮层定位并增加可选拖动轨迹（编译通过，待验证） / Revise floating window positioning and add optional drag motion (build passed, validation pending)"
+    },
+    "b262b0dfcbe9abac3d6909761418c2ec220c9bb2": {
+      "subject": "fix(dock): 等待 Win+D 恢复窗口进入屏幕再播放边缘动画 / Wait for an on-screen frame before starting Win+D edge restores"
+    },
+    "b859c2342ddd87bdc15cdb2f6c01ee69db5be9e7": {
+      "subject": "try(widget): 提示宿主更新并移除官方组件能力回退（编译通过，待验证） / Show host update requirements and remove first-party widget capability fallbacks (build passed, validation pending)"
+    },
+    "9c5a64b11ee29bc53739ba5ed2c79acec4c5465e": {
+      "subject": "chore(l10n): 补齐组件宿主更新提示的十三种语言 / Localize widget host update guidance in all thirteen languages"
+    },
+    "0473cf1fda398cec05122c82dc44f4fe007b2e51": {
+      "subject": "try(widget): 浮层独立于桌面入口并保持组件运行（编译通过，待验证） / Keep floating windows and their widgets active independently of desktop visibility (build passed, validation pending)"
+    },
+    "465af64cc133b37df032c0c0a9467d89740b80b2": {
+      "subject": "try(render): 调整选中标题溢出渐隐，编译通过，待验证 / Adjust overflow fading for selected titles, build passed, validation pending"
+    },
+    "de3c6aab7c263f37beaec7e73350d012a581ecf1": {
+      "subject": "docs(build): 记录续修后复用原提交检查点 / Document original checkpoint reuse after repair"
+    },
+    "6ff6596a285b17739a0a23b5816a75c029d79750": {
+      "subject": "try(widget): 接入 Rive 矢量动画与 Lua 播放器（编译通过，待验证） / Integrate Rive vector animation and Lua players (build passed, validation pending)"
+    },
+    "e600ea7c9e86cbafe1edec681b0b56403f4bde2b": {
+      "subject": "try(render): 仅到底后允许标题延伸至边缘，编译通过，待验证 / Extend titles to panel edge only at scroll end, build passed, validation pending"
+    },
+    "e8568cbe63b29496f76dc5cf8ff2041fb1125567": {
+      "subject": "fix(widget): 修正 Rive 嵌套画板重复计时 / Prevent double advancement of nested Rive artboards"
+    },
+    "569203c3530fb49749d1780b91ac0687d337ef14": {
+      "subject": "try(system-monitor): 增加 CPU 与 GPU 温度增强授权（编译通过，待验证） / Add CPU and GPU temperature authorization (build passed, validation pending)"
+    },
+    "1506b414efd28491a71fe711e192fb2e97858bef": {
+      "subject": "i18n(settings): 翻译硬件温度增强设置 / Localize enhanced temperature monitoring settings"
+    },
+    "bdec217f3911add25cc8254a7677b38cf451c827": {
+      "subject": "try(settings): 统一增强卡片并按温度读数建议授权（编译通过，待验证） / Align enhancement cards and recommend authorization from readings (build passed, validation pending)"
+    },
+    "627b78d134752d8fa7a4e4685bd80720ef6c07c9": {
+      "subject": "i18n(settings): 翻译温度检测建议和展开说明 / Translate temperature advice and expanded details"
+    },
+    "8b449273601783191cd9547266e9f4df693ba25a": {
+      "subject": "docs(collaboration): 记录跨会话等待与语言键提交的重试 / Record resumed wait and language commit retries"
+    },
+    "9d328b5be3d9aff82a497a4638a90de9992628ff": {
+      "subject": "try(widget): 鲸鱼娘替代图播放 GIF，编译通过，待验证 / Play GIF portraits in the whale widget, build passed, validation pending"
+    },
+    "2ac9a72b15354940b1bfeed95057b7abe26949e2": {
+      "subject": "verify(settings): 确认本机温度可读时提示无需授权 / Verify no authorization is recommended for available temperatures on this PC"
+    },
+    "ef263358ff287631abaddf58c1d38a62f9f8335e": {
+      "subject": "try(drag): 翻页时恢复文件组拖拽来源（编译通过，待验证） / Restore file group drag sources across page turns (build passed, validation pending)"
+    },
+    "1238b43a34c6612c56240f5d10e00d812c62cf8c": {
+      "subject": "verify(drag): 用户确认文件组拖出新建页正常 / User confirmed dragging from a file group to a new page works"
+    },
+    "159febbd18d3dadb9956727b82d97d712d6c1cbc": {
+      "subject": "try(desktop): 调整 Win10 桌面层级和分组毛玻璃刷新并补充日志（编译通过，待验证） / Adjust Win10 desktop stacking and group glass refresh with diagnostics (build passed, validation pending)"
+    },
+    "a7c4099edb57d5885d65fbeefbe49926f24208ab": {
+      "subject": "try(widget): 用 SVG 蒙皮和骨骼重做桌面小猫（组件验证通过，待实机验证） / Rig Desktop Kitten with skinned SVG paths (widget checks passed, runtime validation pending)"
+    },
+    "1c2490c566327799e3ed51f69133d3e51f609d13": {
+      "subject": "docs(build): 记录候选切换后续读历史批次报错 / Document a wait error after the candidate slot changes"
+    },
+    "3fa976594e5e3f32882632db8dc7d27b84dd6cde": {
+      "subject": "try(widget): 按鲸鱼娘 GIF 换帧时间调度回调，编译通过，待验证 / Schedule whale GIF callbacks at frame deadlines, build passed, validation pending"
+    },
+    "9215961c55241cdd993a5c918345609b0ee844cf": {
+      "subject": "verify(widget): 用户确认鲸鱼娘 GIF 播放占用问题解决 / User confirmed whale GIF playback resource issue resolved"
+    },
+    "2e3bec40a9285be45d05f9894caa2a46ae2e0a7d": {
+      "subject": "try(widget): 调整小猫关节、全方向追逐和进食动作（组件验证通过，待实机验证） / Refine kitten joints, omnidirectional pursuit and feeding (widget checks passed, runtime validation pending)"
+    },
+    "c008f1f998d23b95e9b9ce94dad87cf50651fad3": {
+      "subject": "try(desktop): 统一 Win10 与 Win11 桌面子窗口挂载（编译通过，待验证） / Unify desktop child hosting on Windows 10 and 11 (build passed, validation pending)"
+    },
+    "eb0e442e4d7e0d4508dfaf481145a393b827d72d": {
+      "subject": "try(widget): 支持 Rive 内嵌 PNG 网格蒙皮（编译通过，待验证） / Support embedded PNG mesh skinning in Rive (build passed, validation pending)"
+    },
+    "334eb40851e32f35013f59fc7beb440519d47192": {
+      "subject": "verify(desktop): 记录 Win10 同级桌面子窗的命中和 Dock 验收 / Record hit testing and Dock checks with an Explorer sibling on Windows 10"
+    },
+    "f1cbf340440233c2db433dc4040c8fd688247d8a": {
+      "subject": "try(desktop): 将经典桌面渲染子窗挂在图标视图内（编译通过，待验证） / Host the classic desktop renderer inside the icon view (build passed, validation pending)"
+    },
+    "9b413fef0475250c1499b7458ba5bf8bc2224038": {
+      "subject": "try(widget): 桌面小猫改用位图网格蒙皮（组件验证通过，待实机验证） / Rig Desktop Kitten with bitmap meshes (widget checks passed, runtime validation pending)"
+    },
+    "12f5491bf1073400918ba900d883cf6eb67b357b": {
+      "subject": "verify(desktop): 记录图标视图挂载与 Win10 显示桌面时的 Dock 命中 / Record icon view hosting and Dock hit checks during Show Desktop on Windows 10"
+    },
+    "4571598d86d7ac17637b6df3097057d80b73b3b7": {
+      "subject": "verify(desktop): 记录 Win10 图标视图挂载后桌面与 Dock 仍闪烁 / Record residual desktop and Dock flicker with icon view hosting on Windows 10"
+    },
+    "bbbb84a001d4d6ebb71a30e1301495977134bf68": {
+      "subject": "chore(steam): 记录 internal-dev Build 27415541 发布 / Record internal-dev Build 27415541 publication"
+    },
+    "ead065ffd51c9f9fde1809c238360ec52d4097cc": {
+      "subject": "try(widget): 重建桌面小猫的全身运动骨架（组件验证通过，待实机验证） / Rebuild Desktop Kitten's full-body motion rig (widget checks passed, runtime validation pending)"
+    },
+    "bf401dc9caf4a5b81dafc637d8c3ccbb3cbfa57b": {
+      "subject": "try(widget): 统一桌面小猫的动作尺寸与逗猫棒握持外观（组件验证通过，待实机验证） / Unify Desktop Kitten pose scale and wand appearance on pickup (widget checks passed, runtime validation pending)"
+    },
+    "090957c6de8fe6532d874bdc03a3c9372de23be3": {
+      "subject": "try(dock): 仅在滚动溢出时限制放大图标的绘制与命中（编译通过，待验证） / Limit magnified Dock clipping and hit filtering to overflow (build passed, validation pending)"
+    },
+    "6ce3ca46dcd7909a8955d437e9ab114989b76146": {
+      "subject": "docs(build): 补充 Dock 单文件改动触发多模块重编的记录 / Document a multi-module rebuild after a single Dock source change"
+    },
+    "7fe84e4fdf5ecf35f46de25c71797104d03e4d19": {
+      "subject": "try(widget): 支持滚轮调整逗猫棒角度与绳羽惯性摆动（组件验证通过，待实机验证） / Add wheel rotation and inertial cord and feather motion to the cat wand (widget checks passed, runtime validation pending)"
+    },
+    "06ac7017fc85367c9b08309e6139675a4ce7cfc7": {
+      "subject": "try(diagnostics): 记录窗口前置与托盘菜单层级（编译通过，待验证） / Trace window activation and tray menu order (build passed, validation pending)"
+    },
+    "6d837844663ba65e5c615af5324ad16392c404d0": {
+      "subject": "chore(steam): 记录 internal-dev Build 27434899 发布 / Record internal-dev Build 27434899 publication"
+    },
+    "0aa85e76b98a0e19fa9fc83acf9457a0962feaf9": {
+      "subject": "try(widget): 调整桌面小猫斜向步态与背向追棒遮挡（组件验证通过，待实机验证） / Adjust Desktop Kitten diagonal gait and rear-view wand layering (widget checks passed, runtime validation pending)"
+    },
+    "b65a31996e59433a073cf4d36d0849519490f364": {
+      "subject": "try(render): 跨桌面容器切换时同步刷新前后毛玻璃输入（编译通过，待验证） / Refresh both glass inputs when moving between desktop containers (build passed, validation pending)"
+    },
+    "77186b978b337f9ee02df2084cc126c90e5e7aaf": {
+      "subject": "try(window): 校验托盘菜单层级并记录升降层前后顺序（编译通过，待验证） / Check tray menu order and trace restacks (build passed, validation pending)"
+    },
+    "5398f5f98c2ef0db122ff821a08fcc00085fc5e4": {
+      "subject": "try(desktop): 组合 Win10 桌面预分层与 Dock 提前保护（编译通过，待验证） / Combine early desktop separation and Dock protection on Win10 (build passed, validation pending)"
+    },
+    "4632d7b64babad75ac9e9aa08c56dcbacf924897": {
+      "subject": "verify(desktop): 记录 Win10 组合版重启前一次未见闪烁的反馈 / Record one Win10 trial without visible flicker before reboot"
+    },
+    "c934c091892d4ab0082a5d89ce6ca4906fba7551": {
+      "subject": "verify(desktop): 记录 Win10 自启后恢复窗口时的桌面闪烁 / Record desktop flicker on Win10 window restore after login"
+    },
+    "6aed894827fa60c4d48f196ac8f5655ed0e21c47": {
+      "subject": "verify(desktop): 记录 Win10 自启后补充分层的手测结果 / Record the manual Win10 post-login separation trial"
+    },
+    "f8e7c35d72fe9a9cd46f25bad284569850f7e4ef": {
+      "subject": "try(window): 收紧保留层修复与 Dock 延迟激活（编译通过，待验证） / Limit reserved layer repairs and delayed Dock activation (build passed, validation pending)"
+    },
+    "8d78ecccef2851d8805c2158763ffc404d580662": {
+      "subject": "try(desktop): 复查 Win10 启动后的桌面分层（编译通过，待验证） / Recheck Win10 desktop separation after startup (build passed, validation pending)"
+    },
+    "5bc0bc930f95bf205fd624a04329d1e415842db8": {
+      "subject": "verify(desktop): 验证 Win10 登录自启后补充分层与两轮 Win+D 的窗口状态 / Verify Win10 login separation and window state during two Win+D round trips"
+    },
+    "537fddaf59480428d5879b6559c242da3a086a71": {
+      "subject": "try(shell): 批量删除跳过并汇总失败项，编译通过，待验证 / Skip and report failed batch deletions, build passed, validation pending"
+    },
+    "8e11d744cf571c3ce4ba65e35516aceb03093b02": {
+      "subject": "try(dock): 分离还原与前台激活并保留同轮保留层重试（编译通过，待验证） / Separate restore from activation and preserve matching layer retries (build passed, validation pending)"
+    },
+    "6787ac66cfbc5a2831f0c485d4c95bdc3fc002e7": {
+      "subject": "try(widget): 保留 Rive 完整帧并隔离绘制期间的事件上下文（编译通过，待验证） / Keep complete Rive frames and isolate nested event contexts (build passed, validation pending)"
+    },
+    "750c9be088e38e0e50aa9d5317178f7ebe1b6847": {
+      "subject": "try(widget): 拖动悬浮道具时将滚轮交给已命中的握柄（编译通过，待验证） / Route wheel input to the grabbed floating prop during motion (build passed, validation pending)"
+    },
+    "fcd8d6f05529c066547ef7821a20f67230372231": {
+      "subject": "fix(widget): 在 Rive 进程丢失后异步等待重连并保留画面 / Await Rive reconnection asynchronously and keep the last frame after worker loss"
+    },
+    "231db0b30daa332470250b7ec40d6cd36c0ad1bf": {
+      "subject": "try(desktop): 校验桌面挂载、分层结果和 Dock 降层时机（编译通过，待验证） / Validate desktop attachment, separation and Dock demotion timing (build passed, validation pending)"
+    },
+    "59c0172d3c5a3020f6b1adcad7334a090889bb13": {
+      "subject": "verify(shell): 记录批量删除用户确认 / Record user confirmation of batch deletion"
+    },
+    "81b9136bfa9841039841a77b067ba8b0b66ed5f1": {
+      "subject": "chore(steam): 记录 internal-dev Build 27470057 发布 / Record internal-dev Build 27470057 publication"
+    },
+    "75db51e0bdfc9858bd1c0b2570e3f38c5db0c87b": {
+      "subject": "try(desktop): 移除 Win10 桌面预分层和 Dock 提前保护开关（编译通过，待验证） / Remove the Win10 opt-in for desktop separation and early Dock protection (build passed, validation pending)"
+    },
+    "00558ef7d019c7cb4b8e90441d0bd2c43a578489": {
+      "subject": "chore(steam): 记录 internal-dev Build 27471288 发布 / Record internal-dev Build 27471288 publication"
+    },
+    "5796274752a403c1d17d88f27825f76e27402b12": {
+      "subject": "verify(desktop): 记录 Win10 用户反馈不再闪烁 / Record Win10 user feedback that flicker stopped"
+    },
+    "8a23f66e58abc394b0c65394de614a00298f9b21": {
+      "subject": "try(dock): 限制 Win+D 边缘交接重入（编译通过，待验证） / Bound Win+D edge handoff reentry (build passed, validation pending)"
+    },
+    "589f761124fe8459ee77abc1760c52b46cf0449d": {
+      "subject": "try(widget): 允许悬浮窗自由跨屏拖动，松手按物理屏幕落位并保留逗猫棒角度（编译通过，待验证） / Allow free floating drags, fit to a physical display on release and preserve wand angle (build passed, validation pending)"
+    },
+    "5c2a5f75b30ae4caf52eec8f6398f5f3b1fd1e34": {
+      "subject": "try(dock): 复核系统动画瞬态并尝试复用边缘观察回调（编译通过，待验证） / Confirm transient animation changes and try reusing edge observers (build passed, validation pending)"
+    },
+    "85c55e40787db642b92c8c09ec3c0251b2e91001": {
+      "subject": "try(widget): 按小猫落位包络框校正越界方向并留 5 个物理像素（编译通过，待验证） / Fit overflowing kitten placement bounds with a five-pixel margin (build passed, validation pending)"
+    },
+    "2a0ad47cb22077f8af135264e61ca5d6af5b0eca": {
+      "subject": "try(tray): 限制托盘弹窗准备等待时间（编译通过，待验证） / Bound tray popup preparation waits (build passed, validation pending)"
+    },
+    "9d0081d8c090ec33e76d539e344bbe7a728a2d03": {
+      "subject": "try(dock): 区分 Win+D 恢复排队和执行时间并接续边缘画面（编译通过，待验证） / Separate Win+D restore queue and work budgets and reverse at the edge (build passed, validation pending)"
+    },
+    "cc82bcb761748810f45379a36af4c34b7c578f3f": {
+      "subject": "try(widget): 调整单击逗猫棒的反应并添加右键喂食（组件验证通过，待实机验证） / Adjust wand click reactions and add context menu feeding (widget checks passed, runtime validation pending)"
+    },
+    "15ae47b0aece89c0000696706c88986957d4f2af": {
+      "subject": "fix(dock): 减少 Win10 多窗口 Win+D 恢复超时 / Reduce multi-window Win+D restore timeouts on Windows 10"
+    },
+    "6b9148e3c34e0ee495fd14ab0bf5758107105170": {
+      "subject": "try(widget): 为桌面小猫声明默认透明预设（组件验证通过，待实机验证） / Declare a default transparent preset for Desktop Kitten (widget checks passed, runtime validation pending)"
+    },
+    "9d4cae9bb5de9120403767c42f43c762bd5b5e96": {
+      "subject": "chore(steam): 记录 internal-dev Build 27473287 发布 / Record internal-dev Build 27473287 publication"
+    },
+    "460cfd56419f4c36cf6a2bd8d236b1f6498ffebc": {
+      "subject": "try(desktop): 在 Win10 恢复动画准备前检查壁纸遮挡（编译通过，待验证） / Check wallpaper occlusion before Win10 restore setup (build passed, validation pending)"
+    },
+    "22f91998a4933f3a0315cac6bad8cf945235ab8e": {
+      "subject": "verify(desktop): 记录 Win10 中键恢复首次验收未通过 / Record failed initial Win10 wallpaper restore check"
+    },
+    "8f3a18bdbe449a14778a29b377e6badfe1e72c7a": {
+      "subject": "try(dock): 复核恢复动画末帧裁剪（编译通过，待验证） / Recheck restore frame cropping (build passed, validation pending)"
+    },
+    "a81a84032c88e968a035ec633fe7bb0dcc1aa3af": {
+      "subject": "fix(dock): 对齐最大化窗口的动画取图与工作区 / Align maximized window animation crops with the work area"
+    },
+    "d3779b9b43663bbddba6c22b2df2722a5d887fdd": {
+      "subject": "try(dock): 避让开启时跳过遮挡滑动（编译通过，待验证） / Skip occlusion slides for reserved Docks (build passed, validation pending)"
+    },
+    "3508d8fce04c85b7c4beb8433993bf2ad062967b": {
+      "subject": "try(dock): 移除恢复末帧的额外取图重试（编译通过，待验证） / Remove extra restore handoff image retries (build passed, validation pending)"
+    },
+    "246c54a7ac311223fb3990d2650c2dae349c4938": {
+      "subject": "try(dock): 让 Win10 在多窗恢复交接时响应桌面消息（编译通过，待验证） / Service desktop messages during Win10 multi-window restore handoff (build passed, validation pending)"
+    },
+    "8d29cf2284441b1f02537b302c58460840ed1d72": {
+      "subject": "chore(steam): 记录 internal-dev Build 27476229 发布 / Record internal-dev Build 27476229 publication"
+    },
+    "d3b64b2f6eb461f523580bbec0245912771cbf1a": {
+      "subject": "verify(tray): 用户确认托盘右键菜单延迟已解决 / User confirmed tray context menu delay resolved"
+    },
+    "9cf555c1fbfcf07c65fb6e1b7f04a3a502aa6cf9": {
+      "subject": "docs(collaboration): 记录托盘验收候选回收问题 / Record retired tray acceptance candidate"
+    },
+    "4b0f73e7486e4c39c39dbb03efccf1a395c384ec": {
+      "subject": "docs(release): 明确更新日志分类与故障表述判据 / Define changelog categories and bug wording"
+    },
+    "adccc53d06b55bf1bf1a076f160493a89396d9f3": {
+      "subject": "docs(release): 按实际代码界定通用修复范围 / Scope general fixes by implementation"
+    },
+    "c04002935cc7d105ff56e30faa45c47c3e6727e3": {
+      "subject": "try(pdb): 标注符号准备失败步骤（编译通过，待验证） / Identify failed symbol preparation steps (build passed, validation pending)"
+    },
+    "aee8bd5d087cda5b9c67522c11079bb5429f0114": {
+      "subject": "try(pdb): 标注符号准备失败步骤（编译通过，待验证） / Identify failed symbol preparation steps (build passed, validation pending)"
+    },
+    "36555cdcd5e26429d0ac3d40df4d615552f817f9": {
+      "subject": "try(dock): 统一移除映射图标并移出回收站快捷栏，编译通过，待验证 / Use unlink icons for mappings and omit the Recycle Bin unmap shortcut, build passed, validation pending"
+    },
+    "cf2e263ded4a0aa6793d22003b466e933265c1f9": {
+      "subject": "try(pdb): 用完整语句说明 PDB 失败原因（编译通过，待验证） / Explain PDB failures in plain sentences (build passed, validation pending)"
+    },
+    "237303053710cea378696431c60f52033dde9262": {
+      "subject": "try(pdb): 用完整语句说明 PDB 失败原因（编译通过，待验证） / Explain PDB failures in plain sentences (build passed, validation pending)"
+    },
+    "329ed493016e9096a97d6c03dac43a78b79a4e3c": {
+      "subject": "try(steam): 单人房主自动换房与互邀仲裁，编译通过，待验证 / Auto-join for solo hosts and resolve crossed invites, build passed, validation pending"
+    },
+    "67ddff413dfb7c163cea53d2c4cf9415b087494a": {
+      "subject": "fix(l10n): 统一英文 PDB 提示的产品名用法 / Align product name usage in English PDB messages"
+    },
+    "d9b567d6240edd690565ba1702b2ea2e090c9cbc": {
+      "subject": "feat(preview): 离线展示两种 PDB 失败提示 / Preview two PDB failure messages offline"
+    },
+    "9ac25ffcb0afc10451755e33aca2d6619bd026cd": {
+      "subject": "try(widget): 按窗口遮挡限制悬浮组件投放（编译通过，待验证） / Respect window occlusion for floating widget drops (build passed, validation pending)"
+    },
+    "a4beae44ff16b6587b425a1f4b1a47ee34852e3d": {
+      "subject": "chore(steam): 记录 internal-dev Build 27492510 发布 / Record internal-dev Build 27492510 publication"
+    },
+    "cec495ce5613daf7bc170a25886466674f1d7004": {
+      "subject": "verify(render): 记录跨组刷新后原机仍出现毛玻璃黑底 / Record recurring dark glass on the affected screen after cross-panel refresh"
+    },
+    "8a503c73e2c37779a0bfd4c103e04bfb7a3c1398": {
+      "subject": "try(l10n): 补充桌面恢复提示（编译通过，待验证） / Add desktop recovery guidance (build passed, validation pending)"
+    },
+    "0a3f66f7b28fea23b22a51398eeac99b6e7a6852": {
+      "subject": "try(desktop): 限制全屏恢复等待并记录显示与外壳状态（编译通过，待验证） / Bound full-screen recovery and log display and Shell state (build passed, validation pending)"
+    },
+    "201b5d803290dcf5d4e3279163d9a01b2a57e697": {
+      "subject": "try(desktop): 协调显示器重排与 Explorer 重挂并保护组件定时器（编译通过，待验证） / Coordinate display remapping with Explorer reattachment and protect widget timers (build passed, validation pending)"
+    },
+    "94fc8e46d161eca60ae9712631264ea07a392160": {
+      "subject": "fix(steam): 修复关闭运行状态时手动加入与单人互邀换房并记录联机日志 / Fix manual joins with presence off and solo host cross-invites, and log room events"
+    },
+    "854b097903fec033c4e7f369740e076ec1aba7da": {
+      "subject": "fix(tray): 让 QQ 消息预览靠近状态栏图标行 / Keep the QQ message preview close to the status bar tray row"
+    },
+    "3b95390f4a8a2cb00a1819236c27d9bbdc6fe6e3": {
+      "subject": "chore(steam): 记录 internal-dev Build 27505353 发布 / Record internal-dev Build 27505353 publication"
+    },
+    "016dc7bd43cf20ddcf07d8ca317c349fa5787df0": {
+      "subject": "try(render): 停用桌面分组悬停和跨组背景重绑（编译通过，待验证） / Disable hover and cross-panel backdrop rebinding for desktop groups (build passed, validation pending)"
+    },
+    "10298f3d50f6eb1d16d7f03f85198e76e546da9d": {
+      "subject": "fix(steam): 在房间内保持联机卡片可见并保留隐藏偏好 / Keep the Steam room card visible in a room and preserve the hidden preference"
+    },
+    "0ba523ba6d5f1a4250d41517e22af40c40c75835": {
+      "subject": "chore(steam): 记录 internal-dev Build 27506400 发布 / Record internal-dev Build 27506400 publication"
+    },
+    "b9add765b889e924652ffc6e4dd318a051cb4a9c": {
+      "subject": "try(dock): 组件局部刷新跳过空缩略图层提交（编译通过，待验证） / Skip empty thumbnail layer submissions on widget patches (build passed, validation pending)"
+    },
+    "5e53aaaa04a206719472339b69922d9b92db05f1": {
+      "subject": "fix(shell): 同步 Windows 环境变量供新启动的程序继承 / Refresh Windows environment variables for newly launched apps"
+    },
+    "da2b09103d9c444c5fa2b9ec2a4fda04cdb8d166": {
+      "subject": "fix(popup): 补齐桌面文件和文件组等单格组件的悬停展开 / Enable hover expansion for single-cell Desktop Files, File Groups and other native widgets"
+    },
+    "2fa3deacf713fd286f472c26403889b9cdb8c72e": {
+      "subject": "docs(i18n): 更新 13 种语言的悬停展开范围说明 / Update hover expansion scope in 13 locales"
+    },
+    "d7cedda01f458bbee70e1c8b3b34eac71624c5b6": {
+      "subject": "chore(steam): 记录 internal-dev Build 27524118 发布 / Record internal-dev Build 27524118 publication"
+    },
+    "95219ddab9824c6e42b0e4cb67cdb0ace4c52abf": {
+      "subject": "try(dock): 识别 Skydive 代理还原，编译通过，待验证 / Recognize Skydive proxy restores, build passed, validation pending"
+    },
+    "587f0359366751198aae9625e301360a5db10951": {
+      "subject": "try(dock): 尝试 Skydive 代理原生还原，编译通过，待验证 / Try native Skydive proxy restore, build passed, validation pending"
+    },
+    "4e54ea417fff2dc4d1617213c0b3c267b1cdda37": {
+      "subject": "try(dock): 按非激活任务栏窗口样式处理原生还原及前台交接，编译通过，待验证 / Use native restore and foreground handoff for non-activating taskbar windows, build passed, validation pending"
+    },
+    "d778f5bdebc20f64a3ed409b8356c084fbd7ca48": {
+      "subject": "try(dock): 调整非激活任务栏窗口的还原超时判断，编译通过，待验证 / Adjust restore timeout checks for non-activating taskbar windows, build passed, validation pending"
+    },
+    "c67f056903c4fab31ea3ebc0b5d716fcb03dd443": {
+      "subject": "verify(dock): 用户确认 Skydive 还原及通知正常 / User verified Skydive restore and notifications"
+    },
+    "2e3d5eb0f38ad11c81ee6f026aac4d44afd877a9": {
+      "subject": "try(tray): 托盘图标按 16 DIP 对齐像素（编译通过，待验证） / Align 16 DIP tray icons to pixels (build passed, validation pending)"
+    },
+    "e6685bc896e7b4fddd3665d459802cd997d5cf84": {
+      "subject": "try(tray): 统一 18 DIP 托盘图标并按源尺寸采样（编译通过，待验证） / Use 18 DIP tray icons with source-aware sampling (build passed, validation pending)"
+    },
+    "ff647fd317f52d00a68a9d2ea4cf39877036dfd1": {
+      "subject": "chore(steam): 记录 internal-dev Build 27526481 发布 / Record internal-dev Build 27526481 publication"
+    },
+    "df99998642acfbac2cc25d5a7c56e628e17ec9c1": {
+      "subject": "docs(agents): 明确允许使用内置 Agent 接口验收桌面宿主 / Allow desktop host validation through the built-in Agent API"
+    },
+    "1d5734058da3eae68781c07f7c34844d12d80a49": {
+      "subject": "try(dock): 回收成功后为收纳文件准备退场动画（编译通过，待验证） / Prepare collected Dock file exits after recycling (build passed, validation pending)"
+    },
+    "779240a8f10f40c50e2050d814056208314c2ce2": {
+      "subject": "fix(dock): 修正分隔符附近的删除动画偏移 / Correct removal animation offsets near Dock separators"
+    },
+    "fa1d2480a0b699c41d2948b8723611b9adc3c298": {
+      "subject": "try(dock): 合并独立 Dock 的前景与玻璃合成目标（编译通过，待验证） / Share the standalone Dock composition target for scene and glass (build passed, validation pending)"
+    },
+    "8a87e23e43eb8565a939e8b585e0d02a8c0f24bd": {
+      "subject": "try(tray): 双击托盘图标打开设置，编译通过，待验证 / Open settings on tray double-click, build passed, validation pending"
+    },
+    "e79a701fcf143d056b96384bdcda22676886d1d0": {
+      "subject": "verify(tray): 用户实测双击托盘图标打开设置通过 / User verified that double-clicking the tray icon opens settings"
+    },
+    "57e94345ba2ce5194de1d9235af3ed1e7279239c": {
+      "subject": "try(dock): 同步实时缩略图和独立场景切换（编译通过，待验证） / Synchronize live thumbnails and standalone scene transitions (build passed, validation pending)"
+    },
+    "a307c6ef54ce9e8c2cda7b2c1bdca09c40bfb3d5": {
+      "subject": "try(taskbar): 显示器变化后按 Dock 归属复核任务栏隐藏（编译通过，待验证） / Recheck taskbar hiding on Dock monitors after display changes (build passed, validation pending)"
+    },
+    "6001c3a0f26aa6651f1da7063f5b9ba43147741d": {
+      "subject": "docs(build): 记录更新后续等的环境差异与原批次结果 / Record the resumed observer mismatch and original batch outcome"
+    },
+    "0d263d509ddf2ac24cf83ba69ae5ee18537b3c4f": {
+      "subject": "try(taskbar): 任务栏重建后延续隐藏复查并校验 Dock 屏幕（编译通过，待验证） / Continue hide checks after taskbar recreation and validate Dock monitors (build passed, validation pending)"
+    },
+    "60a5218db62e84ae403e3e81c7b2fb596b22f866": {
+      "subject": "fix(build): 同一 PowerShell 可执行文件换路径时保留编译缓存 / Preserve compiler cache when the same PowerShell executable moves"
+    },
+    "64cbf21541baaab6ff6b9fccdf3ee595845427a2": {
+      "subject": "chore(steam): 记录 internal-dev Build 27531010 发布 / Record internal-dev Build 27531010 publication"
+    },
+    "3408c8fa8e711ab5a6f0ef5050f9a6fc31e2166a": {
+      "subject": "try(dock): 弹窗按待删除状态隐藏拖出项（编译通过，待验证） / Hide popup items pending removal during drag-out (build passed, validation pending)"
+    },
+    "6727a6f3792b5ef9c16fa21c12e64e9573bc5049": {
+      "subject": "verify(dock): 用户实测从弹窗拖到 Dock 回收站不再闪回 / User verified no icon flashback when dragging from a popup to the Dock Recycle Bin"
+    },
+    "3acdbc904edf157d1d2d6e911f7bf9303285289c": {
+      "subject": "try(dock): 按文件变动期间的可见位置更新预览、扇形定位和框选（编译通过，待验证） / Align previews, fan positioning and marquee selection with visible files during changes (build passed, validation pending)"
+    },
+    "d560fed718e7e4c6ac9cc77206788e323b6acb91": {
+      "subject": "verify(dock): 用户实测四格预览、扇形定位和组件框选通过 / User verified Dock mosaics, fan positioning and widget marquee selection"
+    },
+    "d19cca345649f51963e5829dec4dcc0c46358e90": {
+      "subject": "chore(steam): 记录 internal-dev Build 27531656 发布 / Record internal-dev Build 27531656 publication"
+    },
+    "c482e57356ee8b3ac1c252c38c160f69029f3072": {
+      "subject": "try(menu): 绑定文件菜单默认访问键（编译通过，待验证） / Bind default file menu access keys (build passed, validation pending)"
+    },
+    "08f1305527991c91fbda7acfdc604d0ed142aa53": {
+      "subject": "try(layout): 保存组件锁定与桌面图标透明度（编译通过，待验证） / Persist widget locks and desktop icon opacity (build passed, validation pending)"
+    },
+    "525d7547d3e78ef74d53672f427d4b9c02bfe231": {
+      "subject": "try(widget): 为组件菜单增加位置锁定和拖动提示（编译通过，待验证） / Add widget position locking and drag feedback (build passed, validation pending)"
+    },
+    "fe5e4fd8b04eb4393cb5ab433d324c80dc39b56d": {
+      "subject": "try(l10n): 翻译锁定组件菜单和顶部提示（编译通过，待验证） / Translate the widget lock menu and top hint (build passed, validation pending)"
+    },
+    "92d292a1a59a0338ad7856f546c5ca5d7c003ce5": {
+      "subject": "chore(l10n): 补充桌面图标不透明度的十三种译文 / Localize desktop icon opacity in thirteen languages"
+    },
+    "9fcd368f027a1461216395485fe3121f2e42f4c9": {
+      "subject": "try(menu): 限制字母键作用层级并同步控件名称（编译通过，待验证） / Scope menu letters and align control names (build passed, validation pending)"
+    },
+    "b2ba5c1b8aa6719a3262f88f572e3eca608e85f8": {
+      "subject": "try(autostart): 调整高优先级任务更新（编译通过，待验证） / Adjust high-priority task updates (build passed, validation pending)"
+    },
+    "e41e05397fd209a3a4d4ed966d8ba6888b05e8c9": {
+      "subject": "try(desktop): 桌面图标不透明度编译通过，待验证 / Desktop icon opacity build passed, validation pending"
+    },
+    "d8ee83065d770905c57b90f55c14d15715a47580": {
+      "subject": "verify(widget): 记录用户对组件锁定的通过反馈 / Record user acceptance of widget locking"
+    },
+    "8642fa2b5076434553c1ab0b85a55625e3a08dd7": {
+      "subject": "try(desktop): 图标不透明度下限改为 10%（编译通过，待验证） / Set minimum icon opacity to 10% (build passed, validation pending)"
+    },
+    "2332e9294a9cb24a7a811543479f355d71ad442a": {
+      "subject": "try(widget): 调整锁定组件的点击判定与位置锁继承（编译通过，待验证） / Adjust locked widget hit testing and position lock inheritance (build passed, validation pending)"
+    },
+    "00f909b5a620afe729275d8ed6792b5f63a7a83a": {
+      "subject": "chore(steam): 记录 internal-dev Build 27542180 发布 / Record internal-dev Build 27542180 publication"
+    },
+    "956394831929b4aa4a967020b42c687fa8015b82": {
+      "subject": "try(widget): 组件外露图标不透明度编译通过，待验证 / Exposed widget icon opacity build passed, validation pending"
+    },
+    "f89cc881b91788340c5be223cd04c5003f0e45da": {
+      "subject": "chore(l10n): 翻译组件外露图标不透明度设置 / Localize exposed widget icon opacity"
+    },
+    "c78965e85d5c5344963656db3ef6c21e1b18c746": {
+      "subject": "try(taskbar): 按屏幕边缘核对任务栏自动隐藏归属（编译通过，待验证） / Check taskbar auto-hide ownership by monitor edge (build passed, validation pending)"
+    },
+    "4050efc513aab681b86f82c5488dffc847f4e7c1": {
+      "subject": "try(widget): 滚动集合支持无字紧凑模式（编译通过，待验证） / Support titleless scrolling collections (build passed, validation pending)"
+    },
+    "c28a9951f69d180ab3cde13df0b0fe6ba7aefc1c": {
+      "subject": "try(appearance): 标题透明度、阴影与设置分组合并编译通过，待验证 / Label opacity, shadows and grouped settings build passed, validation pending"
+    },
+    "543f165193929e3364666fd535dc6d7f06b370c2": {
+      "subject": "chore(l10n): 翻译标题不透明度与阴影设置 / Localize label opacity and shadow settings"
+    },
+    "2920836414347364c2b084ec3703795811ad4d3f": {
+      "subject": "try(widget): 无字滚动集合沿用大文件夹网格并隐藏标题栏（编译通过，待验证） / Reuse the large-folder grid and hide title bars in titleless scrolling collections (build passed, validation pending)"
+    },
+    "4a6dadbe4b1cea24372dfbed5ee03f274cf92fac": {
+      "subject": "try(widget): 对齐无字滚动集合首屏行边界（编译通过，待验证） / Align titleless collection scroll boundaries (build passed, validation pending)"
+    },
+    "4b26ce96afd3393c8fac3df8e4cb38f1b668eda1": {
+      "subject": "try(settings): 标题粗细整百分比步进编译通过，待验证 / Whole percentage steps for title weight build passed, validation pending"
+    },
+    "2e66f9cb2cba39a9bc04c386f93e7721ac7bf1ca": {
+      "subject": "try(widget): 无字集合缩放保留滚动模式并整行滚动无渐隐（编译通过，待验证） / Preserve titleless scrolling on resize and step by row without fading (build passed, validation pending)"
+    },
+    "86655615e73601c25580b374d1bc1953fc1d23d6": {
+      "subject": "try(taskbar): 加固多屏任务栏恢复与连接诊断（编译通过，待验证） / Harden multi-monitor taskbar recovery and connection diagnostics (build passed, validation pending)"
+    },
+    "8d06549c8613c53934e36c422a3d9141291ff97b": {
+      "subject": "try(settings): 全局外观行内说明编译通过，待验证 / Global appearance hints build passed, validation pending"
+    },
+    "4468e444ded748ce468504167e23f37812e1c345": {
+      "subject": "try(l10n): 全局外观提示编译通过，待验证 / Global appearance translations build passed, validation pending"
+    },
+    "5c00867ba659a584338dc64d6174f18a41d76a71": {
+      "subject": "fix(l10n): 修正全局外观提示百分号的占位符冲突 / Fix placeholder conflicts in global appearance percentage hints"
+    },
+    "488ab5bfa24e8ba97a0a4d9cbbf2a8204f572594": {
+      "subject": "try(taskbar): 隐藏模式单向开启系统自动隐藏并保留退出状态（编译通过，待验证） / Enable Windows auto-hide for hidden modes and retain it on exit (build passed, validation pending)"
+    },
+    "23e27a0f847055884f87965626b9a4a02bbb1fac": {
+      "subject": "fix(l10n): 同步法语标题粗细提示 / Sync French title weight hint"
+    },
+    "8ec19fcb5cb15c2fa98c4e95bf600fe275b71164": {
+      "subject": "try(widget): 单格按缩略图容量定位并保留跨行框选（编译通过，待验证） / Use thumbnail capacity and retain marquee selection across rows (build passed, validation pending)"
+    },
+    "234710ef1c60295ad1c600dc90cfd9a69f9de220": {
+      "subject": "try(i18n): 补齐自动隐藏恢复通知的 13 种语言（编译通过，待验证） / Localize the auto-hide recovery notice in 13 languages (build passed, validation pending)"
+    },
+    "8bc23dc1f9b7abbfead5e1eb9d8648fe032cad6e": {
+      "subject": "try(taskbar): 确认自动隐藏恢复后发送 Windows 通知（编译通过，待验证） / Notify Windows users after confirmed auto-hide recovery (build passed, validation pending)"
+    },
+    "56e49bee46153609aaebf74808b013af5fb701b8": {
+      "subject": "fix(widget): 连续按名定位时保留集合弹窗开启动画的完成回调 / Preserve collection popup completion during incremental name selection"
+    },
+    "02ff42b9e9744bb79cfb4099fe25605d46dce8e6": {
+      "subject": "try(settings): 统一宿主设置搜索并加宽候选列表（编译通过，待验证） / Unify host settings search and widen suggestions (build passed, validation pending)"
+    },
+    "5739b6fe3a5216b743800a9405212b2d0938208e": {
+      "subject": "try(taskbar): 精简任务栏恢复和写入确认（编译通过，待验证） / Simplify taskbar recovery and write confirmation (build passed, validation pending)"
+    },
+    "deecadf2efb1da325e86937056312413b506809b": {
+      "subject": "fix(settings): 优先匹配完整搜索别名并减少片段干扰 / Prioritize complete search aliases and reduce partial matches"
+    },
+    "d0c259644afbd3fde4479cf171eeb7a2537bdb12": {
+      "subject": "try(settings): 区分搜索目标并合并同名页面（编译通过，待验证） / Distinguish search targets and merge duplicate pages (build passed, validation pending)"
+    },
+    "fbb4dfdd85203e24767da198ab9597d748ae1cda": {
+      "subject": "try(settings): 补齐搜索类型和日周选择器译文（编译通过，待验证） / Localize search types and day and week selector (build passed, validation pending)"
+    },
+    "9f1055cd243182e25c3b9142f164086bd35d523b": {
+      "subject": "fix(settings): 分离中文搜索匹配词和界面文案 / Separate Chinese search tokens from display strings"
+    },
+    "59aae53f93862b9a55789c351306eca672c1a345": {
+      "subject": "try(i18n): 补齐任务栏自动隐藏关闭未确认提示（编译通过，待验证） / Localize unconfirmed taskbar auto-hide disablement (build passed, validation pending)"
+    },
+    "a59ee926d8ac9fe538cbf0b8d0339c3b8d81ce98": {
+      "subject": "try(taskbar): 按稳定布局恢复任务栏并限制关闭和解除重试（编译通过，待验证） / Recover the taskbar on settled layouts and bound disable and release retries (build passed, validation pending)"
+    },
+    "5de299ad74ebbba0ed96bdf346622cc630425e67": {
+      "subject": "chore(steam): 记录 internal-dev Build 27547208 发布 / Record internal-dev Build 27547208 publication"
+    },
+    "ff554f8e015f370dcfd37122c0bc8a3549e54a35": {
+      "subject": "try(taskbar): 核对宿主预留区域后重判任务栏隐藏（编译通过，待验证） / Check host reservations before reassessing taskbar suppression (build passed, validation pending)"
+    },
+    "8d9b4c6657e25b3c1b944e77d08ec3014b555ff6": {
+      "subject": "chore(steam): 记录 internal-dev Build 27566086 发布 / Record internal-dev Build 27566086 publication"
+    },
+    "4795bb8bac4c6d0b57dfa8bb1c5f3f9cef4bc527": {
+      "subject": "try(widget): 从托盘添加原生桌面 Lua 组件并适配多屏布局（编译通过，待验证） / Add native desktop Lua widgets from the tray with multi-display placement (build passed, validation pending)"
+    },
+    "f01532f6e3eedf2ab20a5efd8cb88578963f60b7": {
+      "subject": "try(widget): 扩展原生组件交互、布局和托盘自动化（编译通过，待验证） / Extend native widget interaction, layout and tray automation (build passed, validation pending)"
+    },
+    "d3377e2a7b77aa1654ba4c45742cbfdc337fff56": {
+      "subject": "i18n(settings): 翻译原生桌面组件尺寸与缩放说明 / Translate native desktop widget sizing and scale guidance"
+    },
+    "114fe074f553b435da7da13a370f0b6fe8ed3e02": {
+      "subject": "try(widget): 统一原生组件手柄、栏位与堆叠预览（编译通过，待验证） / Align native widget handles, bar placement and stack previews (build passed, validation pending)"
+    },
+    "902b68639777418f4bf895c430d829b4a08deca2": {
+      "subject": "try(widget): 调整堆叠拆出预览、小猫尺寸与浮窗回落（编译通过，待验证） / Adjust stack detachment previews, kitten sizing and floating drops (build passed, validation pending)"
+    },
+    "e94c237aba5fa92b9cf34769c41f1b00cfec1227": {
+      "subject": "try(widget): 调整小猫自适应比例和堆叠拖动焦点（编译通过，待验证） / Tune kitten scaling and stack drag focus (build passed, validation pending)"
+    },
+    "57b755edab9159d8b918baa7c11692620e6002d1": {
+      "subject": "try(widget): 原生组件按 Windows 主屏分页并在拖动中适配整排贴边（编译通过，待验证） / Page native widgets by Windows primary role and fit edge runs during drags (build passed, validation pending)"
+    },
+    "c7c550d8cb7289c679cd06182f246e200240cdbb": {
+      "subject": "i18n(widget): 翻译溢出组件和移回主屏命令 / Translate overflow widget and move-to-primary commands"
+    },
+    "88a171471e688a87352ffef89422f372d747ab05": {
+      "subject": "try(icon): 保护精细图标回填并按原生帧取图（编译通过，待验证） / Guard refined icon delivery and select native frames (build passed, validation pending)"
+    },
+    "4736690ffb252ed0e2a454537a141d9854a2ead5": {
+      "subject": "try(widget): 原生桌面用网格定尺寸并接入遮挡暂停（编译通过，待验证） / Size native widgets by grid and pause occluded surfaces (build passed, validation pending)"
+    },
+    "07dfab4aa018e91ceeaa0ef1cbedec4d9b82d977": {
+      "subject": "i18n(widget): 说明尺寸网格与自由定位 / Explain grid sizing and free positioning"
+    },
+    "c4fe6b596d614de9f79f2981ae5ffb3971433482": {
+      "subject": "fix(widget): 容许固定尺寸组件间距的一像素取整误差 / Allow a one-pixel gap rounding difference between fixed-size widgets"
+    },
+    "2019a29b3783b4804a5aecffa5870214e2a6f99e": {
+      "subject": "feat(control): 支持自定义输入法面板的私有点击和状态读取 / Support private clicks and state queries for the custom input method panel"
+    },
+    "de30ffc5ef7542c5ba1ab8f3c642275ffafaf07e": {
+      "subject": "fix(status-bar): 保留快速重开时的输入法选择并同步系统切换 / Preserve IME choices on rapid reopen and reflect system switches"
+    },
+    "9506ed9170f54913777ce735276c3b301beb8a76": {
+      "subject": "feat(control): 支持读取和点击状态栏输入模式按钮 / Expose the status bar input mode label and click action"
+    },
+    "fcda3e374b5ebb4acde7ae712fe59cb6b918a851": {
+      "subject": "feat(layout): 图标默认大小改为原来的 92% 并按整数百分比迁移旧布局 / Rebase default icons to 92% and migrate layouts to whole percentages"
+    },
+    "6bf4437853f7dd870e32c797742316ca3e4e363b": {
+      "subject": "try(status-bar): 协调输入模式与面板切换（编译通过，待验证） / Coordinate mode and picker actions (build passed, validation pending)"
+    },
+    "078f3cb2e4c60e4583953b15302e00502ea22e84": {
+      "subject": "fix(status-bar): 避免输入法激活时覆盖中英文切换 / Preserve mode toggles during IME activation"
+    },
+    "24e85436a8dadb3170e6433fe718a5de3d8e2c85": {
+      "subject": "try(status-bar): 在界面线程读取活动输入法（编译通过，待验证） / Read the active input profile on the UI thread (build passed, validation pending)"
+    },
+    "98ebf7d2256245365d8814d54b0baf53e7fb06a2": {
+      "subject": "try(widget): 接入原生桌面收纳组件（编译通过，待验证） / Integrate Windows desktop storage widgets (build passed, validation pending)"
+    },
+    "2d77e447aadeda2bfa7932489a430881c37864a9": {
+      "subject": "feat(l10n): 补齐 13 种语言的原生收纳入口和文件移动提示 / Localize native storage actions and file move notices in 13 languages"
+    },
+    "e0d5fb1c11999e528db7d4c772f32d46642b393b": {
+      "subject": "try(status-bar): 后台独立读取输入法并在打开时刷新（编译通过，待验证） / Sample the active input profile independently and refresh on open (build passed, validation pending)"
+    },
+    "4b444bfb15c0c2c2d578cd0d99a57250a4c5955f": {
+      "subject": "feat(l10n): 标注原生收纳 Beta 并说明软件桌面方案 / Label native storage as Beta and explain the software desktop option"
+    },
+    "a3d69cd279f2417a2bd717ae485530d431234ca8": {
+      "subject": "try(widget): 调整原生收纳显示、拖拽和迁移提示（编译通过，待验证） / Refine native storage, dragging and migration feedback (build passed, validation pending)"
+    },
+    "6640c68babf9bf24f515843df351685bf80904f3": {
+      "subject": "try(status-bar): 提前发布面板输入法身份（编译通过，待验证） / Publish the picker profile before mode queries (build passed, validation pending)"
+    },
+    "25ddf9e852aff018ee25c1a89a3b9e5fd4f92d98": {
+      "subject": "docs(build): 记录状态栏文件等待的中断和恢复 / Document interruption and recovery of the status bar file wait"
+    },
+    "fcef60f732cdbee0689c6cf63674d95cf3a666a4": {
+      "subject": "docs(collaboration): 补记跨批交接阻止冻结提交的情况 / Record a blocked frozen commit after a batch handoff"
+    },
+    "0d7ae6b876226b713fdeb3d02e7c80a2b4427f47": {
+      "subject": "feat(status-bar): 支持中键拖动排序系统读数 / Reorder status bar metrics by middle-button drag"
+    },
+    "8eb64e6125ade68ded20717214ee68801eb623f7": {
+      "subject": "fix(input): 恢复内置 Agent 打开托盘时的子菜单动画 / Restore submenu animation when the built-in agent opens the tray"
+    },
+    "fee26931b35979aeacb42021f47fe9b8f6704f0f": {
+      "subject": "try(status-bar): 面板展开时复核输入法（编译通过，待验证） / Recheck the input profile as the picker opens (build passed, validation pending)"
+    },
+    "8c10083e9a78e03cf4e847494ee02279501be053": {
+      "subject": "verify(widget): 核验原生收纳 Beta、迁移和拖放预览 / Verify native storage Beta, migration and drag previews"
+    },
+    "b9a164e4436316526345448b6970250df0b016ad": {
+      "subject": "fix(status-bar): 在面板滑入前复核未变化的输入法 / Recheck unchanged input profiles before the picker slides in"
+    },
+    "1391da918cbf77f31c14531e8d964bd75ca6b76f": {
+      "subject": "fix(status-bar): 打开输入法面板时收起旧悬浮提示 / Dismiss the old tooltip when opening the input picker"
+    },
+    "f14f569ccc7f3370a1ccc25db3f302fb6ba14f10": {
+      "subject": "feat(control): 提供输入法面板首次绘制和选中变化 / Report the first input picker scene and selection changes"
+    },
+    "03f1e704eb1509216991060ee8aa88bef5bfa88a": {
+      "subject": "try(panel): 尝试输入法原位淡入（编译通过，待验证） / Try an in-place input picker fade (build passed, validation pending)"
+    },
+    "5ed28a2803049d3b5987263bd7865ff753fddfd0": {
+      "subject": "try(desktop): 减少收纳迁移阻塞并支持撤回原生堆叠拖出（编译通过，待验证） / Reduce storage migration stalls and allow cancelling native stack detachment (build passed, validation pending)"
+    },
+    "868ab4e944f547acf24b6e163875e1b86d73cee1": {
+      "subject": "try(desktop): 合并显示切换广播并记录 UI 等待链（编译通过，待验证） / Coalesce display changes and log UI wait chains (build passed, validation pending)"
+    },
+    "7d88bda475cd68eaa3e5975f702480b7573aded7": {
+      "subject": "verify(desktop): 验证一次双屏分辨率往返和宿主响应 / Verify host response through one dual-monitor resolution round trip"
+    },
+    "85427f45ffd234d5d202d0bae427f9cebec20321": {
+      "subject": "try(desktop): 后台准备收纳迁移并分批移动文件（编译通过，待验证） / Prepare storage moves in the background and batch transfers (build passed, validation pending)"
+    },
+    "bc4c78e0406e17ac5ae625960bd0bacb8b03f0c8": {
+      "subject": "feat(i18n): 为栏上弹窗动画提供 13 种语言的设置文案 / Localize bar popup animation settings in 13 languages"
+    },
+    "6288df33d6c0ac72216854a9bfe0db649459b749": {
+      "subject": "feat(panel): 独立设置栏上弹窗动画并在滑动中更新输入法选中项 / Configure bar popup motion separately and refresh input selection during slides"
+    },
+    "b143ead62104f06cb934ddfe0d62beb7d4bc599b": {
+      "subject": "perf(panel): 用合成器驱动栏上弹窗并统一缩放和淡入曲线 / Drive bar popups with the compositor and share popup scale and fade curves"
+    },
+    "4ed33a49c30ec1806f73445d90978cd3795a6595": {
+      "subject": "docs(rules): 首轮对照同类动效并验证性能 / Compare similar animations and verify performance in the first pass"
+    },
+    "940a7101cadc9aa3b341f97df9aff69101e0824a": {
+      "subject": "try(desktop): 迁移遮罩及原生收纳交互刷新（编译通过，待验证） / Mask Explorer migrations and refresh native storage feedback (build passed, validation pending)"
+    },
+    "38c509c9f8b969ac0a9c1c34cab21c2a036ce3c4": {
+      "subject": "try(dock): 为运行区右键菜单接入中键启动逻辑（编译通过，待验证） / Use the middle-click launch path in the running app menu (build passed, validation pending)"
+    },
+    "dbb46b6c513a66a3d926c7c5a0bd261d91c6a154": {
+      "subject": "feat(l10n): 为运行区菜单补齐“打开新窗口”的 13 种语言文案 / Localize Open New Window in the running app menu for all 13 languages"
+    },
+    "31f7d4556ff9c5c2e547baa3a9809248d32cd985": {
+      "subject": "verify(dock): 实测运行区打开新窗口与中键均启动一次 / Verify one launch from both Open New Window and middle-click"
+    },
+    "0ab266b1291060d33fd53cd5af01607eec408364": {
+      "subject": "docs(build): 记录运行区译文提交的状态锁争用 / Record state lock contention during the Dock translation commit"
+    },
+    "19eff40870456a9aa07b7424a1e04c344a78647b": {
+      "subject": "try(desktop): 收纳系统图标并迁移映射入口（编译通过，待验证） / Collect system icons and migrate mapping entrances (build passed, validation pending)"
+    },
+    "e215a4aaf94695ea4e6a732a0fbcb3a918e5afd6": {
+      "subject": "fix(status-bar): 避免中英文点击反转已生效的模式 / Avoid undoing an IME mode change on a status bar click"
+    },
+    "1a7f48a965ea5aea58ef35d036c8c51fcdba13ef": {
+      "subject": "try(desktop): 调整原生收纳布局、拖放与遮罩（编译通过，待验证） / Adjust native storage layout, drops and overlay (build passed, validation pending)"
+    },
+    "37ef5c1aff03546fc046e5e9ebafacc10d105f06": {
+      "subject": "try(window): 调整 Dock 和状态栏恢复时的置顶顺序（编译通过，待验证） / Adjust Dock and status bar topmost restoration (build passed, validation pending)"
+    },
+    "66b94b24e42a4714e17bec41a60df0766eafd86d": {
+      "subject": "docs(build): 记录续修继承成员延后关闭时的检查提示 / Document check guidance for inherited members deferring closure"
+    },
+    "f39e32dc0c200149284f9d4089f0bcfde3c736f2": {
+      "subject": "fix(tray): 区分已收纳及隐藏状态并移除过期文案 / Distinguish collected and hidden icons and remove obsolete text"
+    },
+    "03619f0feb13184bb2017ac5025100c7b6d892c2": {
+      "subject": "fix(desktop): 迁移启动记录并恢复原生悬浮和 Dock 插入提示 / Migrate launch history and restore native hover and Dock insertion feedback"
+    },
+    "3dcd2a3ec1f3fbbd6f13f6fa3b56171d6c84c1c6": {
+      "subject": "try(status-bar): 提前阻止状态栏点击激活窗口（编译通过，待验证） / Prevent status bar mouse activation at creation (build passed, validation pending)"
+    },
+    "237526ff346330f4c7b8ada81071c9d40d140fbe": {
+      "subject": "try(dock): 同步图标毛玻璃透明度并复用透明表面（编译通过，待验证） / Sync icon glass opacity and reuse the transparent Dock surface (build passed, validation pending)"
+    },
+    "3bbcd558a99c684f6396c0c3763939b61efdd07c": {
+      "subject": "feat(l10n): 本地化原生桌面网格和主副屏标识 / Localize native widget grids and display roles"
+    },
+    "0e0293657ece621787b984dc81ffb9fddc7acc67": {
+      "subject": "try(window): 调整悬窗移入屏幕和关闭时双栏的避让（编译通过，待验证） / Adjust Dock and bar ordering on overlay entry and closure (build passed, validation pending)"
+    },
+    "7e8b827ed6237736ddffd314e31d7fb9ae069b20": {
+      "subject": "docs(build): 补记测试清单查询回退情况 / Record the test inventory fallback observation"
+    },
+    "2813b773ee50fd0190109542a766d055b73cfa49": {
+      "subject": "try(settings): 按 Windows 屏幕角色编辑原生组件网格（编译通过，待验证） / Edit native widget grids by Windows display role (build passed, validation pending)"
+    },
+    "d48f83835c90b21051a3816e7c32d20b5aac1c50": {
+      "subject": "verify(status-bar): 记录用户确认中英文点击切换可用 / Record user confirmation of status bar IME mode switching"
+    },
+    "66365dc865d0e736f43fb4f275cbac2648d642a0": {
+      "subject": "try(widgets): 调整收纳悬停、底栏和调试布局保存（编译通过，待验证） / Adjust storage hover, footer and debug layout saves (build passed, validation pending)"
+    },
+    "bfd4ddeba10aee18b920d559c2d5ea6f0fa88fb9": {
+      "subject": "try(widgets): 补绘拆出标签并收紧底栏边界（编译通过，待验证） / Draw extracted tabs and refine footer bounds (build passed, validation pending)"
+    },
+    "fe2bf83ad36c5ca1d853ca89c8bba3eaa36868f0": {
+      "subject": "fix(widgets): 为集合底栏上方的文件名保留完整首行 / Fit a full label line above the collection footer"
+    },
+    "1f89ae813416f6fcf630b05818452851ae07ff2d": {
+      "subject": "fix(widgets): 持续检测折叠区域直接移出直到原生窗口接管 / Track exits from folded regions until native pointer handoff"
+    },
+    "0c9d620943e704d91fdba7995947030deb31aa5e": {
+      "subject": "try(widgets): 同步折叠组件的标题与正文（编译通过，待验证） / Synchronize folded titles and contents (build passed, validation pending)"
+    },
+    "3831e1fde734dd86abe1175e60d37030d2102d00": {
+      "subject": "fix(render): 消除副屏原生文件组悬浮展开时的背景拉伸 / Prevent backdrop stretching on native file group hover on the secondary display"
+    },
+    "fd56229672b59a5f0167135b098e52c7acb18b45": {
+      "subject": "fix(widgets): 修复原生收纳悬停不点击时持续闪烁 / Fix flicker while hovering native storage without clicking"
+    },
+    "30e13ae725f54141c29b37eb39712f632191d166": {
+      "subject": "try(widgets): 接通原生收纳选中、跨桌面拖动展开和预览回流（编译通过，待验证） / Route native storage selection, desktop drag reveal and preview return (build passed, validation pending)"
+    },
+    "774459f91f9924cc27b49115667c889c540c96f6": {
+      "subject": "fix(widgets): 统一原生网格并修复预览退出与展开合成 / Unify native grids and fix preview exit and expansion compositing"
+    },
+    "4d44eb50898038d8074c6e22b0e518a19b908256": {
+      "subject": "verify(widgets): 确认 Windows 桌面空白区起拖展开与取消 / Verify drag reveal and cancellation over the Windows desktop"
+    },
+    "35caea34f58b347dabeb691b2a2755f20d2be473": {
+      "subject": "fix(widgets): 恢复集合底栏叠字并保持末行位置 / Overlay collection footer text without shifting the last row"
+    },
+    "89ed9839b5282b060e5cd616347fa3b30a046405": {
+      "subject": "fix(widgets): 保持原生手动收起并移除失效的桌面辅助节点 / Keep native cards folded and omit stale desktop accessibility nodes"
+    },
+    "b096641cf6e4c42a7bfd9d96fd5ee69dafafdda8": {
+      "subject": "fix(control): 过滤隐藏桌面上不可用的组件和图标 / Omit hidden widgets and icons from desktop input targets"
+    },
+    "5d5ca930a859487222d4071bb8e3b6dc1646d07c": {
+      "subject": "fix(shell): 及时移除收纳后在独立目录删除的项目 / Refresh items deleted shortly after moving into desktop storage"
+    },
+    "e533057bf6d2f1c8cedcd510ab2797b06920a360": {
+      "subject": "fix(input): 框选时保留 Ctrl 起拖前的选择 / Retain the initial selection during Ctrl marquee drags"
+    },
+    "b5294f46ef0a3af33fc6d26b86db80c9da77fb70": {
+      "subject": "fix(desktop): 修复拖动停留翻页和原生收纳从 Dock 返回时的软件桌面位置 / Restore drag dwell paging and software positions on native Dock returns"
+    },
+    "040559a0d10f9492df8a48976a434354934907fd": {
+      "subject": "fix(control): 按 Dock 真实可交互范围裁剪自动化条目 / Clip automation entries to the interactive Dock viewport"
+    },
+    "28674e46febb57ceba6e93852260c3ee44b3c784": {
+      "subject": "fix(taskbar): 修复调试环境往返后任务栏隐藏失效 / Preserve taskbar hiding across debug profile switches"
+    },
+    "1ab3e689f5a18ff0219cf972f2bbab411c6aad41": {
+      "subject": "fix(desktop): 限制系统图标补枚举并保留隐藏的固定项 / Limit system icon recovery and retain hidden pins"
+    },
+    "130f4a3c05ca0d21f5bcaf4335d5ca65d32bfcda": {
+      "subject": "fix(layout): 保留隐藏系统图标的返回位置 / Preserve return positions of hidden system icons"
+    },
+    "505124556245f729418355ae60cdd489540ebd9f": {
+      "subject": "chore(steam): 记录 internal-dev Build 27627398 发布 / Record internal-dev Build 27627398 publication"
+    },
+    "838e8389994dbd4745dd93b2dc41b30373ce3f02": {
+      "subject": "try(widgets): 保护原生桌面组件 Win10 显示桌面防闪烁（编译通过，待验证） / Protect native desktop widgets from Win10 Show Desktop flicker (build passed, validation pending)"
+    },
+    "ea3bd07c5dd9916b4821da97fd25ddfde9b2b8d0": {
+      "subject": "docs(collab): 记录 Store 版 PowerShell 7 启动回退反馈 / Record Store PowerShell 7 launch fallback feedback"
+    },
+    "5b279a767d574f9e4f0d5fdd3e1ece8eeaf98132": {
+      "subject": "try(widgets): 限制原生桌面组件显示桌面保护仅用于经典任务栏（编译通过，待验证） / Restrict native widget Show Desktop protection to classic taskbar (build passed, validation pending)"
+    },
+    "d8605f8c25855a967ccdd56e20b06a7e1eade91f": {
+      "subject": "try(widgets): 完善 Win11 原生组件显示桌面与拖放落位层级（编译通过，待验证） / Refine Win11 native widget Show Desktop and drag placement layering (build passed, validation pending)"
+    },
+    "0c86b696f6dc08c4a7839af760bf2875ee305907": {
+      "subject": "fix(input): 选中组件时将 Ctrl+V 粘贴到组件内 / Paste into the selected widget on Ctrl+V"
+    },
+    "2b2693009cd3db40d071c3b286f31210b9da2599": {
+      "subject": "try(widgets): 调整 Win+D 滑出动画与原生组件层级（编译通过，待验证） / Order Win+D slide-out images and native widgets (build passed, validation pending)"
+    },
+    "5292a530cdf04dc5dc5ea8e455dc5cadc669cad7": {
+      "subject": "verify(widgets): 用户确认 Win11 原生组件未再遮住滑出窗口 / User confirms no widget overlap during Win11 slide-out"
+    },
+    "331133f0a40da18de0150de206b35fcf753e81c7": {
+      "subject": "try(input): 统一组件键盘与菜单粘贴目标（编译通过，待验证） / Share widget keyboard and menu paste targets (build passed, validation pending)"
+    },
+    "13d3df1a9aaf6b39884e55d6b6e9e964d59f5101": {
+      "subject": "fix(input): 选中组内首条结果时将粘贴焦点移出搜索框 / Move paste focus out of search when selecting the first group result"
+    },
+    "c634379443f9efbf2545c11776fd8cb9a35f7c15": {
+      "subject": "feat(control): 开放状态栏显示桌面的私有点击 / Expose private clicks on the status bar Show Desktop button"
+    },
+    "60fd4bd62dc9e58b21cebe2cab5c9d5ea71f6e7e": {
+      "subject": "try(widgets): Win10 先对齐滑出再保护组件（编译通过，待验证） / Align Win10 slides before protecting widgets (build passed, validation pending)"
+    },
+    "d2a3beba5e518b48534226d169387a48e3746c3b": {
+      "subject": "fix(widgets): 修复 Win+D 超时后已准备的滑出画面被桌面遮挡 / Keep prepared Win+D slides above the desktop after a timeout"
+    },
+    "80dc7ed7175b81a814d9bddc7868e16afddefc30": {
+      "subject": "try(dock): 提前保护 Win10 原生桌面 Dock（编译通过，待验证） / Protect the native Win10 Dock before Show Desktop (build passed, validation pending)"
+    },
+    "fb21a35f91d5288566ea5f0ac8cb5c40a4b03d04": {
+      "subject": "fix(dock): 保持 Win10 显示桌面时 Dock 层级交接连续 / Keep the Dock layer continuous during Win10 Show Desktop handoff"
+    },
+    "da83b816f01b76fe13d1bf837f5cc526998ea5b7": {
+      "subject": "try(desktop): 原生模式分离隐藏桌面与 Explorer 输入队列（编译通过，待验证） / Detach the hidden desktop from Explorer input in native mode (build passed, validation pending)"
+    },
+    "36311ae2e43a238672ad6ce8fd7ec2e55e248415": {
+      "subject": "verify(desktop): 确认 Win10 原生桌面在 Win+D 往返后恢复鼠标响应 / Confirm responsive mouse input after Win+D on the native Windows 10 desktop"
+    },
+    "ee37b2d900cd29ca481d898efea47336ec7472c2": {
+      "subject": "try(categories): 允许移动真实文件夹分类标识，编译通过，待验证 / Allow reassigning the directory token, build passed, validation pending"
+    },
+    "68d9381725edb1f306392db372b4972a86f88dd9": {
+      "subject": "l10n(status-bar): 翻译最大化应用名单和说明 / Translate the maximized app list and help text"
+    },
+    "fb09a690f4a653baf53090be7f5e99fb3db33a1d": {
+      "subject": "feat(status-bar): 收紧融合栏设置间距并按最大化应用唤起独立状态栏 / Tighten merged bar spacing and show standalone bars on demand for selected maximized apps"
+    },
+    "d9acd94314828cfc24740d1295c78409e84d3715": {
+      "subject": "fix(widgets): 日期分组按修改时间排序并支持快捷访问表头切换 / Sort date groups by modification time and enable Quick Access header toggling"
+    },
+    "32daa45dba8f55827a9b452074555f85c3cd0024": {
+      "subject": "try(drag): 补偿桌面文件外拖交接并记录诊断（编译通过，待验证） / Recover desktop file drag handoff and trace it (build passed, validation pending)"
+    },
+    "90e84119978af3e4812d9f045277fd1854221dd1": {
+      "subject": "fix(drag): 隐藏日期分组内无效的重排提示 / Hide invalid reorder feedback in date groups"
+    },
+    "4e22fd0a40f940fbddcaadfa09f9e775b27d24cf": {
+      "subject": "try(categories): 快照内复用目录分类并更新提示，编译通过，待验证 / Reuse directory classification per snapshot and update help, build passed, validation pending"
+    },
+    "1d9f74975fa33f69164eb5e08e2102077efbde7e": {
+      "subject": "docs(i18n): 说明目录标识和首个启用匹配规则 / Explain the directory token and first enabled match"
+    },
+    "856ee7e92d75dfee894dc80b0274dea76cde788f": {
+      "subject": "docs(collaboration): 记录语言键提交锁争用重试 / Record language key commit lock retries"
+    },
+    "5bdd22d2174c0c1ab5fbdd8ca18c0d8b96811ead": {
+      "subject": "try(drag): 日期分组使用整体落位（编译通过，待验证） / Show whole-area date group drops (build passed, validation pending)"
+    },
+    "3872e22a55fff3b9bc5da906d705fda02c13642f": {
+      "subject": "fix(drag): 加载中的日期分组弹窗也显示整体落位 / Show whole-area drop feedback while date groups load"
+    },
+    "eee7163650f239f5770d0837e0cf719909c00f22": {
+      "subject": "l10n(status-bar): 将最大化应用名单改名为不预留屏幕空间 / Rename the maximized app list to describe releasing screen space"
+    },
+    "48e57869846045ef63a4d60c6df52fe389839113": {
+      "subject": "fix(status-bar): 最大化应用让出工作区时保留状态栏并支持边缘唤起 / Keep the bar available at the edge when releasing space for maximized apps"
+    },
+    "411cb3cadeb3fd5cb58e8e3cff4b23f4f8a33cca": {
+      "subject": "fix(desktop): 状态栏让位时稳定桌面布局并在 Dock 切换占位时复用显示层 / Keep desktop layout stable on bar overlap and reuse surfaces on Dock reservation changes"
+    },
+    "4b21c4134fbffeac6a71753d17c219588df912c3": {
+      "subject": "l10n(bars): 补齐状态栏和 Dock 的最大化避让与应用例外文案 / Localize maximized window reservations and app exceptions for both bars"
+    },
+    "8626884d199599f637941721e5ad843b404f9173": {
+      "subject": "feat(bars): 为状态栏和 Dock 统一最大化避让与应用例外 / Unify maximized window reservations and app exceptions for the status bar and Dock"
+    },
+    "a5fab92525b6bb406fc307612caec322ae5e6031": {
+      "subject": "fix(dock): 边缘手势在私有输入期间使用同一设备的坐标和按键 / Sample Dock edge gestures from one device during private input"
+    },
+    "117ef29a37a1590ead37dc097834ca1e2f989c88": {
+      "subject": "try(bars): 默认折叠应用名单并添加状态栏避让菜单（编译通过，待验证） / Collapse app lists by default and add a status bar reservation menu item (build passed, validation pending)"
+    },
+    "9a4b9d842069950fc9ce68ff9dc6aeee4157e361": {
+      "subject": "fix(control): 支持私有右键打开状态栏指标菜单并验证避让开关 / Support private status bar metric context menus and verify the reservation switch"
+    },
+    "91953602b55a9fe0b412417c9bc0c076669ddd7e": {
+      "subject": "try(dock): 让独立 Dock 例外名单启用窗口观察（编译通过，待验证） / Enable window observation for standalone Dock exceptions (build passed, validation pending)"
+    },
+    "7e17d523dfe016e951e4af7acbef278763843656": {
+      "subject": "fix(bars): 按各屏避让状态显示名单并修复侧边占位时的状态栏动画 / Show exception lists by per-display reservations and animate status bar reveals with side reservations"
+    },
+    "ebf5c5f4fb9263d9fd376b1776a21bda7a0b1471": {
+      "subject": "refactor(dock): 统一每块屏幕的实际避让判断 / Centralize effective Dock reservations per monitor"
+    },
+    "4bdf02041efc75af77412feb489125be4164c12c": {
+      "subject": "refactor(status-bar): 统一每块屏幕的实际避让判断 / Centralize effective status bar reservations per monitor"
+    },
+    "9069c3e912e8d93260bc8e646c4fc0e1d81411a6": {
+      "subject": "chore(steam): 记录 internal-dev Build 27690261 发布 / Record internal-dev Build 27690261 publication"
+    },
+    "21e4b7efaa6a64b03a89cd7d0d42588bf391734f": {
+      "subject": "try(dock): 遮挡收起后复核桌面层级（编译通过，待验证） / Recheck desktop order after an occluded Dock collapse (build passed, validation pending)"
+    },
+    "ca8169b8684bdf7af6649b761f1536adeee97563": {
+      "subject": "fix(popup): 修复副屏栏上弹窗与堆叠指示器交接时的跨屏闪烁 / Prevent cross-monitor flashes during bar popup and stack indicator handoffs"
+    },
+    "e38438877e17966ad469b2f1507e9aa5507dec6e": {
+      "subject": "try(widget): 调整 Magpie 默认比例并显示全部额度窗口（组件验证通过，待实机验证） / Set Magpie default layout and show all quota windows (widget checks passed, runtime validation pending)"
+    },
+    "e6c026a096103d368168369a0796d7e5479221c8": {
+      "subject": "try(widget): 今日日期新增圆形预设（组件验证通过，待实机验证） / Add circle preset to Today's Date (widget checks passed, runtime validation pending)"
+    },
+    "9b51b4f8960237154e5b2ed7ee2984e09f252ba5": {
+      "subject": "try(widget): 月相新增纯月相预设（组件验证通过，待实机验证） / Add Moon Only preset to Moon Phase (widget checks passed, runtime validation pending)"
+    },
+    "89758d4906080a57d779cb37b7e6578ac38f662d": {
+      "subject": "try(widget): 堆叠拆出时保留留位成员的合成层和原生窗口（编译通过，待验证） / Retain the remaining member’s scene and native window on stack detachment (build passed, validation pending)"
+    },
+    "6c24e8675c5e2de9ec7b7893ce5dc037798a482b": {
+      "subject": "fix(widget): 原生堆叠拖出和拖回时同步成员可见性 / Sync member visibility when dragging out of and back into a native stack"
+    },
+    "3c99c88715faaf295ad836dc0f3510717d246664": {
+      "subject": "try(widget): 优化 Magpie 偏差排版、小尺寸边距与用量路由概览（组件验证通过，待实机验证） / Refine Magpie gap labels, small-size spacing, and Usage/Routing overviews (widget checks passed, runtime validation pending)"
+    },
+    "dada624a05ec9ff7c15446bcb1e96bc4d02c6da8": {
+      "subject": "fix(widget): 原生桌面新建堆叠时保留目标窗口和合成场景 / Retain the target window and scene when creating native desktop stacks"
+    },
+    "c5178cffed08be59dc2902ca34e9e19d9ab124d6": {
+      "subject": "chore(dsh): 将协作插件更新至 0.2.32 并放宽版本范围 / Update the collaboration plugin to 0.2.32 and widen version ranges"
+    },
+    "9b197b666fb96f8887ee00c57a1be83b62ac6688": {
+      "subject": "verify(widget): 记录原生桌面组件堆叠闪烁已解决的用户反馈 / Record user confirmation that native desktop stack flicker is resolved"
+    },
+    "2c12d4386bc15f12010d6d05450261bcfbebc3c4": {
+      "subject": "try(widget): 完善 Magpie 卡片自适应与多比例概览（组件验证通过，待实机验证） / Refine adaptive Magpie cards and multi-ratio overviews (widget checks passed, runtime validation pending)"
+    },
+    "5ef1f5affb007f78ab2210c99bad0b11e0db60d0": {
+      "subject": "try(widget): 填充 Magpie 额度列表剩余高度（组件验证通过，待实机验证） / Fill remaining Magpie quota-list height (widget checks passed, runtime validation pending)"
+    },
+    "4e92500cb4e60d567723ec2054930d5e89191c9b": {
+      "subject": "perf(widget): 原生堆叠拖出预览仅在进入时隐藏原成员 / Hide the native stack source only on preview entry"
+    },
+    "10744e25f71a0f7468d9b5ed1a40d5c365d57ad4": {
+      "subject": "try(widget): 限制 Magpie 超高尺寸下的卡片伸展（组件验证通过，待实机验证） / Cap Magpie card growth on very tall layouts (widget checks passed, runtime validation pending)"
+    },
+    "e9193f1c35949fceec83bdbac171a8f528ca2a9f": {
+      "subject": "fix(widget): 点击外部收起展开的 view.select / Dismiss expanded view.select on outside click"
+    },
+    "ffc88773eeaa45b6e50b632baa0041e7f51fe183": {
+      "subject": "try(widget): Magpie 增加用量热力图与详情排序（组件验证通过，待实机验证） / Add usage heatmap and details sorting to Magpie (widget checks passed, runtime validation pending)"
+    },
+    "382cf6736a5a058b423dd49e9fd1458442100022": {
+      "subject": "try(widget): 修正 Magpie 热力图覆盖范围与 GitHub 行序（组件验证通过，待实机验证） / Correct Magpie heatmap coverage and GitHub week row order (widget checks passed, runtime validation pending)"
+    },
+    "ecf19ce3b1cb2e4a515c4d5ba56a1732907a735a": {
+      "subject": "try(widget): 重做 Magpie 热力图配色、标签与逐格悬浮提示（组件验证通过，待实机验证） / Rework Magpie heatmap colors, labels, and per-cell hover (widget checks passed, runtime validation pending)"
+    },
+    "2dc539ec09786ba8be31fea5becb68c1dfe5f310": {
+      "subject": "try(widget): 用完整请求台账补全 Magpie 热力图并按 26 周缓存增量刷新 / Complete Magpie heatmap ledger with 26-week cache and incremental refresh (widget checks passed, runtime validation pending)"
+    },
+    "270178b3a6afab072de78f733f3345330d473ee8": {
+      "subject": "fix(widget): 以紧凑字符串持久化 Magpie 26周用量缓存 / Persist Magpie 26-week usage cache as a compact string"
+    },
+    "5c0f78dd981697fbfbbf4249896e4cdbc222f1ee": {
+      "subject": "fix(widget): 全局点击收起展开的 view.select / Dismiss expanded view.select on global outside clicks"
+    },
+    "291abf2af98b04d2ae49c453b4a77f7eeebbc95a": {
+      "subject": "perf(widget): 优化 Magpie 请求缓存与刷新调度 / Optimize Magpie request caching and refresh scheduling"
+    },
+    "f78fb403f6eb76fde9f86dba228fe7902ed98d94": {
+      "subject": "try(widget): 编译通过，待验证：完全遮挡时暂停命名定时器 / build passed, validation pending: pause named timers when fully occluded"
+    },
+    "a6d423dfa824863b6b6070b8b16978d12db45228": {
+      "subject": "try(widget): 编译通过，待验证：隐藏或遮挡时不再续拉 Magpie 请求 / build passed, validation pending: stop Magpie request chaining while hidden or occluded"
+    },
+    "4f0731a14383c0f8142a28de722b0c255126798b": {
+      "subject": "try(widget): 编译通过，待验证：修复 Codex 审阅发现的十项问题 / build passed, validation pending: fix ten Codex review findings"
+    },
+    "d9b47d6ebceca049f65904048eecef8a6d064f9b": {
+      "subject": "try(widget): 编译通过，待验证：补齐复审指出的边界 / build passed, validation pending: close remaining review edge cases"
+    },
+    "510e87629b0a08ead0b9f3fcce330c68473c44aa": {
+      "subject": "try(widget): 编译通过，待验证：修复最终复审指出的热力图缓存、日期校验与宿主收起边界 / build passed, validation pending: fix final-review heatmap cache, date validation, and host dismissal edges"
+    },
+    "56dec3c4a058a7f83d4035a7608860d3c3c015a1": {
+      "subject": "try(widget): 编译通过，待验证：中键命中栏组件也收起展开选择器 / build passed, validation pending: dismiss expanded selects on middle-button bar hits"
+    },
+    "fea0419f31c9bdebd9018aeb07b3f3aa7697eca2": {
+      "subject": "try(widget): 编译通过，待验证：精确目标判断覆盖栏组件、浮动窗与状态栏 / build passed, validation pending: precise pointer targets for bar widgets, floating windows, and status bar"
+    },
+    "ed1c20bdde10c771e35bb9a5538dd56695368f81": {
+      "subject": "try(widget): 编译通过，待验证：状态栏空白与度量项中键也收起展开选择器 / build passed, validation pending: dismiss expanded selects on status bar blank and metric middle presses"
+    },
+    "47546ba75473e4976baad1073c7af6215642c8be": {
+      "subject": "try(widget): 编译通过，待验证：状态栏组件右键按下按精确目标收起其他选择器 / build passed, validation pending: precise dismissal on status bar widget right press"
+    },
+    "5e9499e71e592e32712955f94e85586f917ed7d0": {
+      "subject": "try(widget): 编译通过，待验证：补齐原生层锁定中键与堆叠右键提前返回收起 / build passed, validation pending: dismiss on native locked-middle and stack-member right early returns"
+    },
+    "04351d2d9638494cb86a5bd6ca78087ef2505657": {
+      "subject": "try(widget): 编译通过，待验证：全局收起遍历 Dock 与状态栏独立帧 / build passed, validation pending: global dismissal covers independent Dock and status bar frames"
+    },
+    "0f1439be7148e585cb257a7e621386bb9e97ba63": {
+      "subject": "try(widget): 编译通过，待验证：栏帧收起派发绑定对应 monitor 的栏上下文 / build passed, validation pending: bind bar-frame dismissal dispatch to the collected monitor context"
+    },
+    "5b52bb55d5efd8ff317794f8d6b8c70157e3666c": {
+      "subject": "try(widget): 编译通过，待验证：左键先由栏组件精确命中处理再回落桌面面板收起 / build passed, validation pending: route bar-widget left press before desktop and panel fallback dismissal"
+    },
+    "7cdc63685b1853ce3dd2556087d734904e937540": {
+      "subject": "try(widget): 编译通过，待验证：多屏栏组件精确收起与保留限定到命中显示器 / build passed, validation pending: scope bar-widget exact dismissal and retention to the hit monitor"
+    },
+    "309ad3c12953bd2c47625957ddd9cd062d2dac80": {
+      "subject": "try(widget): 编译通过，待验证：中键先由栏组件精确命中处理再回落桌面面板收起 / build passed, validation pending: route bar-widget middle press before desktop and panel fallback dismissal"
+    },
+    "732fb57e4fea596aba4b2574f2694108a3b73feb": {
+      "subject": "try(widget): 编译通过，待验证：右键按下先走栏组件精确命中再回落桌面面板收起 / build passed, validation pending: route bar-widget right press before desktop and panel fallback dismissal"
+    },
+    "9ec6c986abc17db131d1b23a0a7742358ab9ace4": {
+      "subject": "try(widget): 编译通过，待验证：模态面板中键提前返回前也执行精确收起 / build passed, validation pending: dismiss precisely before modal-panel middle-button early return"
+    },
+    "38fb175a97f9ffc183a860712d42b506833db2c5": {
+      "subject": "try(widget): 编译通过，待验证：中键入口统一兜底桌面面板收起并保留 Dock 栏精确命中 / build passed, validation pending: unify middle-button desktop/panel fallback while preserving precise Dock bar hits"
+    },
+    "e27d846743a966ebd858a8b6d4573d120656e762": {
+      "subject": "try(widget): 编译通过，待验证：指针收起助手统一处理栏组件命中与桌面面板兜底 / build passed, validation pending: unify bar-widget hit and desktop/panel fallback in pointer dismissal helper"
+    },
+    "904d201ce5f9c1ec84b79b2298e1aca21bf46eef": {
+      "subject": "try(widget): 编译通过，待验证：主消息分发隐藏图标与使用指引提前分支执行精确收起 / build passed, validation pending: dismiss on hidden-icon and usage-guide dispatch early branches"
+    },
+    "d1ceb23004d4f59b3367041bdcef90d4b9fdaa7a": {
+      "subject": "try(widget): 编译通过，待验证：原生层拖动状态收到另一鼠标键也收起选择器 / build passed, validation pending: dismiss selects on another mouse press during native drag state"
+    },
+    "27f69d1766e7cc42d6818141ba36468d7c6dd600": {
+      "subject": "try(widget): 编译通过，待验证：状态栏捕获期间另一鼠标键按下也收起选择器 / build passed, validation pending: dismiss selects on another mouse press during status bar capture states"
+    },
+    "c6c7319b567f42dd085393d02eb01ea4f153b96c": {
+      "subject": "try(widget): 编译通过，待验证：状态栏排序捕获与游戏模式遮罩提前返回前也收起选择器 / build passed, validation pending: dismiss selects before status bar order-capture and game-mode mask early returns"
+    },
+    "9505ee490fa61eeed30aa7e3254980f93d6bf4c6": {
+      "subject": "try(widget): 编译通过，待验证：状态栏组件捕获期间左键命中另一组件先精确收起 / build passed, validation pending: precise dismissal for status bar widget left press during existing capture"
+    },
+    "02e4b982a2b87ee362cfd0afbf3962aa059be277": {
+      "subject": "try(widget): 编译通过，待验证：左键右键拖动与游戏模式遮罩提前返回前也精确收起 / build passed, validation pending: precise dismissal before left-button right-drag and game-mode mask early returns"
+    },
+    "bb852b888bf7e93b3f00e823933682e3ab64b186": {
+      "subject": "try(widget): 编译通过，待验证：Dock 游戏模式遮罩左键退出前也收起选择器 / build passed, validation pending: dismiss selects before exiting through Dock game-mode mask"
+    },
+    "ac14ac5929a71ee4b0212280c6439ec897ff1bb5": {
+      "subject": "try(desktop): 核对拖出源文件、刷新浮窗与温度并补齐签名清单（编译通过，待验证） / Check drag sources, refresh floating layouts and temperatures, and include the thermal helper in signing (build passed, validation pending)"
+    },
+    "bfdb420940eeb81164a1e11f545de3969c23bf37": {
+      "subject": "try(desktop): 复核收纳源文件并调整选择器收起（编译通过，待验证） / Recheck migration sources and adjust selector dismissal (build passed, validation pending)"
+    },
+    "e7f5ff1bbc1cc3eedfa15abce7ec3af6591ca8a7": {
+      "subject": "try(l10n): 补充部分温度可用提示的 13 种译文（编译通过，待验证） / Add the partial temperature status in 13 languages (build passed, validation pending)"
+    },
+    "a7e4f5b07ac4364bf7e7ab96f42d9140aabdb70a": {
+      "subject": "try(settings): 区分部分温度读数并标识状态栏避让开关（编译通过，待验证） / Distinguish partial readings and label the status bar space toggle (build passed, validation pending)"
+    },
+    "d91f4438ff7fd46f12f5bc6662066d520287050d": {
+      "subject": "chore(steam): 记录 internal-dev Build 27728041 发布 / Record internal-dev Build 27728041 publication"
+    },
+    "e95c08cc78c9c9535c655a5758be9560b03e2abb": {
+      "subject": "fix(media): 防止媒体采样和控制解引用空对象 / Guard against null objects in media sampling and controls"
+    },
+    "fb9bf1bac78a5f06c14aaa9c63e2604e1c1f5226": {
+      "subject": "try(widget): 移除 Magpie 额度详情翻页并显示热力图加载状态（组件验证通过，待实机验证） / Remove Magpie quota detail pagination and show heatmap loading state (widget checks passed, runtime validation pending)"
+    },
+    "dcaf5eccd0f4803d00ed4d8cc56d9adbece63985": {
+      "subject": "chore(steam): 记录 internal-dev Build 27728210 发布 / Record internal-dev Build 27728210 publication"
+    },
+    "d6394b299a92110eae9059677393bce74730e5bb": {
+      "subject": "try(widget): 分离 Magpie 区间用量与热力图加载状态（组件验证通过，待实机验证） / Separate Magpie period usage and heatmap loading states (widget checks passed, runtime validation pending)"
+    },
+    "835d6848648668925f3023205eca021f4258b66c": {
+      "subject": "try(widget): 置顶 Magpie 热力图并复用区间缓存与在途请求（组件验证通过，待实机验证） / Put the Magpie heatmap first and reuse range caches and in-flight requests (widget checks passed, runtime validation pending)"
+    },
+    "c02c710c48284a70f992331c18b53299cb97e691": {
+      "subject": "chore(steam): 记录 public Build 27728210 发布 / Record public Build 27728210 publication"
+    },
+    "4795e57f0a97af24806edf7c6ba9d8bf5950eed9": {
+      "subject": "verify(release): 验证 1.0.21.0 最终候选与双屏桌面交互 / Verify the 1.0.21.0 release candidate and dual-display desktop interactions"
+    }
+  },
+  "ranges": {
+    "development": {
+      "base": "3416a51e7747f8871945e88be15ebec5990cffbf",
+      "mappedBase": "3416a51e7747f8871945e88be15ebec5990cffbf",
+      "target": "4795e57f0a97af24806edf7c6ba9d8bf5950eed9",
+      "label": "",
+      "commits": [
+        "92b3593964a72309f8cb845e58d10a3e4b9b9ea1",
+        "ded26a753277ddbd5a8a0d67218aba4b0a376dc3",
+        "08dca0480ad65bbbf3d954e787e8e33fee4685ee",
+        "1be6a0e89f3542a41c98520bfd04a37ae3833f44",
+        "9deb749f6cc11298bacf0bcba07ebf3ffe2e1e47",
+        "731df74f9abe120c22c2db642a3c93a303651e93",
+        "52de455d7a5cb16db0c4e3637d9952e89d9ba982",
+        "a05c44140eafd99306f1fc6486eb8f2f62dde76c",
+        "cb1245674cda962b618c14d573d87b6edde28b54",
+        "80b95a90e14be9fd32eb533eb8a48c2502a761af",
+        "f3f720edf079b4056259dce06b21608e71d0773b",
+        "c3e989328d5ee712571954561a1d89850b6b9f32",
+        "912b58e5fea38dd183e72a605f2b89369ba36dbd",
+        "70059a00083329909161ece7a4dc1511cc3b5105",
+        "d4217fff20934fd63a62899281816abffbf3666d",
+        "3cecd833c2d8bf5c12faad73df081ac5c5a9083e",
+        "ba97a7293c4dbcf7aaff4f035ca9f255a92c7d73",
+        "788438cdf8f33e853645a762bea49e9df504d9e6",
+        "106b3b9effd01c8b7483d4ca6d39175f5dc489c9",
+        "7f94d16b2a359bbed7c07986982480c498371a50",
+        "052fda7732b9f1bca6b263cc423fc6e357cecbb4",
+        "f291e9c5cf067f12ad5011f21ac4eb0ea000fb59",
+        "d67b1f13074e54181bda8712af1955a911db4e03",
+        "ddccb2ebd7c614b793c59fe535ce79f0e7087728",
+        "6bdf00bb262aef81753244bcf2eaeb3ae273df88",
+        "78b26c3c05b9985885517b3cd28d086d9db762ef",
+        "daa945986300f88acadff5451ecb256f3682646f",
+        "a3aa227f2eabece39f263b234abb2c13b9e06ca9",
+        "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "26cee4caa76dca14478eb29be41ab1de63b25828",
+        "c807b56a6735fde770b7214c7c4351cbe7705fb0",
+        "b40f6b3110579278e449b26a3f660cc4550b4fcf",
+        "6e6fff769c33ccb44909f053a984e7c5d04e0ecd",
+        "5c26e7c6f731a2a167fae9c50a8d163fdeb00fa3",
+        "80967c14357a375f1ee6aa817bd62e6fe93abca2",
+        "937d36e7c113a8d549a32c3683db787d55da9658",
+        "b262b0dfcbe9abac3d6909761418c2ec220c9bb2",
+        "b859c2342ddd87bdc15cdb2f6c01ee69db5be9e7",
+        "9c5a64b11ee29bc53739ba5ed2c79acec4c5465e",
+        "0473cf1fda398cec05122c82dc44f4fe007b2e51",
+        "465af64cc133b37df032c0c0a9467d89740b80b2",
+        "de3c6aab7c263f37beaec7e73350d012a581ecf1",
+        "6ff6596a285b17739a0a23b5816a75c029d79750",
+        "e600ea7c9e86cbafe1edec681b0b56403f4bde2b",
+        "e8568cbe63b29496f76dc5cf8ff2041fb1125567",
+        "569203c3530fb49749d1780b91ac0687d337ef14",
+        "1506b414efd28491a71fe711e192fb2e97858bef",
+        "bdec217f3911add25cc8254a7677b38cf451c827",
+        "627b78d134752d8fa7a4e4685bd80720ef6c07c9",
+        "8b449273601783191cd9547266e9f4df693ba25a",
+        "9d328b5be3d9aff82a497a4638a90de9992628ff",
+        "2ac9a72b15354940b1bfeed95057b7abe26949e2",
+        "ef263358ff287631abaddf58c1d38a62f9f8335e",
+        "1238b43a34c6612c56240f5d10e00d812c62cf8c",
+        "159febbd18d3dadb9956727b82d97d712d6c1cbc",
+        "a7c4099edb57d5885d65fbeefbe49926f24208ab",
+        "1c2490c566327799e3ed51f69133d3e51f609d13",
+        "3fa976594e5e3f32882632db8dc7d27b84dd6cde",
+        "9215961c55241cdd993a5c918345609b0ee844cf",
+        "2e3bec40a9285be45d05f9894caa2a46ae2e0a7d",
+        "c008f1f998d23b95e9b9ce94dad87cf50651fad3",
+        "eb0e442e4d7e0d4508dfaf481145a393b827d72d",
+        "334eb40851e32f35013f59fc7beb440519d47192",
+        "f1cbf340440233c2db433dc4040c8fd688247d8a",
+        "9b413fef0475250c1499b7458ba5bf8bc2224038",
+        "12f5491bf1073400918ba900d883cf6eb67b357b",
+        "4571598d86d7ac17637b6df3097057d80b73b3b7",
+        "bbbb84a001d4d6ebb71a30e1301495977134bf68",
+        "ead065ffd51c9f9fde1809c238360ec52d4097cc",
+        "bf401dc9caf4a5b81dafc637d8c3ccbb3cbfa57b",
+        "090957c6de8fe6532d874bdc03a3c9372de23be3",
+        "6ce3ca46dcd7909a8955d437e9ab114989b76146",
+        "7fe84e4fdf5ecf35f46de25c71797104d03e4d19",
+        "06ac7017fc85367c9b08309e6139675a4ce7cfc7",
+        "6d837844663ba65e5c615af5324ad16392c404d0",
+        "0aa85e76b98a0e19fa9fc83acf9457a0962feaf9",
+        "b65a31996e59433a073cf4d36d0849519490f364",
+        "77186b978b337f9ee02df2084cc126c90e5e7aaf",
+        "5398f5f98c2ef0db122ff821a08fcc00085fc5e4",
+        "4632d7b64babad75ac9e9aa08c56dcbacf924897",
+        "c934c091892d4ab0082a5d89ce6ca4906fba7551",
+        "6aed894827fa60c4d48f196ac8f5655ed0e21c47",
+        "f8e7c35d72fe9a9cd46f25bad284569850f7e4ef",
+        "8d78ecccef2851d8805c2158763ffc404d580662",
+        "5bc0bc930f95bf205fd624a04329d1e415842db8",
+        "537fddaf59480428d5879b6559c242da3a086a71",
+        "8e11d744cf571c3ce4ba65e35516aceb03093b02",
+        "6787ac66cfbc5a2831f0c485d4c95bdc3fc002e7",
+        "750c9be088e38e0e50aa9d5317178f7ebe1b6847",
+        "fcd8d6f05529c066547ef7821a20f67230372231",
+        "231db0b30daa332470250b7ec40d6cd36c0ad1bf",
+        "59c0172d3c5a3020f6b1adcad7334a090889bb13",
+        "81b9136bfa9841039841a77b067ba8b0b66ed5f1",
+        "75db51e0bdfc9858bd1c0b2570e3f38c5db0c87b",
+        "00558ef7d019c7cb4b8e90441d0bd2c43a578489",
+        "5796274752a403c1d17d88f27825f76e27402b12",
+        "8a23f66e58abc394b0c65394de614a00298f9b21",
+        "589f761124fe8459ee77abc1760c52b46cf0449d",
+        "5c2a5f75b30ae4caf52eec8f6398f5f3b1fd1e34",
+        "85c55e40787db642b92c8c09ec3c0251b2e91001",
+        "2a0ad47cb22077f8af135264e61ca5d6af5b0eca",
+        "9d0081d8c090ec33e76d539e344bbe7a728a2d03",
+        "cc82bcb761748810f45379a36af4c34b7c578f3f",
+        "15ae47b0aece89c0000696706c88986957d4f2af",
+        "6b9148e3c34e0ee495fd14ab0bf5758107105170",
+        "9d4cae9bb5de9120403767c42f43c762bd5b5e96",
+        "460cfd56419f4c36cf6a2bd8d236b1f6498ffebc",
+        "22f91998a4933f3a0315cac6bad8cf945235ab8e",
+        "8f3a18bdbe449a14778a29b377e6badfe1e72c7a",
+        "a81a84032c88e968a035ec633fe7bb0dcc1aa3af",
+        "d3779b9b43663bbddba6c22b2df2722a5d887fdd",
+        "3508d8fce04c85b7c4beb8433993bf2ad062967b",
+        "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "8d29cf2284441b1f02537b302c58460840ed1d72",
+        "d3b64b2f6eb461f523580bbec0245912771cbf1a",
+        "9cf555c1fbfcf07c65fb6e1b7f04a3a502aa6cf9",
+        "4b0f73e7486e4c39c39dbb03efccf1a395c384ec",
+        "adccc53d06b55bf1bf1a076f160493a89396d9f3",
+        "c04002935cc7d105ff56e30faa45c47c3e6727e3",
+        "aee8bd5d087cda5b9c67522c11079bb5429f0114",
+        "36555cdcd5e26429d0ac3d40df4d615552f817f9",
+        "cf2e263ded4a0aa6793d22003b466e933265c1f9",
+        "237303053710cea378696431c60f52033dde9262",
+        "329ed493016e9096a97d6c03dac43a78b79a4e3c",
+        "67ddff413dfb7c163cea53d2c4cf9415b087494a",
+        "d9b567d6240edd690565ba1702b2ea2e090c9cbc",
+        "9ac25ffcb0afc10451755e33aca2d6619bd026cd",
+        "a4beae44ff16b6587b425a1f4b1a47ee34852e3d",
+        "cec495ce5613daf7bc170a25886466674f1d7004",
+        "8a503c73e2c37779a0bfd4c103e04bfb7a3c1398",
+        "0a3f66f7b28fea23b22a51398eeac99b6e7a6852",
+        "201b5d803290dcf5d4e3279163d9a01b2a57e697",
+        "94fc8e46d161eca60ae9712631264ea07a392160",
+        "854b097903fec033c4e7f369740e076ec1aba7da",
+        "3b95390f4a8a2cb00a1819236c27d9bbdc6fe6e3",
+        "016dc7bd43cf20ddcf07d8ca317c349fa5787df0",
+        "10298f3d50f6eb1d16d7f03f85198e76e546da9d",
+        "0ba523ba6d5f1a4250d41517e22af40c40c75835",
+        "b9add765b889e924652ffc6e4dd318a051cb4a9c",
+        "5e53aaaa04a206719472339b69922d9b92db05f1",
+        "da2b09103d9c444c5fa2b9ec2a4fda04cdb8d166",
+        "2fa3deacf713fd286f472c26403889b9cdb8c72e",
+        "d7cedda01f458bbee70e1c8b3b34eac71624c5b6",
+        "95219ddab9824c6e42b0e4cb67cdb0ace4c52abf",
+        "587f0359366751198aae9625e301360a5db10951",
+        "4e54ea417fff2dc4d1617213c0b3c267b1cdda37",
+        "d778f5bdebc20f64a3ed409b8356c084fbd7ca48",
+        "c67f056903c4fab31ea3ebc0b5d716fcb03dd443",
+        "2e3d5eb0f38ad11c81ee6f026aac4d44afd877a9",
+        "e6685bc896e7b4fddd3665d459802cd997d5cf84",
+        "ff647fd317f52d00a68a9d2ea4cf39877036dfd1",
+        "df99998642acfbac2cc25d5a7c56e628e17ec9c1",
+        "1d5734058da3eae68781c07f7c34844d12d80a49",
+        "779240a8f10f40c50e2050d814056208314c2ce2",
+        "fa1d2480a0b699c41d2948b8723611b9adc3c298",
+        "8a87e23e43eb8565a939e8b585e0d02a8c0f24bd",
+        "e79a701fcf143d056b96384bdcda22676886d1d0",
+        "57e94345ba2ce5194de1d9235af3ed1e7279239c",
+        "a307c6ef54ce9e8c2cda7b2c1bdca09c40bfb3d5",
+        "6001c3a0f26aa6651f1da7063f5b9ba43147741d",
+        "0d263d509ddf2ac24cf83ba69ae5ee18537b3c4f",
+        "60a5218db62e84ae403e3e81c7b2fb596b22f866",
+        "64cbf21541baaab6ff6b9fccdf3ee595845427a2",
+        "3408c8fa8e711ab5a6f0ef5050f9a6fc31e2166a",
+        "6727a6f3792b5ef9c16fa21c12e64e9573bc5049",
+        "3acdbc904edf157d1d2d6e911f7bf9303285289c",
+        "d560fed718e7e4c6ac9cc77206788e323b6acb91",
+        "d19cca345649f51963e5829dec4dcc0c46358e90",
+        "c482e57356ee8b3ac1c252c38c160f69029f3072",
+        "08f1305527991c91fbda7acfdc604d0ed142aa53",
+        "525d7547d3e78ef74d53672f427d4b9c02bfe231",
+        "fe5e4fd8b04eb4393cb5ab433d324c80dc39b56d",
+        "92d292a1a59a0338ad7856f546c5ca5d7c003ce5",
+        "9fcd368f027a1461216395485fe3121f2e42f4c9",
+        "b2ba5c1b8aa6719a3262f88f572e3eca608e85f8",
+        "e41e05397fd209a3a4d4ed966d8ba6888b05e8c9",
+        "d8ee83065d770905c57b90f55c14d15715a47580",
+        "8642fa2b5076434553c1ab0b85a55625e3a08dd7",
+        "2332e9294a9cb24a7a811543479f355d71ad442a",
+        "00f909b5a620afe729275d8ed6792b5f63a7a83a",
+        "956394831929b4aa4a967020b42c687fa8015b82",
+        "f89cc881b91788340c5be223cd04c5003f0e45da",
+        "c78965e85d5c5344963656db3ef6c21e1b18c746",
+        "4050efc513aab681b86f82c5488dffc847f4e7c1",
+        "c28a9951f69d180ab3cde13df0b0fe6ba7aefc1c",
+        "543f165193929e3364666fd535dc6d7f06b370c2",
+        "2920836414347364c2b084ec3703795811ad4d3f",
+        "4a6dadbe4b1cea24372dfbed5ee03f274cf92fac",
+        "4b26ce96afd3393c8fac3df8e4cb38f1b668eda1",
+        "2e66f9cb2cba39a9bc04c386f93e7721ac7bf1ca",
+        "86655615e73601c25580b374d1bc1953fc1d23d6",
+        "8d06549c8613c53934e36c422a3d9141291ff97b",
+        "4468e444ded748ce468504167e23f37812e1c345",
+        "5c00867ba659a584338dc64d6174f18a41d76a71",
+        "488ab5bfa24e8ba97a0a4d9cbbf2a8204f572594",
+        "23e27a0f847055884f87965626b9a4a02bbb1fac",
+        "8ec19fcb5cb15c2fa98c4e95bf600fe275b71164",
+        "234710ef1c60295ad1c600dc90cfd9a69f9de220",
+        "8bc23dc1f9b7abbfead5e1eb9d8648fe032cad6e",
+        "56e49bee46153609aaebf74808b013af5fb701b8",
+        "02ff42b9e9744bb79cfb4099fe25605d46dce8e6",
+        "5739b6fe3a5216b743800a9405212b2d0938208e",
+        "deecadf2efb1da325e86937056312413b506809b",
+        "d0c259644afbd3fde4479cf171eeb7a2537bdb12",
+        "fbb4dfdd85203e24767da198ab9597d748ae1cda",
+        "9f1055cd243182e25c3b9142f164086bd35d523b",
+        "59aae53f93862b9a55789c351306eca672c1a345",
+        "a59ee926d8ac9fe538cbf0b8d0339c3b8d81ce98",
+        "5de299ad74ebbba0ed96bdf346622cc630425e67",
+        "ff554f8e015f370dcfd37122c0bc8a3549e54a35",
+        "8d9b4c6657e25b3c1b944e77d08ec3014b555ff6",
+        "4795bb8bac4c6d0b57dfa8bb1c5f3f9cef4bc527",
+        "f01532f6e3eedf2ab20a5efd8cb88578963f60b7",
+        "d3377e2a7b77aa1654ba4c45742cbfdc337fff56",
+        "114fe074f553b435da7da13a370f0b6fe8ed3e02",
+        "902b68639777418f4bf895c430d829b4a08deca2",
+        "e94c237aba5fa92b9cf34769c41f1b00cfec1227",
+        "57b755edab9159d8b918baa7c11692620e6002d1",
+        "c7c550d8cb7289c679cd06182f246e200240cdbb",
+        "88a171471e688a87352ffef89422f372d747ab05",
+        "4736690ffb252ed0e2a454537a141d9854a2ead5",
+        "07dfab4aa018e91ceeaa0ef1cbedec4d9b82d977",
+        "c4fe6b596d614de9f79f2981ae5ffb3971433482",
+        "2019a29b3783b4804a5aecffa5870214e2a6f99e",
+        "de30ffc5ef7542c5ba1ab8f3c642275ffafaf07e",
+        "9506ed9170f54913777ce735276c3b301beb8a76",
+        "fcda3e374b5ebb4acde7ae712fe59cb6b918a851",
+        "6bf4437853f7dd870e32c797742316ca3e4e363b",
+        "078f3cb2e4c60e4583953b15302e00502ea22e84",
+        "24e85436a8dadb3170e6433fe718a5de3d8e2c85",
+        "98ebf7d2256245365d8814d54b0baf53e7fb06a2",
+        "2d77e447aadeda2bfa7932489a430881c37864a9",
+        "e0d5fb1c11999e528db7d4c772f32d46642b393b",
+        "4b444bfb15c0c2c2d578cd0d99a57250a4c5955f",
+        "a3d69cd279f2417a2bd717ae485530d431234ca8",
+        "6640c68babf9bf24f515843df351685bf80904f3",
+        "25ddf9e852aff018ee25c1a89a3b9e5fd4f92d98",
+        "fcef60f732cdbee0689c6cf63674d95cf3a666a4",
+        "0d7ae6b876226b713fdeb3d02e7c80a2b4427f47",
+        "8eb64e6125ade68ded20717214ee68801eb623f7",
+        "fee26931b35979aeacb42021f47fe9b8f6704f0f",
+        "8c10083e9a78e03cf4e847494ee02279501be053",
+        "b9a164e4436316526345448b6970250df0b016ad",
+        "1391da918cbf77f31c14531e8d964bd75ca6b76f",
+        "f14f569ccc7f3370a1ccc25db3f302fb6ba14f10",
+        "03f1e704eb1509216991060ee8aa88bef5bfa88a",
+        "5ed28a2803049d3b5987263bd7865ff753fddfd0",
+        "868ab4e944f547acf24b6e163875e1b86d73cee1",
+        "7d88bda475cd68eaa3e5975f702480b7573aded7",
+        "85427f45ffd234d5d202d0bae427f9cebec20321",
+        "bc4c78e0406e17ac5ae625960bd0bacb8b03f0c8",
+        "6288df33d6c0ac72216854a9bfe0db649459b749",
+        "b143ead62104f06cb934ddfe0d62beb7d4bc599b",
+        "4ed33a49c30ec1806f73445d90978cd3795a6595",
+        "940a7101cadc9aa3b341f97df9aff69101e0824a",
+        "38c509c9f8b969ac0a9c1c34cab21c2a036ce3c4",
+        "dbb46b6c513a66a3d926c7c5a0bd261d91c6a154",
+        "31f7d4556ff9c5c2e547baa3a9809248d32cd985",
+        "0ab266b1291060d33fd53cd5af01607eec408364",
+        "19eff40870456a9aa07b7424a1e04c344a78647b",
+        "e215a4aaf94695ea4e6a732a0fbcb3a918e5afd6",
+        "1a7f48a965ea5aea58ef35d036c8c51fcdba13ef",
+        "37ef5c1aff03546fc046e5e9ebafacc10d105f06",
+        "66b94b24e42a4714e17bec41a60df0766eafd86d",
+        "f39e32dc0c200149284f9d4089f0bcfde3c736f2",
+        "03619f0feb13184bb2017ac5025100c7b6d892c2",
+        "3dcd2a3ec1f3fbbd6f13f6fa3b56171d6c84c1c6",
+        "237526ff346330f4c7b8ada81071c9d40d140fbe",
+        "3bbcd558a99c684f6396c0c3763939b61efdd07c",
+        "0e0293657ece621787b984dc81ffb9fddc7acc67",
+        "7e8b827ed6237736ddffd314e31d7fb9ae069b20",
+        "2813b773ee50fd0190109542a766d055b73cfa49",
+        "d48f83835c90b21051a3816e7c32d20b5aac1c50",
+        "66365dc865d0e736f43fb4f275cbac2648d642a0",
+        "bfd4ddeba10aee18b920d559c2d5ea6f0fa88fb9",
+        "fe2bf83ad36c5ca1d853ca89c8bba3eaa36868f0",
+        "1f89ae813416f6fcf630b05818452851ae07ff2d",
+        "0c9d620943e704d91fdba7995947030deb31aa5e",
+        "3831e1fde734dd86abe1175e60d37030d2102d00",
+        "fd56229672b59a5f0167135b098e52c7acb18b45",
+        "30e13ae725f54141c29b37eb39712f632191d166",
+        "774459f91f9924cc27b49115667c889c540c96f6",
+        "4d44eb50898038d8074c6e22b0e518a19b908256",
+        "35caea34f58b347dabeb691b2a2755f20d2be473",
+        "89ed9839b5282b060e5cd616347fa3b30a046405",
+        "b096641cf6e4c42a7bfd9d96fd5ee69dafafdda8",
+        "5d5ca930a859487222d4071bb8e3b6dc1646d07c",
+        "e533057bf6d2f1c8cedcd510ab2797b06920a360",
+        "b5294f46ef0a3af33fc6d26b86db80c9da77fb70",
+        "040559a0d10f9492df8a48976a434354934907fd",
+        "28674e46febb57ceba6e93852260c3ee44b3c784",
+        "1ab3e689f5a18ff0219cf972f2bbab411c6aad41",
+        "130f4a3c05ca0d21f5bcaf4335d5ca65d32bfcda",
+        "505124556245f729418355ae60cdd489540ebd9f",
+        "838e8389994dbd4745dd93b2dc41b30373ce3f02",
+        "ea3bd07c5dd9916b4821da97fd25ddfde9b2b8d0",
+        "5b279a767d574f9e4f0d5fdd3e1ece8eeaf98132",
+        "d8605f8c25855a967ccdd56e20b06a7e1eade91f",
+        "0c86b696f6dc08c4a7839af760bf2875ee305907",
+        "2b2693009cd3db40d071c3b286f31210b9da2599",
+        "5292a530cdf04dc5dc5ea8e455dc5cadc669cad7",
+        "331133f0a40da18de0150de206b35fcf753e81c7",
+        "13d3df1a9aaf6b39884e55d6b6e9e964d59f5101",
+        "c634379443f9efbf2545c11776fd8cb9a35f7c15",
+        "60fd4bd62dc9e58b21cebe2cab5c9d5ea71f6e7e",
+        "d2a3beba5e518b48534226d169387a48e3746c3b",
+        "80dc7ed7175b81a814d9bddc7868e16afddefc30",
+        "fb21a35f91d5288566ea5f0ac8cb5c40a4b03d04",
+        "da83b816f01b76fe13d1bf837f5cc526998ea5b7",
+        "36311ae2e43a238672ad6ce8fd7ec2e55e248415",
+        "ee37b2d900cd29ca481d898efea47336ec7472c2",
+        "68d9381725edb1f306392db372b4972a86f88dd9",
+        "fb09a690f4a653baf53090be7f5e99fb3db33a1d",
+        "d9acd94314828cfc24740d1295c78409e84d3715",
+        "32daa45dba8f55827a9b452074555f85c3cd0024",
+        "90e84119978af3e4812d9f045277fd1854221dd1",
+        "4e22fd0a40f940fbddcaadfa09f9e775b27d24cf",
+        "1d9f74975fa33f69164eb5e08e2102077efbde7e",
+        "856ee7e92d75dfee894dc80b0274dea76cde788f",
+        "5bdd22d2174c0c1ab5fbdd8ca18c0d8b96811ead",
+        "3872e22a55fff3b9bc5da906d705fda02c13642f",
+        "eee7163650f239f5770d0837e0cf719909c00f22",
+        "48e57869846045ef63a4d60c6df52fe389839113",
+        "411cb3cadeb3fd5cb58e8e3cff4b23f4f8a33cca",
+        "4b21c4134fbffeac6a71753d17c219588df912c3",
+        "8626884d199599f637941721e5ad843b404f9173",
+        "a5fab92525b6bb406fc307612caec322ae5e6031",
+        "117ef29a37a1590ead37dc097834ca1e2f989c88",
+        "9a4b9d842069950fc9ce68ff9dc6aeee4157e361",
+        "91953602b55a9fe0b412417c9bc0c076669ddd7e",
+        "7e17d523dfe016e951e4af7acbef278763843656",
+        "ebf5c5f4fb9263d9fd376b1776a21bda7a0b1471",
+        "4bdf02041efc75af77412feb489125be4164c12c",
+        "9069c3e912e8d93260bc8e646c4fc0e1d81411a6",
+        "21e4b7efaa6a64b03a89cd7d0d42588bf391734f",
+        "ca8169b8684bdf7af6649b761f1536adeee97563",
+        "e38438877e17966ad469b2f1507e9aa5507dec6e",
+        "e6c026a096103d368168369a0796d7e5479221c8",
+        "9b51b4f8960237154e5b2ed7ee2984e09f252ba5",
+        "89758d4906080a57d779cb37b7e6578ac38f662d",
+        "6c24e8675c5e2de9ec7b7893ce5dc037798a482b",
+        "3c99c88715faaf295ad836dc0f3510717d246664",
+        "dada624a05ec9ff7c15446bcb1e96bc4d02c6da8",
+        "c5178cffed08be59dc2902ca34e9e19d9ab124d6",
+        "9b197b666fb96f8887ee00c57a1be83b62ac6688",
+        "2c12d4386bc15f12010d6d05450261bcfbebc3c4",
+        "5ef1f5affb007f78ab2210c99bad0b11e0db60d0",
+        "4e92500cb4e60d567723ec2054930d5e89191c9b",
+        "10744e25f71a0f7468d9b5ed1a40d5c365d57ad4",
+        "e9193f1c35949fceec83bdbac171a8f528ca2a9f",
+        "ffc88773eeaa45b6e50b632baa0041e7f51fe183",
+        "382cf6736a5a058b423dd49e9fd1458442100022",
+        "ecf19ce3b1cb2e4a515c4d5ba56a1732907a735a",
+        "2dc539ec09786ba8be31fea5becb68c1dfe5f310",
+        "270178b3a6afab072de78f733f3345330d473ee8",
+        "5c0f78dd981697fbfbbf4249896e4cdbc222f1ee",
+        "291abf2af98b04d2ae49c453b4a77f7eeebbc95a",
+        "f78fb403f6eb76fde9f86dba228fe7902ed98d94",
+        "a6d423dfa824863b6b6070b8b16978d12db45228",
+        "4f0731a14383c0f8142a28de722b0c255126798b",
+        "d9b47d6ebceca049f65904048eecef8a6d064f9b",
+        "510e87629b0a08ead0b9f3fcce330c68473c44aa",
+        "56dec3c4a058a7f83d4035a7608860d3c3c015a1",
+        "fea0419f31c9bdebd9018aeb07b3f3aa7697eca2",
+        "ed1c20bdde10c771e35bb9a5538dd56695368f81",
+        "47546ba75473e4976baad1073c7af6215642c8be",
+        "5e9499e71e592e32712955f94e85586f917ed7d0",
+        "04351d2d9638494cb86a5bd6ca78087ef2505657",
+        "0f1439be7148e585cb257a7e621386bb9e97ba63",
+        "5b52bb55d5efd8ff317794f8d6b8c70157e3666c",
+        "7cdc63685b1853ce3dd2556087d734904e937540",
+        "309ad3c12953bd2c47625957ddd9cd062d2dac80",
+        "732fb57e4fea596aba4b2574f2694108a3b73feb",
+        "9ec6c986abc17db131d1b23a0a7742358ab9ace4",
+        "38fb175a97f9ffc183a860712d42b506833db2c5",
+        "e27d846743a966ebd858a8b6d4573d120656e762",
+        "904d201ce5f9c1ec84b79b2298e1aca21bf46eef",
+        "d1ceb23004d4f59b3367041bdcef90d4b9fdaa7a",
+        "27f69d1766e7cc42d6818141ba36468d7c6dd600",
+        "c6c7319b567f42dd085393d02eb01ea4f153b96c",
+        "9505ee490fa61eeed30aa7e3254980f93d6bf4c6",
+        "02e4b982a2b87ee362cfd0afbf3962aa059be277",
+        "bb852b888bf7e93b3f00e823933682e3ab64b186",
+        "ac14ac5929a71ee4b0212280c6439ec897ff1bb5",
+        "bfdb420940eeb81164a1e11f545de3969c23bf37",
+        "e7f5ff1bbc1cc3eedfa15abce7ec3af6591ca8a7",
+        "a7e4f5b07ac4364bf7e7ab96f42d9140aabdb70a",
+        "d91f4438ff7fd46f12f5bc6662066d520287050d",
+        "e95c08cc78c9c9535c655a5758be9560b03e2abb",
+        "fb9bf1bac78a5f06c14aaa9c63e2604e1c1f5226",
+        "dcaf5eccd0f4803d00ed4d8cc56d9adbece63985",
+        "d6394b299a92110eae9059677393bce74730e5bb",
+        "835d6848648668925f3023205eca021f4258b66c",
+        "c02c710c48284a70f992331c18b53299cb97e691",
+        "4795e57f0a97af24806edf7c6ba9d8bf5950eed9"
+      ],
+      "prior": []
+    }
+  },
+  "entries": {},
+  "checks": {},
+  "publications": [],
+  "updated": "2026-12-28T15:23:36.514601+00:00",
+  "steam": {
+    "builds": [
+      {
+        "build": "27232451",
+        "branch": "internal-dev",
+        "version": "1.0.20.0",
+        "record": "f179dfdb1d99488465fc5757f23d81b27f314853",
+        "time": 1796737200,
+        "source": "",
+        "manifest": "5487050580406368677",
+        "runtime": "1.0.20.0-deac50713b96c283",
+        "digest": "d2ee6ab6d540aee80771fedfec20847bc5471fe6483f8b214769d0442d82d2b2"
+      },
+      {
+        "build": "27233920",
+        "branch": "internal-dev",
+        "version": "1.0.20.0",
+        "record": "60107f756e846714d4f801fd2b0a1e522d853167",
+        "time": 1796740834,
+        "source": "",
+        "manifest": "7972499470547263848",
+        "runtime": "1.0.20.0-b9473a81816584a9",
+        "digest": "0b0817dd8d9a3c597e72366d08d59e246b3ec7fb1ddcd0c1459d11b5fac353fd"
+      },
+      {
+        "build": "27261935",
+        "branch": "internal-dev",
+        "version": "1.0.20.0",
+        "record": "1706a4d9b4370a839bf062599f36c1755612f861",
+        "time": 1796827486,
+        "source": "",
+        "manifest": "4902914874095409246",
+        "runtime": "1.0.20.0-581f4dadfc444413",
+        "digest": "3ffba8ffb8b8edff81f44f9b92f3e1b5cebe055e4f9a8f5a21257d03326da735"
+      },
+      {
+        "build": "27263516",
+        "branch": "internal-dev",
+        "version": "1.0.20.0",
+        "record": "5bfb26a526f772a4c4bc6afd312823a0ac6c1572",
+        "time": 1796831274,
+        "source": "",
+        "manifest": "4919836646264316452",
+        "runtime": "1.0.20.0-3f74ab466a2325ae",
+        "digest": "7c64c17495d0771f6ce5de0998902d880bc0e81405608457beb7a7adc251047c"
+      },
+      {
+        "build": "27278715",
+        "branch": "internal-dev",
+        "version": "1.0.20.0",
+        "record": "f2ebdf9dbe54d9aa6c2fc60018c0682f14807585",
+        "time": 1796876122,
+        "source": "",
+        "manifest": "3213868884458934497",
+        "runtime": "1.0.20.0-f175ea57571d837b",
+        "digest": "4e697fe7d8c650777b0f65cfa2826594b0deed5954a3e1e51013af78a0d03b50"
+      },
+      {
+        "build": "27341793",
+        "branch": "internal-dev",
+        "version": "1.0.20.0",
+        "record": "b075094654101b70c421278cb4742e4914b0a29f",
+        "time": 1797085545,
+        "source": "a6076ec02145fb3db65b735c00f80849f7f1274e",
+        "manifest": "7943359095713695324",
+        "runtime": "1.0.20.0-dd7bef840add7340",
+        "digest": "c1f0466a3292438c6dddc5d66edb862efacd553f422ef72e6fb16c42b77c75f7"
+      },
+      {
+        "build": "27342762",
+        "branch": "internal-dev",
+        "version": "1.0.20.0",
+        "record": "3f25205c42c546f8b68c3eed0dbc5a0cafade71b",
+        "time": 1797089712,
+        "source": "a36ef52612cad25891e86d0e10799faa0f65db78",
+        "manifest": "7048892637111905442",
+        "runtime": "1.0.20.0-3ee728b2dae2934d",
+        "digest": "bcda0028dd532f312ccde5c8f47a1bb699019171251475791a429edcc61d1c77"
+      },
+      {
+        "build": "27343626",
+        "branch": "internal-dev",
+        "version": "1.0.20.0",
+        "record": "eaa4f035d49bc0f819ddd5de570e88b3f96073a2",
+        "time": 1797093280,
+        "source": "a943901fd5b5f32e2c37254b0a3fefea1cc0d6ea",
+        "manifest": "893655824400776303",
+        "runtime": "1.0.20.0-8b8955ef5ba6635d",
+        "digest": "2c9ae31dc013880c84152121b0345c6f747ea905f3f0e6d7207efc16edc2a8fd"
+      },
+      {
+        "build": "27344541",
+        "branch": "internal-dev",
+        "version": "1.0.20.0",
+        "record": "04ac29964132eacc4b592f153abe0e485a8879ed",
+        "time": 1797097141,
+        "source": "a3c4536397681c6adf24460064071501cf7bdb7c",
+        "manifest": "419503247275302207",
+        "runtime": "1.0.20.0-d97a2ab5e18f6792",
+        "digest": "15af877c88f7e24e2a8e88fa0947fa0720700d86c6cc4b9b907253b4368884d8"
+      },
+      {
+        "build": "27373269",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "80b95a90e14be9fd32eb533eb8a48c2502a761af",
+        "time": 1797229188,
+        "source": "a05c44140eafd99306f1fc6486eb8f2f62dde76c",
+        "manifest": "2843378342736609753",
+        "runtime": "1.0.21.0-4a679fcaf5b22d73",
+        "digest": "18e52f5a102d7d0f24f0af5d8b3e0f247cfb68169c205821426cf8d1375a9e3e"
+      },
+      {
+        "build": "27383509",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "052fda7732b9f1bca6b263cc423fc6e357cecbb4",
+        "time": 1797260804,
+        "source": "7f94d16b2a359bbed7c07986982480c498371a50",
+        "manifest": "3635780792005721729",
+        "runtime": "1.0.21.0-029e807510731321",
+        "digest": "a5c2cf18a833f82fa94b8755131c947c29560cbc635f63566e41374b67223ca8"
+      },
+      {
+        "build": "27384660",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "a3aa227f2eabece39f263b234abb2c13b9e06ca9",
+        "time": 1797263589,
+        "source": "78b26c3c05b9985885517b3cd28d086d9db762ef",
+        "manifest": "5961849605991549207",
+        "runtime": "1.0.21.0-736fdf111bd7d27f",
+        "digest": "49e4c7016d3fe7eb75e906e5adf1ee76d641fad010ce709a6a4fdf8edc423d24"
+      },
+      {
+        "build": "27385512",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "c807b56a6735fde770b7214c7c4351cbe7705fb0",
+        "time": 1797265528,
+        "source": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "manifest": "2595911386178090937",
+        "runtime": "1.0.21.0-3d18c826e17b8e50",
+        "digest": "49b0ae5c3ef84ffb955926d9071903c19643d735cfe423ad908642ad9d93aab3"
+      },
+      {
+        "build": "27386560",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "6e6fff769c33ccb44909f053a984e7c5d04e0ecd",
+        "time": 1797268087,
+        "source": "b40f6b3110579278e449b26a3f660cc4550b4fcf",
+        "manifest": "1218291216912024449",
+        "runtime": "1.0.21.0-436be367aecf20d0",
+        "digest": "272a0801e0bd9603751daa309b97de45ea23ddca80c7264b0bfb579f03f120fd"
+      },
+      {
+        "build": "27415541",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "bbbb84a001d4d6ebb71a30e1301495977134bf68",
+        "time": 1797349342,
+        "source": "f1cbf340440233c2db433dc4040c8fd688247d8a",
+        "manifest": "6495455386999368935",
+        "runtime": "1.0.21.0-54aacfae57b7e501",
+        "digest": "39c1ee742bde8f34f2f23db5b4add15f04f192f2234e44bfb2b3da4a24ac909f"
+      },
+      {
+        "build": "27434899",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "6d837844663ba65e5c615af5324ad16392c404d0",
+        "time": 1797404561,
+        "source": "06ac7017fc85367c9b08309e6139675a4ce7cfc7",
+        "manifest": "6972765766858408286",
+        "runtime": "1.0.21.0-8dfe17a1e6e5110e",
+        "digest": "5aa7a78bb48c2e61b972cc5347421c3f4257fa77914863f2ec593daeb0a5938f"
+      },
+      {
+        "build": "27470057",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "81b9136bfa9841039841a77b067ba8b0b66ed5f1",
+        "time": 1797504252,
+        "source": "59c0172d3c5a3020f6b1adcad7334a090889bb13",
+        "manifest": "5195715742094322297",
+        "runtime": "1.0.21.0-fb2f876cdd6ad1b1",
+        "digest": "a7b7810d7374864ea31a8588a46c18194687ac88e5599b2a042f1cb0a7557aef"
+      },
+      {
+        "build": "27471288",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "00558ef7d019c7cb4b8e90441d0bd2c43a578489",
+        "time": 1797507179,
+        "source": "75db51e0bdfc9858bd1c0b2570e3f38c5db0c87b",
+        "manifest": "4493079010694580079",
+        "runtime": "1.0.21.0-c482ce896519cf40",
+        "digest": "36aac29f916327e041d05cf85613d1f3b7f876c3fb299f9888e2074dea788842"
+      },
+      {
+        "build": "27473287",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "9d4cae9bb5de9120403767c42f43c762bd5b5e96",
+        "time": 1797512435,
+        "source": "15ae47b0aece89c0000696706c88986957d4f2af",
+        "manifest": "5202524320913512540",
+        "runtime": "1.0.21.0-a931a405887ac320",
+        "digest": "e81b9beaac9034b37968a1ded6a9c33b2c35d456f4ccd78ec5e3025c8996b929"
+      },
+      {
+        "build": "27476229",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "8d29cf2284441b1f02537b302c58460840ed1d72",
+        "time": 1797519034,
+        "source": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "manifest": "3096459849669357736",
+        "runtime": "1.0.21.0-e4815c2effc9009e",
+        "digest": "29af35f808483ea70ca9d72ebfb40e66c623f30590737305135ad35fa0574a81"
+      },
+      {
+        "build": "27492510",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "a4beae44ff16b6587b425a1f4b1a47ee34852e3d",
+        "time": 1797561976,
+        "source": "9ac25ffcb0afc10451755e33aca2d6619bd026cd",
+        "manifest": "4124181071038262006",
+        "runtime": "1.0.21.0-db04e345593e9a1e",
+        "digest": "efac9ab682065d28eca0c89b93191cf1f107cbb784d8a845b48fc0ede012bbd3"
+      },
+      {
+        "build": "27505353",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "3b95390f4a8a2cb00a1819236c27d9bbdc6fe6e3",
+        "time": 1797600268,
+        "source": "854b097903fec033c4e7f369740e076ec1aba7da",
+        "manifest": "6352427610569552375",
+        "runtime": "1.0.21.0-fd1b32ce8e2730dd",
+        "digest": "c473734279e96ea8bcc56926d219cd9747ccfc778824edc69f0aae9097f530a2"
+      },
+      {
+        "build": "27506400",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "0ba523ba6d5f1a4250d41517e22af40c40c75835",
+        "time": 1797603051,
+        "source": "10298f3d50f6eb1d16d7f03f85198e76e546da9d",
+        "manifest": "7780140640912859211",
+        "runtime": "1.0.21.0-ae035f1092221c4f",
+        "digest": "f26808ab2ce0f988ca88ff0a1c3da7c17a1ff5ebff44359510c8f0159ef2320c"
+      },
+      {
+        "build": "27524118",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "d7cedda01f458bbee70e1c8b3b34eac71624c5b6",
+        "time": 1797657902,
+        "source": "2fa3deacf713fd286f472c26403889b9cdb8c72e",
+        "manifest": "9119834505464050507",
+        "runtime": "1.0.21.0-c642333b3c445006",
+        "digest": "ef6044c9aa731a068530c18b549451ea327f6845c1238b90875ba9d7e29e66b1"
+      },
+      {
+        "build": "27526481",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "ff647fd317f52d00a68a9d2ea4cf39877036dfd1",
+        "time": 1797669672,
+        "source": "e6685bc896e7b4fddd3665d459802cd997d5cf84",
+        "manifest": "8944626239078327428",
+        "runtime": "1.0.21.0-6c26b23003ca11a5",
+        "digest": "86da5a72d5369b3b8ce54e7d78159f0d499498bfc7d10688d72ced0b7b52df53"
+      },
+      {
+        "build": "27531010",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "64cbf21541baaab6ff6b9fccdf3ee595845427a2",
+        "time": 1797690397,
+        "source": "0d263d509ddf2ac24cf83ba69ae5ee18537b3c4f",
+        "manifest": "7609160492071036732",
+        "runtime": "1.0.21.0-c4a7362be16bf24d",
+        "digest": "f3971613ce1e9aa18997f4f1bf1de0b36fb79f8ee18d578fa446a0624634d335"
+      },
+      {
+        "build": "27531656",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "d19cca345649f51963e5829dec4dcc0c46358e90",
+        "time": 1797693141,
+        "source": "3acdbc904edf157d1d2d6e911f7bf9303285289c",
+        "manifest": "6249071403198468132",
+        "runtime": "1.0.21.0-18b1cc65ada30d1a",
+        "digest": "d2432fdadb1e91e2453b3594936acbb5d58feb31b771f2aceeb2b10e5ff3e4c1"
+      },
+      {
+        "build": "27542180",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "00f909b5a620afe729275d8ed6792b5f63a7a83a",
+        "time": 1797738707,
+        "source": "2332e9294a9cb24a7a811543479f355d71ad442a",
+        "manifest": "8142424610339534190",
+        "runtime": "1.0.21.0-5dce318c6a46a908",
+        "digest": "4b168a5b89ba661bdbb6df6bf1d2c9ece961cc6bc169ee3317508607583eaa18"
+      },
+      {
+        "build": "27547208",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "5de299ad74ebbba0ed96bdf346622cc630425e67",
+        "time": 1797766058,
+        "source": "a59ee926d8ac9fe538cbf0b8d0339c3b8d81ce98",
+        "manifest": "5332976431243198338",
+        "runtime": "1.0.21.0-9b0ed435cef9f796",
+        "digest": "8d72f57c3899eea0c597e5184c054b42575e4b3cb9b83529d830461ba59fad8f"
+      },
+      {
+        "build": "27566086",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "8d9b4c6657e25b3c1b944e77d08ec3014b555ff6",
+        "time": 1797843766,
+        "source": "ff554f8e015f370dcfd37122c0bc8a3549e54a35",
+        "manifest": "2374655274863496748",
+        "runtime": "1.0.21.0-06b7dca450d3292b",
+        "digest": "204643d1a4bca4357916bac092abdcdcfdfbd0e6b44a928ee5d20124c7f29f5e"
+      },
+      {
+        "build": "27627398",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "505124556245f729418355ae60cdd489540ebd9f",
+        "time": 1798037974,
+        "source": "130f4a3c05ca0d21f5bcaf4335d5ca65d32bfcda",
+        "manifest": "8001875455745597422",
+        "runtime": "1.0.21.0-f2fbf28d9e8d3d22",
+        "digest": "f5d71692ae84b61107c1779044d857b59096b2c3b5751f6d9404eda51d5f4c48"
+      },
+      {
+        "build": "27690261",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "9069c3e912e8d93260bc8e646c4fc0e1d81411a6",
+        "time": 1798293834,
+        "source": "4bdf02041efc75af77412feb489125be4164c12c",
+        "manifest": "493745517035232842",
+        "runtime": "1.0.21.0-35aaa1aa68c73785",
+        "digest": "afbebcce8597c7fed8a3100e3e43a42deddbdca85a1cf3deefba2574e085f891"
+      },
+      {
+        "build": "27728041",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "d91f4438ff7fd46f12f5bc6662066d520287050d",
+        "time": 1798447342,
+        "source": "a7e4f5b07ac4364bf7e7ab96f42d9140aabdb70a",
+        "manifest": "7662213315995414858",
+        "runtime": "1.0.21.0-02e8591f4d3b551a",
+        "digest": "6e1c9e44fde78dad303bf3169a131f7cfbd04fccd22e6042aac10e861786f583"
+      },
+      {
+        "build": "27728210",
+        "branch": "internal-dev",
+        "version": "1.0.21.0",
+        "record": "dcaf5eccd0f4803d00ed4d8cc56d9adbece63985",
+        "time": 1798447992,
+        "source": "e95c08cc78c9c9535c655a5758be9560b03e2abb",
+        "manifest": "7622433529349167032",
+        "runtime": "1.0.21.0-04545dfa5272d4f9",
+        "digest": "628bec5b3cf1f31e07d5822a49b3a064f7d4b38f7c8aa824ab1aae582f9b5761"
+      }
+    ],
+    "promotions": [
+      {
+        "build": "27230090",
+        "manifest": "7569931350573219622",
+        "time": 1796731126,
+        "proof": "steamcmd-app-info.log",
+        "recorded": "readback"
+      },
+      {
+        "build": "27263516",
+        "manifest": "4919836646264316452",
+        "time": 1796835151,
+        "proof": "steamcmd-app-info.log",
+        "recorded": "readback"
+      },
+      {
+        "build": "27344541",
+        "manifest": "419503247275302207",
+        "time": 1797148248,
+        "proof": "app-info.log",
+        "recorded": "readback"
+      },
+      {
+        "build": "27385512",
+        "manifest": "2595911386178090937",
+        "time": 1797266026,
+        "proof": "app-info.log",
+        "recorded": "readback"
+      },
+      {
+        "build": "27476229",
+        "manifest": "3096459849669357736",
+        "time": 1797520187,
+        "proof": "app-info-after.log",
+        "recorded": "readback"
+      },
+      {
+        "build": "27728210",
+        "manifest": "7622433529349167032",
+        "time": 1798451300,
+        "proof": "steamcmd-public-app-info.log",
+        "recorded": "readback",
+        "publication": "c02c710c48284a70f992331c18b53299cb97e691"
+      }
+    ],
+    "windows": {
+      "test-27373269": {
+        "base": "a3c4536397681c6adf24460064071501cf7bdb7c",
+        "target": "a05c44140eafd99306f1fc6486eb8f2f62dde76c",
+        "baseBuild": "27344541",
+        "build": "27373269",
+        "kind": "test",
+        "time": 1797229188,
+        "manifest": "2843378342736609753",
+        "mappedBase": "3416a51e7747f8871945e88be15ebec5990cffbf",
+        "tailStart": 0
+      },
+      "candidate-27373269": {
+        "base": "a3c4536397681c6adf24460064071501cf7bdb7c",
+        "target": "a05c44140eafd99306f1fc6486eb8f2f62dde76c",
+        "baseBuild": "27344541",
+        "build": "27373269",
+        "kind": "candidate",
+        "time": 1797229188,
+        "manifest": "2843378342736609753",
+        "mappedBase": "3416a51e7747f8871945e88be15ebec5990cffbf",
+        "tailStart": 0
+      },
+      "test-27383509": {
+        "base": "a05c44140eafd99306f1fc6486eb8f2f62dde76c",
+        "target": "7f94d16b2a359bbed7c07986982480c498371a50",
+        "baseBuild": "27373269",
+        "build": "27383509",
+        "kind": "test",
+        "time": 1797260804,
+        "manifest": "3635780792005721729"
+      },
+      "candidate-27383509": {
+        "base": "a3c4536397681c6adf24460064071501cf7bdb7c",
+        "target": "7f94d16b2a359bbed7c07986982480c498371a50",
+        "baseBuild": "27344541",
+        "build": "27383509",
+        "kind": "candidate",
+        "time": 1797260804,
+        "manifest": "3635780792005721729",
+        "mappedBase": "3416a51e7747f8871945e88be15ebec5990cffbf",
+        "tailStart": 0
+      },
+      "test-27384660": {
+        "base": "7f94d16b2a359bbed7c07986982480c498371a50",
+        "target": "78b26c3c05b9985885517b3cd28d086d9db762ef",
+        "baseBuild": "27383509",
+        "build": "27384660",
+        "kind": "test",
+        "time": 1797263589,
+        "manifest": "5961849605991549207"
+      },
+      "candidate-27384660": {
+        "base": "a3c4536397681c6adf24460064071501cf7bdb7c",
+        "target": "78b26c3c05b9985885517b3cd28d086d9db762ef",
+        "baseBuild": "27344541",
+        "build": "27384660",
+        "kind": "candidate",
+        "time": 1797263589,
+        "manifest": "5961849605991549207",
+        "mappedBase": "3416a51e7747f8871945e88be15ebec5990cffbf",
+        "tailStart": 0
+      },
+      "test-27385512": {
+        "base": "78b26c3c05b9985885517b3cd28d086d9db762ef",
+        "target": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "baseBuild": "27384660",
+        "build": "27385512",
+        "kind": "test",
+        "time": 1797265528,
+        "manifest": "2595911386178090937"
+      },
+      "candidate-27385512": {
+        "base": "a3c4536397681c6adf24460064071501cf7bdb7c",
+        "target": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "baseBuild": "27344541",
+        "build": "27385512",
+        "kind": "candidate",
+        "time": 1797265528,
+        "manifest": "2595911386178090937",
+        "mappedBase": "3416a51e7747f8871945e88be15ebec5990cffbf",
+        "tailStart": 0
+      },
+      "test-27386560": {
+        "base": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "target": "b40f6b3110579278e449b26a3f660cc4550b4fcf",
+        "baseBuild": "27385512",
+        "build": "27386560",
+        "kind": "test",
+        "time": 1797268087,
+        "manifest": "1218291216912024449"
+      },
+      "candidate-27386560": {
+        "base": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "target": "b40f6b3110579278e449b26a3f660cc4550b4fcf",
+        "baseBuild": "27385512",
+        "build": "27386560",
+        "kind": "candidate",
+        "time": 1797268087,
+        "manifest": "1218291216912024449"
+      },
+      "test-27415541": {
+        "base": "b40f6b3110579278e449b26a3f660cc4550b4fcf",
+        "target": "f1cbf340440233c2db433dc4040c8fd688247d8a",
+        "baseBuild": "27386560",
+        "build": "27415541",
+        "kind": "test",
+        "time": 1797349342,
+        "manifest": "6495455386999368935"
+      },
+      "candidate-27415541": {
+        "base": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "target": "f1cbf340440233c2db433dc4040c8fd688247d8a",
+        "baseBuild": "27385512",
+        "build": "27415541",
+        "kind": "candidate",
+        "time": 1797349342,
+        "manifest": "6495455386999368935"
+      },
+      "test-27434899": {
+        "base": "f1cbf340440233c2db433dc4040c8fd688247d8a",
+        "target": "06ac7017fc85367c9b08309e6139675a4ce7cfc7",
+        "baseBuild": "27415541",
+        "build": "27434899",
+        "kind": "test",
+        "time": 1797404561,
+        "manifest": "6972765766858408286"
+      },
+      "candidate-27434899": {
+        "base": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "target": "06ac7017fc85367c9b08309e6139675a4ce7cfc7",
+        "baseBuild": "27385512",
+        "build": "27434899",
+        "kind": "candidate",
+        "time": 1797404561,
+        "manifest": "6972765766858408286"
+      },
+      "test-27470057": {
+        "base": "06ac7017fc85367c9b08309e6139675a4ce7cfc7",
+        "target": "59c0172d3c5a3020f6b1adcad7334a090889bb13",
+        "baseBuild": "27434899",
+        "build": "27470057",
+        "kind": "test",
+        "time": 1797504252,
+        "manifest": "5195715742094322297"
+      },
+      "candidate-27470057": {
+        "base": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "target": "59c0172d3c5a3020f6b1adcad7334a090889bb13",
+        "baseBuild": "27385512",
+        "build": "27470057",
+        "kind": "candidate",
+        "time": 1797504252,
+        "manifest": "5195715742094322297"
+      },
+      "test-27471288": {
+        "base": "59c0172d3c5a3020f6b1adcad7334a090889bb13",
+        "target": "75db51e0bdfc9858bd1c0b2570e3f38c5db0c87b",
+        "baseBuild": "27470057",
+        "build": "27471288",
+        "kind": "test",
+        "time": 1797507179,
+        "manifest": "4493079010694580079"
+      },
+      "candidate-27471288": {
+        "base": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "target": "75db51e0bdfc9858bd1c0b2570e3f38c5db0c87b",
+        "baseBuild": "27385512",
+        "build": "27471288",
+        "kind": "candidate",
+        "time": 1797507179,
+        "manifest": "4493079010694580079"
+      },
+      "test-27473287": {
+        "base": "75db51e0bdfc9858bd1c0b2570e3f38c5db0c87b",
+        "target": "15ae47b0aece89c0000696706c88986957d4f2af",
+        "baseBuild": "27471288",
+        "build": "27473287",
+        "kind": "test",
+        "time": 1797512435,
+        "manifest": "5202524320913512540"
+      },
+      "candidate-27473287": {
+        "base": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "target": "15ae47b0aece89c0000696706c88986957d4f2af",
+        "baseBuild": "27385512",
+        "build": "27473287",
+        "kind": "candidate",
+        "time": 1797512435,
+        "manifest": "5202524320913512540"
+      },
+      "test-27476229": {
+        "base": "15ae47b0aece89c0000696706c88986957d4f2af",
+        "target": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "baseBuild": "27473287",
+        "build": "27476229",
+        "kind": "test",
+        "time": 1797519034,
+        "manifest": "3096459849669357736"
+      },
+      "candidate-27476229": {
+        "base": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "target": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "baseBuild": "27385512",
+        "build": "27476229",
+        "kind": "candidate",
+        "time": 1797519034,
+        "manifest": "3096459849669357736"
+      },
+      "test-27492510": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "9ac25ffcb0afc10451755e33aca2d6619bd026cd",
+        "baseBuild": "27476229",
+        "build": "27492510",
+        "kind": "test",
+        "time": 1797561976,
+        "manifest": "4124181071038262006"
+      },
+      "candidate-27492510": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "9ac25ffcb0afc10451755e33aca2d6619bd026cd",
+        "baseBuild": "27476229",
+        "build": "27492510",
+        "kind": "candidate",
+        "time": 1797561976,
+        "manifest": "4124181071038262006"
+      },
+      "test-27505353": {
+        "base": "9ac25ffcb0afc10451755e33aca2d6619bd026cd",
+        "target": "854b097903fec033c4e7f369740e076ec1aba7da",
+        "baseBuild": "27492510",
+        "build": "27505353",
+        "kind": "test",
+        "time": 1797600268,
+        "manifest": "6352427610569552375"
+      },
+      "candidate-27505353": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "854b097903fec033c4e7f369740e076ec1aba7da",
+        "baseBuild": "27476229",
+        "build": "27505353",
+        "kind": "candidate",
+        "time": 1797600268,
+        "manifest": "6352427610569552375"
+      },
+      "test-27506400": {
+        "base": "854b097903fec033c4e7f369740e076ec1aba7da",
+        "target": "10298f3d50f6eb1d16d7f03f85198e76e546da9d",
+        "baseBuild": "27505353",
+        "build": "27506400",
+        "kind": "test",
+        "time": 1797603051,
+        "manifest": "7780140640912859211"
+      },
+      "candidate-27506400": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "10298f3d50f6eb1d16d7f03f85198e76e546da9d",
+        "baseBuild": "27476229",
+        "build": "27506400",
+        "kind": "candidate",
+        "time": 1797603051,
+        "manifest": "7780140640912859211"
+      },
+      "test-27524118": {
+        "base": "10298f3d50f6eb1d16d7f03f85198e76e546da9d",
+        "target": "2fa3deacf713fd286f472c26403889b9cdb8c72e",
+        "baseBuild": "27506400",
+        "build": "27524118",
+        "kind": "test",
+        "time": 1797657902,
+        "manifest": "9119834505464050507"
+      },
+      "candidate-27524118": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "2fa3deacf713fd286f472c26403889b9cdb8c72e",
+        "baseBuild": "27476229",
+        "build": "27524118",
+        "kind": "candidate",
+        "time": 1797657902,
+        "manifest": "9119834505464050507"
+      },
+      "test-27526481": {
+        "base": "2fa3deacf713fd286f472c26403889b9cdb8c72e",
+        "target": "e6685bc896e7b4fddd3665d459802cd997d5cf84",
+        "baseBuild": "27524118",
+        "build": "27526481",
+        "kind": "test",
+        "time": 1797669672,
+        "manifest": "8944626239078327428"
+      },
+      "candidate-27526481": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "e6685bc896e7b4fddd3665d459802cd997d5cf84",
+        "baseBuild": "27476229",
+        "build": "27526481",
+        "kind": "candidate",
+        "time": 1797669672,
+        "manifest": "8944626239078327428"
+      },
+      "test-27531010": {
+        "base": "e6685bc896e7b4fddd3665d459802cd997d5cf84",
+        "target": "0d263d509ddf2ac24cf83ba69ae5ee18537b3c4f",
+        "baseBuild": "27526481",
+        "build": "27531010",
+        "kind": "test",
+        "time": 1797690397,
+        "manifest": "7609160492071036732"
+      },
+      "candidate-27531010": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "0d263d509ddf2ac24cf83ba69ae5ee18537b3c4f",
+        "baseBuild": "27476229",
+        "build": "27531010",
+        "kind": "candidate",
+        "time": 1797690397,
+        "manifest": "7609160492071036732"
+      },
+      "test-27531656": {
+        "base": "0d263d509ddf2ac24cf83ba69ae5ee18537b3c4f",
+        "target": "3acdbc904edf157d1d2d6e911f7bf9303285289c",
+        "baseBuild": "27531010",
+        "build": "27531656",
+        "kind": "test",
+        "time": 1797693141,
+        "manifest": "6249071403198468132"
+      },
+      "candidate-27531656": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "3acdbc904edf157d1d2d6e911f7bf9303285289c",
+        "baseBuild": "27476229",
+        "build": "27531656",
+        "kind": "candidate",
+        "time": 1797693141,
+        "manifest": "6249071403198468132"
+      },
+      "test-27542180": {
+        "base": "3acdbc904edf157d1d2d6e911f7bf9303285289c",
+        "target": "2332e9294a9cb24a7a811543479f355d71ad442a",
+        "baseBuild": "27531656",
+        "build": "27542180",
+        "kind": "test",
+        "time": 1797738707,
+        "manifest": "8142424610339534190"
+      },
+      "candidate-27542180": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "2332e9294a9cb24a7a811543479f355d71ad442a",
+        "baseBuild": "27476229",
+        "build": "27542180",
+        "kind": "candidate",
+        "time": 1797738707,
+        "manifest": "8142424610339534190"
+      },
+      "test-27547208": {
+        "base": "2332e9294a9cb24a7a811543479f355d71ad442a",
+        "target": "a59ee926d8ac9fe538cbf0b8d0339c3b8d81ce98",
+        "baseBuild": "27542180",
+        "build": "27547208",
+        "kind": "test",
+        "time": 1797766058,
+        "manifest": "5332976431243198338"
+      },
+      "candidate-27547208": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "a59ee926d8ac9fe538cbf0b8d0339c3b8d81ce98",
+        "baseBuild": "27476229",
+        "build": "27547208",
+        "kind": "candidate",
+        "time": 1797766058,
+        "manifest": "5332976431243198338"
+      },
+      "test-27566086": {
+        "base": "a59ee926d8ac9fe538cbf0b8d0339c3b8d81ce98",
+        "target": "ff554f8e015f370dcfd37122c0bc8a3549e54a35",
+        "baseBuild": "27547208",
+        "build": "27566086",
+        "kind": "test",
+        "time": 1797843766,
+        "manifest": "2374655274863496748"
+      },
+      "candidate-27566086": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "ff554f8e015f370dcfd37122c0bc8a3549e54a35",
+        "baseBuild": "27476229",
+        "build": "27566086",
+        "kind": "candidate",
+        "time": 1797843766,
+        "manifest": "2374655274863496748"
+      },
+      "test-27627398": {
+        "base": "ff554f8e015f370dcfd37122c0bc8a3549e54a35",
+        "target": "130f4a3c05ca0d21f5bcaf4335d5ca65d32bfcda",
+        "baseBuild": "27566086",
+        "build": "27627398",
+        "kind": "test",
+        "time": 1798037974,
+        "manifest": "8001875455745597422"
+      },
+      "candidate-27627398": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "130f4a3c05ca0d21f5bcaf4335d5ca65d32bfcda",
+        "baseBuild": "27476229",
+        "build": "27627398",
+        "kind": "candidate",
+        "time": 1798037974,
+        "manifest": "8001875455745597422"
+      },
+      "test-27690261": {
+        "base": "130f4a3c05ca0d21f5bcaf4335d5ca65d32bfcda",
+        "target": "4bdf02041efc75af77412feb489125be4164c12c",
+        "baseBuild": "27627398",
+        "build": "27690261",
+        "kind": "test",
+        "time": 1798293834,
+        "manifest": "493745517035232842"
+      },
+      "candidate-27690261": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "4bdf02041efc75af77412feb489125be4164c12c",
+        "baseBuild": "27476229",
+        "build": "27690261",
+        "kind": "candidate",
+        "time": 1798293834,
+        "manifest": "493745517035232842"
+      },
+      "test-27728041": {
+        "base": "4bdf02041efc75af77412feb489125be4164c12c",
+        "target": "a7e4f5b07ac4364bf7e7ab96f42d9140aabdb70a",
+        "baseBuild": "27690261",
+        "build": "27728041",
+        "kind": "test",
+        "time": 1798447342,
+        "manifest": "7662213315995414858"
+      },
+      "candidate-27728041": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "a7e4f5b07ac4364bf7e7ab96f42d9140aabdb70a",
+        "baseBuild": "27476229",
+        "build": "27728041",
+        "kind": "candidate",
+        "time": 1798447342,
+        "manifest": "7662213315995414858"
+      },
+      "test-27728210": {
+        "base": "a7e4f5b07ac4364bf7e7ab96f42d9140aabdb70a",
+        "target": "e95c08cc78c9c9535c655a5758be9560b03e2abb",
+        "baseBuild": "27728041",
+        "build": "27728210",
+        "kind": "test",
+        "time": 1798447992,
+        "manifest": "7622433529349167032"
+      },
+      "candidate-27728210": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "e95c08cc78c9c9535c655a5758be9560b03e2abb",
+        "baseBuild": "27476229",
+        "build": "27728210",
+        "kind": "candidate",
+        "time": 1798447992,
+        "manifest": "7622433529349167032"
+      },
+      "public-27385512": {
+        "base": "a3c4536397681c6adf24460064071501cf7bdb7c",
+        "target": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "baseBuild": "27344541",
+        "build": "27385512",
+        "kind": "public",
+        "time": 1797266026,
+        "manifest": "2595911386178090937",
+        "mappedBase": "3416a51e7747f8871945e88be15ebec5990cffbf",
+        "tailStart": 0
+      },
+      "public-27476229": {
+        "base": "3d83c3854ee5b2839223155172cd3e9f51978cc0",
+        "target": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "baseBuild": "27385512",
+        "build": "27476229",
+        "kind": "public",
+        "time": 1797520187,
+        "manifest": "3096459849669357736"
+      },
+      "public-27728210": {
+        "base": "246c54a7ac311223fb3990d2650c2dae349c4938",
+        "target": "e95c08cc78c9c9535c655a5758be9560b03e2abb",
+        "baseBuild": "27476229",
+        "build": "27728210",
+        "kind": "public",
+        "time": 1798451300,
+        "manifest": "7622433529349167032"
+      }
+    },
+    "parents": {
+      "4795e57f0a97af24806edf7c6ba9d8bf5950eed9": [
+        "c02c710c48284a70f992331c18b53299cb97e691"
+      ],
+      "c02c710c48284a70f992331c18b53299cb97e691": [
+        "835d6848648668925f3023205eca021f4258b66c"
+      ],
+      "835d6848648668925f3023205eca021f4258b66c": [
+        "d6394b299a92110eae9059677393bce74730e5bb"
+      ],
+      "d6394b299a92110eae9059677393bce74730e5bb": [
+        "dcaf5eccd0f4803d00ed4d8cc56d9adbece63985"
+      ],
+      "dcaf5eccd0f4803d00ed4d8cc56d9adbece63985": [
+        "fb9bf1bac78a5f06c14aaa9c63e2604e1c1f5226"
+      ],
+      "fb9bf1bac78a5f06c14aaa9c63e2604e1c1f5226": [
+        "e95c08cc78c9c9535c655a5758be9560b03e2abb"
+      ],
+      "e95c08cc78c9c9535c655a5758be9560b03e2abb": [
+        "d91f4438ff7fd46f12f5bc6662066d520287050d"
+      ],
+      "d91f4438ff7fd46f12f5bc6662066d520287050d": [
+        "a7e4f5b07ac4364bf7e7ab96f42d9140aabdb70a"
+      ],
+      "a7e4f5b07ac4364bf7e7ab96f42d9140aabdb70a": [
+        "e7f5ff1bbc1cc3eedfa15abce7ec3af6591ca8a7"
+      ],
+      "e7f5ff1bbc1cc3eedfa15abce7ec3af6591ca8a7": [
+        "bfdb420940eeb81164a1e11f545de3969c23bf37"
+      ],
+      "bfdb420940eeb81164a1e11f545de3969c23bf37": [
+        "ac14ac5929a71ee4b0212280c6439ec897ff1bb5"
+      ],
+      "ac14ac5929a71ee4b0212280c6439ec897ff1bb5": [
+        "bb852b888bf7e93b3f00e823933682e3ab64b186"
+      ],
+      "bb852b888bf7e93b3f00e823933682e3ab64b186": [
+        "02e4b982a2b87ee362cfd0afbf3962aa059be277"
+      ],
+      "02e4b982a2b87ee362cfd0afbf3962aa059be277": [
+        "9505ee490fa61eeed30aa7e3254980f93d6bf4c6"
+      ],
+      "9505ee490fa61eeed30aa7e3254980f93d6bf4c6": [
+        "c6c7319b567f42dd085393d02eb01ea4f153b96c"
+      ],
+      "c6c7319b567f42dd085393d02eb01ea4f153b96c": [
+        "27f69d1766e7cc42d6818141ba36468d7c6dd600"
+      ],
+      "27f69d1766e7cc42d6818141ba36468d7c6dd600": [
+        "d1ceb23004d4f59b3367041bdcef90d4b9fdaa7a"
+      ],
+      "d1ceb23004d4f59b3367041bdcef90d4b9fdaa7a": [
+        "904d201ce5f9c1ec84b79b2298e1aca21bf46eef"
+      ],
+      "904d201ce5f9c1ec84b79b2298e1aca21bf46eef": [
+        "e27d846743a966ebd858a8b6d4573d120656e762"
+      ],
+      "e27d846743a966ebd858a8b6d4573d120656e762": [
+        "38fb175a97f9ffc183a860712d42b506833db2c5"
+      ],
+      "38fb175a97f9ffc183a860712d42b506833db2c5": [
+        "9ec6c986abc17db131d1b23a0a7742358ab9ace4"
+      ],
+      "9ec6c986abc17db131d1b23a0a7742358ab9ace4": [
+        "732fb57e4fea596aba4b2574f2694108a3b73feb"
+      ],
+      "732fb57e4fea596aba4b2574f2694108a3b73feb": [
+        "309ad3c12953bd2c47625957ddd9cd062d2dac80"
+      ],
+      "309ad3c12953bd2c47625957ddd9cd062d2dac80": [
+        "7cdc63685b1853ce3dd2556087d734904e937540"
+      ],
+      "7cdc63685b1853ce3dd2556087d734904e937540": [
+        "5b52bb55d5efd8ff317794f8d6b8c70157e3666c"
+      ],
+      "5b52bb55d5efd8ff317794f8d6b8c70157e3666c": [
+        "0f1439be7148e585cb257a7e621386bb9e97ba63"
+      ],
+      "0f1439be7148e585cb257a7e621386bb9e97ba63": [
+        "04351d2d9638494cb86a5bd6ca78087ef2505657"
+      ],
+      "04351d2d9638494cb86a5bd6ca78087ef2505657": [
+        "5e9499e71e592e32712955f94e85586f917ed7d0"
+      ],
+      "5e9499e71e592e32712955f94e85586f917ed7d0": [
+        "47546ba75473e4976baad1073c7af6215642c8be"
+      ],
+      "47546ba75473e4976baad1073c7af6215642c8be": [
+        "ed1c20bdde10c771e35bb9a5538dd56695368f81"
+      ],
+      "ed1c20bdde10c771e35bb9a5538dd56695368f81": [
+        "fea0419f31c9bdebd9018aeb07b3f3aa7697eca2"
+      ],
+      "fea0419f31c9bdebd9018aeb07b3f3aa7697eca2": [
+        "56dec3c4a058a7f83d4035a7608860d3c3c015a1"
+      ],
+      "56dec3c4a058a7f83d4035a7608860d3c3c015a1": [
+        "510e87629b0a08ead0b9f3fcce330c68473c44aa"
+      ],
+      "510e87629b0a08ead0b9f3fcce330c68473c44aa": [
+        "d9b47d6ebceca049f65904048eecef8a6d064f9b"
+      ],
+      "d9b47d6ebceca049f65904048eecef8a6d064f9b": [
+        "4f0731a14383c0f8142a28de722b0c255126798b"
+      ],
+      "4f0731a14383c0f8142a28de722b0c255126798b": [
+        "a6d423dfa824863b6b6070b8b16978d12db45228"
+      ],
+      "a6d423dfa824863b6b6070b8b16978d12db45228": [
+        "f78fb403f6eb76fde9f86dba228fe7902ed98d94"
+      ],
+      "f78fb403f6eb76fde9f86dba228fe7902ed98d94": [
+        "291abf2af98b04d2ae49c453b4a77f7eeebbc95a"
+      ],
+      "291abf2af98b04d2ae49c453b4a77f7eeebbc95a": [
+        "5c0f78dd981697fbfbbf4249896e4cdbc222f1ee"
+      ],
+      "5c0f78dd981697fbfbbf4249896e4cdbc222f1ee": [
+        "270178b3a6afab072de78f733f3345330d473ee8"
+      ],
+      "270178b3a6afab072de78f733f3345330d473ee8": [
+        "2dc539ec09786ba8be31fea5becb68c1dfe5f310"
+      ],
+      "2dc539ec09786ba8be31fea5becb68c1dfe5f310": [
+        "ecf19ce3b1cb2e4a515c4d5ba56a1732907a735a"
+      ],
+      "ecf19ce3b1cb2e4a515c4d5ba56a1732907a735a": [
+        "382cf6736a5a058b423dd49e9fd1458442100022"
+      ],
+      "382cf6736a5a058b423dd49e9fd1458442100022": [
+        "ffc88773eeaa45b6e50b632baa0041e7f51fe183"
+      ],
+      "ffc88773eeaa45b6e50b632baa0041e7f51fe183": [
+        "e9193f1c35949fceec83bdbac171a8f528ca2a9f"
+      ],
+      "e9193f1c35949fceec83bdbac171a8f528ca2a9f": [
+        "10744e25f71a0f7468d9b5ed1a40d5c365d57ad4"
+      ],
+      "10744e25f71a0f7468d9b5ed1a40d5c365d57ad4": [
+        "4e92500cb4e60d567723ec2054930d5e89191c9b"
+      ],
+      "4e92500cb4e60d567723ec2054930d5e89191c9b": [
+        "5ef1f5affb007f78ab2210c99bad0b11e0db60d0"
+      ],
+      "5ef1f5affb007f78ab2210c99bad0b11e0db60d0": [
+        "2c12d4386bc15f12010d6d05450261bcfbebc3c4"
+      ],
+      "2c12d4386bc15f12010d6d05450261bcfbebc3c4": [
+        "9b197b666fb96f8887ee00c57a1be83b62ac6688"
+      ],
+      "9b197b666fb96f8887ee00c57a1be83b62ac6688": [
+        "c5178cffed08be59dc2902ca34e9e19d9ab124d6"
+      ],
+      "c5178cffed08be59dc2902ca34e9e19d9ab124d6": [
+        "dada624a05ec9ff7c15446bcb1e96bc4d02c6da8"
+      ],
+      "dada624a05ec9ff7c15446bcb1e96bc4d02c6da8": [
+        "3c99c88715faaf295ad836dc0f3510717d246664"
+      ],
+      "3c99c88715faaf295ad836dc0f3510717d246664": [
+        "6c24e8675c5e2de9ec7b7893ce5dc037798a482b"
+      ],
+      "6c24e8675c5e2de9ec7b7893ce5dc037798a482b": [
+        "89758d4906080a57d779cb37b7e6578ac38f662d"
+      ],
+      "89758d4906080a57d779cb37b7e6578ac38f662d": [
+        "9b51b4f8960237154e5b2ed7ee2984e09f252ba5"
+      ],
+      "9b51b4f8960237154e5b2ed7ee2984e09f252ba5": [
+        "e6c026a096103d368168369a0796d7e5479221c8"
+      ],
+      "e6c026a096103d368168369a0796d7e5479221c8": [
+        "e38438877e17966ad469b2f1507e9aa5507dec6e"
+      ],
+      "e38438877e17966ad469b2f1507e9aa5507dec6e": [
+        "ca8169b8684bdf7af6649b761f1536adeee97563"
+      ],
+      "ca8169b8684bdf7af6649b761f1536adeee97563": [
+        "21e4b7efaa6a64b03a89cd7d0d42588bf391734f"
+      ],
+      "21e4b7efaa6a64b03a89cd7d0d42588bf391734f": [
+        "9069c3e912e8d93260bc8e646c4fc0e1d81411a6"
+      ],
+      "9069c3e912e8d93260bc8e646c4fc0e1d81411a6": [
+        "4bdf02041efc75af77412feb489125be4164c12c"
+      ],
+      "4bdf02041efc75af77412feb489125be4164c12c": [
+        "ebf5c5f4fb9263d9fd376b1776a21bda7a0b1471"
+      ],
+      "ebf5c5f4fb9263d9fd376b1776a21bda7a0b1471": [
+        "7e17d523dfe016e951e4af7acbef278763843656"
+      ],
+      "7e17d523dfe016e951e4af7acbef278763843656": [
+        "91953602b55a9fe0b412417c9bc0c076669ddd7e"
+      ],
+      "91953602b55a9fe0b412417c9bc0c076669ddd7e": [
+        "9a4b9d842069950fc9ce68ff9dc6aeee4157e361"
+      ],
+      "9a4b9d842069950fc9ce68ff9dc6aeee4157e361": [
+        "117ef29a37a1590ead37dc097834ca1e2f989c88"
+      ],
+      "117ef29a37a1590ead37dc097834ca1e2f989c88": [
+        "a5fab92525b6bb406fc307612caec322ae5e6031"
+      ],
+      "a5fab92525b6bb406fc307612caec322ae5e6031": [
+        "8626884d199599f637941721e5ad843b404f9173"
+      ],
+      "8626884d199599f637941721e5ad843b404f9173": [
+        "4b21c4134fbffeac6a71753d17c219588df912c3"
+      ],
+      "4b21c4134fbffeac6a71753d17c219588df912c3": [
+        "411cb3cadeb3fd5cb58e8e3cff4b23f4f8a33cca"
+      ],
+      "411cb3cadeb3fd5cb58e8e3cff4b23f4f8a33cca": [
+        "48e57869846045ef63a4d60c6df52fe389839113"
+      ],
+      "48e57869846045ef63a4d60c6df52fe389839113": [
+        "eee7163650f239f5770d0837e0cf719909c00f22"
+      ],
+      "eee7163650f239f5770d0837e0cf719909c00f22": [
+        "3872e22a55fff3b9bc5da906d705fda02c13642f"
+      ],
+      "3872e22a55fff3b9bc5da906d705fda02c13642f": [
+        "5bdd22d2174c0c1ab5fbdd8ca18c0d8b96811ead"
+      ],
+      "5bdd22d2174c0c1ab5fbdd8ca18c0d8b96811ead": [
+        "856ee7e92d75dfee894dc80b0274dea76cde788f"
+      ],
+      "856ee7e92d75dfee894dc80b0274dea76cde788f": [
+        "1d9f74975fa33f69164eb5e08e2102077efbde7e"
+      ],
+      "1d9f74975fa33f69164eb5e08e2102077efbde7e": [
+        "4e22fd0a40f940fbddcaadfa09f9e775b27d24cf"
+      ],
+      "4e22fd0a40f940fbddcaadfa09f9e775b27d24cf": [
+        "90e84119978af3e4812d9f045277fd1854221dd1"
+      ],
+      "90e84119978af3e4812d9f045277fd1854221dd1": [
+        "32daa45dba8f55827a9b452074555f85c3cd0024"
+      ],
+      "32daa45dba8f55827a9b452074555f85c3cd0024": [
+        "d9acd94314828cfc24740d1295c78409e84d3715"
+      ],
+      "d9acd94314828cfc24740d1295c78409e84d3715": [
+        "fb09a690f4a653baf53090be7f5e99fb3db33a1d"
+      ],
+      "fb09a690f4a653baf53090be7f5e99fb3db33a1d": [
+        "68d9381725edb1f306392db372b4972a86f88dd9"
+      ],
+      "68d9381725edb1f306392db372b4972a86f88dd9": [
+        "ee37b2d900cd29ca481d898efea47336ec7472c2"
+      ],
+      "ee37b2d900cd29ca481d898efea47336ec7472c2": [
+        "36311ae2e43a238672ad6ce8fd7ec2e55e248415"
+      ],
+      "36311ae2e43a238672ad6ce8fd7ec2e55e248415": [
+        "da83b816f01b76fe13d1bf837f5cc526998ea5b7"
+      ],
+      "da83b816f01b76fe13d1bf837f5cc526998ea5b7": [
+        "fb21a35f91d5288566ea5f0ac8cb5c40a4b03d04"
+      ],
+      "fb21a35f91d5288566ea5f0ac8cb5c40a4b03d04": [
+        "80dc7ed7175b81a814d9bddc7868e16afddefc30"
+      ],
+      "80dc7ed7175b81a814d9bddc7868e16afddefc30": [
+        "d2a3beba5e518b48534226d169387a48e3746c3b"
+      ],
+      "d2a3beba5e518b48534226d169387a48e3746c3b": [
+        "60fd4bd62dc9e58b21cebe2cab5c9d5ea71f6e7e"
+      ],
+      "60fd4bd62dc9e58b21cebe2cab5c9d5ea71f6e7e": [
+        "c634379443f9efbf2545c11776fd8cb9a35f7c15"
+      ],
+      "c634379443f9efbf2545c11776fd8cb9a35f7c15": [
+        "13d3df1a9aaf6b39884e55d6b6e9e964d59f5101"
+      ],
+      "13d3df1a9aaf6b39884e55d6b6e9e964d59f5101": [
+        "331133f0a40da18de0150de206b35fcf753e81c7"
+      ],
+      "331133f0a40da18de0150de206b35fcf753e81c7": [
+        "5292a530cdf04dc5dc5ea8e455dc5cadc669cad7"
+      ],
+      "5292a530cdf04dc5dc5ea8e455dc5cadc669cad7": [
+        "2b2693009cd3db40d071c3b286f31210b9da2599"
+      ],
+      "2b2693009cd3db40d071c3b286f31210b9da2599": [
+        "0c86b696f6dc08c4a7839af760bf2875ee305907"
+      ],
+      "0c86b696f6dc08c4a7839af760bf2875ee305907": [
+        "d8605f8c25855a967ccdd56e20b06a7e1eade91f"
+      ],
+      "d8605f8c25855a967ccdd56e20b06a7e1eade91f": [
+        "5b279a767d574f9e4f0d5fdd3e1ece8eeaf98132"
+      ],
+      "5b279a767d574f9e4f0d5fdd3e1ece8eeaf98132": [
+        "ea3bd07c5dd9916b4821da97fd25ddfde9b2b8d0"
+      ],
+      "ea3bd07c5dd9916b4821da97fd25ddfde9b2b8d0": [
+        "838e8389994dbd4745dd93b2dc41b30373ce3f02"
+      ],
+      "838e8389994dbd4745dd93b2dc41b30373ce3f02": [
+        "505124556245f729418355ae60cdd489540ebd9f"
+      ],
+      "505124556245f729418355ae60cdd489540ebd9f": [
+        "130f4a3c05ca0d21f5bcaf4335d5ca65d32bfcda"
+      ],
+      "130f4a3c05ca0d21f5bcaf4335d5ca65d32bfcda": [
+        "1ab3e689f5a18ff0219cf972f2bbab411c6aad41"
+      ],
+      "1ab3e689f5a18ff0219cf972f2bbab411c6aad41": [
+        "28674e46febb57ceba6e93852260c3ee44b3c784"
+      ],
+      "28674e46febb57ceba6e93852260c3ee44b3c784": [
+        "040559a0d10f9492df8a48976a434354934907fd"
+      ],
+      "040559a0d10f9492df8a48976a434354934907fd": [
+        "b5294f46ef0a3af33fc6d26b86db80c9da77fb70"
+      ],
+      "b5294f46ef0a3af33fc6d26b86db80c9da77fb70": [
+        "e533057bf6d2f1c8cedcd510ab2797b06920a360"
+      ],
+      "e533057bf6d2f1c8cedcd510ab2797b06920a360": [
+        "5d5ca930a859487222d4071bb8e3b6dc1646d07c"
+      ],
+      "5d5ca930a859487222d4071bb8e3b6dc1646d07c": [
+        "b096641cf6e4c42a7bfd9d96fd5ee69dafafdda8"
+      ],
+      "b096641cf6e4c42a7bfd9d96fd5ee69dafafdda8": [
+        "89ed9839b5282b060e5cd616347fa3b30a046405"
+      ],
+      "89ed9839b5282b060e5cd616347fa3b30a046405": [
+        "35caea34f58b347dabeb691b2a2755f20d2be473"
+      ],
+      "35caea34f58b347dabeb691b2a2755f20d2be473": [
+        "4d44eb50898038d8074c6e22b0e518a19b908256"
+      ],
+      "4d44eb50898038d8074c6e22b0e518a19b908256": [
+        "774459f91f9924cc27b49115667c889c540c96f6"
+      ],
+      "774459f91f9924cc27b49115667c889c540c96f6": [
+        "30e13ae725f54141c29b37eb39712f632191d166"
+      ],
+      "30e13ae725f54141c29b37eb39712f632191d166": [
+        "fd56229672b59a5f0167135b098e52c7acb18b45"
+      ],
+      "fd56229672b59a5f0167135b098e52c7acb18b45": [
+        "3831e1fde734dd86abe1175e60d37030d2102d00"
+      ],
+      "3831e1fde734dd86abe1175e60d37030d2102d00": [
+        "0c9d620943e704d91fdba7995947030deb31aa5e"
+      ],
+      "0c9d620943e704d91fdba7995947030deb31aa5e": [
+        "1f89ae813416f6fcf630b05818452851ae07ff2d"
+      ],
+      "1f89ae813416f6fcf630b05818452851ae07ff2d": [
+        "fe2bf83ad36c5ca1d853ca89c8bba3eaa36868f0"
+      ],
+      "fe2bf83ad36c5ca1d853ca89c8bba3eaa36868f0": [
+        "bfd4ddeba10aee18b920d559c2d5ea6f0fa88fb9"
+      ],
+      "bfd4ddeba10aee18b920d559c2d5ea6f0fa88fb9": [
+        "66365dc865d0e736f43fb4f275cbac2648d642a0"
+      ],
+      "66365dc865d0e736f43fb4f275cbac2648d642a0": [
+        "d48f83835c90b21051a3816e7c32d20b5aac1c50"
+      ],
+      "d48f83835c90b21051a3816e7c32d20b5aac1c50": [
+        "2813b773ee50fd0190109542a766d055b73cfa49"
+      ],
+      "2813b773ee50fd0190109542a766d055b73cfa49": [
+        "7e8b827ed6237736ddffd314e31d7fb9ae069b20"
+      ],
+      "7e8b827ed6237736ddffd314e31d7fb9ae069b20": [
+        "0e0293657ece621787b984dc81ffb9fddc7acc67"
+      ],
+      "0e0293657ece621787b984dc81ffb9fddc7acc67": [
+        "3bbcd558a99c684f6396c0c3763939b61efdd07c"
+      ],
+      "3bbcd558a99c684f6396c0c3763939b61efdd07c": [
+        "237526ff346330f4c7b8ada81071c9d40d140fbe"
+      ],
+      "237526ff346330f4c7b8ada81071c9d40d140fbe": [
+        "3dcd2a3ec1f3fbbd6f13f6fa3b56171d6c84c1c6"
+      ],
+      "3dcd2a3ec1f3fbbd6f13f6fa3b56171d6c84c1c6": [
+        "03619f0feb13184bb2017ac5025100c7b6d892c2"
+      ],
+      "03619f0feb13184bb2017ac5025100c7b6d892c2": [
+        "f39e32dc0c200149284f9d4089f0bcfde3c736f2"
+      ],
+      "f39e32dc0c200149284f9d4089f0bcfde3c736f2": [
+        "66b94b24e42a4714e17bec41a60df0766eafd86d"
+      ],
+      "66b94b24e42a4714e17bec41a60df0766eafd86d": [
+        "37ef5c1aff03546fc046e5e9ebafacc10d105f06"
+      ],
+      "37ef5c1aff03546fc046e5e9ebafacc10d105f06": [
+        "1a7f48a965ea5aea58ef35d036c8c51fcdba13ef"
+      ],
+      "1a7f48a965ea5aea58ef35d036c8c51fcdba13ef": [
+        "e215a4aaf94695ea4e6a732a0fbcb3a918e5afd6"
+      ],
+      "e215a4aaf94695ea4e6a732a0fbcb3a918e5afd6": [
+        "19eff40870456a9aa07b7424a1e04c344a78647b"
+      ],
+      "19eff40870456a9aa07b7424a1e04c344a78647b": [
+        "0ab266b1291060d33fd53cd5af01607eec408364"
+      ],
+      "0ab266b1291060d33fd53cd5af01607eec408364": [
+        "31f7d4556ff9c5c2e547baa3a9809248d32cd985"
+      ],
+      "31f7d4556ff9c5c2e547baa3a9809248d32cd985": [
+        "dbb46b6c513a66a3d926c7c5a0bd261d91c6a154"
+      ],
+      "dbb46b6c513a66a3d926c7c5a0bd261d91c6a154": [
+        "38c509c9f8b969ac0a9c1c34cab21c2a036ce3c4"
+      ],
+      "38c509c9f8b969ac0a9c1c34cab21c2a036ce3c4": [
+        "940a7101cadc9aa3b341f97df9aff69101e0824a"
+      ],
+      "940a7101cadc9aa3b341f97df9aff69101e0824a": [
+        "4ed33a49c30ec1806f73445d90978cd3795a6595"
+      ],
+      "4ed33a49c30ec1806f73445d90978cd3795a6595": [
+        "b143ead62104f06cb934ddfe0d62beb7d4bc599b"
+      ],
+      "b143ead62104f06cb934ddfe0d62beb7d4bc599b": [
+        "6288df33d6c0ac72216854a9bfe0db649459b749"
+      ],
+      "6288df33d6c0ac72216854a9bfe0db649459b749": [
+        "bc4c78e0406e17ac5ae625960bd0bacb8b03f0c8"
+      ],
+      "bc4c78e0406e17ac5ae625960bd0bacb8b03f0c8": [
+        "85427f45ffd234d5d202d0bae427f9cebec20321"
+      ],
+      "85427f45ffd234d5d202d0bae427f9cebec20321": [
+        "7d88bda475cd68eaa3e5975f702480b7573aded7"
+      ],
+      "7d88bda475cd68eaa3e5975f702480b7573aded7": [
+        "868ab4e944f547acf24b6e163875e1b86d73cee1"
+      ],
+      "868ab4e944f547acf24b6e163875e1b86d73cee1": [
+        "5ed28a2803049d3b5987263bd7865ff753fddfd0"
+      ],
+      "5ed28a2803049d3b5987263bd7865ff753fddfd0": [
+        "03f1e704eb1509216991060ee8aa88bef5bfa88a"
+      ],
+      "03f1e704eb1509216991060ee8aa88bef5bfa88a": [
+        "f14f569ccc7f3370a1ccc25db3f302fb6ba14f10"
+      ],
+      "f14f569ccc7f3370a1ccc25db3f302fb6ba14f10": [
+        "1391da918cbf77f31c14531e8d964bd75ca6b76f"
+      ],
+      "1391da918cbf77f31c14531e8d964bd75ca6b76f": [
+        "b9a164e4436316526345448b6970250df0b016ad"
+      ],
+      "b9a164e4436316526345448b6970250df0b016ad": [
+        "8c10083e9a78e03cf4e847494ee02279501be053"
+      ],
+      "8c10083e9a78e03cf4e847494ee02279501be053": [
+        "fee26931b35979aeacb42021f47fe9b8f6704f0f"
+      ],
+      "fee26931b35979aeacb42021f47fe9b8f6704f0f": [
+        "8eb64e6125ade68ded20717214ee68801eb623f7"
+      ],
+      "8eb64e6125ade68ded20717214ee68801eb623f7": [
+        "0d7ae6b876226b713fdeb3d02e7c80a2b4427f47"
+      ],
+      "0d7ae6b876226b713fdeb3d02e7c80a2b4427f47": [
+        "fcef60f732cdbee0689c6cf63674d95cf3a666a4"
+      ],
+      "fcef60f732cdbee0689c6cf63674d95cf3a666a4": [
+        "25ddf9e852aff018ee25c1a89a3b9e5fd4f92d98"
+      ],
+      "25ddf9e852aff018ee25c1a89a3b9e5fd4f92d98": [
+        "6640c68babf9bf24f515843df351685bf80904f3"
+      ],
+      "6640c68babf9bf24f515843df351685bf80904f3": [
+        "a3d69cd279f2417a2bd717ae485530d431234ca8"
+      ],
+      "a3d69cd279f2417a2bd717ae485530d431234ca8": [
+        "4b444bfb15c0c2c2d578cd0d99a57250a4c5955f"
+      ],
+      "4b444bfb15c0c2c2d578cd0d99a57250a4c5955f": [
+        "e0d5fb1c11999e528db7d4c772f32d46642b393b"
+      ],
+      "e0d5fb1c11999e528db7d4c772f32d46642b393b": [
+        "2d77e447aadeda2bfa7932489a430881c37864a9"
+      ],
+      "2d77e447aadeda2bfa7932489a430881c37864a9": [
+        "98ebf7d2256245365d8814d54b0baf53e7fb06a2"
+      ],
+      "98ebf7d2256245365d8814d54b0baf53e7fb06a2": [
+        "24e85436a8dadb3170e6433fe718a5de3d8e2c85"
+      ],
+      "24e85436a8dadb3170e6433fe718a5de3d8e2c85": [
+        "078f3cb2e4c60e4583953b15302e00502ea22e84"
+      ],
+      "078f3cb2e4c60e4583953b15302e00502ea22e84": [
+        "6bf4437853f7dd870e32c797742316ca3e4e363b"
+      ],
+      "6bf4437853f7dd870e32c797742316ca3e4e363b": [
+        "fcda3e374b5ebb4acde7ae712fe59cb6b918a851"
+      ],
+      "fcda3e374b5ebb4acde7ae712fe59cb6b918a851": [
+        "9506ed9170f54913777ce735276c3b301beb8a76"
+      ],
+      "9506ed9170f54913777ce735276c3b301beb8a76": [
+        "de30ffc5ef7542c5ba1ab8f3c642275ffafaf07e"
+      ],
+      "de30ffc5ef7542c5ba1ab8f3c642275ffafaf07e": [
+        "2019a29b3783b4804a5aecffa5870214e2a6f99e"
+      ],
+      "2019a29b3783b4804a5aecffa5870214e2a6f99e": [
+        "c4fe6b596d614de9f79f2981ae5ffb3971433482"
+      ],
+      "c4fe6b596d614de9f79f2981ae5ffb3971433482": [
+        "07dfab4aa018e91ceeaa0ef1cbedec4d9b82d977"
+      ],
+      "07dfab4aa018e91ceeaa0ef1cbedec4d9b82d977": [
+        "4736690ffb252ed0e2a454537a141d9854a2ead5"
+      ],
+      "4736690ffb252ed0e2a454537a141d9854a2ead5": [
+        "88a171471e688a87352ffef89422f372d747ab05"
+      ],
+      "88a171471e688a87352ffef89422f372d747ab05": [
+        "c7c550d8cb7289c679cd06182f246e200240cdbb"
+      ],
+      "c7c550d8cb7289c679cd06182f246e200240cdbb": [
+        "57b755edab9159d8b918baa7c11692620e6002d1"
+      ],
+      "57b755edab9159d8b918baa7c11692620e6002d1": [
+        "e94c237aba5fa92b9cf34769c41f1b00cfec1227"
+      ],
+      "e94c237aba5fa92b9cf34769c41f1b00cfec1227": [
+        "902b68639777418f4bf895c430d829b4a08deca2"
+      ],
+      "902b68639777418f4bf895c430d829b4a08deca2": [
+        "114fe074f553b435da7da13a370f0b6fe8ed3e02"
+      ],
+      "114fe074f553b435da7da13a370f0b6fe8ed3e02": [
+        "d3377e2a7b77aa1654ba4c45742cbfdc337fff56"
+      ],
+      "d3377e2a7b77aa1654ba4c45742cbfdc337fff56": [
+        "f01532f6e3eedf2ab20a5efd8cb88578963f60b7"
+      ],
+      "f01532f6e3eedf2ab20a5efd8cb88578963f60b7": [
+        "4795bb8bac4c6d0b57dfa8bb1c5f3f9cef4bc527"
+      ],
+      "4795bb8bac4c6d0b57dfa8bb1c5f3f9cef4bc527": [
+        "8d9b4c6657e25b3c1b944e77d08ec3014b555ff6"
+      ],
+      "8d9b4c6657e25b3c1b944e77d08ec3014b555ff6": [
+        "ff554f8e015f370dcfd37122c0bc8a3549e54a35"
+      ],
+      "ff554f8e015f370dcfd37122c0bc8a3549e54a35": [
+        "5de299ad74ebbba0ed96bdf346622cc630425e67"
+      ],
+      "5de299ad74ebbba0ed96bdf346622cc630425e67": [
+        "a59ee926d8ac9fe538cbf0b8d0339c3b8d81ce98"
+      ],
+      "a59ee926d8ac9fe538cbf0b8d0339c3b8d81ce98": [
+        "59aae53f93862b9a55789c351306eca672c1a345"
+      ],
+      "59aae53f93862b9a55789c351306eca672c1a345": [
+        "9f1055cd243182e25c3b9142f164086bd35d523b"
+      ],
+      "9f1055cd243182e25c3b9142f164086bd35d523b": [
+        "fbb4dfdd85203e24767da198ab9597d748ae1cda"
+      ],
+      "fbb4dfdd85203e24767da198ab9597d748ae1cda": [
+        "d0c259644afbd3fde4479cf171eeb7a2537bdb12"
+      ],
+      "d0c259644afbd3fde4479cf171eeb7a2537bdb12": [
+        "deecadf2efb1da325e86937056312413b506809b"
+      ],
+      "deecadf2efb1da325e86937056312413b506809b": [
+        "5739b6fe3a5216b743800a9405212b2d0938208e"
+      ],
+      "5739b6fe3a5216b743800a9405212b2d0938208e": [
+        "02ff42b9e9744bb79cfb4099fe25605d46dce8e6"
+      ],
+      "02ff42b9e9744bb79cfb4099fe25605d46dce8e6": [
+        "56e49bee46153609aaebf74808b013af5fb701b8"
+      ],
+      "56e49bee46153609aaebf74808b013af5fb701b8": [
+        "8bc23dc1f9b7abbfead5e1eb9d8648fe032cad6e"
+      ],
+      "8bc23dc1f9b7abbfead5e1eb9d8648fe032cad6e": [
+        "234710ef1c60295ad1c600dc90cfd9a69f9de220"
+      ],
+      "234710ef1c60295ad1c600dc90cfd9a69f9de220": [
+        "8ec19fcb5cb15c2fa98c4e95bf600fe275b71164"
+      ],
+      "8ec19fcb5cb15c2fa98c4e95bf600fe275b71164": [
+        "23e27a0f847055884f87965626b9a4a02bbb1fac"
+      ],
+      "23e27a0f847055884f87965626b9a4a02bbb1fac": [
+        "488ab5bfa24e8ba97a0a4d9cbbf2a8204f572594"
+      ],
+      "488ab5bfa24e8ba97a0a4d9cbbf2a8204f572594": [
+        "5c00867ba659a584338dc64d6174f18a41d76a71"
+      ],
+      "5c00867ba659a584338dc64d6174f18a41d76a71": [
+        "4468e444ded748ce468504167e23f37812e1c345"
+      ],
+      "4468e444ded748ce468504167e23f37812e1c345": [
+        "8d06549c8613c53934e36c422a3d9141291ff97b"
+      ],
+      "8d06549c8613c53934e36c422a3d9141291ff97b": [
+        "86655615e73601c25580b374d1bc1953fc1d23d6"
+      ],
+      "86655615e73601c25580b374d1bc1953fc1d23d6": [
+        "2e66f9cb2cba39a9bc04c386f93e7721ac7bf1ca"
+      ],
+      "2e66f9cb2cba39a9bc04c386f93e7721ac7bf1ca": [
+        "4b26ce96afd3393c8fac3df8e4cb38f1b668eda1"
+      ],
+      "4b26ce96afd3393c8fac3df8e4cb38f1b668eda1": [
+        "4a6dadbe4b1cea24372dfbed5ee03f274cf92fac"
+      ],
+      "4a6dadbe4b1cea24372dfbed5ee03f274cf92fac": [
+        "2920836414347364c2b084ec3703795811ad4d3f"
+      ],
+      "2920836414347364c2b084ec3703795811ad4d3f": [
+        "543f165193929e3364666fd535dc6d7f06b370c2"
+      ],
+      "543f165193929e3364666fd535dc6d7f06b370c2": [
+        "c28a9951f69d180ab3cde13df0b0fe6ba7aefc1c"
+      ],
+      "c28a9951f69d180ab3cde13df0b0fe6ba7aefc1c": [
+        "4050efc513aab681b86f82c5488dffc847f4e7c1"
+      ],
+      "4050efc513aab681b86f82c5488dffc847f4e7c1": [
+        "c78965e85d5c5344963656db3ef6c21e1b18c746"
+      ],
+      "c78965e85d5c5344963656db3ef6c21e1b18c746": [
+        "f89cc881b91788340c5be223cd04c5003f0e45da"
+      ],
+      "f89cc881b91788340c5be223cd04c5003f0e45da": [
+        "956394831929b4aa4a967020b42c687fa8015b82"
+      ],
+      "956394831929b4aa4a967020b42c687fa8015b82": [
+        "00f909b5a620afe729275d8ed6792b5f63a7a83a"
+      ],
+      "00f909b5a620afe729275d8ed6792b5f63a7a83a": [
+        "2332e9294a9cb24a7a811543479f355d71ad442a"
+      ],
+      "2332e9294a9cb24a7a811543479f355d71ad442a": [
+        "8642fa2b5076434553c1ab0b85a55625e3a08dd7"
+      ],
+      "8642fa2b5076434553c1ab0b85a55625e3a08dd7": [
+        "d8ee83065d770905c57b90f55c14d15715a47580"
+      ],
+      "d8ee83065d770905c57b90f55c14d15715a47580": [
+        "e41e05397fd209a3a4d4ed966d8ba6888b05e8c9"
+      ],
+      "e41e05397fd209a3a4d4ed966d8ba6888b05e8c9": [
+        "b2ba5c1b8aa6719a3262f88f572e3eca608e85f8"
+      ],
+      "b2ba5c1b8aa6719a3262f88f572e3eca608e85f8": [
+        "9fcd368f027a1461216395485fe3121f2e42f4c9"
+      ],
+      "9fcd368f027a1461216395485fe3121f2e42f4c9": [
+        "92d292a1a59a0338ad7856f546c5ca5d7c003ce5"
+      ],
+      "92d292a1a59a0338ad7856f546c5ca5d7c003ce5": [
+        "fe5e4fd8b04eb4393cb5ab433d324c80dc39b56d"
+      ],
+      "fe5e4fd8b04eb4393cb5ab433d324c80dc39b56d": [
+        "525d7547d3e78ef74d53672f427d4b9c02bfe231"
+      ],
+      "525d7547d3e78ef74d53672f427d4b9c02bfe231": [
+        "08f1305527991c91fbda7acfdc604d0ed142aa53"
+      ],
+      "08f1305527991c91fbda7acfdc604d0ed142aa53": [
+        "c482e57356ee8b3ac1c252c38c160f69029f3072"
+      ],
+      "c482e57356ee8b3ac1c252c38c160f69029f3072": [
+        "d19cca345649f51963e5829dec4dcc0c46358e90"
+      ],
+      "d19cca345649f51963e5829dec4dcc0c46358e90": [
+        "d560fed718e7e4c6ac9cc77206788e323b6acb91"
+      ],
+      "d560fed718e7e4c6ac9cc77206788e323b6acb91": [
+        "3acdbc904edf157d1d2d6e911f7bf9303285289c"
+      ],
+      "3acdbc904edf157d1d2d6e911f7bf9303285289c": [
+        "6727a6f3792b5ef9c16fa21c12e64e9573bc5049"
+      ],
+      "6727a6f3792b5ef9c16fa21c12e64e9573bc5049": [
+        "3408c8fa8e711ab5a6f0ef5050f9a6fc31e2166a"
+      ],
+      "3408c8fa8e711ab5a6f0ef5050f9a6fc31e2166a": [
+        "64cbf21541baaab6ff6b9fccdf3ee595845427a2"
+      ],
+      "64cbf21541baaab6ff6b9fccdf3ee595845427a2": [
+        "60a5218db62e84ae403e3e81c7b2fb596b22f866"
+      ],
+      "60a5218db62e84ae403e3e81c7b2fb596b22f866": [
+        "0d263d509ddf2ac24cf83ba69ae5ee18537b3c4f"
+      ],
+      "0d263d509ddf2ac24cf83ba69ae5ee18537b3c4f": [
+        "6001c3a0f26aa6651f1da7063f5b9ba43147741d"
+      ],
+      "6001c3a0f26aa6651f1da7063f5b9ba43147741d": [
+        "a307c6ef54ce9e8c2cda7b2c1bdca09c40bfb3d5"
+      ],
+      "a307c6ef54ce9e8c2cda7b2c1bdca09c40bfb3d5": [
+        "57e94345ba2ce5194de1d9235af3ed1e7279239c"
+      ],
+      "57e94345ba2ce5194de1d9235af3ed1e7279239c": [
+        "e79a701fcf143d056b96384bdcda22676886d1d0"
+      ],
+      "e79a701fcf143d056b96384bdcda22676886d1d0": [
+        "8a87e23e43eb8565a939e8b585e0d02a8c0f24bd"
+      ],
+      "8a87e23e43eb8565a939e8b585e0d02a8c0f24bd": [
+        "fa1d2480a0b699c41d2948b8723611b9adc3c298"
+      ],
+      "fa1d2480a0b699c41d2948b8723611b9adc3c298": [
+        "779240a8f10f40c50e2050d814056208314c2ce2"
+      ],
+      "779240a8f10f40c50e2050d814056208314c2ce2": [
+        "1d5734058da3eae68781c07f7c34844d12d80a49"
+      ],
+      "1d5734058da3eae68781c07f7c34844d12d80a49": [
+        "df99998642acfbac2cc25d5a7c56e628e17ec9c1"
+      ],
+      "df99998642acfbac2cc25d5a7c56e628e17ec9c1": [
+        "ff647fd317f52d00a68a9d2ea4cf39877036dfd1"
+      ],
+      "ff647fd317f52d00a68a9d2ea4cf39877036dfd1": [
+        "e6685bc896e7b4fddd3665d459802cd997d5cf84"
+      ],
+      "e6685bc896e7b4fddd3665d459802cd997d5cf84": [
+        "2e3d5eb0f38ad11c81ee6f026aac4d44afd877a9"
+      ],
+      "2e3d5eb0f38ad11c81ee6f026aac4d44afd877a9": [
+        "c67f056903c4fab31ea3ebc0b5d716fcb03dd443"
+      ],
+      "c67f056903c4fab31ea3ebc0b5d716fcb03dd443": [
+        "d778f5bdebc20f64a3ed409b8356c084fbd7ca48"
+      ],
+      "d778f5bdebc20f64a3ed409b8356c084fbd7ca48": [
+        "4e54ea417fff2dc4d1617213c0b3c267b1cdda37"
+      ],
+      "4e54ea417fff2dc4d1617213c0b3c267b1cdda37": [
+        "587f0359366751198aae9625e301360a5db10951"
+      ],
+      "587f0359366751198aae9625e301360a5db10951": [
+        "95219ddab9824c6e42b0e4cb67cdb0ace4c52abf"
+      ],
+      "95219ddab9824c6e42b0e4cb67cdb0ace4c52abf": [
+        "d7cedda01f458bbee70e1c8b3b34eac71624c5b6"
+      ],
+      "d7cedda01f458bbee70e1c8b3b34eac71624c5b6": [
+        "2fa3deacf713fd286f472c26403889b9cdb8c72e"
+      ],
+      "2fa3deacf713fd286f472c26403889b9cdb8c72e": [
+        "da2b09103d9c444c5fa2b9ec2a4fda04cdb8d166"
+      ],
+      "da2b09103d9c444c5fa2b9ec2a4fda04cdb8d166": [
+        "5e53aaaa04a206719472339b69922d9b92db05f1"
+      ],
+      "5e53aaaa04a206719472339b69922d9b92db05f1": [
+        "b9add765b889e924652ffc6e4dd318a051cb4a9c"
+      ],
+      "b9add765b889e924652ffc6e4dd318a051cb4a9c": [
+        "0ba523ba6d5f1a4250d41517e22af40c40c75835"
+      ],
+      "0ba523ba6d5f1a4250d41517e22af40c40c75835": [
+        "10298f3d50f6eb1d16d7f03f85198e76e546da9d"
+      ],
+      "10298f3d50f6eb1d16d7f03f85198e76e546da9d": [
+        "016dc7bd43cf20ddcf07d8ca317c349fa5787df0"
+      ],
+      "016dc7bd43cf20ddcf07d8ca317c349fa5787df0": [
+        "3b95390f4a8a2cb00a1819236c27d9bbdc6fe6e3"
+      ],
+      "3b95390f4a8a2cb00a1819236c27d9bbdc6fe6e3": [
+        "854b097903fec033c4e7f369740e076ec1aba7da"
+      ],
+      "854b097903fec033c4e7f369740e076ec1aba7da": [
+        "94fc8e46d161eca60ae9712631264ea07a392160"
+      ],
+      "94fc8e46d161eca60ae9712631264ea07a392160": [
+        "201b5d803290dcf5d4e3279163d9a01b2a57e697"
+      ],
+      "201b5d803290dcf5d4e3279163d9a01b2a57e697": [
+        "0a3f66f7b28fea23b22a51398eeac99b6e7a6852"
+      ],
+      "0a3f66f7b28fea23b22a51398eeac99b6e7a6852": [
+        "8a503c73e2c37779a0bfd4c103e04bfb7a3c1398"
+      ],
+      "8a503c73e2c37779a0bfd4c103e04bfb7a3c1398": [
+        "cec495ce5613daf7bc170a25886466674f1d7004"
+      ],
+      "cec495ce5613daf7bc170a25886466674f1d7004": [
+        "a4beae44ff16b6587b425a1f4b1a47ee34852e3d"
+      ],
+      "a4beae44ff16b6587b425a1f4b1a47ee34852e3d": [
+        "9ac25ffcb0afc10451755e33aca2d6619bd026cd"
+      ],
+      "9ac25ffcb0afc10451755e33aca2d6619bd026cd": [
+        "d9b567d6240edd690565ba1702b2ea2e090c9cbc"
+      ],
+      "d9b567d6240edd690565ba1702b2ea2e090c9cbc": [
+        "67ddff413dfb7c163cea53d2c4cf9415b087494a"
+      ],
+      "67ddff413dfb7c163cea53d2c4cf9415b087494a": [
+        "329ed493016e9096a97d6c03dac43a78b79a4e3c"
+      ],
+      "329ed493016e9096a97d6c03dac43a78b79a4e3c": [
+        "237303053710cea378696431c60f52033dde9262"
+      ],
+      "237303053710cea378696431c60f52033dde9262": [
+        "cf2e263ded4a0aa6793d22003b466e933265c1f9"
+      ],
+      "cf2e263ded4a0aa6793d22003b466e933265c1f9": [
+        "36555cdcd5e26429d0ac3d40df4d615552f817f9"
+      ],
+      "36555cdcd5e26429d0ac3d40df4d615552f817f9": [
+        "aee8bd5d087cda5b9c67522c11079bb5429f0114"
+      ],
+      "aee8bd5d087cda5b9c67522c11079bb5429f0114": [
+        "c04002935cc7d105ff56e30faa45c47c3e6727e3"
+      ],
+      "c04002935cc7d105ff56e30faa45c47c3e6727e3": [
+        "adccc53d06b55bf1bf1a076f160493a89396d9f3"
+      ],
+      "adccc53d06b55bf1bf1a076f160493a89396d9f3": [
+        "4b0f73e7486e4c39c39dbb03efccf1a395c384ec"
+      ],
+      "4b0f73e7486e4c39c39dbb03efccf1a395c384ec": [
+        "9cf555c1fbfcf07c65fb6e1b7f04a3a502aa6cf9"
+      ],
+      "9cf555c1fbfcf07c65fb6e1b7f04a3a502aa6cf9": [
+        "d3b64b2f6eb461f523580bbec0245912771cbf1a"
+      ],
+      "d3b64b2f6eb461f523580bbec0245912771cbf1a": [
+        "8d29cf2284441b1f02537b302c58460840ed1d72"
+      ],
+      "8d29cf2284441b1f02537b302c58460840ed1d72": [
+        "246c54a7ac311223fb3990d2650c2dae349c4938"
+      ],
+      "246c54a7ac311223fb3990d2650c2dae349c4938": [
+        "3508d8fce04c85b7c4beb8433993bf2ad062967b"
+      ],
+      "3508d8fce04c85b7c4beb8433993bf2ad062967b": [
+        "d3779b9b43663bbddba6c22b2df2722a5d887fdd"
+      ],
+      "d3779b9b43663bbddba6c22b2df2722a5d887fdd": [
+        "a81a84032c88e968a035ec633fe7bb0dcc1aa3af"
+      ],
+      "a81a84032c88e968a035ec633fe7bb0dcc1aa3af": [
+        "8f3a18bdbe449a14778a29b377e6badfe1e72c7a"
+      ],
+      "8f3a18bdbe449a14778a29b377e6badfe1e72c7a": [
+        "22f91998a4933f3a0315cac6bad8cf945235ab8e"
+      ],
+      "22f91998a4933f3a0315cac6bad8cf945235ab8e": [
+        "460cfd56419f4c36cf6a2bd8d236b1f6498ffebc"
+      ],
+      "460cfd56419f4c36cf6a2bd8d236b1f6498ffebc": [
+        "9d4cae9bb5de9120403767c42f43c762bd5b5e96"
+      ],
+      "9d4cae9bb5de9120403767c42f43c762bd5b5e96": [
+        "6b9148e3c34e0ee495fd14ab0bf5758107105170"
+      ],
+      "6b9148e3c34e0ee495fd14ab0bf5758107105170": [
+        "15ae47b0aece89c0000696706c88986957d4f2af"
+      ],
+      "15ae47b0aece89c0000696706c88986957d4f2af": [
+        "cc82bcb761748810f45379a36af4c34b7c578f3f"
+      ],
+      "cc82bcb761748810f45379a36af4c34b7c578f3f": [
+        "9d0081d8c090ec33e76d539e344bbe7a728a2d03"
+      ],
+      "9d0081d8c090ec33e76d539e344bbe7a728a2d03": [
+        "2a0ad47cb22077f8af135264e61ca5d6af5b0eca"
+      ],
+      "2a0ad47cb22077f8af135264e61ca5d6af5b0eca": [
+        "85c55e40787db642b92c8c09ec3c0251b2e91001"
+      ],
+      "85c55e40787db642b92c8c09ec3c0251b2e91001": [
+        "5c2a5f75b30ae4caf52eec8f6398f5f3b1fd1e34"
+      ],
+      "5c2a5f75b30ae4caf52eec8f6398f5f3b1fd1e34": [
+        "589f761124fe8459ee77abc1760c52b46cf0449d"
+      ],
+      "589f761124fe8459ee77abc1760c52b46cf0449d": [
+        "8a23f66e58abc394b0c65394de614a00298f9b21"
+      ],
+      "8a23f66e58abc394b0c65394de614a00298f9b21": [
+        "5796274752a403c1d17d88f27825f76e27402b12"
+      ],
+      "5796274752a403c1d17d88f27825f76e27402b12": [
+        "00558ef7d019c7cb4b8e90441d0bd2c43a578489"
+      ],
+      "00558ef7d019c7cb4b8e90441d0bd2c43a578489": [
+        "75db51e0bdfc9858bd1c0b2570e3f38c5db0c87b"
+      ],
+      "75db51e0bdfc9858bd1c0b2570e3f38c5db0c87b": [
+        "81b9136bfa9841039841a77b067ba8b0b66ed5f1"
+      ],
+      "81b9136bfa9841039841a77b067ba8b0b66ed5f1": [
+        "59c0172d3c5a3020f6b1adcad7334a090889bb13"
+      ],
+      "59c0172d3c5a3020f6b1adcad7334a090889bb13": [
+        "231db0b30daa332470250b7ec40d6cd36c0ad1bf"
+      ],
+      "231db0b30daa332470250b7ec40d6cd36c0ad1bf": [
+        "fcd8d6f05529c066547ef7821a20f67230372231"
+      ],
+      "fcd8d6f05529c066547ef7821a20f67230372231": [
+        "750c9be088e38e0e50aa9d5317178f7ebe1b6847"
+      ],
+      "750c9be088e38e0e50aa9d5317178f7ebe1b6847": [
+        "6787ac66cfbc5a2831f0c485d4c95bdc3fc002e7"
+      ],
+      "6787ac66cfbc5a2831f0c485d4c95bdc3fc002e7": [
+        "8e11d744cf571c3ce4ba65e35516aceb03093b02"
+      ],
+      "8e11d744cf571c3ce4ba65e35516aceb03093b02": [
+        "537fddaf59480428d5879b6559c242da3a086a71"
+      ],
+      "537fddaf59480428d5879b6559c242da3a086a71": [
+        "5bc0bc930f95bf205fd624a04329d1e415842db8"
+      ],
+      "5bc0bc930f95bf205fd624a04329d1e415842db8": [
+        "8d78ecccef2851d8805c2158763ffc404d580662"
+      ],
+      "8d78ecccef2851d8805c2158763ffc404d580662": [
+        "f8e7c35d72fe9a9cd46f25bad284569850f7e4ef"
+      ],
+      "f8e7c35d72fe9a9cd46f25bad284569850f7e4ef": [
+        "6aed894827fa60c4d48f196ac8f5655ed0e21c47"
+      ],
+      "6aed894827fa60c4d48f196ac8f5655ed0e21c47": [
+        "c934c091892d4ab0082a5d89ce6ca4906fba7551"
+      ],
+      "c934c091892d4ab0082a5d89ce6ca4906fba7551": [
+        "4632d7b64babad75ac9e9aa08c56dcbacf924897"
+      ],
+      "4632d7b64babad75ac9e9aa08c56dcbacf924897": [
+        "5398f5f98c2ef0db122ff821a08fcc00085fc5e4"
+      ],
+      "5398f5f98c2ef0db122ff821a08fcc00085fc5e4": [
+        "77186b978b337f9ee02df2084cc126c90e5e7aaf"
+      ],
+      "77186b978b337f9ee02df2084cc126c90e5e7aaf": [
+        "b65a31996e59433a073cf4d36d0849519490f364"
+      ],
+      "b65a31996e59433a073cf4d36d0849519490f364": [
+        "0aa85e76b98a0e19fa9fc83acf9457a0962feaf9"
+      ],
+      "0aa85e76b98a0e19fa9fc83acf9457a0962feaf9": [
+        "6d837844663ba65e5c615af5324ad16392c404d0"
+      ],
+      "6d837844663ba65e5c615af5324ad16392c404d0": [
+        "06ac7017fc85367c9b08309e6139675a4ce7cfc7"
+      ],
+      "06ac7017fc85367c9b08309e6139675a4ce7cfc7": [
+        "7fe84e4fdf5ecf35f46de25c71797104d03e4d19"
+      ],
+      "7fe84e4fdf5ecf35f46de25c71797104d03e4d19": [
+        "6ce3ca46dcd7909a8955d437e9ab114989b76146"
+      ],
+      "6ce3ca46dcd7909a8955d437e9ab114989b76146": [
+        "090957c6de8fe6532d874bdc03a3c9372de23be3"
+      ],
+      "090957c6de8fe6532d874bdc03a3c9372de23be3": [
+        "bf401dc9caf4a5b81dafc637d8c3ccbb3cbfa57b"
+      ],
+      "bf401dc9caf4a5b81dafc637d8c3ccbb3cbfa57b": [
+        "ead065ffd51c9f9fde1809c238360ec52d4097cc"
+      ],
+      "ead065ffd51c9f9fde1809c238360ec52d4097cc": [
+        "bbbb84a001d4d6ebb71a30e1301495977134bf68"
+      ],
+      "bbbb84a001d4d6ebb71a30e1301495977134bf68": [
+        "4571598d86d7ac17637b6df3097057d80b73b3b7"
+      ],
+      "4571598d86d7ac17637b6df3097057d80b73b3b7": [
+        "12f5491bf1073400918ba900d883cf6eb67b357b"
+      ],
+      "12f5491bf1073400918ba900d883cf6eb67b357b": [
+        "9b413fef0475250c1499b7458ba5bf8bc2224038"
+      ],
+      "9b413fef0475250c1499b7458ba5bf8bc2224038": [
+        "f1cbf340440233c2db433dc4040c8fd688247d8a"
+      ],
+      "f1cbf340440233c2db433dc4040c8fd688247d8a": [
+        "334eb40851e32f35013f59fc7beb440519d47192"
+      ],
+      "334eb40851e32f35013f59fc7beb440519d47192": [
+        "eb0e442e4d7e0d4508dfaf481145a393b827d72d"
+      ],
+      "eb0e442e4d7e0d4508dfaf481145a393b827d72d": [
+        "c008f1f998d23b95e9b9ce94dad87cf50651fad3"
+      ],
+      "c008f1f998d23b95e9b9ce94dad87cf50651fad3": [
+        "2e3bec40a9285be45d05f9894caa2a46ae2e0a7d"
+      ],
+      "2e3bec40a9285be45d05f9894caa2a46ae2e0a7d": [
+        "9215961c55241cdd993a5c918345609b0ee844cf"
+      ],
+      "9215961c55241cdd993a5c918345609b0ee844cf": [
+        "3fa976594e5e3f32882632db8dc7d27b84dd6cde"
+      ],
+      "3fa976594e5e3f32882632db8dc7d27b84dd6cde": [
+        "1c2490c566327799e3ed51f69133d3e51f609d13"
+      ],
+      "1c2490c566327799e3ed51f69133d3e51f609d13": [
+        "a7c4099edb57d5885d65fbeefbe49926f24208ab"
+      ],
+      "a7c4099edb57d5885d65fbeefbe49926f24208ab": [
+        "159febbd18d3dadb9956727b82d97d712d6c1cbc"
+      ],
+      "159febbd18d3dadb9956727b82d97d712d6c1cbc": [
+        "1238b43a34c6612c56240f5d10e00d812c62cf8c"
+      ],
+      "1238b43a34c6612c56240f5d10e00d812c62cf8c": [
+        "ef263358ff287631abaddf58c1d38a62f9f8335e"
+      ],
+      "ef263358ff287631abaddf58c1d38a62f9f8335e": [
+        "2ac9a72b15354940b1bfeed95057b7abe26949e2"
+      ],
+      "2ac9a72b15354940b1bfeed95057b7abe26949e2": [
+        "9d328b5be3d9aff82a497a4638a90de9992628ff"
+      ],
+      "9d328b5be3d9aff82a497a4638a90de9992628ff": [
+        "8b449273601783191cd9547266e9f4df693ba25a"
+      ],
+      "8b449273601783191cd9547266e9f4df693ba25a": [
+        "627b78d134752d8fa7a4e4685bd80720ef6c07c9"
+      ],
+      "627b78d134752d8fa7a4e4685bd80720ef6c07c9": [
+        "bdec217f3911add25cc8254a7677b38cf451c827"
+      ],
+      "bdec217f3911add25cc8254a7677b38cf451c827": [
+        "1506b414efd28491a71fe711e192fb2e97858bef"
+      ],
+      "1506b414efd28491a71fe711e192fb2e97858bef": [
+        "569203c3530fb49749d1780b91ac0687d337ef14"
+      ],
+      "569203c3530fb49749d1780b91ac0687d337ef14": [
+        "e8568cbe63b29496f76dc5cf8ff2041fb1125567"
+      ],
+      "e8568cbe63b29496f76dc5cf8ff2041fb1125567": [
+        "e600ea7c9e86cbafe1edec681b0b56403f4bde2b"
+      ],
+      "e600ea7c9e86cbafe1edec681b0b56403f4bde2b": [
+        "6ff6596a285b17739a0a23b5816a75c029d79750"
+      ],
+      "6ff6596a285b17739a0a23b5816a75c029d79750": [
+        "de3c6aab7c263f37beaec7e73350d012a581ecf1"
+      ],
+      "de3c6aab7c263f37beaec7e73350d012a581ecf1": [
+        "465af64cc133b37df032c0c0a9467d89740b80b2"
+      ],
+      "465af64cc133b37df032c0c0a9467d89740b80b2": [
+        "0473cf1fda398cec05122c82dc44f4fe007b2e51"
+      ],
+      "0473cf1fda398cec05122c82dc44f4fe007b2e51": [
+        "9c5a64b11ee29bc53739ba5ed2c79acec4c5465e"
+      ],
+      "9c5a64b11ee29bc53739ba5ed2c79acec4c5465e": [
+        "b859c2342ddd87bdc15cdb2f6c01ee69db5be9e7"
+      ],
+      "b859c2342ddd87bdc15cdb2f6c01ee69db5be9e7": [
+        "b262b0dfcbe9abac3d6909761418c2ec220c9bb2"
+      ],
+      "b262b0dfcbe9abac3d6909761418c2ec220c9bb2": [
+        "937d36e7c113a8d549a32c3683db787d55da9658"
+      ],
+      "937d36e7c113a8d549a32c3683db787d55da9658": [
+        "80967c14357a375f1ee6aa817bd62e6fe93abca2"
+      ],
+      "80967c14357a375f1ee6aa817bd62e6fe93abca2": [
+        "5c26e7c6f731a2a167fae9c50a8d163fdeb00fa3"
+      ],
+      "5c26e7c6f731a2a167fae9c50a8d163fdeb00fa3": [
+        "6e6fff769c33ccb44909f053a984e7c5d04e0ecd"
+      ],
+      "6e6fff769c33ccb44909f053a984e7c5d04e0ecd": [
+        "b40f6b3110579278e449b26a3f660cc4550b4fcf"
+      ],
+      "b40f6b3110579278e449b26a3f660cc4550b4fcf": [
+        "c807b56a6735fde770b7214c7c4351cbe7705fb0"
+      ],
+      "c807b56a6735fde770b7214c7c4351cbe7705fb0": [
+        "26cee4caa76dca14478eb29be41ab1de63b25828"
+      ],
+      "26cee4caa76dca14478eb29be41ab1de63b25828": [
+        "3d83c3854ee5b2839223155172cd3e9f51978cc0"
+      ],
+      "3d83c3854ee5b2839223155172cd3e9f51978cc0": [
+        "a3aa227f2eabece39f263b234abb2c13b9e06ca9"
+      ],
+      "a3aa227f2eabece39f263b234abb2c13b9e06ca9": [
+        "daa945986300f88acadff5451ecb256f3682646f"
+      ],
+      "daa945986300f88acadff5451ecb256f3682646f": [
+        "78b26c3c05b9985885517b3cd28d086d9db762ef"
+      ],
+      "78b26c3c05b9985885517b3cd28d086d9db762ef": [
+        "6bdf00bb262aef81753244bcf2eaeb3ae273df88"
+      ],
+      "6bdf00bb262aef81753244bcf2eaeb3ae273df88": [
+        "ddccb2ebd7c614b793c59fe535ce79f0e7087728"
+      ],
+      "ddccb2ebd7c614b793c59fe535ce79f0e7087728": [
+        "d67b1f13074e54181bda8712af1955a911db4e03"
+      ],
+      "d67b1f13074e54181bda8712af1955a911db4e03": [
+        "f291e9c5cf067f12ad5011f21ac4eb0ea000fb59"
+      ],
+      "f291e9c5cf067f12ad5011f21ac4eb0ea000fb59": [
+        "052fda7732b9f1bca6b263cc423fc6e357cecbb4"
+      ],
+      "052fda7732b9f1bca6b263cc423fc6e357cecbb4": [
+        "7f94d16b2a359bbed7c07986982480c498371a50"
+      ],
+      "7f94d16b2a359bbed7c07986982480c498371a50": [
+        "106b3b9effd01c8b7483d4ca6d39175f5dc489c9"
+      ],
+      "106b3b9effd01c8b7483d4ca6d39175f5dc489c9": [
+        "788438cdf8f33e853645a762bea49e9df504d9e6"
+      ],
+      "788438cdf8f33e853645a762bea49e9df504d9e6": [
+        "ba97a7293c4dbcf7aaff4f035ca9f255a92c7d73"
+      ],
+      "ba97a7293c4dbcf7aaff4f035ca9f255a92c7d73": [
+        "3cecd833c2d8bf5c12faad73df081ac5c5a9083e"
+      ],
+      "3cecd833c2d8bf5c12faad73df081ac5c5a9083e": [
+        "d4217fff20934fd63a62899281816abffbf3666d"
+      ],
+      "d4217fff20934fd63a62899281816abffbf3666d": [
+        "70059a00083329909161ece7a4dc1511cc3b5105"
+      ],
+      "70059a00083329909161ece7a4dc1511cc3b5105": [
+        "912b58e5fea38dd183e72a605f2b89369ba36dbd"
+      ],
+      "912b58e5fea38dd183e72a605f2b89369ba36dbd": [
+        "c3e989328d5ee712571954561a1d89850b6b9f32"
+      ],
+      "c3e989328d5ee712571954561a1d89850b6b9f32": [
+        "f3f720edf079b4056259dce06b21608e71d0773b"
+      ],
+      "f3f720edf079b4056259dce06b21608e71d0773b": [
+        "80b95a90e14be9fd32eb533eb8a48c2502a761af"
+      ],
+      "80b95a90e14be9fd32eb533eb8a48c2502a761af": [
+        "cb1245674cda962b618c14d573d87b6edde28b54"
+      ],
+      "cb1245674cda962b618c14d573d87b6edde28b54": [
+        "a05c44140eafd99306f1fc6486eb8f2f62dde76c"
+      ],
+      "a05c44140eafd99306f1fc6486eb8f2f62dde76c": [
+        "52de455d7a5cb16db0c4e3637d9952e89d9ba982"
+      ],
+      "52de455d7a5cb16db0c4e3637d9952e89d9ba982": [
+        "731df74f9abe120c22c2db642a3c93a303651e93"
+      ],
+      "731df74f9abe120c22c2db642a3c93a303651e93": [
+        "9deb749f6cc11298bacf0bcba07ebf3ffe2e1e47"
+      ],
+      "9deb749f6cc11298bacf0bcba07ebf3ffe2e1e47": [
+        "1be6a0e89f3542a41c98520bfd04a37ae3833f44"
+      ],
+      "1be6a0e89f3542a41c98520bfd04a37ae3833f44": [
+        "08dca0480ad65bbbf3d954e787e8e33fee4685ee"
+      ],
+      "08dca0480ad65bbbf3d954e787e8e33fee4685ee": [
+        "ded26a753277ddbd5a8a0d67218aba4b0a376dc3"
+      ],
+      "ded26a753277ddbd5a8a0d67218aba4b0a376dc3": [
+        "92b3593964a72309f8cb845e58d10a3e4b9b9ea1"
+      ],
+      "92b3593964a72309f8cb845e58d10a3e4b9b9ea1": [
+        "3416a51e7747f8871945e88be15ebec5990cffbf"
+      ]
+    },
+    "latest": {
+      "build": "27728210",
+      "source": "e95c08cc78c9c9535c655a5758be9560b03e2abb",
+      "time": 1798451300,
+      "manifest": "7622433529349167032"
+    },
+    "lastTest": {
+      "build": "27728210",
+      "source": "e95c08cc78c9c9535c655a5758be9560b03e2abb",
+      "time": 1798447992,
+      "manifest": "7622433529349167032"
+    },
+    "review": null,
+    "tail": [],
+    "warnings": [],
+    "branch": "internal-dev"
+  }
+}
