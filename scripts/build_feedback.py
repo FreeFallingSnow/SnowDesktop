@@ -9,6 +9,7 @@ import time
 
 sys.dont_write_bytecode = True
 from build_wait_tasks import HEX, TASK, atomic, lease, utc
+from build_ledger_backup import backup, ledger_path
 from build_feedback_view import AREAS, FIELDS, PRIORITIES, PRIVATE, STATES, detail, listing, project, require
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -116,6 +117,7 @@ def parser():
     ls.add_argument("--area", choices=AREAS)
     ls.add_argument("--query")
     commands.add_parser("show").add_argument("id", type=str.upper)
+    commands.add_parser("backup", help="Commit the feedback ledger on the development branch")
     for action in ("add", "update", "close", "reopen", "repeat"):
         cmd = commands.add_parser(action, allow_abbrev=False)
         if action != "add":
@@ -130,13 +132,18 @@ def parser():
 def main():
     argv = sys.argv[1:]
     args = parser().parse_args(argv[1:] if argv and argv[0] == "feedback" else argv)
-    edit = args.action not in ("list", "show")
+    edit = args.action not in ("list", "show", "backup")
     fields = incoming(args) if edit else None
     archive = read(ARCHIVE)
-    with writing() if edit else contextlib.nullcontext():
+    with writing() if edit or args.action == "backup" else contextlib.nullcontext():
         path = safe(FOLDER / "ledger.json")
-        ledger = read(path) if path.exists() else dict(schemaVersion=1, events=[])
+        source = ledger_path(path)
+        ledger = read(source) if source.exists() else dict(schemaVersion=1, events=[])
         view = project(archive, ledger)
+        if args.action == "backup":
+            require(ledger["events"], "No feedback events to back up")
+            print(json.dumps(backup(path, ledger, required=True)))
+            return
         if args.action == "list":
             result = listing(view, args.status, args.priority, args.area, args.query)
         elif args.action == "show":
@@ -149,7 +156,8 @@ def main():
             require(len(json.dumps(ledger, ensure_ascii=False, separators=(",", ":")).encode("utf8")) <= LIMIT,
                     "Feedback ledger exceeds 8 MiB; previous data retained")
             atomic(path, ledger, compact=True)
-            result = dict(id=event["id"], rev=event["rev"], status=event["status"], counts=updated["counts"])
+            result = dict(id=event["id"], rev=event["rev"], status=event["status"], counts=updated["counts"],
+                          backup=backup(path, ledger))
     print(json.dumps(result, ensure_ascii=False))
 
 

@@ -667,7 +667,7 @@ scripts\build.bat feedback repeat CF-123 --rev 3 --task TASK_ID --source observe
 - 反馈只有 `open` 待处理和 `closed` 已关闭。明确还有修复工作或仍需手工绕过时保留 `--next`。处理完成用 `close`，附源码或实测依据 `--proof`。仅需后续现场复查的也关闭，用 `--check` 写明触发场景及判断方法，不把未复测写成通过。旧记录中的待验证归入已关闭，复查说明保留。
 - Agent 在下一次相关操作时检索同类已关闭记录，按复查条件核对实际结果。通过时用 `update` 补证。发现遗漏用 `reopen`，再次发生用 `repeat`。两者都保留原编号及历次依据，只有 `repeat` 增加复发数。复查由 Agent 负责，无需用户验收，不为复查单独发起构建或切换正在使用的版本。
 - P0 阻断交付或成果使用，P1 严重妨碍任务推进，P2 增加操作和理解成本。类别可选环境与权限、编译与复用、任务与等待、文件与提交、验收与诊断、打包与激活、看板与适配器、其他。
-- 原始 49 项和共同验证保存在随仓库分发的 `scripts/collaboration_feedback.json`。历史归档保留原编号和原文行号，当前状态依据后续证据重评。新记录和修订保存在本机 `.build/collaboration/feedback/ledger.json`，独立短租约内检查修订并原子替换，上限 8 MiB。状态文件和历史归档都不手改。清理或迁移工作区前备份本机记录，任务归档不会带走这些修订。
+- 原始 49 项和共同验证保存在随仓库分发的 `scripts/collaboration_feedback.json`。历史归档保留原编号和原文行号，当前状态依据后续证据重评。新记录和修订保存在本机 `.build/collaboration/feedback/ledger.json`，独立短租约内检查修订并原子替换，上限 8 MiB。写入后自动[提交反馈备份](#开发分支上的数据备份)。状态文件和历史归档都不手改。
 
 ### 版本更新记录
 
@@ -706,7 +706,31 @@ scripts\build.bat notes export --channel github --format github
 
 导出只写标准输出，不上传。发布按原流程另行授权。回查实际生效后可用 `notes shipped steam --rev N --proof "实际回查依据"` 或同格式的 `github` 登记渠道、端点、条目修订及依据，`N` 取审阅时的全版 `revision`。该记录不能代替 Steam 生效提交或实际 Release。
 
-每版数据在 `.build/collaboration/release-notes/<版本>.json`，含版本历史和来源，独立于任务归档。写入使用专用短租约和原子替换，单版上限 8 MiB。不要手改。数据只在本机，换机、清理或迁移工作区前备份此目录。Git 历史可重建提交清单，不能找回丢失的人工取舍。
+每版数据在 `.build/collaboration/release-notes/<版本>.json`，含版本历史和来源，独立于任务归档。写入使用专用短租约和原子替换，单版上限 8 MiB。通过命令维护，换机或迁移前执行下节的收尾命令。
+
+#### 开发分支上的数据备份
+
+主仓库的 `collaboration-backups/` 只收两类公开数据。录入前去除私有讨论、凭据、个人路径和未获准公开的原文。脚本检查常见敏感标记。普通任务、消息、运行日志和锁文件不备份。
+
+| 数据 | 提交时机 | 备份路径 |
+| --- | --- | --- |
+| 协作反馈 | `add/update/close/reopen/repeat` 成功保存后逐次提交 | `feedback/ledger.json` |
+| 更新日志 | 首次 `notes sync` 建立备份，之后每版从上份备份起累计新增 5 笔开发提交时保存。手工提交在下次索引时计入，跨过多个间隔只备份最新状态 | `release-notes/<版本>.json` |
+
+备份在当前 `release/vA.B.C.D` 分支持有协调器的 `git.lock`，只提交指定文件，随正常代码推送。备份提交可改变 HEAD。引用业务提交时用原提交回执的 `commit`。纯备份提交保留在历史图中供核对发布端点，跳过更新日志计数、待整理列表和再次触发。备份目录不参与构建输入和候选捕获。
+
+```bat
+rem 分支开发结束时索引最后一批提交并备份，未满 5 笔或只改了文案也执行
+scripts\build.bat notes sync --quiet --backup
+rem 单独补存当前或指定版本的原有记录，以及反馈
+scripts\build.bat notes backup
+scripts\build.bat notes backup --version 1.0.22.0
+scripts\build.bat feedback backup
+```
+
+核对回执中的 `committed` 或 `unchanged`、路径和提交号。常规备份失败时原登记已保存，按提示只补备份，避免重复写入事件。目标有其他改动、历史分叉或检测到敏感内容时先保留现场并核对原因。收尾命令失败返回非零，修正后重试。标准 squash 在切换分支前执行同一命令。
+
+新检出缺少本机数据时，命令会读取对应的干净 Git 备份，更新日志在 `notes sync` 时、反馈在下次变更时写回本机。已有本机文件优先，损坏时保留原件并核对对应版本的 Git 历史。恢复后用 `feedback list` 或 `notes list --full` 核对修订和内容。上次备份以来尚未提交的人工修改只能从原工作区找回。
 
 #### Steam 分段与 CSV 前回查
 

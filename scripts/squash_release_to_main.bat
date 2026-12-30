@@ -97,6 +97,12 @@ if /i not "%SNOWDESKTOP_RELEASE_APPROVED%"=="1" (
     )
 )
 
+call scripts\build.bat notes sync --quiet --backup
+if errorlevel 1 (
+    echo Release notes backup failed. Staying on %CURRENT_BRANCH%.
+    exit /b 1
+)
+
 git switch main
 if errorlevel 1 (
     echo Failed to switch to local main.

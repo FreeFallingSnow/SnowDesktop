@@ -10,6 +10,7 @@ import time
 
 sys.dont_write_bytecode = True
 from build_wait_tasks import atomic, lease, utc, HEX, TASK
+from build_ledger_backup import backup, is_backup_commit, ledger_path
 from build_notes_view import CHANNELS, EVIDENCE, KINDS, STATES, VERSION, project, steam_summary
 from build_notes_steam import index_steam
 from build_notes_receipts import refresh_public, upload_receipt
@@ -80,7 +81,9 @@ def index_sources(book, base, target):
         sha, _, subject = line.partition("\t")
         check(SHA.fullmatch(sha), "Invalid log entry")
         commits.append(sha)
-        book["sources"].setdefault(sha, {"subject": "[已隐藏]" if SECRET.search(subject) else subject[:500]})
+        source = book["sources"].setdefault(sha, {"subject": "[已隐藏]" if SECRET.search(subject) else subject[:500]})
+        if is_backup_commit(git, sha, subject):
+            source["ledgerBackup"] = True
     return commits
 
 
@@ -180,6 +183,7 @@ def edit(book, args):
     row = revision(book, args.id, args.rev)
     check(row.get("state") != "merged", "Edit the surviving entry instead")
     seq = book.get("steam", {}).get("tail", []) + book["ranges"]["development"]["commits"]
+    seq = [s for s in seq if not book["sources"][s].get("ledgerBackup")]
     refs = set(row.get("commits", []))
     added = set()
     if args.commits:
@@ -278,12 +282,15 @@ def parser():
     update.add_argument("--receipt")
     update.add_argument("--acceptance")
     update.add_argument("--quiet", action="store_true")
+    update.add_argument("--backup", action="store_true", help="Require a development branch backup after indexing")
     update.add_argument("--base")
     update.add_argument("--version", help="Index a local release branch without switching the checkout")
     update.add_argument("--public", action="store_true", help="Read Steam public anonymously before drafting CSV")
     update.add_argument("--build", help="Steam Build ID for CSV review")
     update.add_argument("--upload", help="Successful SteamPipe upload log filename")
     update.add_argument("--steamcmd")
+    snapshot = commands.add_parser("backup", help="Commit an existing version ledger without reindexing")
+    snapshot.add_argument("--version")
     change = commands.add_parser("edit", help="Add or revise one user-visible change")
     change.add_argument("id")
     change.add_argument("--rev", type=int, required=True)
@@ -388,13 +395,17 @@ def main():
             if args.public:
                 observation = refresh_public(pipe / "receipts", app, depot, safe, args.steamcmd)
     with transaction(folder):
-        if safe(path).exists():
-            book = read(path)
+        source = ledger_path(safe(path))
+        if source.exists():
+            book = read(source)
             check(book["schemaVersion"] == 1 and book["version"] == version, "Incompatible ledger")
         else:
             check(action == "sync", "No version record. Run scripts/build.bat notes sync first")
             book = dict(schemaVersion=1, version=version, revision=0, sources={}, ranges={},
                         entries={}, checks={}, publications=[], updated="")
+        if action == "backup":
+            print(json.dumps(backup(path, book, required=True)))
+            return
         if segment:
             check(segment in book.get("steam", {}).get("windows", {}), "Unknown Steam segment; sync and check Build IDs")
         if action in ("list", "export"):
@@ -427,17 +438,24 @@ def main():
             book["publications"].append(dict(channel=args.channel, label=view["label"], proof=proof,
                                               base=view["base"], target=view["target"], utc=utc(),
                                               entries={r["id"]: r["rev"] for r in view["rows"] if r["visible"]}))
-        if before != json.dumps(book, ensure_ascii=False):
+        changed = before != json.dumps(book, ensure_ascii=False)
+        if changed:
             book["revision"] += 1
             book["updated"] = utc()
+        if changed or source != path:
             check(len(json.dumps(book, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= MAX_BYTES,
                   "Version ledger exceeds limit; existing file retained")
             atomic(path, book, compact=True)
+        if action == "sync":
+            saved = backup(path, book, required=args.backup)
+            if args.backup and args.quiet:
+                print(json.dumps(saved))
         if not getattr(args, "quiet", False):
             view = project(book, getattr(args, "channel", "development"), segment)
             print(json.dumps(dict(version=version, revision=book["revision"], channel=view["channel"],
                                   commits=len(view["commits"]), pending=view["pending"],
                                   steam=steam_summary(book) if action == "sync" else None,
+                                  backup=saved if action == "sync" else None,
                                   entries=len(view["rows"]), entryRevision=len(book["entries"].get(
                                       getattr(args, "id", None), [])))))
 

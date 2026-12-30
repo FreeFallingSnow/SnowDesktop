@@ -83,7 +83,8 @@ def steam_summary(book):
 def project(book, channel, segment=None):
     """Replay only revisions backed by the selected source range, in recorded order."""
     scope = steam_scope(book, segment) if segment else book["ranges"][channel]
-    sequence = scope["commits"]
+    # Retain backup nodes in the ancestry graph for exact Steam/GitHub endpoints.
+    sequence = [s for s in scope["commits"] if not book["sources"][s].get("ledgerBackup")]
     active = set(sequence)
     # An earlier revision can precede this channel's baseline. Never borrow a
     # later decision from outside the target's ancestry.

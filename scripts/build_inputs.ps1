@@ -26,7 +26,7 @@ function Invoke-InputGit([string]$Root, [string]$Arguments) {
 function Test-BuildInputPath([string]$Relative) {
     $path = $Relative.Replace('\', '/')
     $top = $path.Split('/')[0]
-    if ($top -in '.git', '.build', '.build_debug', '.codex-probes', '.codex-remote-attachments',
+    if ($top -in '.git', '.build', '.build_debug', '.codex-probes', '.codex-remote-attachments', 'collaboration-backups',
         '.tmp', '.vs', '.vscode', '.remotion', 'artifacts', 'out', 'build', 'bin', 'obj',
         'release', 'TestResults', 'website', 'SnowDesktop_SteamAssets', 'SnowDesktop_Website', 'SnowDesktop_Marketing', 'SnowDesktop-Marketing') { return $false }
     $leaf = [IO.Path]::GetFileName($path)

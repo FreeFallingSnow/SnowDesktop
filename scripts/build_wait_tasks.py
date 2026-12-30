@@ -29,11 +29,14 @@ def reader(repo):
     return module
 
 def atomic(path, value, *, compact=False):
+    separators = (',', ':') if compact else None
+    atomic_bytes(path, json.dumps(value, ensure_ascii=False, separators=separators).encode('utf-8'))
+
+def atomic_bytes(path, data):
     temporary = path.with_name(path.name + '.' + secrets.token_hex(8) + '.tmp')
     try:
         with open(str(temporary), 'xb') as stream:
-            separators = (',', ':') if compact else None
-            stream.write(json.dumps(value, ensure_ascii=False, separators=separators).encode('utf-8'))
+            stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
         deadline = time.monotonic() + 2
