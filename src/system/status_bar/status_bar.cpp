@@ -1866,7 +1866,28 @@ struct StatusBar::Impl
             previewLayout = contentLayout;
             previewLayout.previewingOrder = true;
             previewItems = items;
-            const auto gapIndex = InsertStatusBarWidgetDropPreview(previewItems, *widgetDropPreview, widgetDropSource);
+            const auto& pending = widgetDropPreview->renderMapping;
+            const auto drawPending = [render = pending, resolution = dpi](ID2D1DeviceContext* context, RECT bounds) {
+                render(context, bounds, resolution, false);
+            };
+            visualState.hovered.reset();
+            visualState.focused.reset();
+            visualState.indicator.reset();
+            if (pending && !widgetDropPreview->stackTarget.empty())
+            {
+                for (auto& item : previewItems)
+                    if (item.widget && item.widget->id == widgetDropPreview->stackTarget)
+                        item.widget->render = drawPending;
+                return S_OK;
+            }
+            // On a fused bar a mapping must leave the other lane visible.
+            const bool keepSource = pending && std::ranges::any_of(items, [&](const auto& item) {
+                return item.widget && item.widget->id == widgetDropSource &&
+                    IsDockWidgetPosition(item.widget->position) != IsDockWidgetPosition(widgetDropPreview->position);
+            });
+            const auto gapIndex = InsertStatusBarWidgetDropPreview(previewItems, *widgetDropPreview,
+                keepSource ? std::wstring_view{} : std::wstring_view(widgetDropSource));
+            if (pending) previewItems[gapIndex].widget->render = drawPending;
             const auto gapKey = previewItems[gapIndex].key;
             const auto appName = widgetDropPreview->afterAppName ?
                 StatusBarAppNameBeside(gapKey, *widgetDropPreview->afterAppName) :
@@ -1883,10 +1904,7 @@ struct StatusBar::Impl
                 position == WidgetBarPosition::DockTrailing ? previewLayout.dockRight : previewLayout.left;
             if (gap != previewItems.end() && band.Reveal(gap->contentBounds) &&
                 FAILED(result = arrange(previewItems, previewLayout))) return result;
-            visualState.hovered.reset();
-            visualState.focused.reset();
-            visualState.indicator.reset();
-            if (gap != previewItems.end() && !IsRectEmpty(&gap->bounds))
+            if (!pending && gap != previewItems.end() && !IsRectEmpty(&gap->bounds))
                 visualState.indicator = gap->bounds;
             visualState.indicatorStyle = widgetDropPreview->wholeStack
                 ? StatusBarDropIndicatorStyle::WholeStack : StatusBarDropIndicatorStyle::Widget;
@@ -4125,7 +4143,7 @@ void StatusBar::SetWidgetDropPreview(const BarWidgetDropTarget* target, std::wst
         std::optional<RECT> indicator;
         if (desired && desired->statusMonitor == window->monitor && window->InputAvailable())
         {
-            if (desired->stackTarget.empty())
+            if (desired->stackTarget.empty() || desired->renderMapping)
                 preview = &*desired;
             else
             {
@@ -4139,6 +4157,8 @@ void StatusBar::SetWidgetDropPreview(const BarWidgetDropTarget* target, std::wst
         }
         const auto& previous = window->widgetDropPreview;
         const bool samePreview = preview ? previous && window->widgetDropSource == source &&
+            static_cast<bool>(preview->renderMapping) == static_cast<bool>(previous->renderMapping) &&
+            preview->stackTarget == previous->stackTarget &&
             preview->memberOwnerId == previous->memberOwnerId &&
             preview->wholeStack == previous->wholeStack &&
             preview->position == previous->position && preview->neighbor == previous->neighbor &&

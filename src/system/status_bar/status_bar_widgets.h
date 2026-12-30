@@ -74,8 +74,11 @@ struct BarWidgetDropTarget
     std::string leftNeighbor;
     std::optional<bool> afterAppName;
     std::string choice;
-    // Only set when an unmodified desktop stack drag resolves to its active member.
+    // Only set when an unmodified stack drag resolves to its active member.
     std::wstring memberOwnerId;
     bool wholeStack = false;
+    // While the mode menu is open, the reserved slot paints the source without
+    // changing its placement, order, or membership.
+    std::function<void(ID2D1DeviceContext*, RECT, UINT, bool)> renderMapping;
 };
 }

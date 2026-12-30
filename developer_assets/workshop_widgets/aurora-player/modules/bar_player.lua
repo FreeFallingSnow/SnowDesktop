@@ -58,7 +58,7 @@ function M.render(track, glyphs, colors, slider)
     if not track.localEmpty then
         local function timestamp(key,value,align)
             return view.text({key=key,text=value,localRefresh=true,width=px(#value>5 and 54 or 34),
-                height="fill",fontSize=px(11),textAlign=align,style={foreground=colors.secondary}})
+                height="fill",fontSize=px(11),textAlign=align,style={foreground=value=="--:--" and colors.disabled or colors.secondary}})
         end
         children[#children+1]=view.row({key="player.timeline",width="fill",height=px(24),gap=px(7),
             alignItems="center",children={
@@ -82,9 +82,11 @@ function M.render(track, glyphs, colors, slider)
         return view.row({key=key,width="fill",height="fill",justifyContent=align,alignItems="center",children=items})
     end
     local function transport(id,glyph,label,allowed,primary)
+        local enabled=track.permitted and allowed==true
+        local ink=primary and colors.buttonText or colors.primary
         return button(id,glyph,label,px(primary and 44 or 36),
-            px(primary and 18 or 16),primary and colors.buttonText or colors.primary,
-            track.permitted and allowed==true,primary and colors.button or nil)
+            px(primary and 18 or 16),enabled and ink or colors.disabled,
+            enabled,primary and colors.button or nil)
     end
     local toggle
     if not track.session and not track.localEmpty then

@@ -17,6 +17,7 @@
 #include "widgets/lua_logical_slot.h"
 #include "widgets/lua_stack.h"
 #include "dock/dock_drop_rules.h"
+#include "dock/dock_widget_regions.h"
 #include "app/widgets/widget_right_drag_actions.h"
 #include "drag_drop/right_drag_actions.h"
 
@@ -446,6 +447,17 @@ bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& 
     }
     const auto presentation = widgetEngine_->GetBarPresentation(id);
     const bool dock = snowdesktop::IsDockWidgetPosition(target.position);
+    const auto source = widgets_[index].barPlacement;
+    if (fromBar && (dock ? source.shortcut || source.dockPrimary : source.DockReference()))
+    {
+        // Cross-bar drags of an existing reference transfer just that reference.
+        // A body, or another reference already in the destination, stays put.
+        if (!presentation || (dock ? !presentation->OffersModeChoice(true) ||
+                snowdesktop::lua_stack::DockOwner(widgets_, id) < widgets_.size() :
+                !presentation->KeepsDesktopByDefault() || source.OnStatus()))
+            return false;
+        return CommitBarWidgetDrop(id, target, memberDrag, false, true);
+    }
     if (!presentation || !presentation->OffersModeChoice(dock))
     {
         const bool placed = CommitBarWidgetDrop(id, target, memberDrag, {}, fromBar);
@@ -455,7 +467,6 @@ bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& 
 
     // The menu pumps messages. Keep only stable identities and finish the
     // gesture before showing it. Native desktop drops already released capture.
-    const auto source = widgets_[index].barPlacement;
     const auto cell = widgets_[index].gridCell;
     const auto package = widgets_[index].packageId;
     const auto member = memberDrag ? std::optional{*memberDrag} : std::nullopt;
@@ -473,8 +484,23 @@ bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& 
         {3, DROPEFFECT_LINK, 0, fromBar ? L10N_KEY("app.dock.create_mapping_action") :
             dock ? L10N_KEY("app.widget.dock_map") : L10N_KEY("app.widget.status_map")},
     };
+    // Use the existing drop slot for the duration of the menu. Nothing in
+    // the persisted layout changes until the selection has been revalidated.
+    auto preview = target;
+    const auto monitor = target.dockMonitor ? target.dockMonitor : target.statusMonitor;
+    preview.renderMapping = [this, id, dock, monitor](ID2D1DeviceContext* context, RECT bounds, UINT dpi, bool vertical) {
+        if (!widgetEngine_ || exitRequested_) return;
+        if (dock)
+            DrawDockWidgetItem(context, snowdesktop::DockWidgetItem{id}, bounds, monitor, dpi, vertical);
+        else if (statusBar_)
+            widgetEngine_->RenderWidgetStatusBar(id, context, bounds, monitor, dpi,
+                statusBar_->AppearanceForMonitor(monitor).contentTheme, statusBar_->MergesDock(monitor));
+    };
+    SetBarWidgetDropTarget(std::move(preview));
     const auto selected = snowdesktop::right_drag_actions::Select(choices,
         ShowRightDragChoices(choices, DesktopWidgetType::LuaScript, screen, false));
+    if (barWidgetDrop_ && barWidgetDrop_->renderMapping && barWidgetDrop_->draggedId == id)
+        SetBarWidgetDropTarget({});
     if (!selected || !widgetEngine_ || exitRequested_) return false;
     const auto rebound = FindWidgetIndexById(id);
     if (rebound >= widgets_.size()) return false;

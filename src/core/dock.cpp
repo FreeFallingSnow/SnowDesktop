@@ -5044,6 +5044,10 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* d
         }
         return;
     }
+    // A widget callback may invalidate the live drag while its slot is drawn.
+    const auto& pending = app_->barWidgetDrop_;
+    const auto mapping = pending && pending->dockMonitor == monitor && pending->renderMapping
+        ? pending : std::nullopt;
     const auto axis = vertical ? ScrollContentAxis::Vertical : ScrollContentAxis::Horizontal;
     RECT insertionFrame{};
     for (std::size_t side = 0; side < regions.size(); ++side)
@@ -5060,7 +5064,9 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* d
             {
                 RECT visible{};
                 if (!IntersectRect(&visible, &region.viewport, &item.bounds)) continue;
-                if (item.item.insertionPreview) insertionFrame = visible;
+                if (mapping && (item.item.insertionPreview || item.item.id == mapping->stackTarget))
+                    mapping->renderMapping(context, item.bounds, dpi, vertical);
+                else if (item.item.insertionPreview) insertionFrame = visible;
                 else
                 {
                     if (frame)
@@ -5087,6 +5093,7 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* d
         DrawBarWidgetDropGuides(context, guides, dpi, app_->barWidgetDropGuides_.dockWholeStack
             ? kBarWholeStackStroke : kBarWidgetPlacementStroke);
     }
+    if (mapping) return;
     const auto& drop = app_->barWidgetDrop_;
     const auto stroke = drop && drop->wholeStack ? kBarWholeStackStroke : kBarWidgetPlacementStroke;
     if (app_->GetDockWidgetInsertionPreview(monitor))

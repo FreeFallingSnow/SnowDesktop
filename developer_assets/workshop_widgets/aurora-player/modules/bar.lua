@@ -100,14 +100,14 @@ local function disc(track, x, y, size, colors, glyph, scale)
     x, y = math.floor(x+0.5), math.floor(y+0.5)
     local radius = math.max(1, math.floor(size*0.5+0.5))
     -- The two inner grooves need a dark separator even on a thin status bar.
-    local stroke = math.min(1.6, 1.2*scale, radius*0.065)
+    local stroke = math.min(1.15, radius*0.07)
     local function ring(r, opacity)
         draw.circle(x, y, r, colors.groove, opacity)
         draw.circle(x, y, r-stroke, colors.record, 1)
     end
-    ring(radius, 0.94)
-    ring(radius*0.85, 0.58)
-    ring(radius*0.74, 0.46)
+    ring(radius, 0.82)
+    ring(radius*0.85, 0.46)
+    ring(radius*0.74, 0.34)
     local label = 2*math.max(1, math.floor(radius*0.64+0.5))
     if track.artwork then
         draw.imageFit(track.artwork, x-label/2, y-label/2, label, label,
