@@ -371,10 +371,7 @@ Lua 自绘窗口的 `cornerRadius` 使用**物理像素**，默认 18，接受 0
 此字段不随显示器 DPI 放大，包括从 Dock 和状态栏打开的面板。外框绘制、毛玻璃和交互边缘使用相同的半径。
 窗口很圆时，注意给靠近角落的按钮留出空间。可在绘制时用 `widget.theme().cornerRadius` 读取半径。
 
-| 调用或声明 | 在 manifest 中声明并探测的可选能力 |
-| --- | --- |
-| `widget.openPanel`、`widget.openDialog`、`widget.openPopover`、`statusBar.panelOptions` | `widget.panel.cornerRadius` |
-| `widget.openFloating`、`widget.updateFloating` | `widget.floating.cornerRadius`，另需 `widget.floating` |
+用 `docs widget.panel.cornerRadius widget.floating.cornerRadius` 核对各表面需要的声明。
 
 ```lua
 -- 在已有的可信操作回调中调用。旧宿主省略新增字段。
@@ -409,7 +406,7 @@ end
 同一版本的早期宿主也可能没有这两个 feature，可保留原有桌面或 panel 入口作为降级。
 发布依赖该能力的包前，先确认面向用户发布的宿主已支持。
 
-每个实例可同时打开 8 个浮层，宿主共 32 个。ID 为 1 至 128 字节的 UTF-8 字符串，不能含 NUL。
+用 `docs widget.openFloating type/SnowFloatingOptions` 查创建条件、标识符和窗口选项。
 不同实例可使用相同 ID。浮层不占用普通面板的打开名额，点击外面不会关闭它。
 原弹窗仍遵守自己的外部点击规则。模态对话框期间暂停浮层输入。
 
@@ -424,34 +421,15 @@ end
 回调可用 `request.surface == "floating"` 和 `context.floatingId` 区分各窗。
 即使窗口完全穿透或不带标题栏，也要给用户保留易发现的组件入口。
 
-| 调用 | 行为 |
-| --- | --- |
-| `widget.openFloating(id, options?)` | 仅新建时需要用户可信操作。重复打开同一 ID 保留现有窗口和选项。 |
-| `widget.updateFloating(id, changes)` | 仅修改传入的配置。拖动中仅允许单独更新下述 `followPoint`，修改普通配置会返回 `nil, "dragging"`。 |
-| `widget.closeFloating(id)` | 异步关闭指定窗口。组件卸载或重载时宿主回收全部所属窗口。 |
-| `widget.floatingInfo(id)` | 返回 `opened/visible/focused/dragging/position/width/height/cornerRadius`。等到 opened 再读实际尺寸。 |
-| `widget.listFloating()` | 当前实例的 ID 数组，排除关闭中的窗口。 |
-| `widget.invalidate({surface="floating", floatingId=id})` | 从定时器或其他表面单独刷新该窗口。 |
+按操作查询 `docs widget.openFloating widget.updateFloating widget.closeFloating`。
+检查现有窗口可查 `docs widget.floatingInfo widget.listFloating`。
 
 写操作返回 true 表示宿主已接收请求。失败返回 nil 和错误码，例如 `gestureRequired`、
 `featureNotDeclared`、`invalidId`、`invalidOptions`、`quotaExceeded`、`closing`、
 `notFound`、`rendering` 或 `hostUnavailable`。不要在绘制回调中开关或修改窗口。
 预览、试加载不创建真实窗口。
 
-| 选项 | 默认值与规则 |
-| --- | --- |
-| `width/height`、`minWidth/minHeight` | 外框默认 320 × 240，最小默认 32 × 32，取值 32 至 2048 DIP。每边最多 4096 像素。放置和调整大小时，外框尺寸以目标显示器的完整屏幕为限。 |
-| `background`、`showHeader`、`title`、`padding` | 默认 `"popup"` 使用弹窗材质，`"none"` 透明。标题栏默认显示，高 40 DIP，默认标题为组件名。内边距默认 12 DIP，允许 0 至 512，须留出内容空间。 |
-| `position` 或 `placement` | 二选一。`position` 与 `floatingInfo` 的位置都相对所在显示器工作区左上角，以 DIP 表示，允许负值。`placement` 支持 `anchor` 取 `center`（默认）、`cursor`、`topLeft/topRight/bottomLeft/bottomRight`。中心和四角按完整屏幕计算，角落默认 `inset=16`，另可传 `offsetX/offsetY`。初次优先鼠标所在屏，偏移均为 DIP。 |
-| `draggable/resizable` | 默认可拖动、不可缩放。标题栏可拖，内容区由作者指定拖动区域。启用缩放后可拖右下角。 |
-| `hitTest` | 默认 `"bounds"` 接收窗口范围内的输入。`"regions"` 仅宿主标题栏、缩放手柄、控件和注册的命中区域接收输入，其余穿透。`"none"` 全窗穿透。透明像素不会自动生成命中区。 |
-| `focus/closeOnEscape` | 默认 `"onClick"` 点击激活，`"none"` 适合宠物。Esc 默认不关闭，设为 true 后可在窗口获得焦点时关闭。 |
-| `scope/opacity` | 可省略 `scope`。`"page"` 和 `"instance"` 均跨页保留，直到关闭或实例卸载。整体不透明度为 0.05 至 1，默认 1。 |
-| `rememberPosition/rememberSize` | 均默认 false。启用后用户拖动或缩放结束时保存，按实例和 ID 在下次打开时恢复。不会在启动时自行开窗。 |
-| `defaultTopmost` | 仅创建时可用，默认 false。声明并探测 `widget.floating.defaultTopmost`。用户可取消置顶，同一窗口再次打开或更新不覆盖用户选择。全屏、模态及隐藏策略仍生效。 |
-| `startDrag` | 仅创建时可用，默认 false。声明并探测 `widget.floating.dragDrop`。在桌面区域的 `dragStart` 动作中接续当前拖动，初始居中于指针，须允许拖动且不能整窗穿透。 |
-| `followerId` | 仅创建且配合 `startDrag=true` 使用。声明并探测 `widget.floating.followDrag`。指向同实例内另一个已创建的浮层。此能力还提供 `placement.anchor="widget"`，以桌面组件中心为起点，优先于记忆位置。 |
-| `placementBounds` | 需要 `widget.floating.placementBounds`。仅用于 `background="none"` 且 `showHeader=false` 的窗口。创建或更新时可传落位包络框，默认使用整个外框。 |
+用 `docs type/SnowFloatingOptions` 查看可用选项。需要拖动时用 `docs --list feature widget.floating.` 选择对应的交互能力。
 
 使用 `widget.define` 的 `floating(context, model)` 绘制内容。和事件一样，`context.surface`
 为 `"floating"`，`context.floatingId` 指定窗口。各窗共享实例模型，各自维护内容尺寸、命中、滚动和焦点。
@@ -1444,47 +1422,12 @@ view.waveform({
 区域；数据图形另有上述逐节点和全树样本额度。未知字段、错误枚举、非连续 children、
 重复 key、NaN/Infinity 和越界值会拒绝整次提交。桌面树只布局在底部标题栏之上的内容区。
 
-宿主现在从同一份可枚举节点契约表读取 44 个已公开节点的名称、所属 feature、默认
-accessibility role、允许属性、直接必需属性和子节点策略。Lua 解析器会在布局前按该表拒绝拼错字段或
-用在错误节点上的字段；例如 `columns` 不能用于 `row`，`source` 不能用于
-`referenceIcon`，叶节点也不接受 `children`。子节点策略固定为：
+用 `docs --list node` 查看节点目录，选定后用 `docs node/<名称>` 查看必填项、可选属性、子节点策略和事件。
+按 `docs property/<名称>` 反查适用节点、默认值、范围和影响，用 `docs event/<名称>` 检查负载和监听目标。
 
-| 策略 | 节点 | 约束 |
-|---|---|---|
-| 任意组合 | `box/row/column/grid/flow/stack` | 0 个或多个普通节点，仍受全树深度和数量额度限制 |
-| 单一内容 | `scroll/listItem/slotItem` | 必须恰好一个可见内容节点 |
-| 集合窗口 | `list/gridList/virtualList/virtualGrid` | 正常态只接受直接 `listItem`；empty/loading 替代态恰好一个可见节点 |
-| 宿主槽位 | `slotSurface` | binding 最多一个 `slotItem`，collection 只接受 `slotItem`；空态可有一个非槽位节点 |
-| 叶节点 | 文本、图片、控件、状态、图表、日历和 `spacer` | 不接受 `children` |
-
-属性矩阵同样拒绝“接收后无效果”的通用字段：字体、排版和文本流字段只允许用于文本/标签、
-输入/选择、图标和月历等实际消费它们的节点；`gap` 只用于线性、网格、flow、虚拟集合和
-radioGroup；`alignItems/justifyContent` 只用于会执行对应对齐算法的布局；`clip/overflow` 只用于
-拥有后代的容器。需要给图片裁圆角或背景时应使用 `style`，不要把后代裁剪属性放在叶节点上。
-其中输入和 select 只消费 `fontSize/textAlign/locale/textDirection`，radioGroup 与月历额外消费
-`bold`，其余高级字重、字形、行高、字距和文本流字段只开放给真正使用 DirectWrite 通用文本
-管线的文本、标签和图标节点。divider 只使用 `thickness`，不接受进度/图表的
-`trackOpacity/fillOpacity`；select 的选中项当前使用宿主固定状态色，也不接受仅供
-toggle/checkbox/radioGroup 使用的 `checkedStyle`。图表属性也按实际绘制路径区分：柱图和频谱
-不接受未消费的 `thickness`，sparkline 和频谱不接受未消费的 `trackOpacity`。
-全部 146 个属性还具有可枚举的语义值类型；跨节点一致的标量范围（例如 opacity 0–1、
-fontSize 1–512、grid span 1–64）由同一契约登记。节点相关的组合约束仍会在场景校验阶段执行，
-例如 slider/numberInput 必须满足 `min < max`、`value` 位于范围内且 `step` 不大于跨度。
-Lua 解析器会在构造节点前按该契约拒绝通用标量越界值，不会把它们延迟为布局时空白。
-基础 string/enum/boolean/number/integer 类型同样严格按目录检查；数字不会隐式成为文本，
-数字字符串也不会隐式成为 number。`value` 是明确登记的 string-or-number 联合类型，随后再由
-text input 或数值控件的节点契约收窄。
-enum 属性的允许值也可从同一契约枚举并由 Lua 入口统一校验，包括节点 type、布局方向、图片
-fit/interpolation、文本流、可见性、校验状态和集合选择模式；拼错值会拒绝本次 tree commit。
-length、edge-insets、resource、color、array/node、style、transition、tooltip、accessibility、events
-和 action 等结构值先按目录检查 Lua 外形，再由对应解析器校验内部字段与额度。
-每项属性同时登记可能影响的 layout、paint、hit-test、input、accessibility、resource 和 tree
-宿主域；这套信息用于工具审计及后续增量失效，不改变组件声明式提交模型。
-工具还可逐节点查询属性默认：`required`、不适用、固定 Lua 表达式和条件默认是不同状态。
-例如 badge padding 为 4、输入 padding 为 8、radioGroup gap 为 8、scroll/list 默认为纵向；
-divider 尺寸和数据图自动范围保留为条件默认，不会生成错误的固定值提示。
-
-该表也登记 17 个公开事件的负载类别和逐节点适用性，以及 UIA ControlType、基础 Pattern 和宿主键盘可聚焦性，宿主能从
+解析器会拒绝拼错、越界或用在错误节点上的字段。数值要传入实际的数值类型。
+单个属性有效后，还要检查组合约束。例如滑块的值要落在上下限之间，步长不能超过区间。
+需要核对辅助功能角色、基础 Pattern 或键盘焦点时，筛选目标版本的 `view-contract`。宿主能从
 布局结果生成语义快照，并已通过 Windows UIA Fragment Provider 暴露组件/元素树、基础属性、
 边界、父子/兄弟导航、点命中与宿主焦点。Invoke、Toggle、RangeValue、Value、
 ExpandCollapse、SelectionItem 和 Scroll Pattern 已连接到同一套 Lua action/受控输入或宿主滚动
@@ -2392,8 +2335,7 @@ CPU、内存和 GPU 受 `system.performance.read` 保护，电源受 `system.pow
 
 ### Desktop pages
 
-桌面导航组件可从 SnowDesktop 1.0.22.0 起使用页面快照。先检查
-`snowwidget capabilities` 的 `hostFeatures` 和 `snowwidget system-contract`。
+用 `docs --search desktop page` 查目标构建的页面快照和导航操作，再核对各条目的权限与手势条件。
 同版本的早期构建也可能缺少能力。先发布支持这些能力的宿主，再分发依赖它们的包。
 API 和清单版本均为 2。翻页组件的清单片段如下。
 
@@ -2552,18 +2494,8 @@ local function paint(x, y)
 end
 ```
 
-| 接口 | 约定 |
-| --- | --- |
-| `resource.rive(name)` | 入口求值时取得清单句柄。`resource.status` 描述资源是否可用，不表示某个动作已经打开。 |
-| `animation.create(asset, options?)` | 仅入口求值时调用。默认使用主画板，先选默认状态机，缺少时选首条时间轴。可指定 `artboard` 和 `stateMachine` 或 `animation`，后两者互斥。透明画布的 `width`、`height` 均为 1 至 1024 的整数像素，默认 256。每个组件实例最多 4 个播放器，每个宿主进程最多 16 个。 |
-| `player:set(values)` | 一次写入最多 32 个有限数值或布尔值。优先解析默认数据模型的属性路径，其次查找同名同类型状态机输入。先核对所有字段，全部有效才写入。 |
-| `player:trigger(name)` | 触发一次数据模型或状态机触发器。调用 `advance(0)` 应用新参数，不额外推进时间。名称和路径最长 127 个 UTF-8 字节。 |
-| `player:advance(deltaMs)` | 在事件中按显式时间步长推进 0 至 1000 毫秒。按需申请 `animation.requestFrame`，使用独立的帧名并遵守减少动态效果设置。 |
-| `player:seek(timeMs)` | 在 0 至 3600000 毫秒之间采样指定时间轴。状态机不支持跳转。可按实际位移与步长计算循环相位，避免脚掌滑动。 |
-| `player:pause()`、`player:resume()` | 暂停期间忽略时间步进，仍可显式定位时间轴。恢复时不会追补暂停时间。 |
-| `player:status()` | 返回 `paused`、`active`、`stateMachine`、`width`、`height`、`artboardWidth`、`artboardHeight`。静止状态机收到新参数后应主动推进一次。 |
-| `draw.animation(player, x, y, width, height, opacity?)` | 只在绘制回调中使用。画板等比居中到透明画布，画布再映射到目标矩形。保持宽高比可避免拉伸。透明度默认 1。使用宿主现有裁剪、变换和层序，命中区域由组件定义。 |
-| `player:close()` | 释放进程和共享画面，可重复调用。回收句柄、卸载和热重载也会释放。 |
+按需要查询 `docs resource.rive animation.create type/SnowAnimationPlayer draw.animation`。
+修改参数后先推进播放器再绘制。暂停时保留当前姿态，结束使用后释放播放器。
 
 播放器不会自行启动定时器。不同表面可绘制同一姿态，由一个表面推进。跨表面更新使用
 `widget.invalidate` 并指定目标表面。隐藏或关闭浮层会取消对应帧请求，恢复可见后按需再次申请。
@@ -2727,12 +2659,8 @@ local settingsTask = task.start("system.openSettings", {
 `clipboard.write`。每次读写指定一个 `format`，写入替换系统剪贴板当前内容。
 `clipboard.clear` 清空当前内容。
 
-| `format` | `clipboard.read` 的 `event.value` 字段 | `clipboard.write` 参数字段 | Feature |
-| --- | --- | --- | --- |
-| `text` | `text` | `text` | `task.clipboard.text` |
-| `html` | `html` | `html` | 读写均用 `task.clipboard.html` |
-| `image` | `image`、`width`、`height` | `image` | 读 `task.clipboard.image`，写 `task.clipboard.image.write` |
-| `file-reference` | `items` | `items` | 读 `task.clipboard.fileReference`，写 `task.clipboard.fileReference.write` |
+按 `docs task/clipboard.read task/clipboard.write` 查请求格式，沿返回的类型名查询相应字段。
+剪贴板访问和具体格式的支持需要分别核对。
 
 读取成功时 `event.value.format` 为请求的格式，写入或清空成功时 `event.value` 为
 `{ accepted = true }`。对可选格式用 `widget.hasFeature` 探测当前构建。依赖新格式的组件
@@ -2790,12 +2718,7 @@ end
 事件中检查 `event.topic == "clipboard.changes"` 并读取 `event.clipboard`。
 事件同时提供 `subscriptionId` 与单调递增的 `revision`。
 
-| `event.clipboard.format` | 字段 |
-| --- | --- |
-| `text` | `text`，最多 262144 字节的 UTF-8 |
-| `image` | `rgb`，按行排列的 RGB 二进制字符串，以及 `width`、`height`，最长边 32 像素。支持 `data.clipboard.changes.image` 时可额外返回图片资源 |
-| `file-names` | `names`，最多 32 个文件或文件夹展示名。支持 `clipboard.filePaths` 且获准 `clipboard.read` 时，可附带按相同顺序排列的 `pathRefs` |
-| `empty` | 无历史内容，读取失败时带 `error` |
+用 `docs topic/clipboard.changes type/SnowClipboardChangeValue` 查事件负载，按本次事件的格式读取对应字段。
 
 一次变更优先投递图片，其次是文件展示名，最后是文本。宿主识别
 `Clipboard Viewer Ignore`、`ExcludeClipboardContentFromMonitorProcessing`、
@@ -3216,12 +3139,7 @@ required feature，不能承诺这些构建能够加载。低于组件 `minHostV
 
 声明并探测 `task.game.artwork` 后，可调用 `task.start("game.artwork", options)` 异步读取指定的 Steam 或 Epic 游戏封面。请求需 `network.internet`，通过宿主已有的本地封面缓存和对应平台获取图片。
 
-| 参数 | 取值 |
-| --- | --- |
-| `provider` | `"steam"` 或 `"epic"` |
-| `gameId` | Steam App ID 可传正整数或十进制字符串。Epic 使用小写 `namespace.catalogItemId` 或旧版 AppName。 |
-| `format` | `"portrait"` 或 `"landscape"`，默认 `"portrait"`。 |
-| `maxDimension` | 最长输出边 64–1024 像素，默认 768。保持源图比例。 |
+用 `docs task/game.artwork` 核对来源、请求字段的互斥条件和输出尺寸。
 
 也可声明并探测 `task.game.artwork.fromItem`，以 `ref` 代替 `provider` 和 `gameId`。例如，`task.start("game.artwork", {ref=item.reference,format="landscape"})`。支持同一实例从原生集合、桌面搜索、Everything 搜索、应用搜索、宿主绑定槽和有授权的剪贴板文件引用取得的有效项目。宿主在排队时复核来源授权与引用，不向 Lua 返回路径、启动参数或 URI。
 
@@ -3595,13 +3513,8 @@ metatable、混合数组/对象以及超出深度、节点、字符串或 256-ke
 宿主可为容量提前淘汰空闲快照。组件只应共享可复制的数据，密钥、文件或秘密引用、任务 ID 等
 凭据应留在当前实例。
 
-| 调用 | 行为 |
-| --- | --- |
-| `shared.subscribe(topic, key) -> id` 或 `nil, error` | 创建当前实例的订阅，返回正整数 ID，同一实例重复订阅同一组 `topic` 和 `key` 时返回原 ID。订阅后可主动读取已有快照，需要更新时另行调用 `shared.request`。`topic` 为 1–64 ASCII 字节，字符限 `A–Z`、`a–z`、`0–9`、`_`、`.`、`-`。`key` 为 1–512 个 UTF-8 字节，不能包含 NUL。 |
-| `shared.value(id) -> payload, revision, running` 或 `nil, error` | 读取最新字节串，没有快照时 `payload` 为 `nil`。`revision` 是条目的状态修订号，从 0 开始，执行状态和内容变化均可推进它。`running` 在请求等待分配或正在执行时为 `true`。 |
-| `shared.request(id, maxAgeMs?) -> true` 或 `nil, error` | 请求更新。默认 `maxAgeMs=0`，即便已有快照也要求刷新。正值允许复用最大年龄内的快照，上限为 600000 毫秒。同键已有等待执行或正在执行的请求时合并。 |
-| `shared.publish(id, runId, payload, complete?) -> true` 或 `nil, error` | 由持有本次执行的实例发布，数据为最多 1 MiB 的字节串。`complete` 默认 `true`，`false` 可在执行中发布阶段快照，此时必须传字节串。`payload=nil` 且 `complete=true` 时结束执行，保留最新快照及其原有时间。 |
-| `shared.unsubscribe(id) -> boolean` | 取消当前实例的订阅，成功返回 `true`，其余情况返回 `false`。宿主在实例退出时自动解除订阅。 |
+用 `docs --list function shared.` 查看共享工作接口，按名称查询缓存时长、参数和返回值。
+同键订阅者可以复用结果，执行者应使用本次分配的运行标识发布数据。
 
 宿主异步投递以下事件，组件可以在 setup 中订阅，在事件回调中提交请求、启动任务和处理结果。
 
@@ -3708,36 +3621,12 @@ CPU、内存、网络、媒体和音频波形等状态应通过 `data.subscribe`
 显示文本；宿主保存值而不是翻译，切换语言不会使现有设置失效。对应 feature 为
 `settings.select.localizedOptions`。
 
-#### 设置字段类型总表
+#### 设置字段与输入控件
 
-`widget.define({settings=...})` 的字段类型限于下表。`view.textArea`、
-`control.textArea` 是面板/桌面输入控件，**不是设置字段类型**。未知类型在运行期仍保留
-既有文本回退；作者工具对可静态识别的 literal `widget.define` 设置表给出
-`settings.unknown-type` 警告并列出允许类型，quality 会拒绝未解决的警告。
-动态构造的 schema 不能仅凭静态 lint 无警告判定有效。
+用 `docs type/SnowSettingField` 查看字段种类、选项与值类型。按需以 `docs --list feature settings.`
+查找相关能力，再查询选中的条目。面板和桌面上的输入控件与设置字段各有自己的类型约束。
+对动态构造的设置还要核对实际运行结果。
 
-| type | storage／值通道 | 额外 feature | 约束 |
-| --- | --- | --- | --- |
-| `text` | 普通字符串 | 基础设置能力 | `minLength/maxLength/required` |
-| `password` | 宿主 secret reference | `settings.secretReference` | `required`；无明文 default/preset |
-| `bool` | 普通布尔的字符串编码 | 基础设置能力 | `required` 表示必须为 true |
-| `int` | 普通十进制整数字符串 | 基础设置能力 | `min/max`，整数输入 |
-| `float` | 普通数字字符串 | 基础设置能力 | `min/max/step` |
-| `range` | 类型化 number | `settings.range` | `min/max/step` |
-| `color` | 普通颜色数值字符串 | 基础设置能力 | `0..0xFFFFFF` |
-| `select` | 稳定选项字符串 | 本地化标签需 `settings.select.localizedOptions` | `options/required` |
-| `multiSelect` | 类型化字符串数组 | `settings.multiSelect` | `options/required` |
-| `url` | 普通字符串 | `settings.url` | URL 格式、长度、`required` |
-| `date` | 普通 `YYYY-MM-DD` 字符串 | `settings.date` | 日期格式、长度、`required` |
-| `time` | 普通 `HH:MM` 字符串 | `settings.time` | 时刻格式、长度、`required` |
-| `duration` | 指定单位的整数字符串 | `settings.duration` | `unit/min/max/step` |
-| `appSearch` | 显示名与搜索字符串 | `settings.appSearch` | `searchKey` |
-| `appReference` | 宿主 binding 的 opaque 引用 | `settings.appReference`、`slots.model` | binding、`required` |
-| `desktopItemReference` | 宿主 binding 的 opaque 引用 | `settings.desktopItemReference`、`slots.model` | binding、`required` |
-| `fileReference` | 宿主 binding 的 opaque 引用 | `settings.fileReference`、`slots.model` | binding、`required` |
-| `folderReference` | 宿主 binding 的 opaque 引用 | `settings.folderReference`、`slots.model` | binding、`required` |
-| `fileHandle` | 宿主文件 handle | `settings.fileHandle` | `access/extensions/required` |
-| `folderHandle` | 宿主目录 handle | `settings.folderHandle` | `access/required` |
 
 声明 `required/minLength/maxLength` 还需 `settings.validation` 和本地化
 `validationMessage`；长度限制仅用于 `text/url/date/time`。各类型的边界、选择器与持久化
@@ -3927,16 +3816,8 @@ settings = {
 `app.launch` 权限和当前可信用户手势。对应 feature 为 `settings.appReference`，并同时依赖
 `slots.model`。
 
-其余单实体选择器使用相同的 host-owned binding 契约：
-
-| 设置类型 | binding 必须接受 | 宿主选择范围 | feature |
-| --- | --- | --- | --- |
-| `desktopItemReference` | `desktop.item` | SnowDesktop 当前桌面、集合和 Dock 中的项目 | `settings.desktopItemReference` |
-| `fileReference` | `filesystem.reference` | 快速导航与 Everything 结果中的文件 | `settings.fileReference` |
-| `folderReference` | `filesystem.reference` | 快速导航与 Everything 结果中的文件夹 | `settings.folderReference` |
-
-三个字段都要求 binding 只接受表中对应 kind、使用 `replacePolicy="allow"`，并提供
-`binding`、`emptyLabel`，不接收 default 或
+单实体选择器按 `docs settings.desktopItemReference settings.fileReference settings.folderReference`
+查询绑定类型。为选择器提供唯一且允许替换的绑定和空状态文案，不设置 default 或
 preset。设置页的 `...` 打开宿主选择器，`×` 按 manifest 的 `allowClear` 清除；文件和文件夹
 即使共享 `filesystem.reference` kind 也会在候选生成和结果列表两层严格过滤。宿主在实例加载及
 桌面内容变化时重新检查路径存在性和文件/文件夹类型；失效引用变为 `unavailable`，不能交给
@@ -4384,12 +4265,8 @@ Lua API v2 组件可声明 `multiplayer.session`、`multiplayer.room` 和 `multi
 同一房间的消息按组件 UUID、包来源和版本分开，每个组件在本机只选一个已授权实例参与。
 双方可在进房前后添加组件，预览使用单机状态。
 
-| 任务 | 参数及效果 |
-| --- | --- |
-| `multiplayer.send` | `{text=...}`，发送 1–1024 字节 UTF-8 文本，拒绝 NUL |
-| `multiplayer.openSettings` | 无参数，从可信用户手势打开联机设置。卡片隐藏时定位到显示按钮；高级功能尚未解锁时定位到解锁入口。 |
-| `multiplayer.activate` | 无参数，从可信用户手势选择当前实例参与已连接的房间。需要 `multiplayer.steam` 授权。 |
-| `multiplayer.deactivate` | 无参数，从可信用户手势让当前实例退出联机，保留宿主房间。 |
+用 `docs --list task multiplayer.` 查操作，再用 `docs task/<名称>` 核实参数和生效条件。
+创建与加入房间由宿主管理，组件应检查参与状态后再发送消息。
 
 `multiplayer.openSettings` 使用可选能力 `multiplayer.room.settings`，沿用 API v2。
 调用前通过 `widget.hasFeature("multiplayer.room.settings")` 探测，旧宿主可隐藏该入口。

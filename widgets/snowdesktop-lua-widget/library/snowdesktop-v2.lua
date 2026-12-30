@@ -428,7 +428,7 @@
 ---@field columnSpan? integer Number of equal-width columns occupied by a direct grid/gridList child; 1 through 64, defaults to 1.
 ---@field rowSpan? integer Number of rows occupied by a direct grid/gridList child; 1 through 64, defaults to 1.
 ---@field itemCount? integer Required total logical item count for virtualList/virtualGrid; 0 through 1000000.
----@field itemExtent? number Required fixed row height for virtualList/virtualGrid.
+---@field itemExtent? number Fixed main-axis extent. Required for virtualGrid. For virtualList choose exactly one of itemExtent and estimatedItemSize.
 ---@field estimatedItemSize? number VirtualList-only positive main-axis estimate used instead of itemExtent; materialized heights or widths are measured and cached by the host. Horizontal use also requires view.collection.virtual.orientation.
 ---@field layoutRevision? integer Variable virtualList measurement generation; bump after reorder or main-axis-size-affecting model changes. Defaults to 0.
 ---@field sectionHeaderIndices? integer[] VirtualList-only sorted unique 1-based section-header indices; pass the same array to view.virtualRange. Requires view.collection.virtual.stickyHeaders.

@@ -203,7 +203,7 @@ struct Catalog
     std::vector<std::string> issues;
     std::map<std::string, Guidance, std::less<>> guidanceByKey;
     TextMap linkedUses;
-    TextMap linkedDescriptions;
+    TextMap linkedGuidance;
     Declarations lua;
 
     Entry& Add(std::string kind, std::string name, std::string from = {})
@@ -226,7 +226,11 @@ struct Catalog
         auto& uses = linkedUses[id];
         if (!uses.empty()) uses += ", ";
         uses += entry.kind + "/" + entry.name;
-        linkedDescriptions.try_emplace(id, entry.summary);
+        const auto source = entry.kind == "node" ? "function view." + entry.name : entry.kind + " " + entry.name;
+        auto [it, inserted] = linkedGuidance.try_emplace(id, source);
+        // Several operations may share a feature. Never describe the group as
+        // the first operation that happened to be registered.
+        if (!inserted && it->second != source) it->second.clear();
     }
 
     void AddFunctions(const JsonValue& system)
@@ -381,8 +385,9 @@ struct Catalog
     {
         for (const auto id : widget_api::HostFeatures())
         {
-            auto& e = Add("feature", std::string(id));
-            if (e.summary.empty()) e.summary = linkedDescriptions[e.name];
+            const auto name = std::string(id);
+            const auto source = guidanceByKey.contains("feature " + name) ? std::string{} : linkedGuidance[name];
+            auto& e = Add("feature", name, source);
             e.details += "Probe  widget.hasFeature(\"" + e.name + "\")\n";
             if (linkedUses.contains(e.name)) e.details += "Used by  " + linkedUses[e.name] + "\n";
         }
@@ -391,8 +396,12 @@ struct Catalog
     Catalog()
     {
         for (const auto& hint : guidance)
+        {
             if (!guidanceByKey.emplace(hint.key, hint).second)
                 issues.push_back(std::string("Duplicate guidance for ") + hint.key);
+            if (!*hint.advice || std::string_view(hint.advice) == hint.summary)
+                issues.push_back(std::string("Missing distinct usage guidance for ") + hint.key);
+        }
         const auto system = Contract(widget_api::SerializeSystemCapabilityContractJson());
         AddFunctions(system);
         AddOperations(system, true);
@@ -413,9 +422,6 @@ struct Catalog
             // Single-line aliases and opaque handles are complete in the declaration itself.
             if (entry.summary.empty() || (entry.details.empty() && entry.kind != "type"))
                 issues.push_back("Missing docs for " + key);
-            if ((entry.kind == "function" || entry.kind == "topic" || entry.kind == "task") &&
-                guidanceByKey.contains(key) && !*guidanceByKey.at(key).advice)
-                issues.push_back("Missing call guidance for " + key);
             guidanceByKey.erase(key);
         }
         for (const auto& item : guidanceByKey) issues.push_back("Stale guidance for " + item.first);

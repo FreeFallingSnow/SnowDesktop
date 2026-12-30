@@ -18,6 +18,9 @@ Maintain short descriptions and call guidance in
 Register operations in the owning runtime catalog. Keep values, limits and
 permissions there. Queries warn about incomplete coverage. `docs --check`
 lists missing guidance, signatures and stale entries and exits nonzero on gaps.
+Give each API a distinct summary and usage note. A feature tied to one
+operation inherits both. Give a feature shared by several operations its own
+guidance. Associated operations are listed from the registry.
 Review behavior separately when changing an existing API's meaning.
 
 For programs, the JSON exports remain available. In `system-contract`,
