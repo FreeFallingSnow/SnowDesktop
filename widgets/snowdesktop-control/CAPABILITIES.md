@@ -20,7 +20,7 @@ Keep a Collection small for a compact entry point, or enlarge it to open visible
 
 A Collection Group brings several Collections together. Tabs let work, creative tools and games share one area of the desktop.
 
-Create an empty Collection Group and add existing Collections. You can also drag the bottom of one Collection onto another, hold Ctrl, then release the mouse. Dragging the bottom moves the whole component; dragging an icon moves that shortcut.
+Drag the bottom of one Collection onto another and release to create a Collection Group. Hold Shift when you release to merge their contents into one Collection. Dragging an icon moves that shortcut. You can also create an empty Collection Group and add existing Collections.
 
 ### Desktop Files
 
@@ -38,7 +38,7 @@ A small mapping opens its contents in a popup. Enlarge it to display the content
 
 A File Group can combine multiple Desktop Files components, multiple Folder Mappings, or both. Tabs switch between sources such as downloads, project material and desktop documents.
 
-Create an empty File Group and add components, or drag the bottom of one file component onto another, hold Ctrl, and release the mouse.
+Drag the bottom of one file component onto another and release to create a File Group. When both components are Desktop Files, hold Shift when you release to merge their contents. You can also create an empty File Group and add components.
 
 [Component property query commands](references/desktop-editing.md#query-component-properties)
 

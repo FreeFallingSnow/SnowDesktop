@@ -77,12 +77,9 @@ inline Options GetOptions(const std::vector<DesktopWidget>& widgets, size_t sour
 
 constexpr Action ResolveAction(Options options, bool control, bool shift, bool alt)
 {
-    if (options.group == Action::CreateLuaStack || options.group == Action::BindCollection)
-        return !control && !shift && !alt ? options.group : Action::None;
-    // Ambiguous combinations never arm a merge or a new group.
-    if (alt || control == shift) return Action::None;
-    if (control) return options.group;
-    return options.merge ? Action::Merge : Action::None;
+    if (control || alt) return Action::None;
+    if (shift) return options.merge ? Action::Merge : Action::None;
+    return options.group;
 }
 
 inline bool CanUseSource(const std::vector<DesktopWidget>& widgets,

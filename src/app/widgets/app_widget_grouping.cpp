@@ -872,21 +872,17 @@ snowdesktop::widget_pair_drop::Action DesktopApp::ResolveWidgetPairAction(
              action == pair::Action::CreateLuaStack) &&
             !GetWidgetPairGroupSpan(source.widgetIndex, target, source.groupId))
             action = pair::Action::None;
-        const char* key = options.group == pair::Action::BindCollection ? (type == DesktopWidgetType::Collection ? "app.collection_renderer.bind" : "app.storage_renderer.bind") :
-            action == pair::Action::Merge
-            ? (type == DesktopWidgetType::Collection
-                ? "core.drag.merge_collections" : "core.drag.merge_desktop_files")
-            : action == pair::Action::CreateCollectionGroup
-                ? "core.drag.create_collection_group"
-            : action == pair::Action::CreateFileGroup
-                ? "core.drag.create_file_group"
-            : options.group == pair::Action::CreateLuaStack
-                ? "core.drag.lua_stack_hint"
-            : options.merge
-                ? (type == DesktopWidgetType::Collection
-                    ? "core.drag.collection_pair_hint" : "core.drag.desktop_files_pair_hint")
-                : "core.drag.file_source_pair_hint";
-        hint = _LW(key);
+        if (options.group == pair::Action::BindCollection)
+            hint = _LW(type == DesktopWidgetType::Collection ? "app.collection_renderer.bind" : "app.storage_renderer.bind");
+        else if (options.group == pair::Action::CreateLuaStack)
+            hint = _LW("core.drag.lua_stack_hint");
+        else if (action == pair::Action::Merge)
+            hint = _LW(type == DesktopWidgetType::Collection
+                ? "core.drag.merge_collections" : "core.drag.merge_desktop_files");
+        else if (action == pair::Action::CreateCollectionGroup)
+            hint = _LW("core.drag.collection_pair_hint");
+        else if (action == pair::Action::CreateFileGroup)
+            hint = _LW(options.merge ? "core.drag.desktop_files_pair_hint" : "core.drag.file_source_pair_hint");
     }
     return action;
 }
