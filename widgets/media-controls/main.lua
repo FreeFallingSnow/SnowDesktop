@@ -613,7 +613,9 @@ local function drawDockTitle(context, model, title, x, y, width, height, font, c
         else
             local ink = {y = "center"}
             local top = y + height / 2
-            draw.pushClip(x, y, width, height)
+            -- Use the same trailing fade during the initial reading pause.
+            draw.pushClip(x, y, width, height, {fadeLength = height * 0.55,
+                scroll = {orientation = "horizontal", offset = 0, maximum = math.ceil(measured.width - width)}})
             draw.text(x, top, title, font, color, math.ceil(measured.width + 2 * scale),
                 true, true, nil, nil, nil, ink)
             draw.popClip()
@@ -679,7 +681,13 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
     if vertical then
         controlLayout, controlLength, button, skipButton = verticalControls(usable, scale, button, gap, count)
     end
+    local artworkGap = (vertical or horizontalDock) and gap or (2 * gap + scale)
     local detailsGap = title and count > 0 and gap or 0
+    if singleStatusRow and cover > 0 and detailsGap > 0 then
+        -- Divide the existing space equally without changing the group's width.
+        detailsGap = (artworkGap + detailsGap) / 2
+        artworkGap = detailsGap
+    end
     local details
     if vertical then
         details = controlLength + titleHeight + detailsGap
@@ -687,9 +695,9 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
         details = twoRows and math.max(titleWidth, controlLength) or
             titleWidth + controlLength + detailsGap
     end
-    local artworkGap = (vertical or horizontalDock) and gap or (2 * gap + scale)
     local length = cover + details + (cover > 0 and details > 0 and artworkGap or 0)
     return {
+        titleGap = detailsGap,
         padding = endPadding, gap = gap, artworkGap = artworkGap, cover = cover, titleFont = titleFont,
         titleHeight = titleHeight, titleWidth = titleWidth, button = button, twoRows = twoRows,
         controlLayout = controlLayout, skipButton = skipButton,
@@ -795,9 +803,8 @@ local function renderMediaBar(context, model, width, height, session)
             top + titleHeight + gap, size, gap, false, palette)
         return
     end
-    local titleWidth = math.min(metrics.titleWidth,
-        math.max(0, available - controlsWidth - (count > 0 and gap or 0)))
-    local joinGap = titleWidth >= 1 and count > 0 and gap or 0
+    local titleWidth = math.min(metrics.titleWidth, math.max(0, available - controlsWidth - metrics.titleGap))
+    local joinGap = titleWidth >= 1 and metrics.titleGap or 0
     local left = center - (titleWidth + joinGap + controlsWidth) / 2
     if title then
         drawHorizontalBarTitle(context, model, title, left, (height - titleHeight) / 2,

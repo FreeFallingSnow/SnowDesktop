@@ -1655,8 +1655,13 @@ void WidgetEngine::RuntimeOpenWidgetPanel(LuaWidgetPanelRequest request)
     const int index = FindWidget(request.widgetId);
     const auto* bar = d2dState_ ? d2dState_->barSurface : nullptr;
     const bool barAnchored = bar && bar->popupAnchor;
-    request.width = std::clamp(request.width, barAnchored ? 1 : 320, 900);
-    request.height = std::clamp(request.height, barAnchored ? 1 : 280, 900);
+    // In-place navigation keeps the original bar anchor in RefreshLuaWidgetPanel.
+    // Inside the panel there is no longer a direct bar input context.
+    const bool fromBarPanel = request.panelGesture && index >= 0 &&
+        widgets_[index].PanelFor(sourceSurface).statusBarPanelMonitor != nullptr;
+    const bool compact = barAnchored || fromBarPanel;
+    request.width = std::clamp(request.width, compact ? 1 : 320, 900);
+    request.height = std::clamp(request.height, compact ? 1 : 280, 900);
     if (barAnchored)
     {
         request.anchorRect = bar->popupAnchor->bounds;

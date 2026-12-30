@@ -2911,6 +2911,7 @@ function draw.text(x, y, text, size, color, maxWidth, bold, singleLine, maxHeigh
 ---@field y? 'start'|'center'|'end' Anchor y to the visual top edge, midpoint or bottom edge.
 
 ---Draw single-line overflow text with a host-native continuous marquee. Declare draw.marqueeText for desktop render or draw.marqueeText.dock for dock.render. The host replays the other drawing commands for native animation frames.
+---In the Dock, text fades only at viewport edges where a scrolling copy is clipped.
 ---@param options SnowMarqueeTextOptions
 ---@return boolean scrolling True when text exceeds the viewport; reduced-motion and preview surfaces still render it statically.
 function draw.marqueeText(options) end

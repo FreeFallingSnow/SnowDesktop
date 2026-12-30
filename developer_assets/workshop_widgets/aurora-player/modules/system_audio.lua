@@ -259,7 +259,12 @@ function M.view(model,localModel)
     local row=ui.metrics().layoutRowHeight
     local c=panel.theme()
     local children={}
-    if model.surface~="panel" then children[1]=view.row({key="system.audio.header",width="fill",height=row*1.15,
+    if localModel and localModel.panelRoot=="player" and localModel.panelKind=="audio" then
+        children[1]=view.row({key="system.audio.navigation",width="fill",height=row,gap=row*0.2,alignItems="center",children={
+            panel.iconButton("system.audio.back",0xF060,l10n.tr("workshop.aurora_player.name"),row,"system.audio.close"),
+            panel.text("system.audio.heading",l10n.tr("shared.audio"),row,{fontWeight=600}),
+        }})
+    elseif model.surface~="panel" then children[1]=view.row({key="system.audio.header",width="fill",height=row*1.15,
         alignItems="center",children={
             panel.text("system.audio.title",l10n.tr("shared.audio"),row,{fontSize=row*0.68,fontWeight=700,height=row}),
             panel.iconButton("system.audio.close",0xF00D,l10n.tr("shared.close"),row*0.85,"system.audio.close")}}) end

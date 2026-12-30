@@ -1307,7 +1307,11 @@ static void DrawNativeMarqueeSurface(D2DState* state,
         ctx->GetTransform(&previous);
         ctx->PushLayer(D2D1::LayerParameters(r, spin->clip.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), nullptr);
         ctx->SetTransform(D2D1::Matrix3x2F::Rotation(reducedMotion ? 0.0f : spin->angle, origin) * previous);
-        ctx->DrawBitmap(spin->bitmap.Get(), r, spin->alpha, spin->interpolation, spin->source);
+        // Keep the four rotating bitmap edges outside the fixed circle's
+        // antialiasing band, including when playback is paused.
+        const float inset = std::min(0.75f, (r.right - r.left) * 0.025f);
+        const auto imageBounds = D2D1::RectF(r.left - inset, r.top - inset, r.right + inset, r.bottom + inset);
+        ctx->DrawBitmap(spin->bitmap.Get(), imageBounds, spin->alpha, spin->interpolation, spin->source);
         ctx->SetTransform(previous);
         ctx->PopLayer();
     }
@@ -1321,23 +1325,30 @@ static void DrawNativeMarqueeSurface(D2DState* state,
         auto* brush = GetCachedBrush(
             state, marquee.color, marquee.alpha);
         if (!brush) continue;
-        state->ctx->PushAxisAlignedClip(marquee.viewport,
-            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         const float offset = marquee.scrolling && !reducedMotion
             ? marquee.offset : 0.0f;
         const float firstX = marquee.originX - offset;
+        const float firstEnd = firstX + marquee.textWidth;
+        const float secondX = firstEnd + marquee.gap;
+        const auto& viewport = marquee.viewport;
+        const bool repeat = marquee.scrolling && !reducedMotion && secondX < viewport.right;
+        // Ignore the inter-title gap. Only a copy crossing the edge needs a fade.
+        const float leading = firstEnd > viewport.left ? std::max(0.0f, viewport.left - firstX) : 0.0f;
+        const float lastEnd = repeat ? secondX + marquee.textWidth : firstEnd;
+        const float trailing = std::max(0.0f, lastEnd - viewport.right);
+        const float fade = state->barSurface && marquee.scrolling
+            ? (viewport.bottom - viewport.top) * 0.55f : 0.0f;
+        state->PushContentClip(viewport, fade, leading, leading + trailing, true);
         snowdesktop::DrawColorTextLayout(state->ctx, D2D1::Point2F(
                 firstX, marquee.originY),
             marquee.layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_CLIP);
-        if (marquee.scrolling && !reducedMotion && firstX + marquee.textWidth + marquee.gap < marquee.viewport.right)
+        if (repeat)
         {
-            snowdesktop::DrawColorTextLayout(state->ctx, D2D1::Point2F(
-                    firstX + marquee.textWidth + marquee.gap,
-                    marquee.originY),
+            snowdesktop::DrawColorTextLayout(state->ctx, D2D1::Point2F(secondX, marquee.originY),
                 marquee.layout.Get(), brush,
                 D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
-        state->ctx->PopAxisAlignedClip();
+        state->PopContentClip();
     }
 }
 

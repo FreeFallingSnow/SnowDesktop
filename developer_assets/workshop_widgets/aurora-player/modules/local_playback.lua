@@ -163,11 +163,16 @@ function M.openPage(model, page, start)
         -- Anchored panel dimensions are logical pixels, including transitions
         -- triggered inside the panel where row metrics are already DPI scaled.
         if page=="options" then
-            height=model.source=="local" and 392 or 284
+            if model.source=="local" then
+                height=392
+            else
+                local modes=model.systemOptions()
+                height=132+(modes.shuffle and 102 or 0)+(modes.repeatMode and 102 or 0)+(modes.rate and 132 or 0)
+            end
         elseif page=="playlist" then
             height=118+35*math.max(1,math.min(#model.player.tracks,7))
         elseif page=="audio" then
-            height=model.source=="local" and 404 or 310
+            height=model.source=="local" and 528 or 420
         end
     elseif page=="options" then
         width,height=row*12.3+36,row*13.2+74

@@ -249,6 +249,9 @@ local function setup(context)
         recordFramePending = false,
         progressTicking = false,
     }
+    model.localPlayback.systemOptions=function()
+        return playbackOptions.state(currentSession(model),widget.hasPermission("media.action"))
+    end
     model.localPlayback.beforeLocal=function()
         if model.preview then return end
         local session=player.session(mediaCurrent and mediaCurrent:value())
