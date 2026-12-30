@@ -244,8 +244,7 @@ DropReceipt DesktopGrid::OnItemsDropped(const ItemDrop& drop)
             if (!drop.Allows(DropAction::Move)) return {};
             // LayoutItems replaces this DesktopGrid after the batch.
             auto* app = app_;
-            const GridCell target =
-                app->CellFromPointForDrag(drop.point);
+            const GridCell target = app->ResolveDesktopRequestCell(drop.sources, drop.point);
             bool changed = false;
             for (const auto& id : mappingIds)
             {
@@ -480,8 +479,7 @@ std::wstring DesktopGrid::GetDragHint(Slot* slot, HitRegion region,
         sourceList.UsesFileGroupSourceInsertion())
     {
         std::unordered_set<std::wstring> usedSlots;
-        GridCell requested =
-            app_->CellFromPointForDrag(dragPoint);
+        const GridCell requested = app_->ResolveDesktopRequestCell(sourceList, dragPoint);
         bool placed = !sourceList.entries.empty();
         for (const auto& entry : sourceList.entries)
         {
@@ -625,8 +623,7 @@ void DesktopGrid::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion
                 });
         if (allFolderMappingLabels)
         {
-            const GridCell requested =
-                app_->CellFromPointForDrag(dragPoint);
+            const GridCell requested = app_->ResolveDesktopRequestCell(sourceList, dragPoint);
             std::unordered_set<std::wstring> usedSlots;
             bool anyFailed = false;
             for (const auto& entry : sourceList.entries)
@@ -784,8 +781,7 @@ void DesktopGrid::DrawDropPreview(ID2D1DeviceContext* ctx, Slot* slot, HitRegion
                 std::max(1,
                     entries.front().originalSpan.rows)
             };
-            GridCell cell =
-                app_->CellFromPointForDrag(dragPoint);
+            GridCell cell = app_->ResolveDesktopRequestCell(app_->dragSession_.SourceList(), dragPoint);
             if (const GridPage* page =
                     FindGridPage(app_->gridPages_,
                         cell.pageId))

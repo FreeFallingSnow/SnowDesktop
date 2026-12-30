@@ -253,7 +253,7 @@ bool DesktopApp::CollectPointerInteractionBounds(RECT& result)
             if (dynamic_cast<FileGroup*>(dragSession_.Source()) && sources.UsesFileGroupSourceInsertion() &&
                 sources.hasWidgets)
             {
-                const GridCell requested = CellFromPointForDrag(point);
+                const GridCell requested = ResolveDesktopRequestCell(sources, point);
                 std::unordered_set<std::wstring> used;
                 for (const auto& entry : sources.entries)
                 {

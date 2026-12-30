@@ -526,8 +526,9 @@ DropPreviewList DesktopApp::BuildDropPreviewList(const DragSourceList& sourceLis
         {
             preview.action = DropAction::Move;
             preview.fileBacked = false;
-            GridCell targetCell =
-                CellFromPointForDrag(dropPoint);
+            // Match RefreshDragPresentationAnchor across grid gaps. A tab
+            // follows the pointer's nearest cell, regardless of the grab offset.
+            const GridCell targetCell = ResolveDesktopRequestCell(sourceList, dropPoint);
             preview.anchorCell = targetCell;
             const GridPage* page =
                 FindGridPage(gridPages_, targetCell.pageId);
