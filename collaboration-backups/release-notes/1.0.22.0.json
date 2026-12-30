@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 287,
+  "revision": 298,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -812,13 +812,64 @@
       "batch": "7d2ca012315d449a8ba735d5f3dd6aec",
       "edit": 0,
       "taskName": "实现更新日志与协作反馈的独立 Git 备份"
+    },
+    "503d85493d13927e40f14afc1cbea21a33ce2f93": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r287 / Back up release notes v1.0.22.0 r287",
+      "ledgerBackup": true
+    },
+    "dd9d665db70509258e823f05ae591c4c1c7dc1e1": {
+      "subject": "chore(backup): 备份协作反馈 CF-011 r17 / Back up feedback CF-011 r17",
+      "ledgerBackup": true
+    },
+    "537afb147b857147e9814b2ea0965e402be0583a": {
+      "subject": "fix(widget): 恢复栏上播放器返回高度并渐隐溢出曲名 / Restore bar player height on return and fade clipped Dock titles",
+      "task": "music-bar-player-panel",
+      "batch": "7d2ca012315d449a8ba735d5f3dd6aec",
+      "edit": 0,
+      "taskName": "音乐弹窗返回尺寸、栏上唱片与标题渐隐、融合栏对齐 Dock"
+    },
+    "0937d18415974b86d0867da2e5d2846856d64cef": {
+      "subject": "feat(input): 图标起拖收起无关弹窗并用细边框提示自动化输入 / Dismiss unrelated popups on icon drag and mark private input with thin screen edges",
+      "task": "dock-icon-drag-popups",
+      "batch": "7d2ca012315d449a8ba735d5f3dd6aec",
+      "edit": 0,
+      "taskName": "统一图标起拖关闭弹窗并为自动化与桌面穿透共用细边框"
+    },
+    "baad600237f77ff95d31e9d996420cabbed25741": {
+      "subject": "chore(backup): 备份协作反馈 CF-058 r4 / Back up feedback CF-058 r4",
+      "ledgerBackup": true
+    },
+    "696e7389cd870ecb537e9def11de58c0135c7b77": {
+      "subject": "chore(backup): 备份协作反馈 CF-055 r9 / Back up feedback CF-055 r9",
+      "ledgerBackup": true
+    },
+    "7bac925b090c3cfe3b18bccc4224898743407415": {
+      "subject": "fix(widget): 栏位可见时保持共享采样，全部隐藏后暂停 / Keep shared sampling active for visible bar placements and pause when all are hidden",
+      "task": "task-ce688fdd6c074a1cbe0d7c2c6362af3d",
+      "batch": "78aedb56657245439e31e939529a0fec",
+      "edit": 0,
+      "taskName": "修复单实例组件任一位置可见时持续采样、全部隐藏后暂停"
+    },
+    "898b4d744cb1dff3cc9fffe466e6a4bf9ee2ceab": {
+      "subject": "chore(l10n): 更新布局范围按钮并移除预设保存提示 / Localize the layout scope action and remove the preset save hint",
+      "task": "inspect-screen-scope-label",
+      "batch": "78aedb56657245439e31e939529a0fec",
+      "edit": 0,
+      "taskName": "副屏右键可应用布局到所有屏幕，精简预设选项并移动屏幕选择"
+    },
+    "29733b65f63a8d1449880b4b1b8ca5501a977933": {
+      "subject": "feat(bars): 副屏右键可为所有屏幕应用布局并精简预设选项 / Apply a layout to all monitors from a secondary bar and simplify preset options",
+      "task": "inspect-screen-scope-label",
+      "batch": "78aedb56657245439e31e939529a0fec",
+      "edit": 0,
+      "taskName": "副屏右键可应用布局到所有屏幕，精简预设选项并移动屏幕选择"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "56a21a7f226975dd5312dc7722d0e1f8b0b2ac74",
+      "target": "29733b65f63a8d1449880b4b1b8ca5501a977933",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -940,7 +991,16 @@
         "b8aca17e5f4b846f1b9d74fc9032809e21c72a99",
         "3666ff31572d0bed8558cc918c50b037d4e0cd43",
         "4d6cb1d7f60cf2e625543cbb8867327884017dab",
-        "56a21a7f226975dd5312dc7722d0e1f8b0b2ac74"
+        "56a21a7f226975dd5312dc7722d0e1f8b0b2ac74",
+        "503d85493d13927e40f14afc1cbea21a33ce2f93",
+        "dd9d665db70509258e823f05ae591c4c1c7dc1e1",
+        "537afb147b857147e9814b2ea0965e402be0583a",
+        "0937d18415974b86d0867da2e5d2846856d64cef",
+        "baad600237f77ff95d31e9d996420cabbed25741",
+        "696e7389cd870ecb537e9def11de58c0135c7b77",
+        "7bac925b090c3cfe3b18bccc4224898743407415",
+        "898b4d744cb1dff3cc9fffe466e6a4bf9ee2ceab",
+        "29733b65f63a8d1449880b4b1b8ca5501a977933"
       ],
       "prior": []
     }
@@ -6249,6 +6309,36 @@
         "action": "add",
         "utc": "2026-12-30T13:58:06.813379+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "237746bcf440007d05b2cfc49e059b191ad39bfc",
+          "537afb147b857147e9814b2ea0965e402be0583a"
+        ],
+        "at": "537afb147b857147e9814b2ea0965e402be0583a",
+        "changeAt": "537afb147b857147e9814b2ea0965e402be0583a",
+        "state": "include",
+        "kind": "improvement",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Check widget.bar.compactPanel for support. Each dimension accepts 1–720 logical pixels in status bar declarations or 1–900 for bar-anchored widget.openPanel calls. In-place navigation retains the original anchor and can restore compact dimensions on return.",
+        "title": "组件开发者可以为状态栏和 Dock 设计更小的弹窗。",
+        "detail": "通过 widget.bar.compactPanel 探测支持。状态栏声明的宽高范围为 1–720，栏上调用 widget.openPanel 时为 1–900，单位为逻辑像素。在同一弹窗内切页可以沿用原锚点，返回时可恢复小尺寸。",
+        "reason": "补充栏上紧凑弹窗内的切页行为",
+        "evidence": "checked",
+        "proof": "保留 168×108、164×112 状态栏预览验证。73f07303 实机 Dock 输入重现并修复高度，125% 下 233→525→233 与 233→165→233 均原位返回。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-30T15:21:56.284464+00:00",
+        "rev": 2
       }
     ],
     "feishu-series-upload": [
@@ -6308,6 +6398,36 @@
         "action": "add",
         "utc": "2026-12-30T14:37:19.054808+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "537afb147b857147e9814b2ea0965e402be0583a"
+        ],
+        "at": "537afb147b857147e9814b2ea0965e402be0583a",
+        "changeAt": "537afb147b857147e9814b2ea0965e402be0583a",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget authors can rotate circular artwork on the Dock and status bar.",
+        "enDetail": "Declare draw.imageFit.barSpin and use the final argument of draw.imageFit to set clockwise degrees per second. Set it to 0 to pause. Each bar surface supports one rotating image. Previews and reduced motion keep it still.",
+        "title": "组件作者可以让 Dock 和状态栏上的圆形封面旋转。",
+        "detail": "声明 draw.imageFit.barSpin 后，用 draw.imageFit 的最后一个参数设置每秒顺时针旋转的角度，设为 0 即可暂停。每个栏位表面支持一张旋转图片。开启减少动态效果或预览时保持静止。",
+        "reason": "补充圆形遮罩边界采样与实机旋转验证，原声明和调用方式不变。",
+        "evidence": "checked",
+        "proof": "实机 73f07303 两帧封面角度不同，唱片外圈固定。预览使用静态角度，用户报告的细线观感另行处理。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-30T15:21:57.442261+00:00",
+        "rev": 2
       }
     ],
     "workshop-music-lyrics-idle": [
@@ -6396,6 +6516,122 @@
         "action": "add",
         "utc": "2026-12-30T14:51:09.159469+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "237746bcf440007d05b2cfc49e059b191ad39bfc",
+          "b7a3e1f5533e3a200326c0b252899524e5dd0dbc",
+          "0937d18415974b86d0867da2e5d2846856d64cef"
+        ],
+        "at": "0937d18415974b86d0867da2e5d2846856d64cef",
+        "changeAt": "0937d18415974b86d0867da2e5d2846856d64cef",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Dragging desktop or Dock icons, desktop widgets or bar widgets now closes unrelated panels, including the calendar and Control Center.",
+        "enDetail": "Dragging an item out of a popup keeps that popup open. Dragging tray icons also keeps the tray open.",
+        "title": "开始拖动桌面或 Dock 图标、桌面组件或栏上的组件时，日历、控制中心等无关弹窗会自动收起。",
+        "detail": "从弹窗拖出图标时，原弹窗保持打开。拖动托盘图标时，托盘面板也会保持展开。",
+        "reason": "补充普通图标和运行应用，说明弹窗内起拖的例外。",
+        "evidence": "checked",
+        "proof": "Run 73f07303 10/10，实测 Dock 固定图标和运行应用起拖、控制中心及集合成员拖出，保留此前组件和托盘核验。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-30T15:22:03.638314+00:00",
+        "rev": 2
+      }
+    ],
+    "community-bar-player": [
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "22d68f088cbcfba3cfc713fc749732b1d9875693"
+        ],
+        "at": "22d68f088cbcfba3cfc713fc749732b1d9875693",
+        "changeAt": "22d68f088cbcfba3cfc713fc749732b1d9875693",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "独立分发的社区音乐控制弹窗和唱片样式，不随宿主版本发布。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-30T15:21:58.632715+00:00",
+        "rev": 1
+      }
+    ],
+    "private-input-edges": [
+      {
+        "tasks": [],
+        "commits": [
+          "0937d18415974b86d0867da2e5d2846856d64cef"
+        ],
+        "at": "0937d18415974b86d0867da2e5d2846856d64cef",
+        "changeAt": "0937d18415974b86d0867da2e5d2846856d64cef",
+        "state": "include",
+        "kind": "feature",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "A thin border appears on each screen during an Agent input session and disappears when it ends.",
+        "enDetail": "Desktop passthrough uses the same thinner border. Click it to exit passthrough.",
+        "title": "Agent 操作鼠标或键盘时，每块屏幕边缘都会出现细框，操作结束后自动消失。",
+        "detail": "桌面穿透的提示框也变细了，点击边框仍可退出穿透。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "1.0.22.0 双屏隐藏演示指针，四边各 3 物理像素，结束全部消失。穿透共用宽度，点击退出逻辑保留。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-30T15:22:04.819029+00:00",
+        "rev": 1
+      }
+    ],
+    "system-dashboard-sampling": [
+      {
+        "tasks": [],
+        "commits": [
+          "7bac925b090c3cfe3b18bccc4224898743407415"
+        ],
+        "at": "7bac925b090c3cfe3b18bccc4224898743407415",
+        "changeAt": "7bac925b090c3cfe3b18bccc4224898743407415",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "4b53b66a4b93b20ea8bf0f3e6d85df1690f59f3e",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed an issue where hiding the SnowDesktop desktop could stop System Monitor from updating in the status bar and leave dashes for GPU readings after the details panel closed.",
+        "enDetail": "Readings keep updating while the widget is visible in at least one place. Sampling pauses when all its placements are hidden.",
+        "title": "修复了隐藏软件桌面后，状态栏上的「系统状态」可能停止刷新、关闭详情面板后 GPU 读数变成横线的问题。",
+        "detail": "只要还有一处显示这个组件，读数就会继续更新。所有位置都隐藏后，组件会暂停采样。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "双屏 Release 实机核对详情开关前后 GPU 样本时间推进，隐藏软件桌面保留栏时 7 项订阅有效，全部位置隐藏后为 0，恢复后重新采样。共同批次 9 项通过。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-30T15:34:17.500503+00:00",
+        "rev": 1
       }
     ]
   },
@@ -6434,7 +6670,7 @@
     }
   },
   "publications": [],
-  "updated": "2026-12-30T15:12:56.012118+00:00",
+  "updated": "2026-12-30T15:36:42.424870+00:00",
   "steam": {
     "builds": [
       {
