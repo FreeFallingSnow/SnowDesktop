@@ -37,10 +37,10 @@ inline Palette ResolvePalette(const PersonalizationSettings& appearance)
         high?GetSysColor(COLOR_HIGHLIGHTTEXT):RGB(255,255,255),high};
 }
 // The caller owns this font and must release it after its child controls.
-inline HFONT CreateFormFont(UINT dpi,int dip=13,int weight=FW_NORMAL)
+inline HFONT CreateFormFont(UINT dpi,int dip=13,int weight=FW_NORMAL,DWORD quality=CLEARTYPE_QUALITY)
 {
     return CreateFontW(-Scale(dip,dpi),0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,snowdesktop::app_fonts::GdiFamily().c_str());
+        OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,quality,DEFAULT_PITCH,snowdesktop::app_fonts::GdiFamily().c_str());
 }
 // Ordinary GDI children draw into their top-level parent's redirection bitmap.
 // A DirectComposition host can intentionally have no such bitmap. Give only

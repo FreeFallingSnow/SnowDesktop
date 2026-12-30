@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <dwmapi.h>
 #include <stdexcept>
 #include <utility>
 #include <winrt/Windows.UI.h>
@@ -28,6 +29,59 @@ COLORREF Blend(COLORREF base, COLORREF ink, int percent)
     const auto mix = [percent](int a, int b) { return (a * (100 - percent) + b * percent) / 100; };
     return RGB(mix(GetRValue(base), GetRValue(ink)), mix(GetGValue(base), GetGValue(ink)),
         mix(GetBValue(base), GetBValue(ink)));
+}
+
+// The version conflict prompt can run before application DPI initialization.
+struct DialogDpiScope
+{
+    DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    ~DialogDpiScope() { if (previous) SetThreadDpiAwarenessContext(previous); }
+};
+
+// Sample the top-left quadrant. Both contours share the same center, even at
+// fractional display scales. The remaining three corners are reflections.
+float CornerCoverage(int x, int y, int radius, int inset = 0)
+{
+    const float start = static_cast<float>(inset);
+    const float end = static_cast<float>(2 * radius - inset);
+    return component_preview::detail::RoundedRectangleCoverage(
+        static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f,
+        start, start, end, end, static_cast<float>(radius - inset));
+}
+
+// Keep straight edges on whole pixels. Only the small corner patches need
+// coverage blending. DWM clips the window itself, so its backing color is
+// the border all the way to the outside of the surface.
+void PaintBox(HDC dc, RECT bounds, int radius, int line, COLORREF edge, COLORREF fill,
+    COLORREF backdrop, int divider = 0, COLORREF footer = 0, COLORREF separator = 0)
+{
+    using native_form::detail::Fill;
+    Fill(dc, bounds, edge);
+    auto inner = bounds;
+    InflateRect(&inner, -line, -line);
+    if (divider)
+    {
+        Fill(dc, {inner.left, divider, inner.right, inner.bottom}, footer);
+        Fill(dc, {inner.left, divider, inner.right, divider + line}, separator);
+        inner.bottom = divider;
+    }
+    Fill(dc, inner, fill);
+    radius = (std::min)({radius, int(bounds.right - bounds.left) / 2, int(bounds.bottom - bounds.top) / 2});
+    for (int y = 0; y < radius; ++y)
+        for (int x = 0; x < radius; ++x)
+        {
+            const float inside = CornerCoverage(x, y, radius, line);
+            if (inside >= 1.f) continue;
+            const int coverage = static_cast<int>(inside * 100.f + 0.5f);
+            const auto border = divider ? edge : Blend(backdrop, edge,
+                static_cast<int>(CornerCoverage(x, y, radius) * 100.f + 0.5f));
+            const auto top = Blend(border, fill, coverage);
+            const auto bottom = divider ? Blend(border, footer, coverage) : top;
+            SetPixelV(dc, bounds.left + x, bounds.top + y, top);
+            SetPixelV(dc, bounds.right - 1 - x, bounds.top + y, top);
+            SetPixelV(dc, bounds.left + x, bounds.bottom - 1 - y, bottom);
+            SetPixelV(dc, bounds.right - 1 - x, bounds.bottom - 1 - y, bottom);
+        }
 }
 
 struct Dialog;
@@ -59,7 +113,7 @@ struct Dialog
     COLORREF critical = 0, footer = 0, separator = 0;
     int titleBottom = 0;
     bool links = false;
-    int width = 0, height = 0, divider = 0;
+    int width = 0, height = 0, divider = 0, frameRadius = 0;
     int result = IDCANCEL;
     std::size_t selected = 0;
     bool placing = false;
@@ -206,8 +260,12 @@ struct Dialog
 
     void Fonts()
     {
-        const auto next = native_form::CreateFormFont(dpi, 14);
-        const auto nextHeading = native_form::CreateFormFont(dpi, 20, FW_SEMIBOLD);
+        // Grayscale smoothing keeps glyph edges independent of LCD subpixel order.
+        const auto makeFont = [this](int dip, int weight = FW_NORMAL) {
+            return native_form::CreateFormFont(dpi, dip, weight, ANTIALIASED_QUALITY);
+        };
+        const auto next = makeFont(14);
+        const auto nextHeading = makeFont(20, FW_SEMIBOLD);
         if (!next || !nextHeading)
         {
             if (next) DeleteObject(next);
@@ -223,11 +281,11 @@ struct Dialog
         if (caption) DeleteObject(caption);
         font = next;
         heading = nextHeading;
-        strong = native_form::CreateFormFont(dpi, 14, FW_SEMIBOLD);
-        caption = native_form::CreateFormFont(dpi, 12);
+        strong = makeFont(14, FW_SEMIBOLD);
+        caption = makeFont(12);
         if (!strong || !caption) throw std::runtime_error("dialog command font");
         symbol = CreateFontW(-Px(12), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe MDL2 Assets");
+            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe MDL2 Assets");
     }
 
     int Measure(const std::wstring& text, HFONT face, int available, bool singleLine = false) const
@@ -418,29 +476,26 @@ struct Dialog
                       : work.top + (workHeight - height) / 2;
         SetWindowPos(window, preview ? nullptr : HWND_TOPMOST, x, y, width, height,
             SWP_NOACTIVATE | (preview ? SWP_NOZORDER : 0));
-        const int radius = native_form::detail::Radius((std::min)(appearance.cornerRadius, 8.f), dpi);
-        const auto region = radius ? CreateRoundRectRgn(0, 0, width + 1, height + 1, 2 * radius, 2 * radius) : nullptr;
-        if (!SetWindowRgn(window, region, TRUE) && region) DeleteObject(region);
+        // A binary window region disables compositor antialiasing and can
+        // cut through the client border. Use the system's two corner sizes.
+        const int dip = appearance.cornerRadius <= 0 ? 0 : appearance.cornerRadius <= 4 ? 4 : 8;
+        frameRadius = Px(dip);
+        if (!preview)
+        {
+            const auto corners = !dip ? DWMWCP_DONOTROUND : dip == 4 ? DWMWCP_ROUNDSMALL : DWMWCP_ROUND;
+            if (FAILED(DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners))))
+                frameRadius = 0;
+            const COLORREF none = DWMWA_COLOR_NONE;
+            DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &none, sizeof(none));
+        }
         RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
         placing = false;
     }
 
     void Paint(HDC dc) const
     {
-        using namespace native_form::detail;
-        const int saved = SaveDC(dc);
-        const int line = (std::max)(1, Px(1));
-        const int radius = Radius((std::min)(appearance.cornerRadius, 8.f), dpi);
-        const RECT bounds{0, 0, width, height};
-        FillRect(dc, &bounds, background);
-        Fill(dc, {0, divider, width, height}, footer);
-        Fill(dc, {0, divider, width, divider + line}, separator);
-        const auto border = CreatePen(PS_SOLID, line, colors.border);
-        SelectObject(dc, border);
-        SelectObject(dc, GetStockObject(NULL_BRUSH));
-        RoundRect(dc, 0, 0, width, height, radius * 2, radius * 2);
-        RestoreDC(dc, saved);
-        if (border) DeleteObject(border);
+        PaintBox(dc, {0, 0, width, height}, frameRadius, (std::max)(1, Px(1)), colors.border,
+            colors.background, colors.border, divider, footer, separator);
     }
 
     void Button(const DRAWITEMSTRUCT& item) const
@@ -480,10 +535,10 @@ struct Dialog
             RestoreDC(dc, saved);
             return;
         }
-        Fill(dc, bounds, link ? colors.background : footer);
         const auto stroke = focused || primary ? colors.accent :
             link && !colors.highContrast ? Blend(colors.background, colors.foreground, 10) : colors.border;
-        Rounded(dc, bounds, fill, stroke, Px(link ? 6 : 4), (std::max)(1, Px(1)));
+        PaintBox(dc, bounds, Px(link ? 6 : 4), (std::max)(1, Px(1)), stroke, fill,
+            link ? colors.background : footer);
         SetBkMode(dc, TRANSPARENT);
         const auto label = Text(item.hwndItem);
         auto area = bounds;
@@ -492,8 +547,8 @@ struct Dialog
             if ((item.itemState & ODS_FOCUS) && !colors.highContrast)
             {
                 const int middle = bounds.bottom / 2;
-                Rounded(dc, {Px(1), middle - Px(8), Px(4), middle + Px(8)},
-                    colors.accent, colors.accent, Px(2));
+                PaintBox(dc, {Px(1), middle - Px(8), Px(4), middle + Px(8)}, Px(2), 1,
+                    colors.accent, colors.accent, fill);
             }
             CommandText(label, bounds.right - Px(52), dc);
             area.left = area.right - Px(36);
@@ -677,6 +732,7 @@ int Show(HWND owner, const PersonalizationSettings& appearance, Request request,
     }
     // Nested dispatch (including a quit or a destroyed owner) must never be
     // interpreted as an affirmative button press.
+    const DialogDpiScope dpiScope;
     Dialog state(appearance, request);
     state.dialogId = std::to_string(GetCurrentProcessId()) + "/" + std::to_string(++nextId);
     state.privateInput = private_pointer::Active();
@@ -742,15 +798,21 @@ component_preview::Bitmap Preview(const PersonalizationSettings& appearance, Req
         GdiFlush();
         std::memcpy(image.pixels.data(), bits, image.pixels.size() * sizeof(std::uint32_t));
         SelectObject(dc, old);
-        const auto shape = CreateRectRgn(0, 0, 0, 0);
-        const bool rounded = shape && GetWindowRgn(window, shape) != ERROR;
-        for (int y = 0; y < image.height; ++y)
-            for (int x = 0; x < image.width; ++x)
+        // WM_PRINT has no compositor. Reproduce its outer clip with fractional
+        // alpha while keeping the same client border and buttons as WM_PAINT.
+        for (auto& pixel : image.pixels) pixel |= 0xff000000u;
+        const int radius = state.frameRadius;
+        for (int y = 0; y < radius; ++y)
+            for (int x = 0; x < radius; ++x)
             {
-                auto& pixel = image.pixels[static_cast<std::size_t>(y) * image.width + x];
-                pixel = rounded && !PtInRegion(shape, x, y) ? 0 : pixel | 0xff000000u;
+                const float coverage = CornerCoverage(x, y, radius);
+                for (int row : {y, image.height - 1 - y})
+                    for (int col : {x, image.width - 1 - x})
+                    {
+                        auto& pixel = image.pixels[static_cast<std::size_t>(row) * image.width + col];
+                        pixel = component_preview::detail::ComposeSurfacePixel(pixel, 0, 0.f, 255, 255, coverage);
+                    }
             }
-        if (shape) DeleteObject(shape);
     }
     else image = {};
     if (bitmap) DeleteObject(bitmap);
