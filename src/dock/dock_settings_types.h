@@ -48,8 +48,41 @@ struct DockAppearanceRule
     PersonalizationSettings appearance;
 };
 
+// Preset choices are profile settings, independent of the active layout.
+struct PresetBarVisibility
+{
+    bool reserveScreenSpace = false;
+    bool showOnlyWhenSummoned = false;
+    bool operator==(const PresetBarVisibility&) const = default;
+};
+
+struct DesktopStyleOptions
+{
+    DockPosition companionPosition = DockPosition::Bottom;
+    bool companionAttached = false;
+    PresetBarVisibility companion, island;
+    PresetBarVisibility merged{true}, side{true}, islandStatus{true}, sideStatus{true};
+    bool operator==(const DesktopStyleOptions&) const = default;
+};
+
+struct DesktopStylePreferences
+{
+    DesktopStyleOptions first, last, other;
+    bool operator==(const DesktopStylePreferences&) const = default;
+
+    DesktopStyleOptions& For(BarMonitorRole role)
+    {
+        return role == BarMonitorRole::Last ? last : role == BarMonitorRole::Other ? other : first;
+    }
+    const DesktopStyleOptions& For(BarMonitorRole role) const
+    {
+        return role == BarMonitorRole::Last ? last : role == BarMonitorRole::Other ? other : first;
+    }
+};
+
 struct DockSettings : DockLayoutSettings
 {
+    DesktopStylePreferences desktopStylePresets;
     DockMonitorOverride lastMonitorOverride, otherMonitorOverride;
     snowdesktop::BarMonitorThemes lastMonitorThemes, otherMonitorThemes;
     int monitorVisibility = kDefaultBarMonitorVisibility;

@@ -12,6 +12,8 @@
 #include "widget/runtime/widget_manifest_read_scope.h"
 #include "common/utils.h"
 #include "dock/dock_folder_rules.h"
+#include "dock/dock_settings.h"
+#include "settings/bar_settings_rules.h"
 #include "shell/shell_item_visibility.h"
 #include "data/data_paths.h"
 #include "app/widgets/widget_package_source_capture.h"
@@ -102,6 +104,7 @@ void DesktopApp::LoadLayoutSlots()
         return snowdesktop::layout_storage::LoadDocument(GetLayoutPath(), document);
     });
     readoutLayoutOwned_ = document.readoutLayoutVersion.value_or(0) >= 1 || startupInitializationComplete_;
+    layoutReload_.SetDockMigrationPending(false);
     if (loadResult.status ==
         snowdesktop::layout_storage::LoadStatus::Missing)
     {
@@ -228,6 +231,9 @@ void DesktopApp::LoadLayoutSlots()
         static_cast<DockLayoutSettings&>(dockSettings_) = *document.dockLayout;
     if (document.dockMonitorVisibility)
         dockSettings_.monitorVisibility = *document.dockMonitorVisibility;
+    if (document.mergedDockReservationVersion.value_or(0) < 1 && generalSettings_.dockEnabled)
+        layoutReload_.SetDockMigrationPending(snowdesktop::MigrateMergedDockReservation(
+            dockSettings_, generalSettings_.statusBar, GetSystemMetrics(SM_CMONITORS)));
 
     const std::optional<float> savedItemFontSizeCu =
         snowdesktop::font_cu_rules::ResolveStoredSize(
@@ -1101,6 +1107,16 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
     if (!desktopItemsReady_ || gridPages_.empty())
         return false;
 
+    if (layoutReload_.DockMigrationPending())
+    {
+        // The layout owns the base switch, the Dock file owns Last and Other.
+        // Repeating this write after an interrupted upgrade is idempotent.
+        if (!SaveDockSettings(GetDockSettingsPath().c_str(), dockSettings_))
+            return FinishLayoutSave({false, "Could not save merged Dock monitor preferences"},
+                revision, notifyFailure, failureDetail);
+        layoutReload_.SetDockMigrationPending(false);
+    }
+
     snowdesktop::desktop_membership_recovery::PruneExpired(
         widgets_, snowdesktop::desktop_membership_recovery::NowSeconds());
     // Fence background observations made before this layout transaction.
@@ -1292,6 +1308,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
     std::ostringstream file;
 
     file << "{\n  \"layoutSchemaVersion\": 1"
+         << ",\n  \"mergedDockReservationVersion\": 1"
          << ",\n  \"widgetTitleSchemaVersion\": 1"
          << ",\n  \"widgetContentOptionsSchemaVersion\": 4";
     if (readoutLayoutOwned_ || !generalSettings_.statusBar.pendingReadoutMigration)

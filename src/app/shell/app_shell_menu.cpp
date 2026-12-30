@@ -496,17 +496,42 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
         if (restack && !deferRestack && placed) host.reservedLayerRestackPending = false;
         host.desktopLayerRestorePending = !placed || deferRestack;
     };
+    // A delayed UI thread can outlive the Show Desktop handoff deadline.
+    if (host.preparingShowDesktopAction &&
+        (systemShowDesktopLayerGuardActive_ || ULongToHandle(host.preparingShowDesktopAction) !=
+            GetPropW(controlHwnd_, snowdesktop::dock_minimize::kShowDesktopActionProperty)))
+        host.preparingShowDesktopAction = 0;
     if (merged)
     {
         host.hiddenForFullscreenLayer = false;
-        // The visible merged strip is one topmost surface. Summon/hover policy
-        // still owns its visibility; menu holds never move it between bands.
-        host.mergedPresentation.topmost = true;
+        const bool raise = host.ShouldRaiseMergedBar();
+        host.topmostLayerExpected = raise;
+        host.mergedPresentation.topmost = raise;
         host.mergedPresentation.insertAfter = host.hwnd;
-        // Merged chrome belongs to the bar; the center has no separate glass
-        // pair. Reapplying TOPMOST would raise it above a side-control menu
-        // before that menu's message pump repairs its order on the next turn.
-        snowdesktop::reserved_layer::PlaceTopmost(host.hwnd, nullptr);
+        // Position the center first. The bar then places both side controls
+        // and its glass immediately below the center in the same band.
+        if (raise)
+            host.desktopLayerRestorePending = !snowdesktop::reserved_layer::PlaceTopmost(host.hwnd, nullptr);
+        else
+        {
+            namespace layer = snowdesktop::floating_dock_rules;
+            const HWND desktop = desktopWindows_.host ? GetAncestor(desktopWindows_.host, GA_ROOT) : GetShellWindow();
+            const HWND bar = statusBar_ ? statusBar_->InteractionWindow(host.monitor) : nullptr;
+            const HWND bottom = statusBar_ ? statusBar_->MergedPresentationBottomWindow(host.monitor) : nullptr;
+            const auto owned = [this, bar, bottom](HWND window) {
+                return window == bar || window == bottom ||
+                    IsPersistentDockHostWindow(window) || IsPersistentDockBackdropWindow(window);
+            };
+            const auto application = [](HWND window) {
+                return IsWindowVisible(window) && !IsIconic(window) && IsDockTaskWindow(window);
+            };
+            if (layer::IsDesktopLayerRestored(host.hwnd, desktop, application, owned))
+                host.desktopLayerRestorePending = false;
+            else
+                host.desktopLayerRestorePending = !layer::RestoreDesktopLayer(host.hwnd, desktop, application, owned,
+                    [&](HWND anchor) { return host.backdrop.SetPopupWindowPairZOrder(host.hwnd, anchor, false); },
+                    GetAncestor(host.desktopLayerForegroundWindow, GA_ROOT));
+        }
         if (statusBar_ && host.mergedPresentationActive)
             statusBar_->ApplyMergedDockPresentation(host.monitor, host.mergedPresentation);
         // Continue through the shared search/window-animation ordering below.
@@ -580,13 +605,6 @@ void DesktopApp::ApplyFloatingDockLayerPolicy(
     const bool promoted = floating ||
         hostsCollectionPopup ||
         (host.mergedPresentationActive && host.mergedAnimation.IsClosing());
-    // The scheduled handoff owns expiry. A delayed UI thread can outlive
-    // the animation deadline, so only a replaced or removed marker should
-    // cancel preparation before the foreground check.
-    if (host.preparingShowDesktopAction &&
-        (systemShowDesktopLayerGuardActive_ || ULongToHandle(host.preparingShowDesktopAction) !=
-            GetPropW(controlHwnd_, snowdesktop::dock_minimize::kShowDesktopActionProperty)))
-        host.preparingShowDesktopAction = 0;
     const bool systemShowDesktopGuard =
         (systemShowDesktopLayerGuardActive_ || host.preparingShowDesktopAction != 0) &&
         ShouldShowPersistentDockHost(host);

@@ -859,8 +859,8 @@ void SettingsShell::EnsurePresentersForPage(SettingsPage page)
         if (!desktopStylePage_)
         {
             desktopStylePage_ = std::make_unique<snowdesktop::winui::DesktopStylePagePresenter>(
-                localize, cardStyle(), [weak = get_weak()](std::string preset, DockPosition position, bool attached) {
-                    if (const auto shell = weak.get()) shell->ApplyDesktopStyle(std::move(preset), false, position, attached);
+                localize, cardStyle(), [weak = get_weak()](std::string preset, std::optional<BarMonitorRole> role, bool visible) {
+                    if (const auto shell = weak.get()) shell->ApplyDesktopStyle(std::move(preset), false, role, visible);
                 });
             desktopStylePage_->SetActions(dockPageActions_);
             desktopStylePage_->SetNavigateCallback([weak = get_weak()](SettingsRoute route) {
@@ -2046,7 +2046,6 @@ bool SettingsShell::ApplySnapshot(
         else currentLocation_ = {};
         RenderConditionalPages();
         if (runtimeModulesPage_) runtimeModulesPage_->ApplySnapshot(snapshot);
-        desktopStyleDockEnabled_ = snapshot.values.general.dockEnabled;
         agentOperationsEnabled_ = snapshot.values.general.agentOperationsEnabled;
         if (sessionActive_)
             EnsurePresentersForPage(navigation_.Route().page);
@@ -3106,16 +3105,15 @@ void SettingsShell::RenderBreadcrumb()
 }
 
 void SettingsShell::ApplyDesktopStyle(std::string preset, bool animations,
-    DockPosition companionPosition, bool companionAttached)
+    std::optional<BarMonitorRole> role, bool dockVisible)
 {
     if (closed_ || !sessionActive_ || activeDialog_ ||
         navigation_.Route().page != SettingsPage::DesktopStyle ||
         !dockPageActions_.invokeHost)
         return;
     const auto generation = navigation_.Generation();
-    const bool needsConfirmation = !animations && preset == "native" && desktopStyleDockEnabled_;
-    const auto invoke = [weak = get_weak(), generation, preset, animations, needsConfirmation,
-        companionPosition, companionAttached](bool accepted) {
+    const bool needsConfirmation = !animations && preset == "native" && dockVisible;
+    const auto invoke = [weak = get_weak(), generation, preset, animations, needsConfirmation, role](bool accepted) {
         const auto shell = weak.get();
         if (!accepted || !shell || shell->closed_ || !shell->sessionActive_ ||
             shell->navigation_.Generation() != generation ||
@@ -3128,14 +3126,25 @@ void SettingsShell::ApplyDesktopStyle(std::string preset, bool animations,
             : snowdesktop::SettingsHostActions::Action::ApplyDesktopStylePreset;
         request.value = winrt::to_hstring(preset).c_str();
         request.boolValue = needsConfirmation;
-        request.desktopStyleDockPosition = companionPosition;
-        request.desktopStyleDockAttached = companionAttached;
+        if (role && *role != BarMonitorRole::First)
+        {
+            const auto& actions = shell->dockPageActions_;
+            const auto access = actions.advancedFeatureStatus ? actions.advancedFeatureStatus() :
+                snowdesktop::winui::GeneralAdvancedFeatureStatus{};
+            if (!access.bridgeAvailable || !access.registered)
+            {
+                if (access.bridgeAvailable && actions.openAdvancedFeatureUnlock) actions.openAdvancedFeatureUnlock();
+                return;
+            }
+        }
+        request.desktopStyleMonitorRole = role;
         const auto invokeHost = shell->dockPageActions_.invokeHost;
         const auto result = invokeHost(generation, std::move(request));
         if (!result.Succeeded() || animations || shell->closed_ || !shell->sessionActive_ ||
             shell->navigation_.Generation() != generation ||
             shell->navigation_.Route().page != SettingsPage::DesktopStyle ||
-            !shell->desktopStylePage_ || !shell->desktopStylePage_->NeedsRecommendedAnimations(preset))
+            !shell->desktopStylePage_ || !shell->desktopStylePage_->NeedsRecommendedAnimations(
+                preset, role.value_or(BarMonitorRole::First)))
             return;
         SettingsShellDialogRequest recommendation;
         recommendation.generation = generation;
@@ -3144,11 +3153,11 @@ void SettingsShell::ApplyDesktopStyle(std::string preset, bool animations,
             shell->Localize("settings.desktopStyle." + preset + ".animations");
         recommendation.primaryButtonText = shell->Localize("settings.desktopStyle.applyAnimations");
         recommendation.closeButtonText = shell->Localize("settings.desktopStyle.animationPrompt.keep");
-        shell->ShowConfirmation(std::move(recommendation), [weak, generation, preset](bool recommended) {
+        shell->ShowConfirmation(std::move(recommendation), [weak, generation, preset, role](bool recommended) {
             if (const auto current = weak.get(); recommended && current && !current->closed_ &&
                 current->sessionActive_ && current->navigation_.Generation() == generation &&
                 current->navigation_.Route().page == SettingsPage::DesktopStyle)
-                current->ApplyDesktopStyle(preset, true);
+                current->ApplyDesktopStyle(preset, true, role, false);
         });
     };
     if (needsConfirmation)

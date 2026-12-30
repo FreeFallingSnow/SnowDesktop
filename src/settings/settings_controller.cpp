@@ -707,6 +707,9 @@ SettingsActionResult SettingsController::InvokeHostAction(
     if (request.action == SettingsHostActions::Action::ApplyDesktopStylePreset ||
         request.action == SettingsHostActions::Action::ApplyDesktopStyleAnimations)
     {
+        if (request.desktopStyleMonitorRole && *request.desktopStyleMonitorRole != BarMonitorRole::First &&
+            *request.desktopStyleMonitorRole != BarMonitorRole::Last && *request.desktopStyleMonitorRole != BarMonitorRole::Other)
+            return SettingsActionResult::Failure(L"Invalid desktop style monitor role.");
         auto general = state_->values_.general;
         auto dock = state_->values_.dock;
         const bool layout = request.action == SettingsHostActions::Action::ApplyDesktopStylePreset;

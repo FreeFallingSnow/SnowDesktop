@@ -2,6 +2,7 @@
 #include "app/widgets/system_readout_placements.h"
 #include "app/app.h"
 #include "app/menus/bar_monitor_visibility_menu.h"
+#include "app/menus/bar_display_mode_menu.h"
 #include "ui/menu/menu_fluent_glyphs.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
@@ -1157,7 +1158,7 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
     // These commands can share a menu with file actions and widget auto-collection.
     constexpr UINT positionBase = 44000, mergedPositionBase = 44002, monitorVisibilityBase = 44010, scaleBase = 44020;
     constexpr UINT flagBase = 44100, clockBase = 44200, timePositionBase = 44210, controlBase = 44220, inputPanelBase = 44230,
-        controlDisplayBase = 44240, summonOnlyCommand = 44250, reserveSpaceCommand = 44251,
+        controlDisplayBase = 44240, displayModeBase = 44250,
         revealGestureBase = 44260, appNamePositionBase = 44270,
         readoutBase = 44280, readoutFollow = 44285, itemMonitorBase = 44290, controlDisplayFollow = 44243;
     constexpr UINT mergedDetailedCommand = 44300;
@@ -1421,19 +1422,13 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
         if (independentStatus)
             if (const auto scope = submenu(independentStatus, "settings.dock.monitor", kBarDisplayScope))
                 statusVisibility.Append(scope);
-        if (const auto visibility = canShowMonitorLayout && independentStatus
-            ? submenu(independentStatus, "settings.dock.visibilityAndSummon", L"\uE5F2") : nullptr)
+        if (canShowMonitorLayout && independentStatus)
         {
-            const auto addToggle = [&](UINT command, const char* key, bool on, const wchar_t* glyph, bool disabled = false) {
-                const auto label = std::wstring(_LW(key)) + L"\t" + _LW(on ? "app.interact.on" : "app.interact.off");
-                AppendMenuW(visibility, MF_STRING | (disabled ? MF_GRAYED : 0), command, label.c_str());
-                SetMenuItemIcon(visibility, command, glyph, MenuIconFont::FluentRegular);
-            };
-            addToggle(summonOnlyCommand, "settings.dock.showOnlyWhenSummoned", barLayout.showOnlyWhenSummoned, L"\uE5F2");
-            // panel_top_contract_20 / panel_bottom_contract_20
-            addToggle(reserveSpaceCommand, "statusBar.reserveScreenSpace", barLayout.reserveScreenSpace,
-                barLayout.position == DockPosition::Top ? L"\uE8C6" : L"\uE8AD", barLayout.showOnlyWhenSummoned);
-            if (const auto gesture = submenu(visibility, "settings.dock.edgeRevealGesture", kBarEdgeGesture))
+            if (!merged)
+                if (const auto modes = snowdesktop::AppendBarDisplayModeMenu(independentStatus, displayModeBase,
+                    snowdesktop::GetBarDisplayMode(barLayout)))
+                    SetMenuItemIcon(independentStatus, reinterpret_cast<UINT_PTR>(modes), L"\uE5F2", MenuIconFont::FluentRegular);
+            if (const auto gesture = submenu(independentStatus, "settings.dock.edgeRevealGesture", kBarEdgeGesture))
             {
                 addChoice(gesture, revealGestureBase, _LW("settings.dock.gestureSwipe"), barLayout.edgeRevealGesture == 0, kBarEdgeGesture);
                 addChoice(gesture, revealGestureBase + 1, _LW("settings.dock.gestureHover"), barLayout.edgeRevealGesture == 1, kBarHover);
@@ -1636,7 +1631,10 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
             auto settings = settingsController_->Snapshot()->values.general;
             auto& bar = settings.statusBar;
             const auto currentLayout = bar.MonitorLayout(monitorRole);
-            if (command == reserveSpaceCommand && currentLayout.showOnlyWhenSummoned) return;
+            const bool displayChoice = !merged && command >= displayModeBase &&
+                command < displayModeBase + snowdesktop::kBarDisplayLabels.size();
+            if (displayChoice && command - displayModeBase == static_cast<UINT>(snowdesktop::GetBarDisplayMode(currentLayout)))
+                return;
             if (monitorRole != BarMonitorRole::First)
             {
                 using Override = snowdesktop::StatusBarMonitorOverride;
@@ -1709,15 +1707,20 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
                         set(_LW("statusBar.scale"), &Override::scale, &snowdesktop::StatusBarSettings::scale, scales[command - scaleBase]);
                     return;
                 }
-                if (command == summonOnlyCommand)
+                if (displayChoice)
                 {
-                    set(_LW("settings.dock.showOnlyWhenSummoned"), &Override::showOnlyWhenSummoned, &snowdesktop::StatusBarSettings::showOnlyWhenSummoned, !currentLayout.showOnlyWhenSummoned);
-                    return;
-                }
-                if (command == reserveSpaceCommand)
-                {
-                    set(_LW("statusBar.reserveScreenSpace"), &Override::reserveScreenSpace,
-                        &snowdesktop::StatusBarSettings::reserveScreenSpace, !currentLayout.reserveScreenSpace);
+                    const auto target = ConfirmBarMonitorOverride(monitor, monitorRole,
+                        !stored.reserveScreenSpace && !stored.showOnlyWhenSummoned, _LW("settings.bars.statusMode"));
+                    if (target == BarMonitorEditTarget::Cancel) return;
+                    auto general = settingsController_->Snapshot()->values.general;
+                    const auto mode = static_cast<snowdesktop::BarDisplayMode>(command - displayModeBase);
+                    if (target == BarMonitorEditTarget::Shared)
+                        snowdesktop::SetBarDisplayMode(general.statusBar, mode);
+                    else
+                        snowdesktop::SetBarDisplayMode(monitorRole == BarMonitorRole::Last ?
+                            general.statusBar.lastMonitorOverride : general.statusBar.otherMonitorOverride, mode);
+                    settingsController_->UpdateGeneral(std::move(general), snowdesktop::SettingsUpdateMode::PreviewAndCommit);
+                    (void)settingsController_->FlushPending();
                     return;
                 }
                 if (command == revealGestureBase || command == revealGestureBase + 1)
@@ -1736,8 +1739,8 @@ void DesktopApp::ShowStatusBarContextMenu(snowdesktop::StatusBarAction action, H
                 constexpr float scales[]{.75f, 1.f, 1.25f, 1.5f, 2.f, 3.f};
                 bar.scale = scales[command - scaleBase];
             }
-            else if (command == summonOnlyCommand) bar.showOnlyWhenSummoned = !bar.showOnlyWhenSummoned;
-            else if (command == reserveSpaceCommand) bar.reserveScreenSpace = !bar.reserveScreenSpace;
+            else if (displayChoice)
+                snowdesktop::SetBarDisplayMode(bar, static_cast<snowdesktop::BarDisplayMode>(command - displayModeBase));
             else if (command == revealGestureBase || command == revealGestureBase + 1)
                 bar.edgeRevealGesture = static_cast<int>(command - revealGestureBase);
             else if (command == clockBase || command == clockBase + 1) bar.clockSystemPanel = command == clockBase + 1;
@@ -2318,9 +2321,11 @@ void DesktopApp::SyncStatusBar()
                 mergedHeight = MulDiv(std::clamp(dockLayout.mergedBarHeight, 32, 96), static_cast<int>(dpiX), 96);
             }
             monitors.push_back({page.monitorId, monitor, mergedHeight,
-                snowdesktop::ReserveStatusBarSpace(mergedHeight != 0, dockLayout.showOnlyWhenSummoned), role,
+                snowdesktop::ReserveStatusBarSpace(mergedHeight != 0, dockLayout), role,
                 mergedHeight ? dockLayout.mergedCenterWidthScalePercent : kMergedCenterDefaultWidthScalePercent,
-                desktopWindows_.host ? GetAncestor(desktopWindows_.host, GA_ROOT) : GetShellWindow()});
+                desktopWindows_.host ? GetAncestor(desktopWindows_.host, GA_ROOT) : GetShellWindow(),
+                mergedHeight && dockLayout.showOnlyWhenSummoned,
+                mergedHeight && dockLayout.allowDesktopContentOverlap});
         }
     }
     statusBar_->SetPresentationEnabled(!desktopStartupPresentationPending_);
@@ -2336,7 +2341,7 @@ void DesktopApp::SyncStatusBar()
                 D2D1::ColorF(appearance.widgetBorderR, appearance.widgetBorderG, appearance.widgetBorderB, appearance.widgetBorderAlpha),
                 false, appearance.widgetBorderWidth * scale, &appearance, false, 0, scale);
             drawing_.Reset();
-        }, order.size());
+        }, order.size(), dockSettings_.maximizedAppExceptions);
     // Re-apply the host-owned Show Desktop guard to bars created or replaced
     // by this configuration pass.
     statusBar_->SetSystemShowDesktopActive(systemShowDesktopLayerGuardActive_);

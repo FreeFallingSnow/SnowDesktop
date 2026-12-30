@@ -1,6 +1,7 @@
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
 #include "app/menus/bar_monitor_visibility_menu.h"
+#include "app/menus/bar_display_mode_menu.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "common/l10n.h"
 #include "settings/settings_snapshot.h"
@@ -47,7 +48,7 @@ constexpr UINT kMergedBarHeightFirst = 41860;
 constexpr int kMergedBarHeights[]{32, 40, 48, 56, 64, 72, 80, 96};
 constexpr UINT kDockRevealGestureFirst = 41870;
 constexpr UINT kDockReserveDesktop = 41872;
-constexpr UINT kDockReserveMaximized = 41873;
+constexpr UINT kDockDisplayModeFirst = 41960;
 constexpr UINT kDockStartButton = 41874;
 constexpr UINT kDockQuickSearchButton = 41875;
 constexpr UINT kDockStartIcon = 41876, kDockSearchIcon = 41877;
@@ -243,9 +244,13 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor,
         if (!AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(styles), _LW("settings.desktopStyle.title")))
         { DestroyMenu(styles); return; }
         SetMenuItemIcon(parent, reinterpret_cast<UINT_PTR>(styles), L"\U000F06AA", MenuIconFont::FluentRegular); // window_brush_20
+        using Icon = snowdesktop::menu_icon::BuiltinIcon;
+        constexpr Icon icons[]{Icon::StyleNative, Icon::StyleCompanion, Icon::StyleIsland, Icon::StyleMerged, Icon::StyleSide};
+        static_assert(std::size(icons) == std::size(kDesktopStyles));
         for (UINT index = 0; index < std::size(kDesktopStyles); ++index)
         {
             AppendMenuW(styles, MF_STRING, kDesktopStyleFirst + index, _LW(kDesktopStyleLabels[index]));
+            SetMenuItemIcon(styles, kDesktopStyleFirst + index, L"\uE4D0", MenuIconFont::FluentRegular, icons[index]);
         }
     };
     addChoice(positionMenu, kContextDockPositionBottom, _LW("app.dock.bottom"), layout.position == DockPosition::Bottom, L"\uF148");
@@ -315,14 +320,12 @@ HMENU DesktopApp::CreateDockContextMenu(bool includeStatusBar, HMONITOR monitor,
     {
         const UINT keepToggleCommand = layout.keepWhenDesktopHidden
             ? kContextDockKeepWhenHiddenOff : kContextDockKeepWhenHiddenOn;
-        addToggle(menu, kContextDockShowOnlyWhenSummoned, _LW("settings.dock.showOnlyWhenSummoned"),
-            layout.showOnlyWhenSummoned, L"\uE5F2"); // eye_20
+        if (const auto modes = snowdesktop::AppendBarDisplayModeMenu(menu, kDockDisplayModeFirst, snowdesktop::GetBarDisplayMode(layout)))
+            dockActionIcons.emplace_back(reinterpret_cast<UINT_PTR>(modes), L"\uE5F2");
         addToggle(menu, keepToggleCommand, _LW("app.dock.keep_when_hidden"),
             layout.keepWhenDesktopHidden, kKeepWhenDesktopHidden);
-        addToggle(independentMenu, kDockReserveDesktop, _LW("settings.dock.allowDesktopContentOverlap"),
-            !layout.allowDesktopContentOverlap, L"\uE490"); // desktop_edit_20
-        addToggle(independentMenu, kDockReserveMaximized, _LW("settings.dock.reserveScreenSpace"),
-            layout.reserveScreenSpace, L"\uE8AD"); // panel_bottom_contract_20
+        addToggle(menu, kDockReserveDesktop, _LW("settings.dock.allowDesktopContentOverlap"),
+            !layout.allowDesktopContentOverlap, L"\uE490", !layout.showOnlyWhenSummoned); // desktop_edit_20
     }
     if (revealParent == menu || canShowLayout) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     const auto addIconPersonalization = [&](UINT change, UINT restore, const wchar_t* target,
@@ -760,10 +763,8 @@ bool DesktopApp::ApplyDockVisibilityMenuCommand(UINT command,
         disabledLabel = "settings.dock.windowTitles.all";
         break;
     case kContextDockShowFrequentItems:
-    case kContextDockShowOnlyWhenSummoned:
-        if (role != BarMonitorRole::First) return false; // Existing monitor confirmation opens a dialog.
-        layoutFlag = command == kContextDockShowFrequentItems ? &DockLayoutSettings::showFrequentItems :
-            &DockLayoutSettings::showOnlyWhenSummoned;
+        if (role != BarMonitorRole::First) return false;
+        layoutFlag = &DockLayoutSettings::showFrequentItems;
         break;
     case kContextDockKeepWhenHiddenOn:
     case kContextDockKeepWhenHiddenOff:
@@ -878,11 +879,13 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
         request.action = snowdesktop::SettingsHostActions::Action::ApplyDesktopStylePreset;
         request.value = preset;
         request.desktopStyleMonitorCount = barMonitorRoles_.size();
+        if (request.desktopStyleMonitorCount > 1 && CanEditBarMonitorOverrides())
+            request.desktopStyleMonitorRole = BarMonitorRole::First;
         const auto settings = settingsController_->Snapshot();
         const auto clickedRole = BarRoleForMonitor(monitor);
         if (clickedRole != BarMonitorRole::First)
         {
-            const bool independent = snowdesktop::HasDesktopStyleMonitorOverrides(settings->values.general, settings->values.dock);
+            const bool independent = request.desktopStyleMonitorRole || snowdesktop::HasDesktopStyleMonitorOverrides(settings->values.general, settings->values.dock);
             const wchar_t* shared = _LW(independent ? "app.dock.first_screen" : "settings.bar.monitorOverrides.applyShared");
             if (BarMonitorOverrideAvailable())
             {
@@ -994,14 +997,20 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
         }
         switch (command)
         {
-        case kContextDockShowOnlyWhenSummoned:
-            set(_LW("settings.dock.showOnlyWhenSummoned"), &DockMonitorOverride::showOnlyWhenSummoned, &DockLayoutSettings::showOnlyWhenSummoned, !layout.showOnlyWhenSummoned);
+        case kDockDisplayModeFirst:
+        case kDockDisplayModeFirst + 1:
+        case kDockDisplayModeFirst + 2:
+        {
+            const auto mode = static_cast<snowdesktop::BarDisplayMode>(command - kDockDisplayModeFirst);
+            const auto edit = [mode](auto& value) { snowdesktop::SetBarDisplayMode(value, mode); };
+            if (mode != snowdesktop::GetBarDisplayMode(layout))
+                choose(_LW("settings.bars.dockMode"), !stored.reserveScreenSpace && !stored.showOnlyWhenSummoned, edit, edit);
             return;
+        }
         case kDockReserveDesktop:
-            set(_LW("settings.dock.allowDesktopContentOverlap"), &DockMonitorOverride::allowDesktopContentOverlap, &DockLayoutSettings::allowDesktopContentOverlap, !layout.allowDesktopContentOverlap);
-            return;
-        case kDockReserveMaximized:
-            set(_LW("settings.dock.reserveScreenSpace"), &DockMonitorOverride::reserveScreenSpace, &DockLayoutSettings::reserveScreenSpace, !layout.reserveScreenSpace);
+            if (!layout.showOnlyWhenSummoned)
+                set(_LW("settings.dock.allowDesktopContentOverlap"), &DockMonitorOverride::allowDesktopContentOverlap,
+                    &DockLayoutSettings::allowDesktopContentOverlap, !layout.allowDesktopContentOverlap);
             return;
         case kContextDockShowFrequentItems:
             set(_LW("app.dock.show_frequent_items"), &DockMonitorOverride::showFrequentItems, &DockLayoutSettings::showFrequentItems, !layout.showFrequentItems);
@@ -1067,16 +1076,20 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
         layoutChanged = true;
         break;
     case kDockReserveDesktop:
-    case kDockReserveMaximized:
-        if (command == kDockReserveDesktop)
-            updated.allowDesktopContentOverlap = !updated.allowDesktopContentOverlap;
-        else updated.reserveScreenSpace = !updated.reserveScreenSpace;
+        if (updated.showOnlyWhenSummoned) return;
+        updated.allowDesktopContentOverlap = !updated.allowDesktopContentOverlap;
         layoutChanged = true;
         break;
-    case kContextDockShowOnlyWhenSummoned:
-        updated.showOnlyWhenSummoned = !updated.showOnlyWhenSummoned;
+    case kDockDisplayModeFirst:
+    case kDockDisplayModeFirst + 1:
+    case kDockDisplayModeFirst + 2:
+    {
+        const auto mode = static_cast<snowdesktop::BarDisplayMode>(command - kDockDisplayModeFirst);
+        if (snowdesktop::GetBarDisplayMode(updated) == mode) return;
+        snowdesktop::SetBarDisplayMode(updated, mode);
         layoutChanged = true;
         break;
+    }
     case kContextDockKeepWhenHiddenOn:
         updated.keepWhenDesktopHidden = true;
         break;

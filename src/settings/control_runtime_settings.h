@@ -11,7 +11,7 @@ namespace snowdesktop::control_settings
 inline constexpr auto DesktopStyleAction = "apply-desktop-style";
 inline constexpr auto DesktopStyleAnimationAction = "apply-style-animations";
 inline constexpr auto DesktopStyleActionDescription =
-    "Apply a desktop layout preset. When either bar has monitor overrides, the preset changes the first monitor's SnowDesktop bars and preserves the other monitors and the shared Windows taskbar settings.";
+    "Apply a layout using dock.desktopStylePresets.first. Optional dockPosition and dockAttached override taskbar-dock only for this application. When either bar has monitor overrides, only the first monitor's bars change and shared Windows taskbar settings are preserved.";
 inline constexpr auto DesktopStyleAnimationActionDescription =
     "Apply the selected desktop style's recommended Dock icon hover and launch animations. Monitor overrides limit this action to the first monitor. Window minimize and restore remain controlled by dock.windowEffect.";
 

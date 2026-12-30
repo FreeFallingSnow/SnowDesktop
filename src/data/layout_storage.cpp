@@ -810,7 +810,9 @@ bool DecodeDocument(const JsonValue& root, Document& document,
         return Fail(error, "layoutSchemaVersion", "is unsupported");
     }
 
-    if (!ReadOptionalInteger(root, "readoutLayoutVersion",
+    if (!ReadOptionalInteger(root, "mergedDockReservationVersion",
+            "mergedDockReservationVersion", decoded.mergedDockReservationVersion, error) ||
+        !ReadOptionalInteger(root, "readoutLayoutVersion",
             "readoutLayoutVersion", decoded.readoutLayoutVersion, error) ||
         !ReadOptionalInteger(root, "widgetTitleSchemaVersion",
             "widgetTitleSchemaVersion",

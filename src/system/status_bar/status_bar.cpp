@@ -361,6 +361,7 @@ struct StatusBar::Impl
         StatusBarDrawResources drawResources;
         UINT width = 0, height = 0, dpi = 96;
         int mergedDockHeight = 0;
+        bool mergedDockAllowsDesktopOverlap = false;
         bool positioned = false;
         bool reservedLayerRestackPending = false;
         reserved_layer::Repair reservedLayerRepair;
@@ -849,6 +850,16 @@ struct StatusBar::Impl
         {
             return (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
         }
+        static StatusBarMonitorLayout EffectiveLayout(const StatusBarMonitor& monitor, const StatusBarSettings& settings)
+        {
+            auto layout = settings.MonitorLayout(monitor.role);
+            if (monitor.mergedDockHeight)
+            {
+                layout.reserveScreenSpace = monitor.reserveSpace;
+                layout.showOnlyWhenSummoned = monitor.mergedDockSummonOnly;
+            }
+            return layout;
+        }
         static bool RequestsSpace(const StatusBarMonitor& monitor, const StatusBarMonitorLayout& layout)
         {
             const bool merged = monitor.mergedDockHeight != 0;
@@ -862,7 +873,7 @@ struct StatusBar::Impl
         }
         bool AllowsOverlap() const
         {
-            return !mergedDockHeight && !monitorLayout.showOnlyWhenSummoned && !ReservesSpace();
+            return !monitorLayout.showOnlyWhenSummoned && !ReservesSpace();
         }
         bool UsesEdgeReveal() const
         {
@@ -870,7 +881,7 @@ struct StatusBar::Impl
         }
         bool WantsDesktopLayer() const
         {
-            return AllowsOverlap() && !owner.systemShowDesktopActive &&
+            return !mergedDockHeight && AllowsOverlap() && !owner.systemShowDesktopActive &&
                 !fullscreenObserved && !revealState.Revealed() && !independentSlide.IsClosing();
         }
         static bool ApplicationWindowForLayer(HWND window)
@@ -3606,6 +3617,7 @@ struct StatusBar::Impl
     std::function<std::optional<HWND>(HMONITOR)> fullscreenSourceProvider;
     std::function<void(HRESULT)> graphicsFailure;
     StatusBarSettings settings;
+    std::vector<std::wstring> dockMaximizedApps;
     bool gameModeDockMasked = false, gameModeInformationMasked = false;
     ApplicationWindow lastForegroundApp;
     ApplicationWindow displayedApp;
@@ -3707,8 +3719,8 @@ struct StatusBar::Impl
     }
     bool MatchesMaximizedApp(HMONITOR monitor, bool merged, bool requested) const
     {
-        const auto& apps = settings.summonOnlyWhenMaximizedApps;
-        if (merged || !requested || apps.empty() || !sceneProvider) return false;
+        const auto& apps = merged ? dockMaximizedApps : settings.summonOnlyWhenMaximizedApps;
+        if (!requested || apps.empty() || !sceneProvider) return false;
         return MatchesMaximizedApplication(sceneProvider(monitor).maximizedProcess, apps);
     }
     void CheckFullscreenWindows(bool updateAppearance = false)
@@ -4497,7 +4509,7 @@ RECT StatusBar::AvailableWorkArea(HMONITOR monitor, RECT area) const
             return ConstrainStatusBarWorkArea(area, window->appbar.Bounds(), window->appbar.Edge());
         // A maximized app borrows this strip from the Shell. Keep it in the
         // desktop layout so icons and Dock sizing stay put under that app.
-        if (window->AllowsOverlap() && window->positioned && !window->failed)
+        if (window->AllowsOverlap() && !window->mergedDockAllowsDesktopOverlap && window->positioned && !window->failed)
             return ConstrainStatusBarWorkArea(area, window->placedBounds, Edge(window->monitorLayout.position));
     }
     return area;
@@ -4636,6 +4648,16 @@ PersonalizationSettings StatusBar::AppearanceForMonitor(HMONITOR monitor) const
     }
     return ResolveStatusBarAppearance(impl_->settings.theme, impl_->globalAppearance);
 }
+bool StatusBar::MergedDockReservesSpace(HMONITOR monitor) const
+{
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (window && window->monitor == monitor && window->mergedDockHeight)
+            return window->ReservesSpace();
+    }
+    return false;
+}
 bool StatusBar::MergesDock(HMONITOR monitor) const
 {
     for (const auto& [id, window] : impl_->windows)
@@ -4726,7 +4748,8 @@ bool StatusBar::PostActivation(HWND owner, std::function<void()> callback)
 void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSettings& global,
     const std::vector<StatusBarMonitor>& monitors,
     IDCompositionDesktopDevice* composition, IDWriteFactory* text,
-    const PersonalizationSettings* tooltipAppearance, DrawBackground drawTooltipBackground, std::size_t physicalMonitorCount)
+    const PersonalizationSettings* tooltipAppearance, DrawBackground drawTooltipBackground, std::size_t physicalMonitorCount,
+    const std::vector<std::wstring>& dockMaximizedApps)
 {
     NormalizeStatusBarSettings(settings);
     auto& self = *impl_;
@@ -4739,7 +4762,7 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
     if (settings.enabled && !monitors.empty() && self.tray &&
         self.composition.Get() == composition && self.text.Get() == text &&
         self.globalAppearance == global && self.tooltipAppearance == nextTooltip &&
-        !availableRolesChanged &&
+        !availableRolesChanged && self.dockMaximizedApps == dockMaximizedApps &&
         (settings.pinnedTrayItems != self.settings.pinnedTrayItems || settings.trayOrder != self.settings.trayOrder ||
             settings.trayHorizontalScroll != self.settings.trayHorizontalScroll || settings.trayPanels != self.settings.trayPanels ||
             settings.metricOrder != self.settings.metricOrder) &&
@@ -4748,9 +4771,10 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
             const auto found = self.windows.find(monitor.id);
             if (found == self.windows.end() || !found->second) return false;
             const auto& window = *found->second;
-            const auto layout = settings.MonitorLayout(monitor.role);
+            const auto layout = Impl::Window::EffectiveLayout(monitor, settings);
             return window.positioned && window.monitor == monitor.monitor && window.monitorLayout == layout &&
                 window.desktopHost == monitor.desktopHost &&
+                window.mergedDockAllowsDesktopOverlap == monitor.mergedDockAllowsDesktopOverlap &&
                 window.reserveRequested == Impl::Window::RequestsSpace(monitor, layout) &&
                 window.monitorRoles == MonitorRoleMask(monitor.role, monitorCount) &&
                 window.firstAvailableMonitor == (&monitor == &monitors.front()) &&
@@ -4773,6 +4797,7 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
     }
     const bool changed = settings != self.settings || global != self.globalAppearance;
     self.availableMonitorRoles = availableRoles;
+    self.dockMaximizedApps = dockMaximizedApps;
     self.settings = std::move(settings);
     self.globalAppearance = global;
     self.tooltipAppearance = nextTooltip;
@@ -4873,8 +4898,9 @@ void StatusBar::Configure(StatusBarSettings settings, const PersonalizationSetti
         window->firstAvailableMonitor = firstAvailable;
         window->tooltip.Configure(window->hwnd, composition, text, self.tooltipAppearance, self.drawTooltipBackground);
         window->desktopHost = monitor.desktopHost;
+        window->mergedDockAllowsDesktopOverlap = monitor.mergedDockAllowsDesktopOverlap;
         const bool wasReserved = window->ReservesSpace();
-        const auto layout = self.settings.MonitorLayout(monitor.role);
+        const auto layout = Impl::Window::EffectiveLayout(monitor, self.settings);
         const bool requested = Impl::Window::RequestsSpace(monitor, layout);
         const bool overlap = self.MatchesMaximizedApp(monitor.monitor, monitor.mergedDockHeight != 0, requested);
         const bool edgeChanged = layout.position != window->monitorLayout.position;

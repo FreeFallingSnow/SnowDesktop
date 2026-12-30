@@ -537,7 +537,9 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
             return false;
         };
         const auto* general = allChanges.Find("general");
-        if (addingOverride(allChanges.Find("dock")) || addingOverride(general ? general->Find("statusBar") : nullptr))
+        if (candidate.dock.desktopStylePresets.last != current->values.dock.desktopStylePresets.last ||
+            candidate.dock.desktopStylePresets.other != current->values.dock.desktopStylePresets.other ||
+            addingOverride(allChanges.Find("dock")) || addingOverride(general ? general->Find("statusBar") : nullptr))
             throw Error("feature_locked", "Unlock advanced features to configure bars per monitor");
     }
     if (const auto* general = allChanges.Find("general"); general && general->Find("dockEnabled"))
@@ -550,7 +552,12 @@ Value HandleGlobalSettings(std::string_view method, const Value& params, const T
     // Domain stores can still fail independently; the result reports that
     // state rather than promising an atomic multi-file transaction.
     if (allChanges.Find("personalization")) context.controller.UpdatePersonalization(std::move(candidate.personalization), SettingsUpdateMode::PreviewAndCommit);
-    if (allChanges.Find("dock")) context.controller.UpdateDock(std::move(candidate.dock), SettingsUpdateMode::PreviewAndCommit);
+    if (const auto* dockChanges = allChanges.Find("dock"))
+    {
+        const bool optionsOnly = dockChanges->object.size() == 1 && dockChanges->Find("desktopStylePresets");
+        context.controller.UpdateDock(std::move(candidate.dock),
+            optionsOnly ? SettingsUpdateMode::Commit : SettingsUpdateMode::PreviewAndCommit);
+    }
     if (allChanges.Find("navigation")) context.controller.UpdateNavigation(std::move(candidate.navigation), SettingsUpdateMode::PreviewAndCommit);
     if (allChanges.Find("general")) context.controller.UpdateGeneral(std::move(candidate.general), SettingsUpdateMode::PreviewAndCommit);
     if (allChanges.Find("category")) context.controller.UpdateCategory(std::move(candidate.category), SettingsUpdateMode::PreviewAndCommit);

@@ -1305,6 +1305,21 @@ public:
             return snowdesktop::SettingsActionResult::Success(domains);
         }
         if (domains == SettingsDomain::Dock &&
+            app_.dockSettings_.desktopStylePresets != snapshot.values.dock.desktopStylePresets)
+        {
+            const auto& options = snapshot.values.dock.desktopStylePresets;
+            if ((app_.dockSettings_.desktopStylePresets.last != options.last ||
+                app_.dockSettings_.desktopStylePresets.other != options.other) && !app_.CanEditBarMonitorOverrides())
+                return snowdesktop::SettingsActionResult::Failure(_LW("settings.bar.monitorOverrides"), domains);
+            auto updated = app_.dockSettings_;
+            updated.desktopStylePresets = options;
+            if (updated == snapshot.values.dock)
+            {
+                app_.dockSettings_.desktopStylePresets = options;
+                return snowdesktop::SettingsActionResult::Success(domains);
+            }
+        }
+        if (domains == SettingsDomain::Dock &&
             snowdesktop::settings_update_rules::
                 IsFloatingDockShortcutOnlyCommit(
                     app_.dockSettings_, snapshot.values.dock))

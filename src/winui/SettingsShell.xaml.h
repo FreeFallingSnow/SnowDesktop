@@ -303,7 +303,7 @@ private:
     [[nodiscard]] winrt::Microsoft::UI::Xaml::UIElement RenderUnavailableWidgetSettings();
     void EnsurePresentersForPage(snowdesktop::SettingsPage page);
     void ApplyDesktopStyle(std::string preset, bool animations,
-        DockPosition companionPosition = DockPosition::Bottom, bool companionAttached = false);
+        std::optional<BarMonitorRole> role, bool dockVisible);
     [[nodiscard]] bool EnsureWidgetSettingsPresenter() noexcept;
     void RenderConditionalPages();
     void RenderAgentSkillUpdateBadge();
@@ -454,7 +454,6 @@ private:
     bool updatingSearch_ = false;
     bool focusSearchWhenPaneOpens_ = false;
     bool sessionActive_ = false;
-    bool desktopStyleDockEnabled_ = false;
     bool closed_ = false;
     bool agentSkillUpdateAvailable_ = false;
     bool controlSkillUpdateAvailable_ = false;

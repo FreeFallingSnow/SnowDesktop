@@ -747,7 +747,19 @@ The `runtime-services` actions `apply-desktop-style` and `apply-style-animations
 use named `{preset}` arguments. Desktop styles are `native`, `taskbar-dock`,
 `island`, `merged`, and `side`; animation presets are `island`, `merged`, and
 `side`. Desktop-style arguments may include `dockPosition` (`bottom`, `top`,
-`left`, `right`) and `dockAttached`, used by the native `taskbar-dock` preset.
+`left`, `right`) and `dockAttached`. These override the saved `taskbar-dock`
+preferences for that invocation. The action uses `dock.desktopStylePresets.first`.
+Settings and the bar menu use the selected role's `first`, `last`, or `other`
+options. Editing these options saves future choices without changing the live
+bars. Independent role edits require unlocked monitor settings. Each role saves
+the Dock options in `companion`, `island`, `merged` and `side`, and separate
+status bar options in `islandStatus` and `sideStatus`. The interface maps the
+existing flags to three display modes. With `showOnlyWhenSummoned` off,
+`reserveScreenSpace` selects always visible (on) or visible on the desktop
+behind apps (off). Summon-only mode overrides both space reservation and
+desktop avoidance without clearing the saved desktop preference. Merged
+and side layouts reserve space by default, as do both independent status
+bars. A merged bar follows the effective Dock mode and app exceptions.
 Applying a layout does not implicitly apply its recommended animation preset.
 `confirmed` is optional and defaults to false; the existing controller requires
 it only when a selected desktop style would disable the currently enabled Dock.

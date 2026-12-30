@@ -127,6 +127,19 @@ bool DesktopApp::IsPersistentDockHostEffectivelyFloating(
                 DockLayoutForMonitor(host.monitor).showOnlyWhenSummoned);
 }
 
+bool DesktopApp::PersistentDockHost::ShouldRaiseMergedBar() const
+{
+    // The status bar owns the sole AppBar, including temporary releases for
+    // maximized apps. The Dock owns promotion of the complete native strip.
+    return owner->IsPersistentDockHostEffectivelyFloating(*this) ||
+        owner->DockLayoutForMonitor(monitor).showOnlyWhenSummoned ||
+        (owner->statusBar_ && (owner->statusBar_->MergedDockReservesSpace(monitor) ||
+            owner->statusBar_->HasInteractionSession(monitor))) ||
+        (mergedPresentationActive && mergedAnimation.IsClosing() && mergedPresentation.topmost) ||
+        (owner->popupAnchoredToDock_ && owner->collectionPopupDockHost_ == this) ||
+        owner->systemShowDesktopLayerGuardActive_ || preparingShowDesktopAction != 0;
+}
+
 bool DesktopApp::PersistentDockHost::ShouldKeepReservedFloatingLayer() const
 {
     const auto settings = owner->DockLayoutForMonitor(monitor);
@@ -1250,7 +1263,7 @@ void DesktopApp::UpdateFloatingDockWindowBounds(
             host.backdrop;
     const bool merged = host.container->IsMergedWithStatusBar();
     const bool floatingLayerTopmost =
-        merged ||
+        merged ? host.ShouldRaiseMergedBar() :
         snowdesktop::floating_dock_rules::
             ShouldFloatingDockBeTopmost(
                 promoted,

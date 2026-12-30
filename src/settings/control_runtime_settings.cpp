@@ -156,10 +156,10 @@ Value HandleRuntimeSettings(std::string_view method, const Value& params,
             result.object.emplace("desktopStylePresets", Names({"native", "taskbar-dock", "island", "merged", "side"}));
             result.object.emplace("desktopStylePresetDescriptions", Object({
                 {"native", String("Keep the Windows taskbar visible with SnowDesktop styling and turn off the Dock and status bar.")},
-                {"taskbar-dock", String("Keep a persistent Dock and auto-hide the Windows taskbar where supported. Turn off the status bar. The Dock edge and attachment are configurable.")},
+                {"taskbar-dock", String("Use the saved Dock display mode and auto-hide the Windows taskbar where supported. Turn off the status bar. The Dock edge and attachment are configurable.")},
                 {"island", String("Place an island Dock at the bottom and the status bar at the top, like the familiar macOS arrangement. Request Windows taskbar suppression.")},
-                {"merged", String("Combine the Dock and status bar in one bottom bar and request Windows taskbar suppression.")},
-                {"side", String("Place an attached Dock on the left and the status bar at the top. Reserve space for the Dock and request Windows taskbar suppression.")}}));
+                {"merged", String("Combine the Dock and status bar at the bottom. Reserve the whole bar by default and request Windows taskbar suppression.")},
+                {"side", String("Place an attached Dock on the left and the status bar at the top. Reserve the Dock by default and request Windows taskbar suppression.")}}));
             result.object.emplace("actionDescriptions", Object({{DesktopStyleAction, String(DesktopStyleActionDescription)},
                 {DesktopStyleAnimationAction, String(DesktopStyleAnimationActionDescription)}}));
             result.object.emplace("animationStylePresets", Names({"island", "merged", "side"}));

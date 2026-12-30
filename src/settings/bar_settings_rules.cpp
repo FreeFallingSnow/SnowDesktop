@@ -51,19 +51,50 @@ BarSettingsAvailability ResolveBarSettingsAvailability(bool dockEnabled,
         docks += hasDock; bars += hasBar;
         const auto dockLayout = dock.MonitorLayout(role);
         const auto barLayout = bar.MonitorLayout(role);
+        if (hasDock) includeReservation(result.dockExceptions, role, dock, dockLayout);
         if (hasDock && hasBar && dockLayout.edgeAttached && dockLayout.position == barLayout.position)
             ++merged;
-        else
-        {
-            if (hasDock) includeReservation(result.dockExceptions, role, dock, dockLayout);
-            if (hasBar) includeReservation(result.statusExceptions, role, bar, barLayout);
-        }
+        else if (hasBar) includeReservation(result.statusExceptions, role, bar, barLayout);
         if (index == monitorCount - 1) result.dockOnLastMonitor = hasDock;
     }
     result.anyMerged = merged > 0;
     result.allDockMerged = docks > 0 && merged == docks;
     result.allStatusMerged = bars > 0 && merged == bars;
     return result;
+}
+
+bool MigrateMergedDockReservation(DockSettings& dock, const StatusBarSettings& bar, int monitorCount)
+{
+    if (!bar.enabled) return false;
+    // Evaluate the saved roles even when a display is disconnected. A lone
+    // display uses First's layout but accepts either First or Last visibility.
+    const auto visible = [](const auto& settings, BarMonitorRole role, int count) {
+        return BarMonitorVisible(settings.monitorScope, settings.monitorVisibility, role, count);
+    };
+    const auto merged = [&](BarMonitorRole role, int count) {
+        const auto layout = dock.MonitorLayout(role);
+        return visible(dock, role, count) && visible(bar, role, count) &&
+            layout.edgeAttached && layout.position == bar.MonitorLayout(role).position;
+    };
+    const bool previous = dock.reserveScreenSpace;
+    const bool shared = previous || merged(BarMonitorRole::First, monitorCount == 1 ? 1 : 3);
+    bool changed = shared != previous;
+    const auto migrate = [&](BarMonitorRole role, DockMonitorOverride& overrides) {
+        if (!visible(dock, role, 3)) return;
+        const bool before = overrides.reserveScreenSpace.value_or(previous);
+        const bool after = before || merged(role, 3);
+        // Keep inherited values inherited whenever their new effective value
+        // is correct. Pin a separate Dock before enabling a merged First.
+        if (overrides.reserveScreenSpace.value_or(shared) != after)
+        {
+            overrides.reserveScreenSpace = after;
+            changed = true;
+        }
+    };
+    migrate(BarMonitorRole::Last, dock.lastMonitorOverride);
+    migrate(BarMonitorRole::Other, dock.otherMonitorOverride);
+    dock.reserveScreenSpace = shared;
+    return changed;
 }
 
 int TaskbarDisplayMode(const DockSettings& dock)

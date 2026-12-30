@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "settings/bar_display_mode.h"
 #include "dock/dock_settings_rules.h"
 #include "application_rules_editor.h"
 #include "theme/personalization.h"
@@ -442,13 +443,12 @@ struct DockPagePresenter::Impl
     muxc::ToggleSwitch showQuickSearchButtonToggle{nullptr};
     muxc::ToggleSwitch suppressTaskbarToggle{nullptr};
     muxc::ToggleSwitch taskbarSuppressToggle{nullptr};
-    muxc::ToggleSwitch reserveScreenSpaceToggle{nullptr};
     muxc::ToggleSwitch blurReservedSpaceToggle{nullptr};
     muxc::InfoBar suppressionStatus{nullptr};
     muxc::ToggleSwitch showFrequentItemsToggle{nullptr};
     muxc::ToggleSwitch keepWhenDesktopHiddenToggle{nullptr};
     muxc::ToggleSwitch allowDesktopContentOverlapToggle{nullptr};
-    muxc::ToggleSwitch showOnlyWhenSummonedToggle{nullptr};
+    muxc::ComboBox displayMode{nullptr};
     muxc::ToggleSwitch summonOnAppMinimizeToggle{nullptr};
     ContinuousControl thicknessScale;
     ContinuousControl edgeDistanceScale;
@@ -501,11 +501,10 @@ struct DockPagePresenter::Impl
     SettingRow showQuickSearchButtonRow;
     SettingRow suppressTaskbarRow;
     SettingRow taskbarSuppressRow;
-    SettingRow reserveScreenSpaceRow;
     SettingRow blurReservedSpaceRow;
     SettingRow showFrequentItemsRow;
     SettingRow allowDesktopContentOverlapRow;
-    SettingRow showOnlyWhenSummonedRow;
+    SettingRow displayModeRow;
     SettingRow summonOnAppMinimizeRow;
     SettingRow taskbarSettingsRow;
     SettingRow windowsSystemThemeRow;
@@ -570,12 +569,11 @@ struct DockPagePresenter::Impl
     winrt::event_token showQuickSearchButtonToken{};
     winrt::event_token suppressTaskbarToken{};
     winrt::event_token taskbarSuppressToken{};
-    winrt::event_token reserveScreenSpaceToken{};
     winrt::event_token blurReservedSpaceToken{};
     winrt::event_token showFrequentItemsToken{};
     winrt::event_token keepWhenDesktopHiddenToken{};
     winrt::event_token allowDesktopContentOverlapToken{};
-    winrt::event_token showOnlyWhenSummonedToken{};
+    winrt::event_token displayModeToken{};
     winrt::event_token summonOnAppMinimizeToken{};
     winrt::event_token taskbarSettingsToken{};
     winrt::event_token taskbarAutoHideRetryToken{};
@@ -654,6 +652,10 @@ struct DockPagePresenter::Impl
         dockEnabledRow.Initialize(dockEnabledToggle);
         dockEnabledRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         enableCard.content.Children().Append(dockEnabledRow.root);
+        displayMode = muxc::ComboBox{};
+        displayMode.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
+        displayModeRow.Initialize(displayMode);
+        enableCard.content.Children().Append(displayModeRow.root);
         monitorScope.Initialize([this](int selected) {
             if (!CanEmitGeneral() || !actions.invokeHost) return;
             if (selected == 0)
@@ -724,10 +726,9 @@ struct DockPagePresenter::Impl
         monitorOverrides->AddChoice<bool>("settings.dock.edgeAlignment", &Override::edgeCentered, &Layout::edgeCentered,
             {{false, "settings.dock.edgeSpread"}, {true, "settings.dock.edgeCenter"}}, [](const Layout& layout) { return layout.edgeAttached; });
         monitorOverrides->AddPercentage("app.settings.dock_thickness", &Override::thicknessScale, &Layout::thicknessScale, 50, 200, 1, 100);
-        monitorOverrides->AddToggle("settings.dock.showOnlyWhenSummoned", &Override::showOnlyWhenSummoned, &Layout::showOnlyWhenSummoned);
+        monitorOverrides->AddDisplayMode();
         monitorOverrides->AddToggle("settings.dock.allowDesktopContentOverlap", &Override::allowDesktopContentOverlap,
-            &Layout::allowDesktopContentOverlap, true);
-        monitorOverrides->AddToggle("settings.dock.reserveScreenSpace", &Override::reserveScreenSpace, &Layout::reserveScreenSpace);
+            &Layout::allowDesktopContentOverlap, true, [](const Layout& layout) { return !layout.showOnlyWhenSummoned; });
         monitorOverrides->AddToggle("app.dock.show_frequent_items", &Override::showFrequentItems, &Layout::showFrequentItems);
         monitorOverrides->AddToggle("app.dock.keep_when_hidden", &Override::keepWhenDesktopHidden, &Layout::keepWhenDesktopHidden);
         monitorOverrides->AddToggle("settings.dock.showRunningArea", &Override::showRunningArea, &Layout::showRunningArea);
@@ -753,6 +754,10 @@ struct DockPagePresenter::Impl
         homeSizeRow.Initialize(homeSize);
         homeSizeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         layoutCard.content.Children().Append(homeSizeRow.root);
+        blurReservedSpaceToggle = muxc::ToggleSwitch{};
+        blurReservedSpaceRow.Initialize(blurReservedSpaceToggle);
+        blurReservedSpaceRow.SetControlAlignment(mux::HorizontalAlignment::Right);
+        enableCard.content.Children().Append(blurReservedSpaceRow.root);
         enableCard.content.Children().Append(monitorOverrides->Content());
         presenter_controls::UpdateSettingsSubrows(enableCard.content, 0);
         homeSizeToken = homeSize.Toggled([this](const auto&, const auto&) {
@@ -773,12 +778,9 @@ struct DockPagePresenter::Impl
         showQuickSearchButtonToggle = muxc::ToggleSwitch{};
         suppressTaskbarToggle = muxc::ToggleSwitch{};
         taskbarSuppressToggle = muxc::ToggleSwitch{};
-        reserveScreenSpaceToggle = muxc::ToggleSwitch{};
-        blurReservedSpaceToggle = muxc::ToggleSwitch{};
         showFrequentItemsToggle = muxc::ToggleSwitch{};
         keepWhenDesktopHiddenToggle = muxc::ToggleSwitch{};
         allowDesktopContentOverlapToggle = muxc::ToggleSwitch{};
-        showOnlyWhenSummonedToggle = muxc::ToggleSwitch{};
         summonOnAppMinimizeToggle = muxc::ToggleSwitch{};
         for (const auto& toggle : {
                  floatingShortcutToggle,
@@ -789,7 +791,6 @@ struct DockPagePresenter::Impl
                  showFrequentItemsToggle,
                  keepWhenDesktopHiddenToggle,
                  allowDesktopContentOverlapToggle,
-                 showOnlyWhenSummonedToggle,
                  summonOnAppMinimizeToggle})
         {
             toggle.HorizontalAlignment(mux::HorizontalAlignment::Right);
@@ -853,7 +854,6 @@ struct DockPagePresenter::Impl
         showFrequentItemsRow.Initialize(showFrequentItemsToggle);
         allowDesktopContentOverlapRow.Initialize(
             allowDesktopContentOverlapToggle);
-        showOnlyWhenSummonedRow.Initialize(showOnlyWhenSummonedToggle);
         summonOnAppMinimizeRow.Initialize(summonOnAppMinimizeToggle);
         summonOnAppMinimizeRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         floatingEdgeSwipeRow.SetControlAlignment(
@@ -863,8 +863,6 @@ struct DockPagePresenter::Impl
         showFrequentItemsRow.SetControlAlignment(
             mux::HorizontalAlignment::Right);
         allowDesktopContentOverlapRow.SetControlAlignment(
-            mux::HorizontalAlignment::Right);
-        showOnlyWhenSummonedRow.SetControlAlignment(
             mux::HorizontalAlignment::Right);
         InitializeContinuousControl(frequentItemCount,
             ContinuousField::FrequentItemCount, 1.0, 8.0, 1.0);
@@ -891,7 +889,6 @@ struct DockPagePresenter::Impl
                 });
             });
         fullscreenEditor->AppendTo(fullscreenCard.content);
-        edgeSwipeCard.content.Children().Append(showOnlyWhenSummonedRow.root);
         edgeSwipeCard.content.Children().Append(summonOnAppMinimizeRow.root);
         edgeSwipeCard.content.Children().Append(shortcutsHost);
         edgeSwipeCard.content.Children().Append(floatingEdgeSwipeRow.root);
@@ -902,10 +899,7 @@ struct DockPagePresenter::Impl
             snowdesktop::dock_settings_rules::kMaximumEdgeHoverDelayMs,
             50.0, nullptr, snowdesktop::dock_settings_rules::kDefaultEdgeHoverDelayMs);
         edgeSwipeCard.content.Children().Append(edgeHoverDelayMs.root);
-        reserveScreenSpaceRow.Initialize(reserveScreenSpaceToggle);
-        reserveScreenSpaceRow.SetControlAlignment(mux::HorizontalAlignment::Right);
         behaviorCard.content.Children().Append(allowDesktopContentOverlapRow.root);
-        behaviorCard.content.Children().Append(reserveScreenSpaceRow.root);
         maximizedApps = std::make_unique<ApplicationRulesEditor>(
             ApplicationRulesEditor::Kind::DockMaximized,
             [this](std::string_view key) { return L(key, L""); }, runningApplications,
@@ -915,10 +909,6 @@ struct DockPagePresenter::Impl
                 });
             });
         maximizedAppsSection = maximizedApps->AppendTo(behaviorCard.content);
-        blurReservedSpaceRow.Initialize(blurReservedSpaceToggle);
-        blurReservedSpaceRow.SetControlAlignment(mux::HorizontalAlignment::Right);
-        behaviorCard.content.Children().Append(blurReservedSpaceRow.root);
-
         suppressionStatus = muxc::InfoBar{};
         suppressionStatus.IsClosable(false);
         suppressionStatus.IsOpen(false);
@@ -1551,12 +1541,6 @@ struct DockPagePresenter::Impl
                 EmitDock(SettingsUpdateMode::PreviewAndCommit,
                     [value](DockSettings& settings) { settings.suppressSystemTaskbar = value; });
             });
-        reserveScreenSpaceToken = reserveScreenSpaceToggle.Toggled(
-            [this](const auto&, const auto&) {
-                const bool value = reserveScreenSpaceToggle.IsOn();
-                EmitDock(SettingsUpdateMode::PreviewAndCommit,
-                    [value](DockSettings& settings) { settings.reserveScreenSpace = value; });
-            });
         blurReservedSpaceToken = blurReservedSpaceToggle.Toggled(
             [this](const auto&, const auto&) {
                 const bool value = blurReservedSpaceToggle.IsOn();
@@ -1624,14 +1608,13 @@ struct DockPagePresenter::Impl
                                     settings.showOnlyWhenSummoned);
                         });
                 });
-        showOnlyWhenSummonedToken = showOnlyWhenSummonedToggle.Toggled(
-            [this](const auto&, const auto&) {
-                const bool value = showOnlyWhenSummonedToggle.IsOn();
-                EmitDock(SettingsUpdateMode::PreviewAndCommit,
-                    [value](DockSettings& settings) {
-                        settings.showOnlyWhenSummoned = value;
-                    });
+        displayModeToken = displayMode.SelectionChanged([this](const auto&, const auto&) {
+            const int index = displayMode.SelectedIndex();
+            if (updatingControls || index < 0 || index >= static_cast<int>(kBarDisplayLabels.size())) return;
+            EmitDock(SettingsUpdateMode::PreviewAndCommit, [index](DockSettings& settings) {
+                SetBarDisplayMode(settings, static_cast<BarDisplayMode>(index));
             });
+        });
         summonOnAppMinimizeToken = summonOnAppMinimizeToggle.Toggled(
             [this](const auto&, const auto&) {
                 const bool value = summonOnAppMinimizeToggle.IsOn();
@@ -2104,7 +2087,6 @@ struct DockPagePresenter::Impl
         taskbarSuppressToggle.IsOn(settings.suppressSystemTaskbar);
         taskbarMode.SelectedIndex(TaskbarDisplayMode(settings));
         homeSize.IsOn(settings.lastMonitorUseHomeSize);
-        reserveScreenSpaceToggle.IsOn(settings.reserveScreenSpace);
         blurReservedSpaceToggle.IsOn(settings.blurReservedSpace);
         showWindowsButtonToggle.IsOn(ShowDockWindowsButton(settings));
         startMenuKeepTaskbarHiddenToggle.IsOn(settings.startMenuKeepTaskbarHidden);
@@ -2112,12 +2094,8 @@ struct DockPagePresenter::Impl
         showQuickSearchButtonToggle.IsOn(settings.showQuickSearchButton);
         showFrequentItemsToggle.IsOn(settings.showFrequentItems);
         keepWhenDesktopHiddenToggle.IsOn(settings.keepWhenDesktopHidden);
-        allowDesktopContentOverlapToggle.IsOn(
-            snowdesktop::dock_settings_rules::
-                ShouldReserveDesktopWorkArea(
-                    settings.showOnlyWhenSummoned,
-                    settings.allowDesktopContentOverlap));
-        showOnlyWhenSummonedToggle.IsOn(settings.showOnlyWhenSummoned);
+        allowDesktopContentOverlapToggle.IsOn(!settings.allowDesktopContentOverlap);
+        displayMode.SelectedIndex(static_cast<int>(GetBarDisplayMode(settings)));
         summonOnAppMinimizeToggle.IsOn(settings.summonOnAppMinimize);
         windowsSystemThemeValue = IsClassicSystemTaskbar()
             ? std::clamp(settings.classicTaskbarSystemTheme, -1, 1) + 1
@@ -2192,14 +2170,12 @@ struct DockPagePresenter::Impl
             taskbarMode.Items().GetAt(3).as<muxc::ComboBoxItem>().IsEnabled(CanSelectTaskbarDisplayMode(3, dockEnabled, taskbarAllowed));
         }
         homeSizeRow.SetEnabled(dockEnabled && barAvailability.dockOnLastMonitor && !barAvailability.allDockMerged);
-        reserveScreenSpaceRow.SetEnabled(dockEnabled &&
-            !showOnlyWhenSummonedToggle.IsOn() && !spaceReservedByStatusBar);
         const bool showExceptions = barAvailability.dockExceptions == BarExceptionAccess::Available;
         maximizedAppsSection.Visibility(showExceptions ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         maximizedApps->SetAvailability(active, dockEnabled && showExceptions);
         blurReservedSpaceRow.SetEnabled(dockEnabled &&
-            layoutCombo.SelectedIndex() == 0 && reserveScreenSpaceToggle.IsOn() &&
-            !showOnlyWhenSummonedToggle.IsOn() && !spaceReservedByStatusBar);
+            layoutCombo.SelectedIndex() == 0 && displayMode.SelectedIndex() == static_cast<int>(BarDisplayMode::Always) &&
+            !spaceReservedByStatusBar);
         showWindowsButtonRow.SetEnabled(dockEnabled);
         const bool keepTaskbarHiddenAvailable = startMenuAllowed && dockEnabled && showWindowsButtonToggle.IsOn() &&
             taskbarMode.SelectedIndex() > 0;
@@ -2208,8 +2184,8 @@ struct DockPagePresenter::Impl
             keepTaskbarHiddenAvailable && startMenuKeepTaskbarHiddenToggle.IsOn());
         showQuickSearchButtonRow.SetEnabled(dockEnabled);
         showFrequentItemsRow.SetEnabled(dockEnabled);
-        allowDesktopContentOverlapRow.SetEnabled(dockEnabled && !spaceReservedByStatusBar && !showOnlyWhenSummonedToggle.IsOn());
-        floatingEdgeSwipeRow.SetEnabled(dockEnabled && !showOnlyWhenSummonedToggle.IsOn());
+        allowDesktopContentOverlapRow.SetEnabled(dockEnabled && displayMode.SelectedIndex() != static_cast<int>(BarDisplayMode::Summoned));
+        floatingEdgeSwipeRow.SetEnabled(dockEnabled && displayMode.SelectedIndex() != static_cast<int>(BarDisplayMode::Summoned));
         edgeRevealGestureRow.SetEnabled(dockEnabled && floatingEdgeSwipeToggle.IsOn());
         edgeHoverDelayMs.root.Visibility(edgeRevealGesture.SelectedIndex() == 1
             ? mux::Visibility::Visible : mux::Visibility::Collapsed);
@@ -2219,7 +2195,7 @@ struct DockPagePresenter::Impl
         singleClickLaunchItemsRow.SetEnabled(dockEnabled);
         freeItemOrderRow.SetEnabled(dockEnabled);
         frequentItemCount.root.Visibility(showFrequentItemsToggle.IsOn() ? mux::Visibility::Visible : mux::Visibility::Collapsed);
-        showOnlyWhenSummonedRow.SetEnabled(dockEnabled);
+        displayModeRow.SetEnabled(dockEnabled);
         summonOnAppMinimizeRow.SetEnabled(dockEnabled);
         edgeSwipeCard.root.IsHitTestVisible(dockEnabled);
         fullscreenCard.root.IsHitTestVisible(dockEnabled);
@@ -2738,7 +2714,7 @@ struct DockPagePresenter::Impl
         const bool previousUpdating = updatingControls;
         updatingControls = true;
 
-        SetCardText(enableCard, "settings.common.enableAndDisplays", L"Enable and choose displays");
+        SetCardText(enableCard, "settings.bars.dockBehavior", L"Dock behavior");
         SetCardText(appearanceCard,
             centralizedAppearance ? "settings.nav.dock" : "settings.dock.appearance", L"Appearance");
         SetCardText(animationCard,
@@ -2871,12 +2847,13 @@ struct DockPagePresenter::Impl
                 L"Keep desktop content clear of Dock"),
             L("settings.dock.allowDesktopContentOverlap.description",
                 L"Keep desktop icons and widgets clear of the Dock. Maximized windows are controlled separately."));
-        showOnlyWhenSummonedRow.SetText(
-            L("settings.dock.showOnlyWhenSummoned",
-                L"Show Dock only when summoned"),
-            L("settings.dock.showOnlyWhenSummoned.description",
-                L"Show the Dock by swiping along its screen edge or "
-                  "dragging an item to that edge."));
+        displayModeRow.SetText(L("settings.bars.dockMode", L"Dock display mode"),
+            L("settings.bars.displayMode.description", L""));
+        const int selectedMode = displayMode.SelectedIndex();
+        displayMode.Items().Clear();
+        for (const auto key : kBarDisplayLabels) displayMode.Items().Append(winrt::box_value(L(key, L"")));
+        displayMode.SelectedIndex(selectedMode);
+        muxa::AutomationProperties::SetHelpText(displayMode, displayModeRow.help.Text());
         summonOnAppMinimizeRow.SetText(
             L("settings.dock.summonOnAppMinimize", L"Summon Dock when an app is minimized"),
             L("settings.dock.summonOnAppMinimize.description",
@@ -2886,7 +2863,7 @@ struct DockPagePresenter::Impl
             L("settings.dock.suppressTaskbar.description", L"Hide the taskbar on Dock displays; show it for system panels."));
         muxa::AutomationProperties::SetName(suppressTaskbarToggle, suppressTaskbarRow.label.Text());
         taskbarSuppressRow.SetText(L("settings.bars.taskbarMode", L"Taskbar visibility"));
-        const int displayMode = taskbarMode.SelectedIndex();
+        const int taskbarDisplayMode = taskbarMode.SelectedIndex();
         taskbarMode.Items().Clear();
         for (const auto key : {"settings.bars.taskbarVisible", "settings.taskbar.autoHide", "settings.dock.suppressTaskbar", "settings.taskbar.suppressAllTaskbars"})
         {
@@ -2898,13 +2875,10 @@ struct DockPagePresenter::Impl
             item.Content(winrt::box_value(L(key, fallback)));
             taskbarMode.Items().Append(item);
         }
-        taskbarMode.SelectedIndex(displayMode);
+        taskbarMode.SelectedIndex(taskbarDisplayMode);
         homeSizeRow.SetText(L("settings.bars.homeSize", L"Keep the last display Dock at its first-page size"), L("settings.bars.homeSize.description", L""));
         mergedSettings->RefreshLocalizedText();
         muxa::AutomationProperties::SetName(taskbarSuppressToggle, suppressTaskbarRow.label.Text());
-        reserveScreenSpaceRow.SetText(L("settings.dock.reserveScreenSpace", L"Reserve screen space"),
-            L("settings.dock.reserveScreenSpace.description", L"Keep maximized windows clear of the standalone Dock. A summon-only Dock reserves no space."));
-        muxa::AutomationProperties::SetName(reserveScreenSpaceToggle, reserveScreenSpaceRow.label.Text());
         blurReservedSpaceRow.SetText(L("settings.dock.blurReservedSpace", L"Blur desktop behind Dock"),
             L("settings.dock.blurReservedSpace.description",
                 L"Softens the desktop in the space reserved for the floating Dock when that display has a maximized window."));
@@ -2964,8 +2938,8 @@ struct DockPagePresenter::Impl
             allowDesktopContentOverlapToggle,
             allowDesktopContentOverlapRow.label.Text());
         muxa::AutomationProperties::SetName(
-            showOnlyWhenSummonedToggle,
-            showOnlyWhenSummonedRow.label.Text());
+            displayMode,
+            displayModeRow.label.Text());
         muxa::AutomationProperties::SetName(
             showWindowsButtonToggle, showWindowsButtonRow.label.Text());
         muxa::AutomationProperties::SetName(
@@ -3206,8 +3180,8 @@ struct DockPagePresenter::Impl
                 "enable", dockEnabledRow.label.Text().c_str());
         };
         const auto edgeRevealTarget = [&] {
-            return dockTarget(showOnlyWhenSummonedToggle.IsOn()
-                ? prerequisiteTarget(showOnlyWhenSummonedToggle, "disable", showOnlyWhenSummonedRow.label.Text().c_str())
+            return dockTarget(displayMode.SelectedIndex() == static_cast<int>(BarDisplayMode::Summoned)
+                ? prerequisiteTarget(displayMode, "dependency", displayModeRow.label.Text().c_str())
                 : floatingEdgeSwipeToggle.as<mux::FrameworkElement>());
         };
         if (id == "dock.enable") return dockEnabledToggle;
@@ -3250,7 +3224,7 @@ struct DockPagePresenter::Impl
             if (!floatingEdgeSwipeToggle.IsOn())
             {
                 auto target = prerequisiteTarget(floatingEdgeSwipeToggle, "enable", floatingEdgeSwipeRow.label.Text().c_str());
-                return showOnlyWhenSummonedToggle.IsOn() ? edgeRevealTarget() : dockTarget(target);
+                return displayMode.SelectedIndex() == static_cast<int>(BarDisplayMode::Summoned) ? edgeRevealTarget() : dockTarget(target);
             }
             if (id == "dock.edgeHoverDelayMs")
             {
@@ -3285,7 +3259,7 @@ struct DockPagePresenter::Impl
             id == "dock.floatingEdgeSwipeEnabled")
             return edgeRevealTarget();
         if (id == "dock.suppressSystemTaskbar") return taskbarMode;
-        if (id == "dock.reserveScreenSpace" || id == "dock.allowDesktopContentOverlap" ||
+        if (id == "dock.allowDesktopContentOverlap" ||
             id == "dock.blurReservedSpace" || id == "dock.maximizedAppExceptions")
         {
             if (id == "dock.maximizedAppExceptions")
@@ -3296,21 +3270,21 @@ struct DockPagePresenter::Impl
                     return dockTarget(prerequisiteTarget(monitorOverrides->Content(), "dependency",
                         L("settings.bar.monitorOverrides", L"")));
             }
-            if (showOnlyWhenSummonedToggle.IsOn())
-                return dockTarget(prerequisiteTarget(showOnlyWhenSummonedToggle, "disable", showOnlyWhenSummonedRow.label.Text().c_str()));
-            if (spaceReservedByStatusBar)
+            if (displayMode.SelectedIndex() == static_cast<int>(BarDisplayMode::Summoned))
+                return dockTarget(prerequisiteTarget(displayMode, "dependency", displayModeRow.label.Text().c_str()));
+            if (spaceReservedByStatusBar && id == "dock.blurReservedSpace")
                 return dockTarget(prerequisiteTarget(layoutCombo, "dependency", layoutRow.label.Text().c_str()));
             if (id == "dock.maximizedAppExceptions")
-                return dockTarget(prerequisiteTarget(reserveScreenSpaceToggle, "enable", reserveScreenSpaceRow.label.Text().c_str()));
+                return dockTarget(prerequisiteTarget(displayMode, "dependency", displayModeRow.label.Text().c_str()));
             if (id == "dock.blurReservedSpace")
             {
                 if (layoutCombo.SelectedIndex() != 0)
                     return dockTarget(prerequisiteTarget(layoutCombo, "dependency", layoutRow.label.Text().c_str()));
-                if (!reserveScreenSpaceToggle.IsOn())
-                    return dockTarget(prerequisiteTarget(reserveScreenSpaceToggle, "dependency", reserveScreenSpaceRow.label.Text().c_str()));
+                if (displayMode.SelectedIndex() != static_cast<int>(BarDisplayMode::Always))
+                    return dockTarget(prerequisiteTarget(displayMode, "dependency", displayModeRow.label.Text().c_str()));
                 return dockTarget(blurReservedSpaceToggle);
             }
-            return dockTarget(id == "dock.reserveScreenSpace" ? reserveScreenSpaceToggle : allowDesktopContentOverlapToggle);
+            return dockTarget(allowDesktopContentOverlapToggle);
         }
         if (id == "dock.startIcon") return dockTarget(startIconChoose);
         if (id == "dock.searchIcon") return dockTarget(searchIconChoose);
@@ -3332,8 +3306,8 @@ struct DockPagePresenter::Impl
                 : prerequisiteTarget(showFrequentItemsToggle, "enable", showFrequentItemsRow.label.Text().c_str()));
         if (id == "dock.keepWhenDesktopHidden")
             return dockEnabledToggle; // Retained data field has no page control.
-        if (id == "dock.showOnlyWhenSummoned" || id == "dock.autoHide")
-            return dockTarget(showOnlyWhenSummonedToggle);
+        if (id == "dock.displayMode" || id == "dock.showOnlyWhenSummoned" || id == "dock.reserveScreenSpace" || id == "dock.autoHide")
+            return dockTarget(displayMode);
         if (id == "dock.summonOnAppMinimize")
             return dockTarget(summonOnAppMinimizeToggle);
         if (id == "taskbar.systemSettings" || id == "taskbar.autoHide" ||
@@ -3494,13 +3468,12 @@ struct DockPagePresenter::Impl
             taskbarMode.SelectionChanged(taskbarModeToken);
             suppressTaskbarToggle.Toggled(suppressTaskbarToken);
             taskbarSuppressToggle.Toggled(taskbarSuppressToken);
-            reserveScreenSpaceToggle.Toggled(reserveScreenSpaceToken);
             blurReservedSpaceToggle.Toggled(blurReservedSpaceToken);
             showFrequentItemsToggle.Toggled(showFrequentItemsToken);
             keepWhenDesktopHiddenToggle.Toggled(keepWhenDesktopHiddenToken);
             allowDesktopContentOverlapToggle.Toggled(
                 allowDesktopContentOverlapToken);
-            showOnlyWhenSummonedToggle.Toggled(showOnlyWhenSummonedToken);
+            displayMode.SelectionChanged(displayModeToken);
             summonOnAppMinimizeToggle.Toggled(summonOnAppMinimizeToken);
             taskbarSettingsLink.Click(taskbarSettingsToken);
             taskbarAutoHideRetry.Click(taskbarAutoHideRetryToken);

@@ -338,7 +338,30 @@ inline constexpr auto Fields<CategoryRule> = std::to_array<Description>({
 
 
 template<>
+inline constexpr auto Fields<PresetBarVisibility> = std::to_array<Description>({
+    {"reserveScreenSpace", "When applied, reserve work area for this bar unless an app exception matches. Off leaves the bar on the desktop behind apps."},
+    {"showOnlyWhenSummoned", "When applied, hide until summoned and do not reserve work area, regardless of reserveScreenSpace."},
+});
+template<>
+inline constexpr auto Fields<DesktopStyleOptions> = std::to_array<Description>({
+    {"companionPosition", "Edge for taskbar-dock. 0 bottom, 1 top, 2 left, 3 right. Saved for the next application."},
+    {"companionAttached", "Attach taskbar-dock to its edge instead of using an island. Defaults to false."},
+    {"companion", "Dock display mode in taskbar-dock. Defaults to desktop."},
+    {"island", "Dock display mode in island. Defaults to desktop."},
+    {"merged", "Whole bar display mode in merged. Defaults to always visible. Independent status settings are preserved."},
+    {"side", "Dock display mode in side. Defaults to always visible."},
+    {"islandStatus", "Independent status bar display mode in island. Defaults to always visible."},
+    {"sideStatus", "Independent status bar display mode in side. Defaults to always visible."},
+});
+template<>
+inline constexpr auto Fields<DesktopStylePreferences> = std::to_array<Description>({
+    {"first", "Saved options for First, also used when applying shared settings."},
+    {"last", "Independent preset options for Last. Editing requires unlocked per-monitor settings."},
+    {"other", "Independent preset options for all intermediate monitors. Editing requires unlocked per-monitor settings."},
+});
+template<>
 inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
+    {"desktopStylePresets", "Profile-wide options for each layout preset and monitor role. Saving them leaves the active layout unchanged. Settings and the bar context menu use these choices when applying a preset."},
     {"position", "Selects the Dock edge. 0 is bottom, 1 top, 2 left, and 3 right. Desktop style and merged status bar constraints can change which positions are applicable."},
     {"edgeAttached", "Attaches the Dock to its monitor edge. Island distance and island backdrop settings apply to the detached presentation."},
     {"edgeDistanceScale", "Multiplies the detached Dock's nominal margin from the edge. It uses the desktop component margin as a baseline."},
@@ -351,7 +374,7 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"edgeHoverDelayMs", "Sets the dwell time in milliseconds for the hover reveal gesture."},
     {"fullscreenPolicy", "Controls Dock behavior in fullscreen. 0 permits it, 1 blocks gesture invocation, and 2 applies full protection. Per-executable exceptions can override it."},
     {"fullscreenExceptions", "Overrides Dock fullscreen protection for individual executables."},
-    {"maximizedAppExceptions", "Up to 128 unique absolute .exe paths, case insensitive. Settings shows this shared list when any visible standalone Dock has reserveScreenSpace enabled and showOnlyWhenSummoned off after monitor overrides. On each such display, a listed frontmost maximized app temporarily releases the Dock's Shell reservation. Edge reveal remains available. Other modes retain the list without applying it."},
+    {"maximizedAppExceptions", "Up to 128 unique absolute .exe paths, case insensitive. Settings shows this shared list when any visible Dock or merged bar has reserveScreenSpace enabled and showOnlyWhenSummoned off after monitor overrides. A listed frontmost maximized app temporarily releases the whole bar's Shell reservation on that display. Edge reveal remains available. Other modes retain the list without applying it."},
     {"monitorScope", "Selects a display preset. 0 is the first monitor, 1 the last, and 2 all eligible monitors. Writing this field clears the explicit monitorVisibility selection and leaves general.dockEnabled as set."},
     {"monitorVisibility", "Saved selection of monitor roles. Add 1 for first, 2 for last and 4 for other monitors. A single monitor is both first and last. -1 follows monitorScope, and 0 selects no monitors. general.dockEnabled governs whether Dock is active."},
     {"showWindowsButton", "Shows the Windows or Start button in the Dock."},
@@ -368,9 +391,9 @@ inline constexpr auto Fields<DockSettings> = std::to_array<Description>({
     {"startMenuKeepTaskbarHiddenOnWinKey", "Keeps an auto-hidden or always-hidden Windows taskbar hidden when the Windows key opens Start. Requires Start menu and taskbar integration, an enabled Dock with its Start button visible, and startMenuKeepTaskbarHidden. Desktop passthrough bypasses this behavior. Defaults to on for a new profile."},
     {"showFrequentItems", "Displays frequently used items along with the Dock's other entries. frequentItemCount limits their count. Dragging a frequent item to a Dock insertion point moves the desktop entry into the Dock. Hold Ctrl while dropping to keep the desktop entry and create a Dock mapping."},
     {"keepWhenDesktopHidden", "Keeps the Dock eligible when SnowDesktop hides desktop items."},
-    {"allowDesktopContentOverlap", "Allows desktop content, including native desktop widgets, to overlap the Dock. When false, a persistent Dock reserves desktop space even if maximized windows do not avoid it. Shell work area limits still apply."},
-    {"showOnlyWhenSummoned", "Keeps the Dock hidden until summoned. On a touchscreen, swipe inward from its edge; Windows can reserve its own system edge gestures."},
-    {"reserveScreenSpace", "Reserves space for the standalone persistent Dock unless a maximizedAppExceptions rule matches. Reserved Docks skip occlusion-based slides. When off, all maximized apps can cover the Dock. Desktop overlap is controlled separately. Fullscreen protection still applies."},
+    {"allowDesktopContentOverlap", "Allows desktop content, including native desktop widgets, to overlap the Dock or merged bar. Inactive and disabled in the UI when showOnlyWhenSummoned is on. When false, a persistent Dock reserves desktop space even if maximized windows do not avoid it. Shell work area limits still apply."},
+    {"showOnlyWhenSummoned", "Hides the Dock or merged bar until summoned, disables reservation and leaves allowDesktopContentOverlap inactive with its value preserved. Swipe inward from its edge on touchscreens where Windows permits."},
+    {"reserveScreenSpace", "Reserves work area for a persistent Dock or the entire merged bar unless maximizedAppExceptions matches. The merged preset enables this by default. The display mode is Always when this is on, Desktop when both flags are off and Summoned whenever showOnlyWhenSummoned is on. When off, the bar stays on the desktop behind apps and can be summoned over them. showOnlyWhenSummoned disables reservation. A merged bar ignores the standalone status bar's reservation settings. Desktop icon spacing and fullscreen protection are separate."},
     {"lastMonitorUseHomeSize", "Uses the home Dock sizing on the last monitor instead of deriving sizes independently for that monitor."},
     {"mergedBarHeight", "Sets the merged Dock and status bar height independently of page density and merged icon scaling."},
     {"frequentItemCount", "Limits how many frequent items can appear when that Dock section is enabled."},
@@ -422,9 +445,9 @@ inline constexpr auto Fields<DockMonitorOverride> = std::to_array<Description>({
     {"edgeCentered", "Centers the contents of an edge-attached Dock while retaining the full edge background. False spreads the contents along the edge. Null inherits the first monitor."},
     {"singleIsland", "Selects one centered island containing the Dock and both widget regions when true. False uses separate widget islands. Null inherits the first monitor. Applies only to an island Dock."},
     {"thicknessScale", "Scales the standalone Dock on this role from 0.5 through 2. Null inherits the first monitor."},
-    {"showOnlyWhenSummoned", "Hides the Dock until invoked on this role. Its standalone Dock reserves no work area while using this setting. Null inherits the first monitor."},
-    {"allowDesktopContentOverlap", "Allows desktop content including native widgets to overlap this role’s Dock. When false, desktop content avoids a persistent Dock independently of the maximized-window reservation. Null inherits the first monitor."},
-    {"reserveScreenSpace", "Reserves work area for this role's standalone persistent Dock except for maximizedAppExceptions. Reserved Docks skip occlusion-based slides. Fullscreen protection still applies. Null inherits the first monitor."},
+    {"showOnlyWhenSummoned", "Hides the Dock or merged bar until invoked on this role and disables work area reservation. Null inherits the first monitor."},
+    {"allowDesktopContentOverlap", "Allows desktop content including native widgets to overlap this role’s Dock or merged bar. Inactive in summon-only mode. When false, desktop content avoids a persistent Dock independently of the maximized-window reservation. Null inherits the first monitor."},
+    {"reserveScreenSpace", "Reserves work area for this role's persistent Dock or whole merged bar except for maximizedAppExceptions. When off, apps can cover it until summoned. showOnlyWhenSummoned takes precedence. Null inherits the first monitor."},
     {"showFrequentItems", "Shows the Dock entries for frequently used items on this role. Null inherits the first monitor."},
     {"keepWhenDesktopHidden", "Keeps this role's Dock visible when SnowDesktop hides desktop items. Null inherits the first monitor."},
     {"showRunningArea", "Shows running application entries, their window titles and separate minimized thumbnails on this role. False keeps the Dock's launcher entries. Null follows the first monitor, where the running area is always enabled."},

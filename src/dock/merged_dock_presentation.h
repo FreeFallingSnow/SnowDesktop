@@ -13,9 +13,9 @@ inline int MergedDockVerticalPadding(int height, int normalSpacing)
     return std::clamp(height / 8, 1, std::max(1, normalSpacing));
 }
 
-inline bool ReserveStatusBarSpace(bool merged, bool summonOnly)
+inline bool ReserveStatusBarSpace(bool merged, const DockLayoutSettings& dock)
 {
-    return !merged || !summonOnly;
+    return !merged || (dock.reserveScreenSpace && !dock.showOnlyWhenSummoned);
 }
 
 // One Dock-owned frame drives both native surfaces. No layout or visibility

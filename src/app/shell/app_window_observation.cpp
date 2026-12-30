@@ -55,7 +55,8 @@ void DesktopApp::RefreshWindowObservations()
         });
     // Switching between two maximized apps can change the bar's visibility
     // without changing the monitor's appearance or fullscreen state.
-    const bool watchBar = statusBar_ && !generalSettings_.statusBar.summonOnlyWhenMaximizedApps.empty();
+    const bool watchBar = statusBar_ && (!generalSettings_.statusBar.summonOnlyWhenMaximizedApps.empty() ||
+        (generalSettings_.dockEnabled && !dockSettings_.maximizedAppExceptions.empty()));
     const bool watchDock = dockAppBars_ && !dockSettings_.maximizedAppExceptions.empty();
     const bool maximizedChanged = sceneChanged ||
         ((watchBar || watchDock) &&

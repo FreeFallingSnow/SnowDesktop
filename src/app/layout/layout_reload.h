@@ -17,6 +17,10 @@ class State
 {
 public:
     void Request(bool reload = true) noexcept { readPending_ |= reload; }
+    // A legacy layout may change Dock overrides stored outside the layout.
+    // Commit those before the first complete snapshot marks it upgraded.
+    void SetDockMigrationPending(bool pending) noexcept { dockMigrationPending_ = pending; }
+    [[nodiscard]] bool DockMigrationPending() const noexcept { return dockMigrationPending_; }
     [[nodiscard]] bool Pending() const noexcept
     {
         return readPending_ || synchronizePending_;
@@ -53,6 +57,7 @@ public:
     }
 
 private:
+    bool dockMigrationPending_ = false;
     bool readPending_ = false;
     bool synchronizePending_ = false;
     bool modelReady_ = false;

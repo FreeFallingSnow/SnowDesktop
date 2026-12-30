@@ -1,22 +1,32 @@
 #pragma once
 #include "dock/dock_settings.h"
 #include "settings/general_settings.h"
+#include <algorithm>
 #include <optional>
 #include <string_view>
 
 namespace snowdesktop
 {
+inline auto DesktopStyleBarField(std::wstring_view key, bool status = false) -> PresetBarVisibility DesktopStyleOptions::*
+{
+    if (key == L"island") return status ? &DesktopStyleOptions::islandStatus : &DesktopStyleOptions::island;
+    if (key == L"side") return status ? &DesktopStyleOptions::sideStatus : &DesktopStyleOptions::side;
+    if (!status && key == L"taskbar-dock") return &DesktopStyleOptions::companion;
+    if (!status && key == L"merged") return &DesktopStyleOptions::merged;
+    return nullptr;
+}
+
 // Host-private presets edit only the fields advertised by the settings page.
 // Layout and animation are deliberately separate actions.
 inline bool ApplyDesktopStylePreset(std::wstring_view key, GeneralSettings& general, DockSettings& dock,
-    DockPosition companionPosition = DockPosition::Bottom, bool companionAttached = false)
+    const DesktopStyleOptions& options)
 {
-    if (key != L"native" && key != L"taskbar-dock" && key != L"island" && key != L"merged" && key != L"side")
-        return false;
+    const auto reservation = DesktopStyleBarField(key);
+    if (key != L"native" && !reservation) return false;
+    const auto companionPosition = options.companionPosition;
     if (key == L"taskbar-dock" && companionPosition != DockPosition::Bottom &&
         companionPosition != DockPosition::Top && companionPosition != DockPosition::Left &&
         companionPosition != DockPosition::Right) return false;
-    dock.reserveScreenSpace = key == L"side";
     dock.suppressSystemTaskbarAllMonitors = false;
     if (key == L"native")
     {
@@ -28,15 +38,21 @@ inline bool ApplyDesktopStylePreset(std::wstring_view key, GeneralSettings& gene
         return true;
     }
     general.dockEnabled = true;
+    dock.reserveScreenSpace = (options.*reservation).reserveScreenSpace;
+    dock.showOnlyWhenSummoned = (options.*reservation).showOnlyWhenSummoned;
+    if (const auto status = DesktopStyleBarField(key, true))
+    {
+        general.statusBar.reserveScreenSpace = (options.*status).reserveScreenSpace;
+        general.statusBar.showOnlyWhenSummoned = (options.*status).showOnlyWhenSummoned;
+    }
     dock.systemTaskbarAutoHide = true;
     if (key == L"taskbar-dock")
     {
         general.statusBar.enabled = false;
         dock.suppressSystemTaskbar = false;
-        dock.showOnlyWhenSummoned = false;
         dock.floatingEdgeSwipeEnabled = true;
         dock.position = companionPosition;
-        dock.edgeAttached = companionAttached;
+        dock.edgeAttached = options.companionAttached;
         return true;
     }
     general.statusBar.enabled = true;
@@ -45,8 +61,7 @@ inline bool ApplyDesktopStylePreset(std::wstring_view key, GeneralSettings& gene
     general.statusBar.monitorVisibility = dock.monitorVisibility;
     dock.position = key == L"side" ? DockPosition::Left : DockPosition::Bottom;
     dock.edgeAttached = key != L"island";
-    dock.showOnlyWhenSummoned = false;
-    dock.allowDesktopContentOverlap = false;
+    if (!dock.showOnlyWhenSummoned) dock.allowDesktopContentOverlap = false;
     dock.suppressSystemTaskbar = true;
     return true;
 }
@@ -108,23 +123,29 @@ inline bool DesktopStyleDockVisible(const GeneralSettings& general, const DockSe
     std::optional<BarMonitorRole> target, std::size_t monitorCount)
 {
     return general.dockEnabled && (!target ||
-        BarMonitorVisible(dock.monitorScope, dock.monitorVisibility, *target, monitorCount));
+        BarMonitorVisible(dock.monitorScope, dock.monitorVisibility, *target,
+            *target == BarMonitorRole::First ? monitorCount : std::max<std::size_t>(2, monitorCount)));
 }
 
 inline bool ApplyScopedDesktopStylePreset(std::wstring_view key, GeneralSettings& general, DockSettings& dock,
-    DockPosition companionPosition, bool companionAttached, std::optional<BarMonitorRole> requested,
+    std::optional<DockPosition> companionPosition, std::optional<bool> companionAttached, std::optional<BarMonitorRole> requested,
     std::size_t monitorCount)
 {
     const auto role = DesktopStyleMonitorTarget(general, dock, requested);
+    auto options = dock.desktopStylePresets.For(role.value_or(BarMonitorRole::First));
+    if (companionPosition) options.companionPosition = *companionPosition;
+    if (companionAttached) options.companionAttached = *companionAttached;
     if (!role)
-        return ApplyDesktopStylePreset(key, general, dock, companionPosition, companionAttached);
+        return ApplyDesktopStylePreset(key, general, dock, options);
+    // Last and Other can be configured before their displays are connected.
+    if (*role != BarMonitorRole::First) monitorCount = std::max<std::size_t>(2, monitorCount);
     const auto oldDock = dock.MonitorLayout(*role);
     const auto oldBar = general.statusBar.MonitorLayout(*role);
     auto presetDock = dock;
     static_cast<DockLayoutSettings&>(presetDock) = oldDock;
     auto presetGeneral = general;
     presetGeneral.statusBar.position = oldBar.position;
-    if (!ApplyDesktopStylePreset(key, presetGeneral, presetDock, companionPosition, companionAttached))
+    if (!ApplyDesktopStylePreset(key, presetGeneral, presetDock, options))
         return false;
 
     const auto setDock = [&](auto& shared, auto member, auto previous, auto next) {
@@ -132,12 +153,22 @@ inline bool ApplyScopedDesktopStylePreset(std::wstring_view key, GeneralSettings
     };
     setDock(dock.position, &DockMonitorOverride::position, oldDock.position, presetDock.position);
     setDock(dock.edgeAttached, &DockMonitorOverride::edgeAttached, oldDock.edgeAttached, presetDock.edgeAttached);
-    setDock(dock.reserveScreenSpace, &DockMonitorOverride::reserveScreenSpace, oldDock.reserveScreenSpace, presetDock.reserveScreenSpace);
-    setDock(dock.showOnlyWhenSummoned, &DockMonitorOverride::showOnlyWhenSummoned, oldDock.showOnlyWhenSummoned, presetDock.showOnlyWhenSummoned);
+    if (presetGeneral.dockEnabled)
+    {
+        setDock(dock.reserveScreenSpace, &DockMonitorOverride::reserveScreenSpace, oldDock.reserveScreenSpace, presetDock.reserveScreenSpace);
+        setDock(dock.showOnlyWhenSummoned, &DockMonitorOverride::showOnlyWhenSummoned, oldDock.showOnlyWhenSummoned, presetDock.showOnlyWhenSummoned);
+    }
     setDock(dock.allowDesktopContentOverlap, &DockMonitorOverride::allowDesktopContentOverlap, oldDock.allowDesktopContentOverlap, presetDock.allowDesktopContentOverlap);
     auto& bar = general.statusBar;
     SetDesktopStyleMonitorField(*role, bar.position, bar.lastMonitorOverride, bar.otherMonitorOverride,
         &StatusBarMonitorOverride::position, oldBar.position, presetGeneral.statusBar.position);
+    if (DesktopStyleBarField(key, true))
+    {
+        SetDesktopStyleMonitorField(*role, bar.reserveScreenSpace, bar.lastMonitorOverride, bar.otherMonitorOverride,
+            &StatusBarMonitorOverride::reserveScreenSpace, oldBar.reserveScreenSpace, presetGeneral.statusBar.reserveScreenSpace);
+        SetDesktopStyleMonitorField(*role, bar.showOnlyWhenSummoned, bar.lastMonitorOverride, bar.otherMonitorOverride,
+            &StatusBarMonitorOverride::showOnlyWhenSummoned, oldBar.showOnlyWhenSummoned, presetGeneral.statusBar.showOnlyWhenSummoned);
+    }
     if (DesktopStyleDockVisible(general, dock, role, monitorCount) != presetGeneral.dockEnabled)
         SetDesktopStyleMonitorVisibility(*role, presetGeneral.dockEnabled,
             dock.monitorScope, general.dockEnabled, dock.monitorVisibility, monitorCount);
@@ -161,11 +192,12 @@ inline bool ApplyScopedDesktopStyleAnimations(std::wstring_view key, const Gener
     return true;
 }
 
-inline bool NeedsDesktopStyleAnimations(std::wstring_view key, const DockSettings& current)
+inline bool NeedsDesktopStyleAnimations(std::wstring_view key, const DockSettings& current, BarMonitorRole role)
 {
     auto recommended = current;
+    const auto layout = current.MonitorLayout(role);
     return ApplyDesktopStyleAnimations(key, recommended) &&
-        (animation::NormalizeHoverEffect(current.hoverEffect) != recommended.hoverEffect ||
-            animation::NormalizeLaunchEffect(current.launchEffect) != recommended.launchEffect);
+        (animation::NormalizeHoverEffect(layout.hoverEffect) != recommended.hoverEffect ||
+            animation::NormalizeLaunchEffect(layout.launchEffect) != recommended.launchEffect);
 }
 }

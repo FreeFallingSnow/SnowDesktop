@@ -90,9 +90,9 @@ public:
         HotkeyTarget hotkeyTarget = HotkeyTarget::None;
         UINT modifiers = 0;
         UINT virtualKey = 0;
-        // Host-private desktop style draft, applied atomically with the preset.
-        DockPosition desktopStyleDockPosition = DockPosition::Bottom;
-        bool desktopStyleDockAttached = false;
+        // Explicit action arguments override the saved preset for this invocation.
+        std::optional<DockPosition> desktopStyleDockPosition;
+        std::optional<bool> desktopStyleDockAttached;
         std::optional<BarMonitorRole> desktopStyleMonitorRole;
         std::size_t desktopStyleMonitorCount = 0;
         int barMonitorVisibility = 0;

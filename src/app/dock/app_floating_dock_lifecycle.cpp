@@ -677,7 +677,8 @@ void DesktopApp::UpdateFloatingDockEdgeSwipe()
             desktopPassthroughActive_ || HasActiveContextMenuSession() ||
             !host->hwnd || (!IsWindowVisible(host->hwnd) && !host->hiddenForFullscreenLayer &&
                 !host->deferredDesktopReturn) ||
-            host->container->IsMergedWithStatusBar() ||
+            (host->container->IsMergedWithStatusBar() && host->topmostLayerExpected &&
+                !host->desktopLayerRestorePending) ||
             layerNow < host->desktopLayerRestoreRetryTick)
             continue;
 

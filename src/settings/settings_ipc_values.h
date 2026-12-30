@@ -50,7 +50,11 @@ SD_IPC_FIELDS(DockMonitorOverride, v.position, v.edgeAttached, v.edgeCentered, v
     v.hoverEffect, v.hoverScale, v.launchEffect, v.windowEffect);
 SD_IPC_FIELDS(StatusBarMonitorOverride, v.position, v.scale, v.showOnlyWhenSummoned, v.reserveScreenSpace, v.edgeRevealGesture,
     v.controlCenterSingleIcon);
-SD_IPC_FIELDS(DockSettings,
+SD_IPC_FIELDS(PresetBarVisibility, v.reserveScreenSpace, v.showOnlyWhenSummoned);
+SD_IPC_FIELDS(DesktopStyleOptions, v.companionPosition, v.companionAttached, v.companion,
+    v.island, v.merged, v.side, v.islandStatus, v.sideStatus);
+SD_IPC_FIELDS(DesktopStylePreferences, v.first, v.last, v.other);
+SD_IPC_FIELDS(DockSettings, v.desktopStylePresets,
     v.position, v.edgeAttached, v.edgeDistanceScale, v.floatingShortcutMode, v.floatingHotkeyModifiers,
     v.floatingHotkeyVirtualKey, v.floatingEdgeSwipeEnabled, v.summonOnAppMinimize, v.edgeRevealGesture, v.edgeHoverDelayMs, v.fullscreenPolicy, v.fullscreenExceptions, v.maximizedAppExceptions, v.monitorScope, v.monitorVisibility, v.showWindowsButton,
     v.showQuickSearchButton, v.startIconBorder, v.quickSearchIconBorder, v.recycleBinIconBorder,
@@ -198,7 +202,7 @@ SD_IPC_FIELDS(SettingsSnapshot,
 SD_IPC_FIELDS(SettingsHostActions::Request,
     v.action, v.widgetInstanceId, v.value, v.boolValue,
     v.hotkeyTarget, v.modifiers, v.virtualKey,
-    v.desktopStyleDockPosition, v.desktopStyleDockAttached, v.barMonitorVisibility);
+    v.desktopStyleDockPosition, v.desktopStyleDockAttached, v.desktopStyleMonitorRole, v.barMonitorVisibility);
 SD_IPC_FIELDS(PageLayoutEntry,
     v.id, v.name, v.columns, v.rows, v.itemCount,
     v.widgetCount, v.guideCount, v.role, v.monitorOrdinal, v.visible,

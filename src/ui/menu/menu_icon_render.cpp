@@ -41,7 +41,7 @@ HBITMAP ResolveItemImage(const ItemView& item, const Palette& palette,
         default: break;
         }
     }
-    if (!palette.colorIcons || builtinIcon == BuiltinIcon::None)
+    if (!palette.colorIcons || builtinIcon == BuiltinIcon::None || builtinIcon >= BuiltinIcon::StyleNative)
         return nullptr;
     int size = quickAction ? metrics.quickActionFontHeight : metrics.iconFontHeight;
     if (metrics.maximumImageSize > 0)
@@ -138,6 +138,47 @@ void FillRoundedRect(HDC dc, const RECT& bounds, int radius,
     SelectObject(dc, oldPen);
     SelectObject(dc, oldBrush);
     DeleteObject(brush);
+}
+
+// Align the miniature screen and bars to physical pixels at the menu DPI.
+void DrawLayoutIcon(HDC dc, BuiltinIcon style, int x, int y, int size, COLORREF outline, COLORREF accent)
+{
+    const auto rect = [=](int l, int t, int r, int b) -> RECT {
+        return {x + MulDiv(l, size, 20), y + MulDiv(t, size, 20),
+            x + MulDiv(r, size, 20), y + MulDiv(b, size, 20)};
+    };
+    const int unit = std::max(1, size / 16);
+    const auto screen = rect(0, 2, 20, 18);
+    const auto pen = CreatePen(PS_SOLID, unit, outline);
+    if (!pen) return;
+    const auto oldPen = SelectObject(dc, pen);
+    const auto oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+    RoundRect(dc, screen.left, screen.top, screen.right, screen.bottom, unit * 4, unit * 4);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
+    if (style == BuiltinIcon::StyleNative || style == BuiltinIcon::StyleCompanion)
+        FillSolidRect(dc, rect(2, 14, 18, 16), outline);
+    if (style == BuiltinIcon::StyleIsland || style == BuiltinIcon::StyleSide)
+        FillSolidRect(dc, rect(2, 4, 18, 6), outline);
+    if (style == BuiltinIcon::StyleNative)
+    {
+        for (int left : {7, 10})
+            for (int top : {6, 9})
+                FillSolidRect(dc, rect(left, top, left + 2, top + 2), accent);
+    }
+    else if (style == BuiltinIcon::StyleCompanion)
+        FillRoundedRect(dc, rect(5, 9, 15, 12), unit, accent);
+    else if (style == BuiltinIcon::StyleIsland)
+        FillRoundedRect(dc, rect(5, 11, 15, 15), unit, accent);
+    else if (style == BuiltinIcon::StyleSide)
+        FillSolidRect(dc, rect(2, 7, 5, 16), accent);
+    else
+    {
+        FillSolidRect(dc, rect(2, 12, 5, 16), outline);
+        FillSolidRect(dc, rect(6, 12, 14, 16), accent);
+        FillSolidRect(dc, rect(15, 12, 18, 16), outline);
+    }
 }
 
 const wchar_t* ResolveQuickGlyph(
@@ -1028,6 +1069,12 @@ bool DrawItem(HDC dc, HFONT textFont, HFONT iconFont,
     if (item.checked || (itemState & ODS_CHECKED) != 0)
     {
         DrawCheckmark(dc, iconRow, metrics, foreground);
+    }
+    else if (item.builtinIcon >= BuiltinIcon::StyleNative && item.builtinIcon <= BuiltinIcon::StyleSide)
+    {
+        const int size = std::min(metrics.iconColumnWidth, metrics.iconFontHeight);
+        DrawLayoutIcon(dc, item.builtinIcon, iconRow.left + metrics.leftPadding + (metrics.iconColumnWidth - size) / 2,
+            (iconRow.top + iconRow.bottom - size) / 2, size, foreground, disabled ? foreground : palette.accent);
     }
     else if (image)
     {

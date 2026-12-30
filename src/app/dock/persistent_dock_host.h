@@ -28,6 +28,7 @@ struct DesktopApp::PersistentDockHost
     DockContainer::VisualFootprint presentedFootprint;
     bool active = false;
     bool ShouldKeepReservedFloatingLayer() const;
+    bool ShouldRaiseMergedBar() const;
     bool HasActiveAssociatedSurface() const;
     snowdesktop::desktop_hover_rules::RetainedDockLeaveTracking retainedLeaveTracking;
     // Promotion is per monitor. Selection only identifies the Host that

@@ -4,6 +4,7 @@
 #include "settings_focus_feedback.h"
 #include <winrt/Microsoft.UI.Xaml.h>
 #include <memory>
+#include <optional>
 
 namespace snowdesktop::winui
 {
@@ -13,7 +14,7 @@ class DesktopStylePagePresenter final
 {
 public:
     using LocalizeCallback = std::function<std::wstring(std::string_view)>;
-    using ApplyPresetCallback = std::function<void(std::string, DockPosition, bool)>;
+    using ApplyPresetCallback = std::function<void(std::string, std::optional<BarMonitorRole>, bool)>;
 
     DesktopStylePagePresenter(LocalizeCallback localize,
         const winrt::Microsoft::UI::Xaml::Style& cardStyle,
@@ -26,7 +27,7 @@ public:
     void SetNavigateCallback(std::function<void(SettingsRoute)> navigate);
     [[nodiscard]] winrt::Microsoft::UI::Xaml::UIElement Content() const;
     void ApplySnapshot(const SettingsSnapshot& snapshot);
-    [[nodiscard]] bool NeedsRecommendedAnimations(std::string_view preset) const;
+    [[nodiscard]] bool NeedsRecommendedAnimations(std::string_view preset, BarMonitorRole role) const;
     void RefreshLocalizedText();
     /** A preset focus ID selects its preview without applying any settings. */
     void Activate(std::string_view focusId = {});

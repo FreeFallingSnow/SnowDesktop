@@ -183,6 +183,12 @@ void SelectDockAppearance(DockSettings& settings, bool followGlobal,
 
 void NormalizeDockSettings(DockSettings& settings)
 {
+    for (const auto role : {BarMonitorRole::First, BarMonitorRole::Last, BarMonitorRole::Other})
+    {
+        auto& position = settings.desktopStylePresets.For(role).companionPosition;
+        if (position < DockPosition::Bottom || position > DockPosition::Right)
+            position = DockPosition::Bottom;
+    }
     // Legacy files may have per-display suppression on and auto-hide off.
     if (settings.suppressSystemTaskbar) settings.systemTaskbarAutoHide = true;
     settings.edgeDistanceScale = ClampDockEdgeDistanceScale(settings.edgeDistanceScale);
@@ -1737,6 +1743,36 @@ bool LoadDockSettings(const wchar_t* path, DockSettings& settings)
         return true;
     };
 
+    settings.desktopStylePresets = {};
+    if (const auto* presets = gradientDocument.Find("desktopStylePresets"); presets && presets->IsObject())
+    {
+        const auto read = [&](const char* key, DesktopStyleOptions& options) {
+            const auto* row = presets->Find(key);
+            if (!row || !row->IsObject()) return;
+            if (const auto* field = row->Find("companionPosition"); field && field->IsNumber() &&
+                field->number >= 0 && field->number <= 3 && std::trunc(field->number) == field->number)
+                options.companionPosition = static_cast<DockPosition>(static_cast<int>(field->number));
+            if (const auto* field = row->Find("companionAttached"); field && field->IsBoolean())
+                options.companionAttached = field->boolean;
+            const auto readBar = [&](const char* name, PresetBarVisibility& target) {
+                const auto* bar = row->Find(name);
+                if (!bar || !bar->IsObject()) return;
+                if (const auto* v = bar->Find("reserveScreenSpace"); v && v->IsBoolean())
+                    target.reserveScreenSpace = v->boolean;
+                if (const auto* v = bar->Find("showOnlyWhenSummoned"); v && v->IsBoolean())
+                    target.showOnlyWhenSummoned = v->boolean;
+            };
+            readBar("companion", options.companion);
+            readBar("island", options.island);
+            readBar("merged", options.merged);
+            readBar("side", options.side);
+            readBar("islandStatus", options.islandStatus);
+            readBar("sideStatus", options.sideStatus);
+        };
+        read("first", settings.desktopStylePresets.first);
+        read("last", settings.desktopStylePresets.last);
+        read("other", settings.desktopStylePresets.other);
+    }
     double value = 0.0;
     if (const auto* field = gradientDocument.Find("position"); field && field->IsNumber())
         settings.position = static_cast<DockPosition>(static_cast<int>(std::clamp(field->number, 0.0, 3.0)));
@@ -1995,6 +2031,28 @@ bool SaveDockSettings(const wchar_t* path, const DockSettings& settings)
     const PersonalizationSettings& taskbarStyle = settings.systemTaskbarAppearance;
     file << "{\n";
     file << trayFields.str();
+    const auto writePreset = [&](const char* role, const DesktopStyleOptions& options) {
+        file << "    \"" << role << "\": {\"companionPosition\": " << static_cast<int>(options.companionPosition)
+             << ", \"companionAttached\": " << (options.companionAttached ? "true" : "false");
+        const auto writeBar = [&](const char* name, PresetBarVisibility bar) {
+            file << ", \"" << name << "\": {\"reserveScreenSpace\": " << (bar.reserveScreenSpace ? "true" : "false")
+                 << ", \"showOnlyWhenSummoned\": " << (bar.showOnlyWhenSummoned ? "true" : "false") << "}";
+        };
+        writeBar("companion", options.companion);
+        writeBar("island", options.island);
+        writeBar("merged", options.merged);
+        writeBar("side", options.side);
+        writeBar("islandStatus", options.islandStatus);
+        writeBar("sideStatus", options.sideStatus);
+        file << "}";
+    };
+    file << "  \"desktopStylePresets\": {\n";
+    writePreset("first", settings.desktopStylePresets.first);
+    file << ",\n";
+    writePreset("last", settings.desktopStylePresets.last);
+    file << ",\n";
+    writePreset("other", settings.desktopStylePresets.other);
+    file << "\n  },\n";
     file << "  \"position\": " << static_cast<int>(settings.position) << ",\n";
     file << "  \"edgeAttached\": "
          << (settings.edgeAttached ? "true" : "false") << ",\n";

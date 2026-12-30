@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dock_page_actions.h"
+#include "settings/bar_display_mode.h"
 #include "dock/dock_layout_settings.h"
 #include "settings_presenter_controls.h"
 
@@ -78,7 +79,27 @@ public:
         std::function<bool(const Layout&)> applicable = {}, std::optional<T> defaultValue = {})
     {
         using namespace presenter_controls;
-        AddField<T>(key, member, baseMember, applicable, [this, choices = std::move(choices), defaultValue](const auto& set) {
+        AddField<T>(key, member, baseMember, applicable, ChoiceEditor<T>(std::move(choices), defaultValue));
+    }
+
+    void AddDisplayMode()
+    {
+        using Mode = BarDisplayMode;
+        AddBinding<Mode>("settings.bars.displayMode",
+            [](const Layout& layout) { return GetBarDisplayMode(layout); },
+            [](const Override& row) { return !row.showOnlyWhenSummoned && !row.reserveScreenSpace; },
+            [](Override& row, std::optional<Mode> mode) {
+                if (mode) SetBarDisplayMode(row, *mode);
+                else { row.showOnlyWhenSummoned.reset(); row.reserveScreenSpace.reset(); }
+            }, {}, ChoiceEditor<Mode>({{Mode::Always, kBarDisplayLabels[0]},
+                {Mode::Desktop, kBarDisplayLabels[1]}, {Mode::Summoned, kBarDisplayLabels[2]}}, {}));
+    }
+
+    template<typename T>
+    auto ChoiceEditor(std::vector<std::pair<T, const char*>> choices, std::optional<T> defaultValue)
+    {
+        using namespace presenter_controls;
+        return [this, choices = std::move(choices), defaultValue](const auto& set) {
             muxc::ComboBox combo;
             combo.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
             muxc::Button reset{nullptr};
@@ -117,11 +138,11 @@ public:
                     reset.IsEnabled(enabled && value != *defaultValue);
                 }
             }};
-        });
+        };
     }
 
     void AddToggle(const char* key, std::optional<bool> Override::* member, bool Layout::* baseMember,
-        bool invert = false)
+        bool invert = false, std::function<bool(const Layout&)> enabledWhen = {})
     {
         using namespace presenter_controls;
         AddField<bool>(key, member, baseMember, {}, [this, invert](const auto& set) {
@@ -137,7 +158,7 @@ public:
                 toggle.IsOn(value != invert);
                 muxa::AutomationProperties::SetName(toggle, label);
             }};
-        });
+        }, std::move(enabledWhen));
     }
 
     void AddPercentage(const char* key, std::optional<float> Override::* member, float Layout::* baseMember,
@@ -275,15 +296,25 @@ private:
 
     template <typename T, typename Create>
     void AddField(const char* key, std::optional<T> Override::* member, T Layout::* baseMember,
-        const std::function<bool(const Layout&)>& applicable, Create create)
+        const std::function<bool(const Layout&)>& applicable, Create create,
+        std::function<bool(const Layout&)> enabledWhen = {})
+    {
+        AddBinding<T>(key, [baseMember](const Layout& layout) { return layout.*baseMember; },
+            [member](const Override& value) { return !(value.*member); },
+            [member](Override& value, std::optional<T> next) { value.*member = next; },
+            applicable, std::move(create), std::move(enabledWhen));
+    }
+
+    template <typename T, typename Read, typename Inherits, typename Write, typename Create>
+    void AddBinding(const char* key, Read read, Inherits follows, Write write,
+        std::function<bool(const Layout&)> applicable, Create create,
+        std::function<bool(const Layout&)> enabledWhen = {})
     {
         using namespace presenter_controls;
-        // Both monitor groups share field definitions, but only an opened
-        // group needs controls. Read its latest values in Refresh().
-        fields_.emplace_back([this, key, member, baseMember, applicable, create = std::move(create)](Group& group) {
-            const auto apply = [this, role = group.role, member](std::optional<T> value) {
+        fields_.emplace_back([this, key, read, follows, write, applicable, enabledWhen, create = std::move(create)](Group& group) {
+            const auto apply = [this, role = group.role, write](std::optional<T> value) {
                 if (syncing_ || !CanEdit()) return;
-                apply_(role, [member, value](Override& row) { row.*member = value; });
+                apply_(role, [write, value](Override& row) { write(row, value); });
             };
             const auto editor = create(apply);
             muxc::CheckBox follow;
@@ -304,21 +335,23 @@ private:
             row.Initialize(controls, kSettingControlWidth + 108);
             group.fields.Children().Append(row.root);
 
-            const auto click = follow.Click([this, follow, baseMember, apply](const auto&, const auto&) {
-                apply(follow.IsChecked().Value() ? std::nullopt : std::optional<T>{base_.*baseMember});
+            const auto click = follow.Click([this, follow, read, apply](const auto&, const auto&) {
+                apply(follow.IsChecked().Value() ? std::nullopt : std::optional<T>{read(base_)});
             });
             revoke_.emplace_back([follow, click] { follow.Click(click); });
-            group.refresh.emplace_back([this, row, follow, followLabel, editor, key, member, baseMember, applicable](
+            group.refresh.emplace_back([this, row, follow, followLabel, editor, key, follows, read, applicable, enabledWhen](
                 const Override& value, const Layout& effective, bool editable) mutable {
                 const auto label = localize_(key);
-                const bool inherits = !(value.*member);
+                const bool inherits = follows(value);
+                editable = editable && (!enabledWhen || enabledWhen(effective));
+                row.SetEnabled(editable);
                 row.SetText(label);
                 row.root.Visibility(!applicable || applicable(effective) ? mux::Visibility::Visible : mux::Visibility::Collapsed);
                 followLabel.Text(localize_("settings.bar.monitorOverrides.followToggle"));
                 muxa::AutomationProperties::SetName(follow, label + L" · " + localize_("settings.bar.monitorOverrides.follow"));
                 follow.IsEnabled(editable);
                 follow.IsChecked(inherits);
-                editor.refresh(effective.*baseMember, editable && !inherits, label);
+                editor.refresh(read(effective), editable && !inherits, label);
             });
         });
     }

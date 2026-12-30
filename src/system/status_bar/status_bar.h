@@ -50,10 +50,12 @@ struct StatusBarMonitor
     std::wstring id;
     HMONITOR monitor = nullptr;
     int mergedDockHeight = 0; // Physical pixels; zero means separate.
-    bool reserveSpace = true; // Summon-only merged Dock keeps geometry without a Shell reservation.
+    bool reserveSpace = true; // Merged bars use the effective Dock reservation.
     BarMonitorRole role = BarMonitorRole::First;
     int mergedCenterWidthScalePercent = kMergedCenterDefaultWidthScalePercent;
     HWND desktopHost = nullptr; // Ordinary-layer anchor for a non-reserving standalone bar.
+    bool mergedDockSummonOnly = false;
+    bool mergedDockAllowsDesktopOverlap = false;
 };
 struct StatusBarDockState
 {
@@ -99,7 +101,8 @@ public:
         const std::vector<StatusBarMonitor>& monitors,
         IDCompositionDesktopDevice* composition, IDWriteFactory* text,
         const PersonalizationSettings* tooltipAppearance = nullptr,
-        DrawBackground drawTooltipBackground = {}, std::size_t physicalMonitorCount = 0);
+        DrawBackground drawTooltipBackground = {}, std::size_t physicalMonitorCount = 0,
+        const std::vector<std::wstring>& dockMaximizedApps = {});
     void Close();
     // Host startup gate: reserve and prepare geometry while the desktop's
     // first frame is hidden. Merged strips still follow Dock presentation.
@@ -210,6 +213,7 @@ public:
     void SetTrayExpanded(HMONITOR monitor, bool expanded);
     std::optional<RECT> MergedDockArea(HMONITOR monitor) const;
     bool MergesDock(HMONITOR monitor) const;
+    bool MergedDockReservesSpace(HMONITOR monitor) const;
     std::optional<RECT> MergedStripBounds(HMONITOR monitor) const;
     bool HasMergedGlassBackdrop(HMONITOR monitor) const;
     void ApplyMergedDockIconGlass(HMONITOR monitor, ID2D1Device* drawDevice,

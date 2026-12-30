@@ -30,6 +30,11 @@ enum class BuiltinIcon
     WindowsPersonalization,
     WindowsFilePin,
     WindowsFileFavorite,
+    StyleNative,
+    StyleCompanion,
+    StyleIsland,
+    StyleMerged,
+    StyleSide,
 };
 
 // Loads embedded, SVG-derived PNG art at the requested physical pixel size.
