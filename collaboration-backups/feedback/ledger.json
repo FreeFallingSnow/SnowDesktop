@@ -1499,6 +1499,22 @@
       "rev": 4,
       "action": "repeat",
       "utc": "2026-12-30T15:21:38.616875+00:00"
+    },
+    {
+      "title": "同批同一源码文件不同函数无法分别认领提交",
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "open",
+      "summary": "跨批次同文件不同位置仍须等前序提交，78aedb56657245439e31e939529a0fec 修改范围选择，后续 7951804b95864e60b4c3146854f5e359 需要在 app_private_pointer.cpp 输入初始化、control_settings_guidance.h 的 GeneralSettings 与两份说明的私有输入段落接入显示选项。",
+      "next": "本次继续同一文件等待，核对交接后追加认领。后续评估冻结后的独立区段交接。",
+      "proof": "git diff 确认四个路径存在前序修改。watch wait dock-icon-drag-popups --condition files 回执 Waiting locally on ticket b274b5736c297be94d0828d70d96ba4c",
+      "source": "observed",
+      "task": "dock-icon-drag-popups",
+      "batch": "7951804b95864e60b4c3146854f5e359",
+      "id": "CF-055",
+      "rev": 9,
+      "action": "repeat",
+      "utc": "2026-12-30T15:28:21.268273+00:00"
     }
   ]
 }
