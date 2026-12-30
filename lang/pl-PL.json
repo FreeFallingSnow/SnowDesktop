@@ -614,7 +614,6 @@
   "app.dock.floating_shortcut_mode": "Otwórz Dock z krótką klawiaturą",
   "app.dock.floating_shortcut_hint": "Naciśnij ustawiony klucz, aby ukryć komputer Dock na bieżącym ekranie i wyświetlić jego płynną kopię w tej samej pozycji.",
   "app.dock.floating_edge_swipe": "Ujawnienie z krawędzi ekranu",
-  "app.dock.first_screen": "Pierwszy ekran tylko",
   "app.dock.show_windows_button": "Wyświetlanie Windows przycisk",
   "app.dock.show_frequent_items": "Wyświetlanie częstych elementów",
   "app.dock.start_menu": "Uruchom menu",
@@ -3470,10 +3469,10 @@
   "settings.bars.dockBehavior": "Zachowanie Docka",
   "settings.bars.statusBehavior": "Zachowanie paska stanu",
   "settings.desktopStyle.target": "Ekran docelowy",
-  "settings.desktopStyle.savedOptions": "Opcje są zapisywane automatycznie i działają po zastosowaniu układu tutaj lub z menu kontekstowego.",
   "settings.desktopStyle.scoped": "Zmienia się tylko Dock i pasek stanu na wybranych ekranach. Pasek zadań Windows pozostaje bez zmian.",
   "core.drag.bar_active_only": "Tylko bieżący widżet",
   "app.run.other_version_migration": "Aby zachować dane, po przełączeniu otwórz {0} i wybierz podany wyżej folder bieżącej wersji. Import tworzy kopię zapasową danych docelowych, a następnie je zastępuje. Nie łączy folderów ani nie zmienia źródła.",
   "app.widget.dock_map": "Dodaj skrót do Docka (zachowaj widżet na pulpicie)",
-  "app.widget.dock_move": "Przenieś do Docka"
+  "app.widget.dock_move": "Przenieś do Docka",
+  "settings.desktopStyle.applyAll": "Zastosuj na wszystkich monitorach"
 }

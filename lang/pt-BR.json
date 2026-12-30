@@ -614,7 +614,6 @@
   "app.dock.floating_shortcut_mode": "Abrir o Dock com um atalho de teclado",
   "app.dock.floating_shortcut_hint": "Pressione a tecla de atalho configurada para ocultar o Dock da área de trabalho na tela atual e mostrar sua cópia flutuante na mesma posição",
   "app.dock.floating_edge_swipe": "Exibir pela borda da tela",
-  "app.dock.first_screen": "Primeira tela apenas",
   "app.dock.show_windows_button": "Mostrar botão do Windows",
   "app.dock.show_frequent_items": "Mostrar itens frequentes",
   "app.dock.start_menu": "Menu Iniciar",
@@ -3470,10 +3469,10 @@
   "settings.bars.dockBehavior": "Comportamento do Dock",
   "settings.bars.statusBehavior": "Comportamento da barra de status",
   "settings.desktopStyle.target": "Tela de destino",
-  "settings.desktopStyle.savedOptions": "As opções são salvas automaticamente e entram em vigor ao aplicar o layout aqui ou pelo menu de contexto.",
   "settings.desktopStyle.scoped": "Só mudam o Dock e a barra de status nas telas selecionadas. A barra de tarefas do Windows permanece igual.",
   "core.drag.bar_active_only": "Apenas o widget atual",
   "app.run.other_version_migration": "Para continuar usando seus dados, após a troca abra {0} e selecione a pasta da versão atual indicada acima. A importação faz um backup dos dados de destino antes de substituí-los, sem mesclar as pastas nem alterar a origem.",
   "app.widget.dock_map": "Criar atalho no Dock (manter widget na área de trabalho)",
-  "app.widget.dock_move": "Mover para o Dock"
+  "app.widget.dock_move": "Mover para o Dock",
+  "settings.desktopStyle.applyAll": "Aplicar a todas as telas"
 }

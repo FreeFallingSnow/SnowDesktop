@@ -614,7 +614,6 @@
   "app.dock.floating_shortcut_mode": "快速鍵喚出 Dock",
   "app.dock.floating_shortcut_hint": "按下設定快速鍵隱藏目前螢幕的桌面 Dock，並在相同位置顯示懸浮 Dock",
   "app.dock.floating_edge_swipe": "螢幕邊緣喚起",
-  "app.dock.first_screen": "僅起始螢幕",
   "app.dock.show_windows_button": "顯示 Windows 按鈕",
   "app.dock.show_frequent_items": "顯示常用項目",
   "app.dock.start_menu": "開始選單",
@@ -3470,10 +3469,10 @@
   "settings.bars.dockBehavior": "Dock 行為",
   "settings.bars.statusBehavior": "狀態列行為",
   "settings.desktopStyle.target": "目標螢幕",
-  "settings.desktopStyle.savedOptions": "選項會自動儲存，從這裡或右鍵選單套用配置時生效。",
   "settings.desktopStyle.scoped": "只變更所選螢幕的 Dock 和狀態列，Windows 工作列維持不變。",
   "core.drag.bar_active_only": "僅目前的元件",
   "app.run.other_version_migration": "若要沿用目前的資料，請在切換後開啟「{0}」，選取上方的目前版本資料夾。移轉時會先備份，再取代目標資料，不會合併或變更來源資料。",
   "app.widget.dock_map": "映射到 Dock（保留桌面元件）",
-  "app.widget.dock_move": "移到 Dock"
+  "app.widget.dock_move": "移到 Dock",
+  "settings.desktopStyle.applyAll": "套用至所有螢幕"
 }

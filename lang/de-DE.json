@@ -614,7 +614,6 @@
   "app.dock.floating_shortcut_mode": "Dock per Tastenkombination aufrufen",
   "app.dock.floating_shortcut_hint": "Drücken Sie das konfigurierte Tastenkürzel, um das Desktop-Dock auf dem aktuellen Bildschirm auszublenden und seine schwebende Kopie an derselben Position anzuzeigen",
   "app.dock.floating_edge_swipe": "Am Bildschirmrand einblenden",
-  "app.dock.first_screen": "Nur erster Bildschirm",
   "app.dock.show_windows_button": "Windows-Schaltfläche anzeigen",
   "app.dock.show_frequent_items": "Häufig verwendete Elemente anzeigen",
   "app.dock.start_menu": "Startmenü",
@@ -3470,10 +3469,10 @@
   "settings.bars.dockBehavior": "Dock-Verhalten",
   "settings.bars.statusBehavior": "Verhalten der Statusleiste",
   "settings.desktopStyle.target": "Zielbildschirm",
-  "settings.desktopStyle.savedOptions": "Die Optionen werden automatisch gespeichert und beim Anwenden des Layouts hier oder im Kontextmenü wirksam.",
   "settings.desktopStyle.scoped": "Nur Dock und Statusleiste auf den gewählten Bildschirmen ändern sich. Die Windows-Taskleiste bleibt unverändert.",
   "core.drag.bar_active_only": "Nur das aktuelle Widget",
   "app.run.other_version_migration": "Öffnen Sie nach dem Wechsel {0} und wählen Sie den oben angegebenen Ordner der aktuellen Version. Der Import sichert und ersetzt die Zieldaten. Die Quelle bleibt unverändert. Die Ordner werden nicht zusammengeführt.",
   "app.widget.dock_map": "Im Dock verknüpfen (Desktop-Widget behalten)",
-  "app.widget.dock_move": "Ins Dock verschieben"
+  "app.widget.dock_move": "Ins Dock verschieben",
+  "settings.desktopStyle.applyAll": "Auf alle Bildschirme anwenden"
 }

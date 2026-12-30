@@ -614,7 +614,6 @@
     "app.dock.floating_shortcut_mode": "Open Dock with a keyboard shortcut",
     "app.dock.floating_shortcut_hint": "Press the configured hotkey to hide the desktop Dock on the current screen and show its floating copy in the same position",
     "app.dock.floating_edge_swipe": "Reveal from screen edge",
-    "app.dock.first_screen": "First Screen Only",
     "app.dock.show_windows_button": "Show Windows Button",
     "app.dock.show_frequent_items": "Show Frequent Items",
     "app.dock.start_menu": "Start Menu",
@@ -3470,10 +3469,10 @@
   "settings.bars.dockBehavior": "Dock behavior",
   "settings.bars.statusBehavior": "Status bar behavior",
   "settings.desktopStyle.target": "Target display",
-  "settings.desktopStyle.savedOptions": "Options are saved automatically and take effect when you apply this layout here or from the context menu.",
   "settings.desktopStyle.scoped": "Only the Dock and status bar on the selected displays change. The Windows taskbar stays unchanged.",
   "core.drag.bar_active_only": "Current widget only",
   "app.run.other_version_migration": "To bring your data with you, switch versions, open {0} and select the current version’s folder above. Import backs up the destination and replaces its data. It leaves the source untouched and does not merge folders.",
   "app.widget.dock_map": "Add shortcut to Dock (keep desktop widget)",
-  "app.widget.dock_move": "Move to Dock"
+  "app.widget.dock_move": "Move to Dock",
+  "settings.desktopStyle.applyAll": "Apply to all monitors"
 }

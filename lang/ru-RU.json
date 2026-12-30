@@ -614,7 +614,6 @@
   "app.dock.floating_shortcut_mode": "Откройте Dock с кратковью клавиатуры",
   "app.dock.floating_shortcut_hint": "Нажмите конфигурированный горячий ключ, чтобы скрыть десктоп Dock на текущем экране и показать его плавущую копию в том же положении.",
   "app.dock.floating_edge_swipe": "Открытие с экрана Edge",
-  "app.dock.first_screen": "Первый экран только",
   "app.dock.show_windows_button": "Показать Windows кнопки",
   "app.dock.show_frequent_items": "Показать частые предметы",
   "app.dock.start_menu": "Начало меню",
@@ -3470,10 +3469,10 @@
   "settings.bars.dockBehavior": "Поведение Dock",
   "settings.bars.statusBehavior": "Поведение строки состояния",
   "settings.desktopStyle.target": "Целевой экран",
-  "settings.desktopStyle.savedOptions": "Параметры сохраняются автоматически и вступают в силу при применении макета здесь или в контекстном меню.",
   "settings.desktopStyle.scoped": "Изменятся только Dock и строка состояния на выбранных экранах. Панель задач Windows не изменится.",
   "core.drag.bar_active_only": "Только текущий виджет",
   "app.run.other_version_migration": "Чтобы перенести данные, после переключения откройте «{0}» и выберите указанную выше папку текущей версии. Импорт создаст резервную копию данных в целевой папке и заменит их. Папки не объединяются, исходные данные не меняются.",
   "app.widget.dock_map": "Добавить ярлык в Dock (оставить виджет на рабочем столе)",
-  "app.widget.dock_move": "Переместить в Dock"
+  "app.widget.dock_move": "Переместить в Dock",
+  "settings.desktopStyle.applyAll": "Применить ко всем мониторам"
 }

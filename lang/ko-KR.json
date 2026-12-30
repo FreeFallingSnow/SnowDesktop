@@ -614,7 +614,6 @@
   "app.dock.floating_shortcut_mode": "바로 가기 키로 Dock 열기",
   "app.dock.floating_shortcut_hint": "설정한 단축키를 누르면 현재 화면의 데스크톱 Dock을 숨기고 같은 위치에 플로팅 Dock을 표시합니다.",
   "app.dock.floating_edge_swipe": "화면 가장자리에서 표시",
-  "app.dock.first_screen": "첫 번째 화면만",
   "app.dock.show_windows_button": "Windows 버튼 표시",
   "app.dock.show_frequent_items": "자주 사용하는 항목 표시",
   "app.dock.start_menu": "시작 메뉴",
@@ -3470,10 +3469,10 @@
   "settings.bars.dockBehavior": "Dock 동작",
   "settings.bars.statusBehavior": "상태 표시줄 동작",
   "settings.desktopStyle.target": "대상 화면",
-  "settings.desktopStyle.savedOptions": "옵션은 자동 저장되며 여기 또는 오른쪽 클릭 메뉴에서 레이아웃을 적용할 때 반영됩니다.",
   "settings.desktopStyle.scoped": "선택한 화면의 Dock과 상태 표시줄만 변경합니다. Windows 작업 표시줄은 유지합니다.",
   "core.drag.bar_active_only": "현재 위젯만",
   "app.run.other_version_migration": "기존 데이터를 사용하려면 전환 후 {0}에서 위에 표시된 현재 버전의 폴더를 선택하세요. 대상 데이터를 백업한 뒤 교체합니다. 폴더를 병합하거나 원본을 변경하지 않습니다.",
   "app.widget.dock_map": "Dock에 바로 가기 추가(바탕 화면 위젯 유지)",
-  "app.widget.dock_move": "Dock으로 이동"
+  "app.widget.dock_move": "Dock으로 이동",
+  "settings.desktopStyle.applyAll": "모든 화면에 적용"
 }

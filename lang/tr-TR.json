@@ -614,7 +614,6 @@
   "app.dock.floating_shortcut_mode": "Klavye kısayolu ile Dock'i açın",
   "app.dock.floating_shortcut_hint": "Mevcut ekranda Dock masaüstünü gizlemek ve aynı konumda yüzen kopyasını göstermek için yapılandırılmış tuşa basın",
   "app.dock.floating_edge_swipe": "Ekran kenarından göster",
-  "app.dock.first_screen": "Sadece İlk Ekran",
   "app.dock.show_windows_button": "Göster Windows Düğme",
   "app.dock.show_frequent_items": "Sık Kullanılan Öğeleri Göster",
   "app.dock.start_menu": "Başlat Menüsü",
@@ -3470,10 +3469,10 @@
   "settings.bars.dockBehavior": "Dock davranışı",
   "settings.bars.statusBehavior": "Durum çubuğu davranışı",
   "settings.desktopStyle.target": "Hedef ekran",
-  "settings.desktopStyle.savedOptions": "Seçenekler otomatik kaydedilir ve düzeni buradan veya sağ tık menüsünden uyguladığınızda geçerli olur.",
   "settings.desktopStyle.scoped": "Yalnızca seçilen ekranlardaki Dock ve durum çubuğu değişir. Windows görev çubuğu aynı kalır.",
   "core.drag.bar_active_only": "Yalnızca geçerli pencere öğesi",
   "app.run.other_version_migration": "Verilerinizi taşımak için geçişten sonra {0} yolunu açıp yukarıdaki geçerli sürüm klasörünü seçin. Hedef veriler önce yedeklenir, ardından değiştirilir. Klasörler birleştirilmez ve kaynak veriler değişmez.",
   "app.widget.dock_map": "Dock’a kısayol ekle (masaüstü bileşenini koru)",
-  "app.widget.dock_move": "Dock’a taşı"
+  "app.widget.dock_move": "Dock’a taşı",
+  "settings.desktopStyle.applyAll": "Tüm ekranlara uygula"
 }

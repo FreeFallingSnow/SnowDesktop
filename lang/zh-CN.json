@@ -614,7 +614,6 @@
     "app.dock.floating_shortcut_mode": "快捷键唤起 Dock",
     "app.dock.floating_shortcut_hint": "按设定快捷键隐藏当前屏幕的桌面 Dock，并在同一位置显示悬浮 Dock",
     "app.dock.floating_edge_swipe": "屏幕边缘唤起",
-    "app.dock.first_screen": "仅首屏",
     "app.dock.show_windows_button": "显示 Windows 按钮",
     "app.dock.show_frequent_items": "显示常用项目",
     "app.dock.start_menu": "开始菜单",
@@ -3470,10 +3469,10 @@
   "settings.bars.dockBehavior": "Dock 行为",
   "settings.bars.statusBehavior": "状态栏行为",
   "settings.desktopStyle.target": "目标屏幕",
-  "settings.desktopStyle.savedOptions": "选项自动保存，从这里或右键菜单应用布局时生效。",
   "settings.desktopStyle.scoped": "只更改所选屏幕的 Dock 和状态栏，Windows 任务栏保持不变。",
   "core.drag.bar_active_only": "仅当前组件",
   "app.run.other_version_migration": "如需沿用当前数据，切换后打开“{0}”，选择上方的当前版本目录。迁移会先备份再替换目标数据，不会合并或修改来源数据。",
   "app.widget.dock_map": "映射到 Dock（保留桌面组件）",
-  "app.widget.dock_move": "移动到 Dock"
+  "app.widget.dock_move": "移动到 Dock",
+  "settings.desktopStyle.applyAll": "应用到所有屏幕"
 }
