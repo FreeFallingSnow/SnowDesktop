@@ -195,12 +195,11 @@ local function chart(context, model, values, w, graph, pad, scale, ink, muted, c
     end
 end
 
-local function card(x, y, w, h, key, field, extra, color, scale, ink, muted)
-    local inset = math.min(w * 0.085, 12 * scale)
+local function card(x, y, w, h, key, field, extra, color, scale, ink, muted, wide)
+    local inset = math.min(w * (wide and 0.055 or 0.085), 12 * scale)
     local left, width = x + inset, w - 2 * inset
     -- Keep chrome at the grid scale, but let larger cards use the extra space for text.
     local textScale = math.max(scale, math.min(width / 74, h / 70))
-    local wide = w >= 2.8 * h and width >= 176 * scale
     local font = wide and math.min(19 * textScale, h * 0.36) or math.min(13 * textScale, h * 0.22)
     local title = field[1]
     if not wide and color and extra and extra ~= unavailable then
@@ -213,7 +212,9 @@ local function card(x, y, w, h, key, field, extra, color, scale, ink, muted)
     local titleWidth
     if wide then
         -- Give the metric name priority over the optional secondary reading.
-        titleWidth = math.min(width * 0.52, math.max(width * 0.28,
+        -- Narrow rows need room for both the unit and the longest throughput value.
+        local titleLimit = math.min(width * 0.52, math.max(width * 0.42, width - 112 * scale))
+        titleWidth = math.min(titleLimit, math.max(width * 0.28,
             draw.measureText(title, font, 0, true).width / 0.91))
         label(left, y + h * (color and 0.43 or 0.5), titleWidth, title, font, ink, true, "start")
     else
@@ -223,9 +224,10 @@ local function card(x, y, w, h, key, field, extra, color, scale, ink, muted)
         if wide then
             local middle = y + h * 0.43
             local valueWidth = width * 0.32
-            local detailWidth = width - titleWidth - valueWidth - 8 * scale
-            if extra and extra ~= unavailable and detailWidth >= 40 * scale then
-                label(right - valueWidth - 8 * scale, middle, detailWidth, extra,
+            local gap = math.min(8 * scale, width * 0.04)
+            local detailWidth = width - titleWidth - valueWidth - gap
+            if extra and extra ~= unavailable and detailWidth >= 0.7 * h then
+                label(right - valueWidth - gap, middle, detailWidth, extra,
                     math.min(15 * textScale, h * 0.28), muted, false, "end")
             end
             label(right, middle, valueWidth, field[2], math.min(26 * textScale, h * 0.46), ink, true, "end")
@@ -332,6 +334,10 @@ local function dashboard(context, model)
     end
     local cellW = (w - pad * 2 - (across - 1) * gap) / across
     local cellH = (h - top - pad - (down - 1) * gap) / down
+    -- Single-column strips can use the full row. Keep compact grids stacked
+    -- and use the same arrangement even when the last row stretches.
+    local wide = (across == 1 and cellW >= 2.5 * cellH)
+        or (cellW >= 2.8 * cellH and cellW >= 200 * scale)
     local dx, dy = 0, 0
     local horizontal = columns > across
     local overflow = horizontal or rows > down
@@ -373,7 +379,7 @@ local function dashboard(context, model)
             local field = values[key]
             local extra = key == "cpu" and values.cpuTemp or key == "gpu" and values.gpuTemp or
                 key == "memory" and field[5] or nil
-            card(x, y, width, height, key, field, extra, loadColors[key], scale, ink, muted)
+            card(x, y, width, height, key, field, extra, loadColors[key], scale, ink, muted, wide)
         end
     end
     if overflow then draw.popClip() end
