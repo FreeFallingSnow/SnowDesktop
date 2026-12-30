@@ -167,6 +167,8 @@ void DesktopApp::LayoutItems()
 void DesktopApp::SyncBarWidgetRuntime()
 {
     if (!widgetEngine_) return;
+    const bool statusAvailable = !BarWidgetMonitors(false).empty();
+    const bool dockAvailable = !gameMode_.dockMasked && !BarWidgetMonitors(true).empty();
     for (const auto& widget : widgets_)
     {
         if (widget.HasCollectionRenderer())
@@ -179,14 +181,14 @@ void DesktopApp::SyncBarWidgetRuntime()
         const bool status = widget.barPlacement.OnStatus();
         if ((!status && !dock && !dockMember) || widgetEngine_->EnsureWidgetLoaded(widget.id, widget.packageId))
         {
-            bool statusVisible = status;
-            if (status && gameMode_.informationMasked)
+            bool statusVisible = status && statusAvailable;
+            if (statusVisible && gameMode_.informationMasked)
             {
                 const auto presentation = widgetEngine_->GetBarPresentation(widget.id);
                 statusVisible = widget.barPlacement.position != snowdesktop::WidgetBarPosition::StatusMixed &&
                     (!presentation || !presentation->statusContent);
             }
-            const bool visible = statusVisible || (dock && !gameMode_.dockMasked);
+            const bool visible = statusVisible || (dock && dockAvailable);
             widgetEngine_->SetWidgetBarVisible(widget.id, visible);
             widgetEngine_->SetWidgetSamplingPaused(widget.id, gameMode_.active && !visible);
         }

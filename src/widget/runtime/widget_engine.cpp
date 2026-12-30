@@ -1871,7 +1871,9 @@ void WidgetEngine::SetAllWidgetDesktopVisible(bool visible)
 {
     for (auto& widget : widgets_)
     {
-        if (!widget.valid || widget.preview)
+        // The shared instance has no desktop surface of its own. Only its
+        // placements can change the aggregate in RefreshInstanceVisibility.
+        if (!widget.valid || widget.preview || widget.IsInstanceOwner())
             continue;
         widget.keepRuntimeActiveForHiddenPage = false;
         widget.desktopVisible = visible;

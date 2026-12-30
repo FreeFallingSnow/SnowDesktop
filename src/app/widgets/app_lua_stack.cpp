@@ -496,8 +496,16 @@ bool DesktopApp::SelectLuaStackMember(std::wstring stackId, std::wstring memberI
         widgets_[current].activeCategoryId = memberId;
         if (widgetEngine_)
         {
-            if (!oldId.empty()) widgetEngine_->SetWidgetBarVisible(oldId, false);
-            widgetEngine_->SetWidgetBarVisible(memberId, true);
+            // Hand off a shared subscription before retiring its previous view.
+            const bool dockVisible = !gameMode_.dockMasked && !BarWidgetMonitors(true).empty();
+            if (dockVisible) widgetEngine_->SetWidgetBarVisible(memberId, true);
+            // An inactive Dock member can still have a live status bar slot.
+            const auto previous = FindWidgetIndexById(oldId);
+            if (!dockVisible || gameMode_.active ||
+                (previous < widgets_.size() && widgets_[previous].barPlacement.OnStatus()))
+                SyncBarWidgetRuntime();
+            else if (!oldId.empty() && oldId != memberId)
+                widgetEngine_->SetWidgetBarVisible(oldId, false);
         }
         RequestLayoutSave();
         QueueBarWidgetRefresh(memberId, true);
