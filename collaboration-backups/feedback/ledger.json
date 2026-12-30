@@ -1545,6 +1545,20 @@
       "rev": 11,
       "action": "repeat",
       "utc": "2026-12-30T16:20:28.731102+00:00"
+    },
+    {
+      "title": "同批同一源码文件不同函数无法分别认领提交",
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "open",
+      "summary": "任务 task-d40e45a6964d4850869ef462742be3aa，批次 fada3a89c30d433ea4efc71163f0a664 中，app_bar_widget_placement.inc 等路径在 music-bar-player-panel 释放后用 watch wait b674279b7e913098a52be23902a82e7b 接手。ready-and-wait 正等 skill-doc-drift，后者编辑记录注明需要等待本任务同批持有的 api-v2.md 和 snowdesktop-v2.lua，分别修改不同段落。存在文件与整批互等风险，尚未确认发生互锁。",
+      "next": "在同批成员依赖已就绪者的文件时提示优先提交互不依赖的工作，支持独立保存各自变更。当前保留等待，不合并他人改动。",
+      "source": "observed",
+      "task": "task-d40e45a6964d4850869ef462742be3aa",
+      "id": "CF-055",
+      "rev": 12,
+      "action": "repeat",
+      "utc": "2026-12-30T16:29:19.627938+00:00"
     }
   ]
 }
