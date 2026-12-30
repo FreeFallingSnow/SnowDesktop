@@ -440,15 +440,21 @@ void UiAnimationScheduler::DispatchDue()
         ++deliveredFrames_;
         if (diagnosticsEnabled_)
             PushSample(uiWorkSamples_, frameWork);
-        UpdateAdaptiveRate(frameWork);
 
         if (frameEntries_.empty())
         {
+            // As in Cancel(), the last animation ends this run. A slow final
+            // paint must not throttle an unrelated animation after an idle gap.
+            // Keep lastPresentationMilliseconds_ for the next frame deadline.
             nextFrameMilliseconds_ = 0.0;
             lastDeliveredFrameMilliseconds_ = 0.0;
+            consecutiveOverBudgetFrames_ = 0;
+            recoveryStartMilliseconds_ = 0.0;
+            adaptiveDivisor_ = 1;
         }
         else
         {
+            UpdateAdaptiveRate(frameWork);
             const double nextInterval = EffectiveFrameIntervalMs();
             nextFrameMilliseconds_ += nextInterval;
             while (nextFrameMilliseconds_ <= frameNow)
