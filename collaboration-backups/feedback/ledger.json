@@ -1515,6 +1515,22 @@
       "rev": 9,
       "action": "repeat",
       "utc": "2026-12-30T15:28:21.268273+00:00"
+    },
+    {
+      "title": "同批同一源码文件不同函数无法分别认领提交",
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "open",
+      "summary": "交接后 4 文件可安全追加认领，当前阻塞解除。",
+      "next": "本次已接续，仍可评估文件内独立改动的交接优化。",
+      "proof": "ticket b274b5736c297be94d0828d70d96ba4c eligible，git status 4 路径干净，claim -Add 成功，保留先前修改。",
+      "source": "observed",
+      "task": "dock-icon-drag-popups",
+      "batch": "7951804b95864e60b4c3146854f5e359",
+      "id": "CF-055",
+      "rev": 10,
+      "action": "update",
+      "utc": "2026-12-30T15:38:37.626098+00:00"
     }
   ]
 }
