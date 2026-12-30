@@ -1153,9 +1153,15 @@ void DesktopApp::InvalidateFloatingPopupWindow(
         !IsWindowVisible(floatingPopupHwnd_))
         return;
     InvalidateRect(floatingPopupHwnd_, nullptr, FALSE);
-    if (immediatePresent &&
-        !floatingPopupCompositionPaintInProgress_)
-        UpdateWindow(floatingPopupHwnd_);
+    if (!immediatePresent || floatingPopupCompositionPaintInProgress_) return;
+    // Dwell navigation re-resolves the drop target and hint in the same
+    // dispatch. Leave the damage queued for WM_PAINT or the resize frame's
+    // UpdateWindow, whichever comes first. The drag image has its own window.
+    if (folderPreviewPopupResize_ && dragSession_.IsActive() &&
+        !dragDropController_.IsTransportActive() && !IsLuaPanelHostedByFloatingWindow() &&
+        IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture()))
+        return;
+    UpdateWindow(floatingPopupHwnd_);
 }
 
 void DesktopApp::ApplyFloatingPopupLayerPolicy()
@@ -1664,7 +1670,15 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
         }
     }
 
-    const bool presentNow = immediatePresent || (wasVisible && viewportChanged);
+    // Restoring the home page changes content before the first motion sample.
+    // Keep an existing surface at the same pose until the dwell handler has
+    // also updated its drag feedback. Geometry and native hit testing are live.
+    const bool coalesceHomePaint = immediatePresent && refreshContent &&
+        capturedResize && folderPreviewPopupResize_ &&
+        wasVisible && !boundsChanged && !regionChanged && !viewportChanged &&
+        !backdropRecovery && !graphicsDeviceRecovery_.Pending() &&
+        floatingPopupSurfaces_.Content() && floatingPopupDcompVisual_;
+    const bool presentNow = (immediatePresent && !coalesceHomePaint) || (wasVisible && viewportChanged);
     const bool rendered = presentNow
         ? PresentFloatingPopupComposition()
         : false;
