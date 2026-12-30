@@ -1,8 +1,10 @@
 #include "choice_dialog.h"
 #include "platform/operation_feedback.h"
 #include "ui/input/private_pointer.h"
+#include "ui/input/text_input_window.h"
 #include "ui/menu/modern_menu_appearance_rules.h"
 #include "ui/preview/component_preview.h"
+#include "ui/render/d2d_color_text.h"
 #include "ui/render/native_form_style.h"
 
 #include <algorithm>
@@ -84,6 +86,78 @@ void PaintBox(HDC dc, RECT bounds, int radius, int line, COLORREF edge, COLORREF
         }
 }
 
+using Microsoft::WRL::ComPtr;
+
+// Labels use the same DirectWrite shaping and font selection as the shared
+// paragraph control. The DC already uses physical pixels at the window DPI.
+struct DialogText
+{
+    ComPtr<IDWriteFactory> write;
+    ComPtr<ID2D1Factory> drawing;
+    ComPtr<ID2D1DCRenderTarget> target;
+
+    ComPtr<IDWriteTextLayout> Layout(const std::wstring& value, HFONT font, int width, bool single)
+    {
+        if (!write && FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                reinterpret_cast<IUnknown**>(write.GetAddressOf())))) return {};
+        LOGFONTW info{};
+        if (!GetObjectW(font, sizeof(info), &info)) return {};
+        const auto weight = info.lfWeight >= FW_SEMIBOLD ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL;
+        ComPtr<IDWriteTextFormat> format;
+        if (FAILED(app_fonts::CreateTextFormat(write, L"Segoe UI", weight, DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL, static_cast<float>(std::abs(info.lfHeight)), L"", &format))) return {};
+        if (single) format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        ComPtr<IDWriteTextLayout> layout;
+        write->CreateTextLayout(value.data(), static_cast<UINT32>(value.size()), format.Get(),
+            static_cast<float>((std::max)(1, width)), 100000.f, &layout);
+        return layout;
+    }
+
+    bool Paint(HDC dc, RECT rect, IDWriteTextLayout* layout, COLORREF ink, COLORREF paper, bool center)
+    {
+        if (!layout || IsRectEmpty(&rect)) return false;
+        if (!drawing && FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, drawing.GetAddressOf())))
+            return false;
+        if (!target)
+        {
+            const auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT,
+                D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96, 96);
+            if (FAILED(drawing->CreateDCRenderTarget(&props, &target))) return false;
+        }
+        ComPtr<ID2D1SolidColorBrush> brush;
+        if (FAILED(target->BindDC(dc, &rect)) || FAILED(target->CreateSolidColorBrush(ToD2DColor(ink), &brush)))
+        {
+            target.Reset();
+            return false;
+        }
+        layout->SetMaxHeight(static_cast<float>(rect.bottom - rect.top));
+        layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+        if (center) layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        target->BeginDraw();
+        target->Clear(ToD2DColor(paper));
+        target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        DrawColorTextLayout(target.Get(), D2D1::Point2F(), layout, brush.Get());
+        if (SUCCEEDED(target->EndDraw())) return true;
+        target.Reset();
+        return false;
+    }
+
+    void Label(HDC dc, RECT rect, const std::wstring& value, HFONT font, COLORREF ink,
+        COLORREF paper, bool center = false, bool single = false)
+    {
+        const auto layout = Layout(value, font, rect.right - rect.left, single);
+        if (Paint(dc, rect, layout.Get(), ink, paper, center)) return;
+        const int saved = SaveDC(dc);
+        native_form::detail::Fill(dc, rect, paper);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, ink);
+        SelectObject(dc, font);
+        DrawTextW(dc, value.c_str(), -1, &rect, DT_NOPREFIX | (center ? DT_CENTER : DT_LEFT) |
+            (single ? DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS : DT_WORDBREAK));
+        RestoreDC(dc, saved);
+    }
+};
+
 struct Dialog;
 // DialogBox dispatches desktop commands while its top-level control owner is
 // disabled. Keep the guard across setup and teardown, even without an HWND.
@@ -99,6 +173,7 @@ struct Dialog
         else if (!preview) private_pointer::CursorPosition(&anchor);
     }
 
+    DialogText typography;
     PersonalizationSettings appearance;
     Request& request;
     bool preview;
@@ -173,6 +248,17 @@ struct Dialog
         if (background) DeleteObject(background);
         background = CreateSolidBrush(colors.background);
         if (!background) throw std::runtime_error("dialog brush");
+        StyleParagraph(body);
+        StyleParagraph(detailsText);
+    }
+
+    void StyleParagraph(HWND paragraph) const
+    {
+        if (!paragraph) return;
+        const auto ink = paragraph == detailsText ? colors.secondary : colors.foreground;
+        text_input::SetColors(paragraph, {colors.background, ink, colors.background, colors.accent,
+            colors.accentText, colors.secondary}, 0.f);
+        text_input::SetPadding(paragraph, 0.f, 0.f);
     }
 
     HWND Child(const wchar_t* type, int id, const std::wstring& text, DWORD style)
@@ -233,15 +319,17 @@ struct Dialog
     {
         Palette();
         SetWindowTextW(window, request.caption.c_str());
-        title = Child(L"STATIC", 200, request.title, SS_NOPREFIX);
+        title = Child(L"STATIC", 200, request.title, SS_OWNERDRAW);
         if (request.options.empty())
         {
             constexpr DWORD style = ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL;
-            body = Child(L"EDIT", 201, L"", style);
+            body = Child(text_input::WindowClass(), 201, L"", style);
+            StyleParagraph(body);
             if (request.details)
             {
                 detailsToggle = AddButton(203, request.details->label);
-                detailsText = Child(L"EDIT", 204, L"", style);
+                detailsText = Child(text_input::WindowClass(), 204, L"", style);
+                StyleParagraph(detailsText);
                 SetParagraph(detailsText, request.details->text);
                 ShowWindow(detailsText, SW_HIDE);
             }
@@ -288,8 +376,12 @@ struct Dialog
             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe MDL2 Assets");
     }
 
-    int Measure(const std::wstring& text, HFONT face, int available, bool singleLine = false) const
+    int Measure(const std::wstring& text, HFONT face, int available, bool singleLine = false)
     {
+        const auto layout = typography.Layout(text, face, available, singleLine);
+        DWRITE_TEXT_METRICS metrics{};
+        if (layout && SUCCEEDED(layout->GetMetrics(&metrics)))
+            return static_cast<int>(std::ceil(singleLine ? metrics.widthIncludingTrailingWhitespace : metrics.height));
         const auto dc = GetDC(window);
         if (!dc) throw std::runtime_error("dialog measurement");
         RECT bounds{0, 0, available, 0};
@@ -301,27 +393,8 @@ struct Dialog
         return singleLine ? bounds.right : bounds.bottom;
     }
 
-    std::wstring WrapTitle(int available) const
-    {
-        // STATIC may split Latin words in the middle on a CJK desktop.
-        std::wstring text = request.title;
-        std::size_t start = 0, previous = 0;
-        for (auto end = text.find(L' '); end != std::wstring::npos; end = text.find(L' ', end + 1))
-        {
-            if (previous > start && Measure(text.substr(start, end - start), heading, available, true) > available)
-            {
-                text[previous] = L'\n';
-                start = previous + 1;
-            }
-            previous = end;
-        }
-        if (previous > start && Measure(text.substr(start), heading, available, true) > available)
-            text[previous] = L'\n';
-        return text;
-    }
-
     // Both measurement and painting use the same wrapping width and fonts.
-    int CommandText(const std::wstring& label, int available, HDC dc = nullptr) const
+    int CommandText(const std::wstring& label, int available, HDC dc = nullptr, COLORREF paper = 0)
     {
         const int left = Px(16);
         int y = Px(10);
@@ -329,10 +402,7 @@ struct Dialog
             const int h = Measure(text, face, available);
             if (dc)
             {
-                RECT r{left, y, left + available, y + h};
-                SetTextColor(dc, color);
-                SelectObject(dc, face);
-                DrawTextW(dc, text.c_str(), -1, &r, DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL);
+                typography.Label(dc, {left, y, left + available, y + h}, text, face, color, paper);
             }
             y += h;
         };
@@ -346,20 +416,27 @@ struct Dialog
         return y + Px(10);
     }
 
-    // Let EDIT wrap URLs, CJK and long filenames using its own metrics.
-    int PlaceParagraph(HWND edit, int left, int top, int inner, int available) const
+    int PlaceParagraph(HWND paragraph, int left, int top, int inner, int available) const
     {
-        ShowScrollBar(edit, SB_VERT, FALSE);
-        SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
-        MoveWindow(edit, left, top, inner, available, FALSE);
-        const int lines = static_cast<int>(SendMessageW(edit, EM_GETLINECOUNT, 0, 0));
-        const int desired = lines * Measure(L"Ag", font, inner) + Px(4);
+        ShowScrollBar(paragraph, SB_VERT, FALSE);
+        MoveWindow(paragraph, left, top, inner, available, FALSE);
+        const int desired = text_input::DesiredHeight(paragraph) + Px(4);
         const int extent = (std::min)(available, desired);
-        auto style = GetWindowLongPtrW(edit, GWL_STYLE);
-        const bool tabStop = desired > available || edit == detailsText;
-        SetWindowLongPtrW(edit, GWL_STYLE, tabStop ? style | WS_TABSTOP : style & ~WS_TABSTOP);
-        MoveWindow(edit, left, top, inner, extent, FALSE);
-        ShowScrollBar(edit, SB_VERT, desired > available);
+        const bool scrolling = desired > available;
+        const auto style = GetWindowLongPtrW(paragraph, GWL_STYLE);
+        const bool tabStop = scrolling || paragraph == detailsText;
+        SetWindowLongPtrW(paragraph, GWL_STYLE, tabStop ? style | WS_TABSTOP : style & ~WS_TABSTOP);
+        MoveWindow(paragraph, left, top, inner, extent, FALSE);
+        if (scrolling)
+        {
+            // The scrollbar consumes client width. Measure again with the final wrap.
+            ShowScrollBar(paragraph, SB_VERT, TRUE);
+            SCROLLINFO scroll{sizeof(scroll), SIF_RANGE | SIF_PAGE | SIF_POS};
+            scroll.nMax = text_input::DesiredHeight(paragraph) - 1;
+            scroll.nPage = static_cast<UINT>(extent);
+            scroll.nPos = GetScrollPos(paragraph, SB_VERT);
+            SetScrollInfo(paragraph, SB_VERT, &scroll, TRUE);
+        }
         return extent;
     }
 
@@ -386,7 +463,7 @@ struct Dialog
         width = (std::min)(Px(count > 2 ? 520 : 408), workWidth - Px(24));
         const int inner = width - inset * 2;
         if (inner < Px(100)) throw std::runtime_error("insufficient dialog width");
-        auto headingText = WrapTitle(inner);
+        auto headingText = request.title;
         // A component name is unbounded. Keep the full identity available in
         // the scrollable text if its heading outgrows the two-line title area.
         if (body)
@@ -498,9 +575,14 @@ struct Dialog
             colors.background, colors.border, divider, footer, separator);
     }
 
-    void Button(const DRAWITEMSTRUCT& item) const
+    void DrawItem(const DRAWITEMSTRUCT& item)
     {
         using namespace native_form::detail;
+        if (item.hwndItem == title)
+        {
+            typography.Label(item.hDC, item.rcItem, Text(title), heading, colors.foreground, colors.background);
+            return;
+        }
         const bool enabled = !(item.itemState & ODS_DISABLED);
         const int id = static_cast<int>(item.CtlID);
         const bool link = links && id != IDCANCEL;
@@ -519,14 +601,13 @@ struct Dialog
         {
             const auto ink = colors.highContrast ? colors.foreground : colors.accent;
             const bool hover = hot == detailsToggle || (item.itemState & ODS_SELECTED);
-            Fill(dc, bounds, hover && !colors.highContrast ? Blend(colors.background, ink, 7) : colors.background);
+            const auto paper = hover && !colors.highContrast ? Blend(colors.background, ink, 7) : colors.background;
+            Fill(dc, bounds, paper);
             SetBkMode(dc, TRANSPARENT);
             SetTextColor(dc, ink);
-            SelectObject(dc, font);
             auto area = bounds;
             area.right -= Px(22);
-            DrawTextW(dc, request.details->label.c_str(), -1, &area,
-                DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            typography.Label(dc, area, request.details->label, font, ink, paper, false, true);
             area = bounds;
             area.left = area.right - Px(22);
             SelectObject(dc, symbol);
@@ -550,7 +631,7 @@ struct Dialog
                 PaintBox(dc, {Px(1), middle - Px(8), Px(4), middle + Px(8)}, Px(2), 1,
                     colors.accent, colors.accent, fill);
             }
-            CommandText(label, bounds.right - Px(52), dc);
+            CommandText(label, bounds.right - Px(52), dc, fill);
             area.left = area.right - Px(36);
             SetTextColor(dc, hot == item.hwndItem ? colors.accent : colors.secondary);
             SelectObject(dc, symbol);
@@ -558,13 +639,8 @@ struct Dialog
         }
         else
         {
-            SelectObject(dc, font);
-            SetTextColor(dc, text);
-            InflateRect(&area, -Px(10), 0);
-            RECT measured = area;
-            DrawTextW(dc, label.c_str(), -1, &measured, DT_CALCRECT | DT_NOPREFIX | DT_WORDBREAK);
-            area.top += (area.bottom - measured.bottom) / 2;
-            DrawTextW(dc, label.c_str(), -1, &area, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+            InflateRect(&area, -Px(10), -Px(2));
+            typography.Label(dc, area, label, font, text, fill, true);
         }
         if (focused)
         {
@@ -621,15 +697,13 @@ struct Dialog
                 self->Paint(reinterpret_cast<HDC>(wp));
                 return TRUE;
             case WM_DRAWITEM:
-                self->Button(*reinterpret_cast<const DRAWITEMSTRUCT*>(lp));
+                self->DrawItem(*reinterpret_cast<const DRAWITEMSTRUCT*>(lp));
                 return TRUE;
             case WM_CTLCOLORSTATIC:
-            case WM_CTLCOLOREDIT:
             case WM_CTLCOLORLISTBOX:
             {
                 const auto dc = reinterpret_cast<HDC>(wp);
-                SetTextColor(dc, reinterpret_cast<HWND>(lp) == self->detailsText ?
-                    self->colors.secondary : self->colors.foreground);
+                SetTextColor(dc, self->colors.foreground);
                 SetBkColor(dc, self->colors.background);
                 return reinterpret_cast<INT_PTR>(self->background);
             }

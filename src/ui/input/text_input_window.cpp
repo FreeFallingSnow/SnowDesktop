@@ -114,6 +114,8 @@ struct State
         if (window) SendMessageW(GetParent(window), WM_COMMAND,
             MAKEWPARAM(GetDlgCtrlID(window), code), reinterpret_cast<LPARAM>(window));
     }
+    // Read-only paragraphs support text selection, but have no insertion point.
+    bool Paragraph() const noexcept { return readOnly && multiline && !embedded; }
     bool Mutable() const noexcept { return window && interactive && !readOnly && IsWindowEnabled(window); }
     bool Replace(std::wstring_view replacement, const Snapshot* original = nullptr)
     {
@@ -149,7 +151,7 @@ struct State
     float TextY() const { return verticalMargin + singleLineOffsetY - scrollY; }
     void UpdateWindowClip()
     {
-        if (!window || embedded) return;
+        if (!window || embedded || Paragraph()) return;
         const int diameter = static_cast<int>(std::lround((std::max)(0.f, radius) * 2.f));
         const auto region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
         if (region && !SetWindowRgn(window, region, TRUE)) DeleteObject(region);
@@ -231,6 +233,8 @@ struct State
             if (y + hit.height > scrollY + viewport) scrollY = y + hit.height - viewport;
             DWRITE_TEXT_METRICS metrics{}; layout->GetMetrics(&metrics);
             scrollY = std::clamp(scrollY, 0.f, (std::max)(0.f, metrics.height - viewport));
+            if (Paragraph() && (GetWindowLongPtrW(window, GWL_STYLE) & WS_VSCROLL))
+                SetScrollPos(window, SB_VERT, static_cast<int>(scrollY), TRUE);
         }
     }
     std::size_t Hit(float x, float y)
@@ -242,7 +246,7 @@ struct State
     }
     void ImePosition()
     {
-        if (!window || password) return;
+        if (!window || password || Paragraph()) return;
         Layout(); if (!layout) return;
         float x = 0, y = 0; DWRITE_HIT_TEST_METRICS hit{};
         const auto position = composition.empty() ? cursor : (std::min)(cursor, anchor) + compositionCursor;
@@ -522,7 +526,7 @@ void Render(State& state, ID2D1RenderTarget* target, D2D1_RECT_F frame, float sc
         if (hint)
             DrawColorTextLayout(target, D2D1::Point2F(state.leftMargin, y), hint.Get(), brush.Get());
     }
-    if (private_pointer::FocusWindow() == state.window && state.caret && state.interactive)
+    if (!state.Paragraph() && private_pointer::FocusWindow() == state.window && state.caret && state.interactive)
     {
         float cx = 0, cy = 0; DWRITE_HIT_TEST_METRICS hit{};
         const auto position = state.composition.empty() ? state.cursor : (std::min)(state.cursor,state.anchor)+state.compositionCursor;
@@ -562,7 +566,11 @@ void Paint(State& state, HDC dc)
     // surface rather than retaining the previous caller's DC or dimensions.
     RECT bounds{0,0,state.width,state.height};
     if (FAILED(target->BindDC(dc,&bounds))) { state.dcTarget.Reset(); return; }
-    target->BeginDraw(); target->Clear(Color(state.colors.background)); Render(state,target.Get(),D2D1::RectF(0,0,static_cast<float>(state.width),static_cast<float>(state.height)),1,true);
+    target->BeginDraw();
+    target->Clear(Color(state.colors.background));
+    if (state.Paragraph()) target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    Render(state, target.Get(), D2D1::RectF(0, 0, static_cast<float>(state.width),
+        static_cast<float>(state.height)), 1, !state.Paragraph());
     if (FAILED(target->EndDraw())) state.dcTarget.Reset();
 }
 bool Copy(State& state)
@@ -610,6 +618,30 @@ void Paste(State& state)
     }
     state.Replace(state.password?protectedValue.View():std::wstring_view(value));
 }
+// Keep the viewport independent of the selection while reading long prompts.
+void ScrollParagraph(State& state, int action, int steps = 1)
+{
+    state.Layout();
+    SCROLLINFO scroll{sizeof(scroll), SIF_ALL};
+    if (!GetScrollInfo(state.window, SB_VERT, &scroll)) return;
+    const int line = static_cast<int>(std::ceil(state.FontSize() * 1.4f));
+    const int page = static_cast<int>(scroll.nPage);
+    switch (action)
+    {
+    case SB_LINEUP: scroll.nPos -= steps * line; break;
+    case SB_LINEDOWN: scroll.nPos += steps * line; break;
+    case SB_PAGEUP: scroll.nPos -= page; break;
+    case SB_PAGEDOWN: scroll.nPos += page; break;
+    case SB_TOP: scroll.nPos = scroll.nMin; break;
+    case SB_BOTTOM: scroll.nPos = scroll.nMax; break;
+    case SB_THUMBPOSITION: case SB_THUMBTRACK: scroll.nPos = scroll.nTrackPos; break;
+    default: return;
+    }
+    scroll.fMask = SIF_POS;
+    state.scrollY = static_cast<float>(SetScrollInfo(state.window, SB_VERT, &scroll, TRUE));
+    InvalidateRect(state.window, nullptr, FALSE);
+}
+
 LRESULT CALLBACK Procedure(HWND window,UINT message,WPARAM wp,LPARAM lp)
 {
     if (!private_pointer::MessageAllowed(window, message, wp, lp)) return 0;
@@ -690,14 +722,42 @@ LRESULT CALLBACK Procedure(HWND window,UINT message,WPARAM wp,LPARAM lp)
     case WM_UNDO:case EM_UNDO:
         if(!state->password&&state->Mutable()&&state->history.Undo(state->text,state->cursor,state->anchor))
         {state->Dirty();state->Notify(EN_UPDATE);state->Notify(EN_CHANGE);return TRUE;}return FALSE;
-    case WM_GETDLGCODE:return DLGC_WANTCHARS|DLGC_WANTARROWS|(state->multiline?DLGC_WANTALLKEYS:0);
-    case WM_SETFOCUS:state->caret=true;SetTimer(window,kCaretTimer,(std::max)(100u,GetCaretBlinkTime()),nullptr);state->Dirty();state->ImePosition();RaiseEvent(*state,UIA_AutomationFocusChangedEventId);state->Notify(EN_SETFOCUS);return 0;
+    case WM_GETDLGCODE:
+        return DLGC_WANTCHARS | DLGC_WANTARROWS | (state->multiline && !state->Paragraph() ? DLGC_WANTALLKEYS : 0);
+    case WM_SETFOCUS:
+        if (!state->Paragraph())
+        {
+            SetTimer(window, kCaretTimer, (std::max)(100u, GetCaretBlinkTime()), nullptr);
+            state->Dirty();
+            state->ImePosition();
+        }
+        RaiseEvent(*state, UIA_AutomationFocusChangedEventId);
+        state->Notify(EN_SETFOCUS);
+        return 0;
+    case WM_VSCROLL:
+        if (!state->Paragraph()) break;
+        ScrollParagraph(*state, LOWORD(wp));
+        return 0;
+    case WM_MOUSEWHEEL:
+    {
+        if (!state->Paragraph() || !(GetWindowLongPtrW(window, GWL_STYLE) & WS_VSCROLL)) break;
+        UINT lines = 3;
+        SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &lines, 0);
+        const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+        if (lines == WHEEL_PAGESCROLL) ScrollParagraph(*state, delta > 0 ? SB_PAGEUP : SB_PAGEDOWN);
+        else ScrollParagraph(*state, SB_LINEUP, MulDiv(delta, static_cast<int>(lines), WHEEL_DELTA));
+        return 0;
+    }
     case WM_KILLFOCUS:CompleteComposition(window);if(state->window&&state->composing)SendMessageW(window,WM_IME_ENDCOMPOSITION,0,0);KillTimer(window,kCaretTimer);state->dragging=false;if(private_pointer::Capture()==window)private_pointer::ReleasePointerCapture();state->composition.clear();state->composing=false;state->highSurrogate=0;state->Dirty();state->Notify(EN_KILLFOCUS);return 0;
     case WM_TIMER:if(wp==kCaretTimer){state->caret=!state->caret;InvalidateRect(state->embedded?GetParent(window):window,nullptr,FALSE);return 0;}break;
     case WM_ENABLE:state->Dirty();return 0;
     case WM_LBUTTONDOWN:case WM_LBUTTONDBLCLK:
     {
-        private_pointer::SetInputFocus(window);POINT point{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+        // A click on a prompt must leave the default button focused. Transfer
+        // focus for copying only once a double-click or drag selects text.
+        if (!state->Paragraph() || message == WM_LBUTTONDBLCLK || (private_pointer::KeyState(VK_SHIFT) & 0x8000))
+            private_pointer::SetInputFocus(window);
+        POINT point{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
         if(state->embedded&&!state->forwardedPointer){private_pointer::CursorPosition(&point);ScreenToClient(GetParent(window),&point);point.x-=state->frame.left;point.y-=state->frame.top;}
         const auto at=state->Hit(static_cast<float>(point.x),static_cast<float>(point.y));
         if(message==WM_LBUTTONDBLCLK){state->anchor=WordBoundary(state->Value(),at,false);state->cursor=WordBoundary(state->Value(),at,true);}
@@ -706,7 +766,10 @@ LRESULT CALLBACK Procedure(HWND window,UINT message,WPARAM wp,LPARAM lp)
     }
     case WM_MOUSEMOVE:
         if(state->dragging){POINT point{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};if(state->embedded&&!state->forwardedPointer){private_pointer::CursorPosition(&point);ScreenToClient(GetParent(window),&point);point.x-=state->frame.left;point.y-=state->frame.top;}
-            state->cursor=state->Hit(static_cast<float>(point.x),static_cast<float>(point.y));state->Dirty();state->ImePosition();}return 0;
+            state->cursor=state->Hit(static_cast<float>(point.x),static_cast<float>(point.y));
+            if (state->Paragraph() && state->cursor != state->anchor && private_pointer::FocusWindow() != window)
+                private_pointer::SetInputFocus(window);
+            state->Dirty();state->ImePosition();}return 0;
     case WM_LBUTTONUP:state->dragging=false;if(private_pointer::Capture()==window)private_pointer::ReleasePointerCapture();return 0;
     case WM_CAPTURECHANGED:case WM_CANCELMODE:state->dragging=false;state->highSurrogate=0;return 0;
     case WM_RBUTTONUP:
@@ -718,7 +781,10 @@ LRESULT CALLBACK Procedure(HWND window,UINT message,WPARAM wp,LPARAM lp)
             return SendMessageW(window, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(window), MAKELPARAM(screen.x, screen.y));
         }
         break;
-    case WM_SETCURSOR:SetCursor(LoadCursorW(nullptr,IDC_IBEAM));return TRUE;
+    case WM_SETCURSOR:
+        if (state->Paragraph() && LOWORD(lp) != HTCLIENT) break;
+        SetCursor(LoadCursorW(nullptr, state->Paragraph() ? IDC_ARROW : IDC_IBEAM));
+        return TRUE;
     case WM_CONTEXTMENU:
     {
         if(!menuHandler)return 0;
@@ -772,6 +838,18 @@ LRESULT CALLBACK Procedure(HWND window,UINT message,WPARAM wp,LPARAM lp)
         state->duplicateResult.clear();state->highSurrogate=0;
         if(state->composing)return DefWindowProcW(window,message,wp,lp);
         const bool ctrl=(private_pointer::KeyState(VK_CONTROL)&0x8000)!=0,shift=(private_pointer::KeyState(VK_SHIFT)&0x8000)!=0;
+        if (state->Paragraph() && !shift && (GetWindowLongPtrW(window, GWL_STYLE) & WS_VSCROLL))
+        {
+            switch (wp)
+            {
+            case VK_PRIOR: ScrollParagraph(*state, SB_PAGEUP); return 0;
+            case VK_NEXT: ScrollParagraph(*state, SB_PAGEDOWN); return 0;
+            case VK_UP: ScrollParagraph(*state, SB_LINEUP); return 0;
+            case VK_DOWN: ScrollParagraph(*state, SB_LINEDOWN); return 0;
+            case VK_HOME: ScrollParagraph(*state, SB_TOP); return 0;
+            case VK_END: ScrollParagraph(*state, SB_BOTTOM); return 0;
+            }
+        }
         if(ctrl&&wp=='A'){state->anchor=0;state->cursor=state->Value().size();state->Dirty();return 0;}
         if(ctrl&&(wp=='C'||wp=='X')){SendMessageW(window,wp=='C'?WM_COPY:WM_CUT,0,0);return 0;}
         if(ctrl&&wp=='V'){Paste(*state);return 0;}
