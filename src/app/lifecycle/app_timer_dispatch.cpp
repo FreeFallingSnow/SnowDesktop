@@ -425,6 +425,10 @@ void DesktopApp::QueueBarWidgetMenuCatalogueUpdate(bool filesChanged, UINT delay
 void DesktopApp::OnTimer(WPARAM timerId)
 {
     snowdesktop::performance::Scope timerTrace("timer.callback", HostTimerPhase(timerId));
+    const auto resizingPanel = [this] {
+        return (GetCollectionPopupResizeTransition() && IsCollectionPopupHostedByFloatingWindow()) ||
+            luaWidgetPanelResize_ || (quickNavigation_->open && quickNavigation_->animation.Resize().IsAnimating());
+    };
     if (timerId == kLayoutScrollSaveTimerId)
     {
         if (controlHwnd_) KillTimer(controlHwnd_, kLayoutScrollSaveTimerId);
@@ -760,8 +764,8 @@ void DesktopApp::OnTimer(WPARAM timerId)
             if (previous == quickNavigation_->settingsResults) quickNavigation_->listSelection = selection;
             else { if (quickNavigation_->collapsed) PositionQuickNavigationWindow(); InvalidateQuickNavigationWindow(); }
         }
-        if (widgetEngine_)
-        {
+        const auto tickRuntime = [this] {
+            if (!widgetEngine_) return;
             snowdesktop::performance::Scope trace("shared.maintenance", "runtime.tick");
             // Provider and task completions can invalidate a widget synchronously
             // here, outside the animation scheduler's timer dispatch.
@@ -773,7 +777,26 @@ void DesktopApp::OnTimer(WPARAM timerId)
                 ~MaintenanceScope() { active = previous; }
             } maintenance(widgetRuntimeMaintenanceActive_);
             widgetEngine_->TickRuntime();
-        }
+        };
+        const auto refreshMinimizeTargets = [this] {
+            snowdesktop::performance::Scope trace("shared.maintenance", "dock.minimize_targets");
+            UpdateDockExternalMinimizeTargets();
+        };
+        // These one-second polls can synchronously repaint widgets or query other
+        // windows. Use the same bounded delay as passive Dock damage. Never re-arm
+        // on another navigation. Keep input, display and foreground checks on time.
+        constexpr UINT maximumDeferralMs = 250;
+        const bool deferred = resizingPanel() && uiAnimationScheduler_.ScheduleOnce(maximumDeferralMs,
+            [this, tickRuntime, refreshMinimizeTargets](snowdesktop::UiScheduleToken) {
+                if (exitRequested_ || !hwnd_) return;
+                snowdesktop::performance::Scope work("shared.maintenance", "resize.catch_up");
+                tickRuntime();
+                if (!exitRequested_ && hwnd_) refreshMinimizeTargets();
+            });
+        if (deferred)
+            snowdesktop::performance::Value("shared.maintenance", "resize.polls_deferred", {}, 1);
+        else
+            tickRuntime();
         {
             snowdesktop::performance::Scope trace("shared.maintenance", "hidden_surfaces.trim");
             TrimHiddenDesktopWidgetSurfaces();
@@ -826,10 +849,7 @@ void DesktopApp::OnTimer(WPARAM timerId)
                 RefreshDockRunningWindows();
             }
         }
-        {
-            snowdesktop::performance::Scope trace("shared.maintenance", "dock.minimize_targets");
-            UpdateDockExternalMinimizeTargets();
-        }
+        if (!deferred) refreshMinimizeTargets();
         RefreshDockTaskThumbnails();
     }
     else if (timerId == kDockWindowPreviewHoverTimerId)
@@ -874,17 +894,38 @@ void DesktopApp::OnTimer(WPARAM timerId)
             (generalSettings_.dockEnabled &&
                 (dockSettings_.HasAppearanceScenes() || observeDockExceptions));
         const bool taskbarObserverActive = IsSystemTaskbarHookRequired(dockSettings_);
-        // Only defer periodic checks. A window can uncover a widget without
-        // changing the foreground, and the new scene is known only after a scan.
+        // Moving a card can uncover a widget. Only its periodic checks can wait.
         const bool movingCard = widgetAction_ == WidgetAction::Move && mouseDown_ && customDesktopVisible_;
-        const bool resizingPopup = GetCollectionPopupResizeTransition() && IsCollectionPopupHostedByFloatingWindow();
+        const bool resizingPopup = resizingPanel();
         const bool deferPeriodic = (movingCard || resizingPopup) &&
             !foregroundChanged && windowObservationTick_ != 0 && now - windowObservationTick_ < 1500 &&
             !layoutReload_.Pending() && (!taskbarObserverActive ||
                 taskbarAppliedMonitorSceneRevision_ == monitorSceneRevision_);
-        const bool windowStateRefreshDue = windowStateChanged &&
+        const bool dirtyDue = windowStateChanged &&
             (windowObservationTick_ == 0 ||
                 now - windowObservationTick_ >= (observeDesktopWindows ? 100u : 250u));
+        const bool foregroundSettling = foregroundTick != 0 &&
+            now - foregroundTick <= 400 &&
+            now - systemTaskbarBackdropRefreshTick_ >= 100;
+        // Reconcile guard ownership after Dock/display changes and external
+        // auto-hide changes, including when appearance effects are disabled.
+        const bool controlRefreshDue = now - systemTaskbarBackdropRefreshTick_ >=
+            (deferPeriodic && systemTaskbarBackdropRefreshTick_ != 0 ? 1500u : 1000u);
+        // Keep the revision pending until the first guard tick after resizing.
+        // Limit the age of the snapshot even during repeated navigation. Foreground,
+        // scene, idle-hide protection and shell recovery must still see fresh data.
+        const bool idleNeedsWindows = generalSettings_.desktopIdleHideEnabled &&
+            generalSettings_.desktopIdleHidePauseWithWindows && !mouseDown_ &&
+            !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty();
+        constexpr DWORD maxResizeSnapshotAgeMs = 400;
+        const bool deferDirty = dirtyDue && resizingPopup && deferPeriodic && !movingCard &&
+            now - windowObservationTick_ < maxResizeSnapshotAgeMs && !idleNeedsWindows &&
+            !controlRefreshDue && !(taskbarObserverActive && foregroundSettling) &&
+            !desktopHostRecoveryInProgress_ && !displayTopologyWindowSyncPending_ &&
+            !ExplorerRecoveryActive();
+        const bool windowStateRefreshDue = dirtyDue && !deferDirty;
+        if (deferDirty)
+            snowdesktop::performance::Value("shared.taskbar", "guard.resize_dirty_deferred", {}, 1);
         if ((observeDesktopWindows || taskbarObserverActive) &&
             (windowStateRefreshDue || windowObservationTick_ == 0 ||
                 (!deferPeriodic && now - windowObservationTick_ >= 1000)))
@@ -899,13 +940,6 @@ void DesktopApp::OnTimer(WPARAM timerId)
             snowdesktop::performance::Scope trace("shared.maintenance", "desktop.idle_hide");
             UpdateDesktopIdleHide();
         }
-        const bool foregroundSettling = foregroundTick != 0 &&
-            now - foregroundTick <= 400 &&
-            now - systemTaskbarBackdropRefreshTick_ >= 100;
-        // Reconcile guard ownership after Dock/display changes and external
-        // auto-hide changes, including when appearance effects are disabled.
-        const bool controlRefreshDue = now - systemTaskbarBackdropRefreshTick_ >=
-            (deferPeriodic && systemTaskbarBackdropRefreshTick_ != 0 ? 1500u : 1000u);
         if (controlRefreshDue || (taskbarObserverActive &&
             (foregroundChanged || windowStateRefreshDue ||
                 taskbarAppliedMonitorSceneRevision_ != monitorSceneRevision_ ||
