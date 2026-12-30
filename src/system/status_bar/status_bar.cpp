@@ -1875,7 +1875,14 @@ struct StatusBar::Impl
             });
             const auto gapIndex = InsertStatusBarWidgetDropPreview(previewItems, *widgetDropPreview,
                 keepSource ? std::wstring_view{} : std::wstring_view(widgetDropSource));
-            if (pending) previewItems[gapIndex].widget->render = drawPending;
+            if (pending)
+            {
+                // Empty IDs are layout-only gaps. Give only the temporary
+                // paint list a drawable identity and keep its action disabled.
+                auto& slot = *previewItems[gapIndex].widget;
+                slot.id = widgetDropSource;
+                slot.render = drawPending;
+            }
             const auto gapKey = previewItems[gapIndex].key;
             const auto appName = widgetDropPreview->afterAppName ?
                 StatusBarAppNameBeside(gapKey, *widgetDropPreview->afterAppName) :
