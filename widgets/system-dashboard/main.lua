@@ -3,6 +3,16 @@ local network = l10n.tr("barChoice.traffic")
 local disk = l10n.tr("barChoice.diskIo")
 local power = l10n.tr("barChoice.processorPower")
 local unavailable = "—"
+local cards = {
+    {key = "cpu", setting = "showCpu", title = l10n.tr("barChoice.cpu"), name = "CPU utilization"},
+    {key = "gpu", setting = "showGpu", title = l10n.tr("barChoice.gpu"), name = "GPU utilization"},
+    {key = "memory", setting = "showMemory", title = memory, name = "memory usage"},
+    {key = "processorPower", setting = "showPower", title = power, name = "CPU and GPU power"},
+    {key = "traffic", setting = "showTraffic", title = network, name = "network speeds"},
+    {key = "diskIo", setting = "showDisk", title = disk, name = "disk read and write rates"},
+}
+local rotationMs = 4000
+local rotating, scrollLayouts = {}, {}
 
 local function setup()
     local function source(topic, permission, options)
@@ -12,6 +22,7 @@ local function setup()
     end
     local performance = "system.performance.read"
     local telemetry = {maxAgeMs = 2000, whenHidden = "pause"}
+    schedule.every("cards.rotate", rotationMs, {whenHidden = "pause"})
     return {
         cpu = source("system.cpu", performance),
         gpu = source("system.gpu", performance, {maxAgeMs = 1000, whenHidden = "pause", includeDetails = true}),
@@ -84,7 +95,7 @@ local function sample(model)
         traffic = {network, "↑ " .. rate(net.uploadBytesPerSecond), "↓ " .. rate(net.downloadBytesPerSecond)},
         diskIo = {disk, l10n.tr("dash.read") .. " " .. rate(io.readBytesPerSecond),
             l10n.tr("dash.write") .. " " .. rate(io.writeBytesPerSecond)},
-        adapter = gpu.id, adapterName = gpu.name, multiple = #adapters > 1,
+        adapter = gpu.id,
         cpuTemp = temperatures and number(cpuInfo.temperatureCelsius, "°C") or nil,
         gpuTemp = temperatures and number(gpu.temperatureCelsius, "°C") or nil,
     }
@@ -218,67 +229,134 @@ local function card(x, y, w, h, key, field, extra, color, scale, ink, muted)
     label(left, y + h * 0.79, width, second, size, ink, true, "start")
 end
 
--- Choose whole rows in logical pixels, independently of the current readings.
-local function cardGrid(w, h, showChart)
-    -- A narrow column needs six readable rows. A chart also needs room for its legend.
-    if h >= w * 1.45 and h >= (showChart and 500 or 240) then return 1, 6 end
-    if h < 146 and w >= 570 then return 6, 6 end
-    if w >= 258 and (h < 200 or w > h * 1.3) then return 3, 6 end
-    if h < 146 then return 2, 4 end
-    return 2, 6
+-- Keep whole cards in view. A one-column list scrolls down, a wide strip scrolls across.
+local function cardGrid(w, h, count, showChart, strip)
+    local rowBudget = showChart and h - 104 or h - 7
+    local maxRows = strip and 1 or math.max(1, math.floor(rowBudget / (showChart and 64 or 54)))
+    local cardWidth = h < 90 and 96 or math.max(84, math.min(126, h * 0.355))
+    local across = math.max(1, math.floor((w - 6) / (cardWidth + 5)))
+    if h >= w * 1.45 and maxRows >= count then across = 1 end
+    local rows = math.ceil(count / across)
+    if rows > maxRows and not strip and (h >= w or (across == 1 and maxRows > 1)) then
+        return rows, across, maxRows, across
+    end
+    rows = math.min(maxRows, rows)
+    local columns = math.ceil(count / rows)
+    -- Balance partial columns so the last scroll position is not mostly blank.
+    rows = math.ceil(count / columns)
+    return rows, columns, rows, math.min(across, columns)
 end
 
 local function dashboard(context, model)
+    local panel = context.surface == "popover"
     local w, h = layout.contentWidth(), layout.contentHeight()
-    if context.surface == "popover" then w, h = layout.width(), layout.height() end
+    if panel then w, h = layout.width(), layout.height() end
     if w <= 0 or h <= 0 then return end
+    local placement = context.placementId or "desktop"
     local dpi = context.dpi.scaleX
     local ink, muted, cpuColor, gpuColor, memoryColor = colors()
+    local visible = {}
+    for _, item in ipairs(cards) do
+        if panel or enabled(item.setting) then visible[#visible + 1] = item.key end
+    end
+    if not panel then
+        interaction.region({key = "dashboard", shape = {type = "rect", x = 0, y = 0, width = w, height = h},
+            events = {contextMenu = {id = "dashboard.menu", scope = "component"}},
+            accessibility = {role = "group", label = l10n.tr("dash.name")}})
+        rotating[placement] = nil
+        if #visible > 1 and layout.columns() == 1 and layout.rows() == 1 then
+            rotating[placement] = true
+            visible = {visible[math.floor(time.now() / rotationMs) % #visible + 1]}
+        end
+    end
+    local count = #visible
     local values = sample(model)
-    local showChart = enabled("chart") and w >= 270 * dpi and h >= 300 * dpi
-    local columns, count = cardGrid(w / dpi, h / dpi, showChart)
-    local rows = count / columns
-    local scale = math.min(dpi * 1.25, w / (columns * 86), h / (rows * 54))
+    local strip = not panel and layout.rows() == 1
+    local showChart = not strip and enabled("chart") and w >= 270 * dpi and h >= 300 * dpi
+    local rows, columns, down, across = cardGrid(w / dpi, h / dpi, math.max(1, count), showChart, strip)
+    local scale = math.min(dpi * 1.25, w / (across * 86), h / (down * 54))
     local pad, gap = 6 * scale, 5 * scale
     local top = pad
-
-    -- The title and legend belong to the chart. Reserve their space only as a group.
     if showChart then
         local unit = math.min(scale, w / 280)
         local header = 38 * unit
-        local graph = math.min(h * 0.34, w * 0.7, h - header - pad - rows * 64 * dpi)
+        local graph = math.min(h * 0.34, w * 0.7, h - header - pad - down * 64 * dpi)
+        if count == 0 then graph = h - header - 40 * dpi end
         chart(context, model, values, w, graph, header, pad, unit, ink, muted, cpuColor, gpuColor)
         top = graph + header
     end
-    local cellW = (w - pad * 2 - (columns - 1) * gap) / columns
-    local cellH = (h - top - pad - (rows - 1) * gap) / rows
+    if count == 0 then
+        scrollLayouts[placement] = nil
+        local hint = w < 110 * dpi and l10n.tr("dash.cards") or l10n.tr("dash.empty")
+        label(w / 2, (top + h) / 2, w * 0.9, hint, 14 * dpi, muted)
+        return
+    end
+    local cellW = (w - pad * 2 - (across - 1) * gap) / across
+    local cellH = (h - top - pad - (down - 1) * gap) / down
+    local dx, dy = 0, 0
+    local horizontal = columns > across
+    local overflow = horizontal or rows > down
+    if overflow then
+        local viewport = {type = "rect", x = 0, y = top - pad, width = w, height = h - top + pad}
+        local spec = {key = "dashboard.cards", shape = viewport}
+        if horizontal then
+            spec.orientation = "horizontal"
+            spec.contentWidth = math.ceil(w + (columns - across) * (cellW + gap))
+        else
+            spec.contentHeight = math.ceil(viewport.height + (rows - down) * (cellH + gap))
+        end
+        local scroll = interaction.scroll(spec)
+        local signature = table.concat(visible, ",") .. ":" .. scroll.orientation .. ":" .. down .. ":" .. across
+        if scrollLayouts[placement] ~= signature then
+            scroll.offset = interaction.setScrollOffset(spec.key, 0)
+            scrollLayouts[placement] = signature
+        end
+        if horizontal then dx = scroll.offset else dy = scroll.offset end
+        draw.pushClip(0, viewport.y, w, viewport.height, {scroll = scroll, fadeLength = pad})
+    elseif not panel then
+        scrollLayouts[placement] = nil
+    end
+
     local loadColors = {cpu = cpuColor, gpu = gpuColor, memory = memoryColor}
-    for n, key in ipairs({"cpu", "gpu", "memory", "processorPower", "traffic", "diskIo"}) do
-        if n > count then break end
-        local x = pad + (n - 1) % columns * (cellW + gap)
-        local y = top + math.floor((n - 1) / columns) * (cellH + gap)
-        local field = values[key]
-        local extra = key == "cpu" and values.cpuTemp or key == "gpu" and values.gpuTemp or
-            key == "memory" and field[5] or nil
-        card(x, y, cellW, cellH, key, field, extra, loadColors[key], scale, ink, muted)
+    for n, key in ipairs(visible) do
+        local index = n - 1
+        local column, row = index % columns, math.floor(index / columns)
+        if horizontal then column, row = math.floor(index / rows), index % rows end
+        local width, height = cellW, cellH
+        if horizontal and column == columns - 1 then
+            height = (h - top - pad + gap) / (count - column * rows) - gap
+        elseif not horizontal and row == rows - 1 then
+            width = (w - 2 * pad + gap) / (count - row * columns) - gap
+        end
+        local x = pad + column * (width + gap) - dx
+        local y = top + row * (height + gap) - dy
+        if x < w and x + width > 0 and y < h and y + height > top - pad then
+            local field = values[key]
+            local extra = key == "cpu" and values.cpuTemp or key == "gpu" and values.gpuTemp or
+                key == "memory" and field[5] or nil
+            card(x, y, width, height, key, field, extra, loadColors[key], scale, ink, muted)
+        end
     end
-    if values.multiple and context.surface ~= "popover" then
-        interaction.region({key = "adapters", shape = {type = "rect", x = 0, y = 0, width = w, height = h},
-            events = {contextMenu = {id = "gpu.menu", scope = "component"}},
-            accessibility = {role = "group", label = values.adapterName or "GPU"}})
-    end
+    if overflow then draw.popClip() end
 end
 
 local function menu(_, model, request)
-    if request.id ~= "gpu.menu" then return nil end
+    if request.id ~= "dashboard.menu" then return nil end
+    local toggles = {}
+    for _, item in ipairs(cards) do
+        toggles[#toggles + 1] = {id = "card." .. item.key, label = item.title,
+            checked = enabled(item.setting), keepOpen = true}
+    end
+    local items = {{label = l10n.tr("dash.cards"), icon = utf8.char(0xE5F2), iconFont = "fluent", children = toggles}}
     local selected = storage.get("gpuAdapter")
     local choices = {{id = "adapter.auto", label = l10n.tr("dash.auto"), checked = not selected or selected == ""}}
     for _, gpu in ipairs(value(model.gpu).adapters or {}) do
         choices[#choices + 1] = {id = "adapter." .. gpu.id, label = gpu.name, checked = selected == gpu.id}
     end
     if #choices > 2 then
-        return ui.menu({{label = "GPU", icon = utf8.char(0xE4A2), iconFont = "fluent", children = choices}})
+        items[#items + 1] = {label = "GPU", icon = utf8.char(0xE4A2), iconFont = "fluent", children = choices}
     end
+    return ui.menu(items)
 end
 
 local function size(context)
@@ -321,14 +399,23 @@ end
 
 local settings = {
     instanceHeading = l10n.tr("dash.barModes"),
-    groups = {},
+    groups = {{id = "cards", label = l10n.tr("dash.cards")}},
     fields = {
         {key = "chart", type = "bool", label = l10n.tr("dash.chart"), default = true,
-         agentDescription = "Shows the last minute of CPU and GPU load together with the heading and legend when the panel has room above all six cards. Otherwise only cards are shown."},
+         agentDescription = "Shows the last minute of CPU and GPU load with the heading and legend on multi-row desktop panels at least 270 by 300 logical pixels. Independent of which cards are selected."},
         {key = "temperatures", type = "bool", label = l10n.tr("dash.temps"), default = true,
          agentDescription = "Shows available CPU and GPU temperatures on this desktop panel when the card is large enough."},
     },
 }
+
+for _, item in ipairs(cards) do
+    table.insert(settings.fields, {
+        key = item.setting, type = "bool", group = "cards", label = item.title, default = true,
+        agentDescription = "Shows the " .. item.name .. " card on this desktop placement. " ..
+            "The context menu controls the same setting. Enabled cards cycle every four seconds at 1x1 " ..
+            "and scroll vertically in tall panels or horizontally in wide strips when needed. Does not change the status bar or Dock.",
+    })
+end
 
 local usage, temperature = l10n.tr("dash.readoutUsageOnly"), l10n.tr("dash.readoutTemperatureOnly")
 local metrics = {
@@ -387,6 +474,18 @@ return widget.define({
     statusBar = {size = size, render = bar, panel = dashboard, panelWidth = 366, panelHeight = 340},
     dock = {size = size, render = bar},
     event = function(_, model, event)
+        if event.kind == "schedule" and event.id == "cards.rotate" and next(rotating) then
+            widget.invalidate()
+        end
+        if event.kind == "action" and event.id then
+            for _, item in ipairs(cards) do
+                if event.id == "card." .. item.key then
+                    storage.set(item.setting, enabled(item.setting) and "0" or "1")
+                    widget.invalidate()
+                    return
+                end
+            end
+        end
         if event.kind == "action" and event.id and event.id:sub(1, 8) == "adapter." then
             local id = event.id:sub(9)
             if id == "auto" then storage.set("gpuAdapter", "")
