@@ -135,19 +135,22 @@ snowdesktop::TrayDragFeedback DesktopApp::MakeStatusBarTrayDragFeedback()
         }};
 }
 
+void DesktopApp::CancelPendingStatusBarActivation()
+{
+    ++*statusBarActivationGeneration_;
+    pendingNativeBarPanelOpen_ = {};
+    uiAnimationScheduler_.Cancel(statusBarActivationToken_);
+    statusBarActivationToken_ = 0;
+    statusBarActivationMonitor_ = nullptr;
+}
+
 void DesktopApp::CancelStatusBarActivation(HMONITOR monitor, bool immediate)
 {
     if (statusBar_) statusBar_->CancelTrayMenuSession(monitor);
     const HWND menu = snowdesktop::modern_menu::ActiveRootWindow();
     const bool applyingMenuChange = menu && menu == applyingStatusBarMenu;
     if (!applyingMenuChange && (!monitor || monitor == statusBarActivationMonitor_))
-    {
-        ++*statusBarActivationGeneration_;
-        pendingNativeBarPanelOpen_ = {};
-        uiAnimationScheduler_.Cancel(statusBarActivationToken_);
-        statusBarActivationToken_ = 0;
-        statusBarActivationMonitor_ = nullptr;
-    }
+        CancelPendingStatusBarActivation();
     if (!applyingMenuChange && (!monitor || monitor == statusBarMenuMonitor_) && statusBarMenuOwner_ &&
         menu && GetWindow(menu, GW_OWNER) == statusBarMenuOwner_)
         snowdesktop::modern_menu::DismissActive();
@@ -169,7 +172,7 @@ void DesktopApp::ActivateStatusBar(snowdesktop::StatusBarAction action, HWND own
     HWND trayDragCapture = nullptr;
     if (action == Action::TrayDragHover)
     {
-        trayDragCapture = GetCapture();
+        trayDragCapture = snowdesktop::private_pointer::Capture();
         if (!statusBar_ || !statusBar_->IsTrayDragCapture(trayDragCapture)) return;
         action = Action::Tray;
     }

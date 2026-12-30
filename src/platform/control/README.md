@@ -279,8 +279,16 @@ sample. Skip this action when the capability or button is absent.
 With capability `trayMenu:1`, invoke `ui.openTrayMenu {sessionId}` after the
 private pointer is idle. The accepted request queues SnowDesktop's own tray
 menu at the current pointer. Wait for `ui.snapshot` to show the menu, then
-send normal private input or dismiss it. There is no access to Explorer or
-another application's tray icons.
+send normal private input or dismiss it. This command only opens SnowDesktop's menu.
+
+With `trayDragPreview:1`, `ui.snapshot` exposes the SnowDesktop overflow button
+as `status-bar-tray` and the settled popup as `tray-panel`. Left-click the button
+to toggle the popup. Visible icons use `status-bar-tray-icon` or `tray-panel-icon`
+with anonymous snapshot-local IDs and a single `drag` action. Use private left
+down and move, then check `app.getState.dragPreviewVisible`, pointer capture
+and the current popup surfaces before left up. Private release discards the
+preview. Icon clicks, context menus, third-party activation and persistent
+reordering are unavailable. Explorer's tray is outside this interface.
 
 The removed `ui.perform`, `ui.pointerState` and `ui.cancelPointer` are unavailable.
 
@@ -295,7 +303,7 @@ card's window and visible frame. Covered host members report hidden. The
 host title exposes a clickable child with `nativeControlKey:"preview-exit"`
 while the preview is open. Query again after exiting or switching cards.
 Wait for `app.getState.popupAnimating:false` before resolving targets. Closing
-the popup retires its nodes. Fan layouts, tray popups and remaining popup detail
+the popup retires its nodes. Fan layouts and remaining popup detail
 controls are still outside this catalog and remain reported as pending.
 
 While the production rename editor is visible, `rename/editor` has

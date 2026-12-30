@@ -2078,7 +2078,7 @@ void DesktopApp::RefreshNativeWidgets()
         };
         using Preview = NativeWidgetLayer::DropPreview;
         using Destination = Preview::Kind;
-        s.beginMove = [this] { DismissWidgetPopupsForDrag(); };
+        s.beginMove = [this] { DismissPopupsForDrag(); };
         s.dragHint = [this](const nw::Item& it, POINT screen, bool right) {
             Preview preview;
             const auto restore = [this] {

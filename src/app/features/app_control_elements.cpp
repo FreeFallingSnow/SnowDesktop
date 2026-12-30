@@ -59,6 +59,10 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
     result.coveredSurfaces.push_back("status-bar-input-mode");
     result.coveredSurfaces.push_back("input-method-panel");
     result.coveredSurfaces.push_back("calendar-panel");
+    result.coveredSurfaces.push_back("status-bar-tray");
+    result.coveredSurfaces.push_back("status-bar-tray-icon");
+    result.coveredSurfaces.push_back("tray-panel");
+    result.coveredSurfaces.push_back("tray-panel-icon");
     result.pendingSurfaces = {"native-search-result-extra-controls", "popup-extra-controls", "other-status-bar-and-system-controls",
         "legacy-system-menus", "settings-floating-popups", "system-dialogs-and-external-applications"};
     const auto screen = [&](RECT rect) { OffsetRect(&rect, virtualLeft_, virtualTop_); return rect; };
@@ -300,6 +304,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         element.nativeControlKey = WideToUtf8(active->id);
         if (!reading.empty()) element.value = WideToUtf8(std::wstring(reading));
     };
+    size_t trayIconIndex = 0;
     if (statusBar_)
         for (const auto& target : statusBar_->PrivatePointerTargets())
         {
@@ -310,6 +315,12 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
             const auto root = "status-bar/" + Key(monitor.szDevice);
             if (!target.widgetId.empty())
                 barWidget(target.widgetId, target.window, frame, root, target.dock, target.value);
+            else if (target.trayIcon)
+                add(root + "/tray-icon/" + std::to_string(trayIconIndex++), {}, "status-bar-tray-icon",
+                    "item", _LW("statusBar.tray"), frame, frame, target.window, {"drag"});
+            else if (target.action == snowdesktop::StatusBarAction::Tray)
+                add(root + "/tray", {}, "status-bar-tray", "button", _LW("statusBar.tray"),
+                    frame, frame, target.window, {"click"});
             else if (target.action == snowdesktop::StatusBarAction::ControlCenter)
                 add(root + "/control-center", {}, "status-bar-control-center", "button",
                     _LW("statusBar.controlCenter"), frame, frame, target.window, {"click"}).nativeControlKey = "controlCenter";
@@ -336,6 +347,22 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         }
     if (systemPanel_)
     {
+        if (const auto tray = systemPanel_->TrayWindow())
+        {
+            RECT panel{};
+            if (GetWindowRect(tray, &panel))
+            {
+                OffsetRect(&panel, -virtualLeft_, -virtualTop_);
+                add("tray-panel", {}, "tray-panel", "pane", _LW("statusBar.tray"), panel, panel, tray, {});
+                size_t index = 0;
+                for (auto frame : systemPanel_->TrayIconBounds())
+                {
+                    OffsetRect(&frame, -virtualLeft_, -virtualTop_);
+                    add("tray-panel/icon/" + std::to_string(index++), "tray-panel", "tray-panel-icon",
+                        "item", _LW("statusBar.tray"), frame, panel, tray, {"drag"});
+                }
+            }
+        }
         const auto calendar = systemPanel_->CalendarWindow();
         for (const auto& row : systemPanel_->CalendarRows())
         {

@@ -1974,7 +1974,7 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
             std::abs(start.y - screen.y) >= GetSystemMetrics(SM_CYDRAG)))
         {
             barWidgetPointer_.dragging = true;
-            DismissWidgetPopupsForDrag();
+            DismissPopupsForDrag();
             if (!barWidgetPointer_.dragging || barWidgetPointer_.window != source) return true;
             if (widgetEngine_) widgetEngine_->UpdateBarInteractionHover(source);
             RevealDesktopIconsForDrag();

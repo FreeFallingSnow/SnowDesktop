@@ -828,6 +828,7 @@ private:
     void ShowStatusBarContextMenu(snowdesktop::StatusBarAction, HWND, RECT, HMONITOR,
         const std::function<bool()>& current, const std::function<void()>& keyboardFocusReturn,
         const StatusBarMenuTracker& track = {}, std::function<void()>* deferredCommand = nullptr);
+    void CancelPendingStatusBarActivation();
     void CancelStatusBarActivation(HMONITOR monitor = nullptr, bool immediate = true);
     snowdesktop::TrayDragFeedback MakeStatusBarTrayDragFeedback();
     /** @brief 将已重算的预留区域应用到现有 Dock 容器。 */
@@ -3064,7 +3065,7 @@ private:
     void OpenLuaWidgetPanel(
         const LuaWidgetPanelRequest& request);
     void RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request);
-    void DismissWidgetPopupsForDrag();
+    void DismissPopupsForDrag(bool keepTray = false);
     void CloseLuaWidgetPanel(
         const std::wstring& widgetId = L"",
         const char* reason = "dismissed");

@@ -3,6 +3,7 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include "app/app.h"
+#include "app/navigation/quick_navigation_state.h"
 #include "app/popup/popup_resize_transition.h"
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
@@ -95,11 +96,7 @@ void DesktopApp::OpenLuaWidgetPanel(
     {
         if (request.barPopupOwner && !IsWindow(request.barPopupOwner)) return;
         // Both entry points share the newest request to open a bar panel.
-        ++*statusBarActivationGeneration_;
-        uiAnimationScheduler_.Cancel(statusBarActivationToken_);
-        statusBarActivationToken_ = 0;
-        statusBarActivationMonitor_ = nullptr;
-        pendingNativeBarPanelOpen_ = {};
+        CancelPendingStatusBarActivation();
     }
     const auto dismissCollectionPopup = [this, openedFromBar = request.barPopupEdge.has_value()] {
         if ((!openedFromBar && !popupAnchoredToDock_) || !IsCollectionPopupHostedByFloatingWindow()) return;
@@ -438,17 +435,21 @@ void DesktopApp::FinalizeCloseLuaWidgetPanel(
         OpenLuaWidgetPanel(*pending);
 }
 
-void DesktopApp::DismissWidgetPopupsForDrag()
+void DesktopApp::DismissPopupsForDrag(bool keepTray)
 {
     // The opener's click can replace a panel on release. Once a move wins,
     // neither the deferred outside click nor a queued switch should survive.
     luaPanelOutsidePressGeneration_ = 0;
     if (pendingLuaWidgetPanelOpen_ && !pendingLuaWidgetPanelOpen_->modal)
         pendingLuaWidgetPanelOpen_.reset();
-    if (systemPanel_) systemPanel_->HideResourcePanel();
+    CancelPendingStatusBarActivation();
+    if (systemPanel_) systemPanel_->HideForDrag(keepTray);
+    if (quickNavigation_->open && !quickNavigation_->externalDialogActive)
+        CloseQuickNavigation(false);
+    HideDockWindowPreview();
     if (!luaWidgetPanelRequest_.widgetId.empty() && !luaWidgetPanelRequest_.modal)
-        CloseLuaWidgetPanel({}, "widget-drag");
-    if (IsCollectionPopupHostedByFloatingWindow() && !dockFolderPopupOpen_)
+        CloseLuaWidgetPanel({}, keepTray ? "tray-drag" : "widget-drag");
+    if (IsCollectionPopupHostedByFloatingWindow())
     {
         pendingCollectionPopupOpen_.reset();
         // Preserve the drag payload and the input focus of the drag source.

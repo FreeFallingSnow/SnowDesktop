@@ -502,7 +502,7 @@ struct StatusBar::Impl
                 {
                     interaction.CancelPointer();
                     if (!pressedTray.empty())
-                    { pressedTray.clear(); if (GetCapture() == hwnd) ReleaseCapture(); }
+                    { pressedTray.clear(); ReleasePointerIfCaptured(); }
                 }
             }
             frame.resolvePreviewKey = previewPoint.has_value() && key.empty();
@@ -1808,7 +1808,7 @@ struct StatusBar::Impl
             }))
             {
                 EndDragFeedback(); pressedTray.clear(); trayDragging = false;
-                if (GetCapture() == hwnd) ReleaseCapture();
+                ReleasePointerIfCaptured();
                 interaction.CancelPointer();
             }
             drawResources.RetainIcons(items);
@@ -2370,7 +2370,7 @@ struct StatusBar::Impl
         void ActivateTray(const std::string& key, tray::Activation action, POINT point, bool leftClick = false,
             std::optional<tray::Identity> expectedIdentity = {})
         {
-            if (!owner.tray) return;
+            if (!owner.tray || private_pointer::IsDispatchingVirtualInput()) return;
             // The app callback may synchronously open a foreign menu loop.
             // Cancel the current tooltip before dispatch, then keep it hidden
             // throughout this gesture's discovery/retention session.
@@ -2844,14 +2844,16 @@ struct StatusBar::Impl
             for (const auto& item : items)
             {
                 if (!item.icon || !PtInRect(&item.bounds, point)) continue;
+                const bool previewOnly = private_pointer::IsDispatchingVirtualInput();
+                if (previewOnly && message != WM_LBUTTONDOWN) return true;
                 RECT geometry = item.bounds;
                 MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT*>(&geometry), 2);
-                owner.tray->SetGeometry(item.icon->key, geometry);
+                if (!previewOnly) owner.tray->SetGeometry(item.icon->key, geometry);
                 ClientToScreen(hwnd, &point);
                 if (message == WM_LBUTTONDOWN)
                 {
                     pressedTray = item.icon->key; trayPress = point; trayDragging = false;
-                    SetCapture(hwnd);
+                    private_pointer::SetPointerCapture(hwnd);
                     if (CancelTrayMenu() && owner.dockChanged) owner.dockChanged(false);
                     return true;
                 }
@@ -3274,7 +3276,7 @@ struct StatusBar::Impl
                         }
                     }
                 }
-                self->TrayMiddleMouse(message, point);
+                if (!private_pointer::IsDispatchingVirtualInput()) self->TrayMiddleMouse(message, point);
                 return 0;
             }
             case WM_RBUTTONUP:
@@ -3320,6 +3322,9 @@ struct StatusBar::Impl
                 {
                     const auto key = std::exchange(self->pressedTray, {});
                     const bool dragging = std::exchange(self->trayDragging, false);
+                    // Private input can preview a drag but cannot reorder icons
+                    // or dispatch a click to the application that owns one.
+                    const bool previewOnly = private_pointer::IsDispatchingVirtualInput();
                     const POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                     POINT screen = point;
                     ClientToScreen(window, &screen);
@@ -3327,19 +3332,19 @@ struct StatusBar::Impl
                     self->UpdateInteraction([&] {
                         // A cross-surface drop must see the tray's add card
                         // before ending the drag removes it.
-                        if (dragging && !self->owner.Drop(key, screen) && self->owner.dropOutside)
+                        if (!previewOnly && dragging && !self->owner.Drop(key, screen) && self->owner.dropOutside)
                             self->owner.dropOutside(key, screen);
                         self->EndDragFeedback();
-                        if (!dragging && self->owner.tray)
+                        if (!previewOnly && !dragging && self->owner.tray)
                         {
                             const auto released = self->interaction.Release(self->items, point, false);
                             clicked = released.item && self->items[*released.item].icon &&
                                 self->items[*released.item].icon->key == key;
                         }
-                        if (GetCapture() == window)
+                        if (private_pointer::Capture() == window)
                         {
                             self->releasingClickCapture = clicked;
-                            ReleaseCapture();
+                            private_pointer::ReleasePointerCapture();
                             self->releasingClickCapture = false;
                         }
                         if (clicked) self->ClearHover();
@@ -3412,7 +3417,7 @@ struct StatusBar::Impl
                     {
                         if (self->owner.dragFeedback.move) self->owner.dragFeedback.move(self->pressedTray,screen);
                         else self->owner.PreviewDrop(self->pressedTray, screen);
-                        SetCursor(LoadCursorW(nullptr,IDC_SIZEALL));
+                        private_pointer::Cursor(LoadCursorW(nullptr,IDC_SIZEALL));
                     }
                     return 0;
                 }
@@ -3431,7 +3436,7 @@ struct StatusBar::Impl
                     }
                     hover = index;
                     self->tooltipControlPart = self->ControlPartAt(item, point);
-                    if (item.icon) hoveredKey = item.icon->key;
+                    if (item.icon && !private_pointer::Active()) hoveredKey = item.icon->key;
                     break;
                 }
                 const auto previousHover = self->interaction.hovered;
@@ -3787,7 +3792,7 @@ struct StatusBar::Impl
     }
     bool IsTrayDragCapture(HWND capture) const
     {
-        return capture && capture == GetCapture() && !removingWindows &&
+        return capture && capture == private_pointer::Capture() && !removingWindows &&
             std::any_of(windows.begin(), windows.end(), [capture](const auto& entry) {
                 const auto& window = entry.second;
                 return window && window->hwnd == capture && window->trayDragging && !window->pressedTray.empty();
@@ -3798,7 +3803,7 @@ struct StatusBar::Impl
         if(removingWindows)return false;
         previewDragKey = key;
         const auto target=FindDrop(key,point);
-        const HWND capture = key.empty() ? nullptr : GetCapture();
+        const HWND capture = key.empty() ? nullptr : private_pointer::Capture();
         const HWND trayCapture = IsTrayDragCapture(capture) ? capture : nullptr;
         for(const auto& [id,window]:windows)
         {
@@ -4336,6 +4341,7 @@ bool IsPrivatePointerItem(const StatusBarItem& item, const StatusBarSettings& se
 {
     if (item.gameModeMasked || IsRectEmpty(&item.bounds)) return false;
     if (item.widget) return !item.widget->id.empty();
+    if (item.action == StatusBarAction::Tray) return true;
     if (item.action == StatusBarAction::ShowDesktop) return settings.showDesktop;
     if (item.action == StatusBarAction::ControlCenter)
         return ResolveStatusBarClick(item.action, false, settings, StatusBarSupportsSystemQuickSettings()) ==
@@ -4361,6 +4367,8 @@ std::vector<StatusBar::PrivatePointerTarget> StatusBar::PrivatePointerTargets() 
                 targets.push_back({window->hwnd, item.widget->id, bounds, IsDockWidgetPosition(item.widget->position), item.tip,
                     item.readings.empty() ? std::wstring{} : StatusBarDisplayText(item, window->height, window->TrayScale(),
                         window->mergedDockHeight > 0)});
+            else if (item.action == StatusBarAction::Tray)
+                targets.push_back({window->hwnd, {}, bounds, false, {}, {}, {}, item.action, item.icon.has_value()});
             else if (IsStatusBarMetric(item.action))
                 targets.push_back({window->hwnd, {}, bounds, false, item.tip,
                     StatusBarDisplayText(item, window->height, window->TrayScale(), window->mergedDockHeight > 0),

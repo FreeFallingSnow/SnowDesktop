@@ -274,6 +274,7 @@ Value Describe()
             {"statusBarPresentation", Number(1)}, {"statusBarMetrics", Number(1)}, {"statusBarShowDesktop", Number(1)},
             {"statusBarControlCenter", Number(1)}, {"statusBarPanelState", Number(1)},
             {"calendarPanel", Number(1)},
+            {"trayDragPreview", Number(1)},
             {"inputMethodPanel", Number(1)}, {"inputMethodMode", Number(1)},
             {"inputMethodPresentation", Number(1)},
             {"nativePopupControls", Number(1)}, {"menuControlValues", Number(1)}, {"settingsPrivateInput", Number(0)},

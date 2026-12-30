@@ -310,6 +310,12 @@ struct SystemPanel::Impl
             current->action == action && model && window && IsWindowVisible(window);
     }
     bool InputMethodReady() const { return PanelReady(StatusBarAction::InputMethodPanel); }
+    bool IsTrayIconPoint(POINT client) const
+    {
+        if (!PanelReady(StatusBarAction::Tray) || !ContainsClientPoint(client)) return false;
+        const auto* node = model->View().Hit(ModelPoint(client.x, client.y));
+        return node && node->enabled && node->id.starts_with("tray:");
+    }
     bool CalendarReady() const { return PanelReady(StatusBarAction::Calendar); }
     static bool CalendarClick(std::string_view id)
     {
@@ -464,6 +470,8 @@ struct SystemPanel::Impl
     }
     void UpdatePointerHover(const ui::Node* node, POINT screen)
     {
+        // Virtual tray gestures never enter a third-party hover session.
+        if (private_pointer::Active() && node && node->id.starts_with("tray:")) node = nullptr;
         auto id = node ? node->id : std::string{};
         if (hovered == id) return;
         const auto previous = std::exchange(hovered, std::move(id));
@@ -546,7 +554,8 @@ struct SystemPanel::Impl
         const ui::Node* node=nullptr;POINT screen{};
         bool covered = false;
         const auto pressed = input.Pressed();
-        const bool privatePanel = private_pointer::Active() && (InputMethodReady() || CalendarReady());
+        const bool privatePanel = private_pointer::Active() &&
+            (InputMethodReady() || CalendarReady() || PanelReady(StatusBarAction::Tray));
         const bool located=(privatePanel ? private_pointer::CursorPosition(&screen) : GetCursorPos(&screen))!=FALSE;
         if(located)pointerHover.Observe(screen);
         if(showing&&!closing&&!modal&&!context.process&&pointerHover.Enabled()&&
@@ -645,7 +654,7 @@ struct SystemPanel::Impl
     }
     void Open(Request request)
     {
-        if (request.trayDragCapture && GetCapture() != request.trayDragCapture) return;
+        if (request.trayDragCapture && private_pointer::Capture() != request.trayDragCapture) return;
         if(modal||transition.Releasing()){transition.Defer(std::move(request));return;}
         if(updatedAppearance) request.appearance=*updatedAppearance;
         if(!Ensure())return;current=std::move(request);const auto& r=*current;monitor=r.Monitor();
@@ -680,9 +689,10 @@ struct SystemPanel::Impl
         else Animate(true);
         backdrop.SetPopupWindowPairZOrder(window,HWND_TOPMOST,true);
         if(Glass()||composedSlide)backdrop.ShowPopupWindowPair(window);
-        const bool privateCalendar = r.action == StatusBarAction::Calendar && private_pointer::Active();
-        ShowWindow(window, r.trayDragCapture || privateCalendar ? SW_SHOWNOACTIVATE : SW_SHOW);
-        if (!r.trayDragCapture && !privateCalendar)
+        const bool privatePopup = private_pointer::Active() &&
+            (r.action == StatusBarAction::Calendar || r.action == StatusBarAction::Tray);
+        ShowWindow(window, r.trayDragCapture || privatePopup ? SW_SHOWNOACTIVATE : SW_SHOW);
+        if (!r.trayDragCapture && !privatePopup)
         {
             SetForegroundWindow(window);
             SetFocus(window);
@@ -783,7 +793,8 @@ struct SystemPanel::Impl
         // Preserve fixed hit targets while an existing gesture or tray menu owns them.
         const bool animate = allowResize && scheduler && IsWindowVisible(window) && !popupMotion.IsAnimating() &&
             !current->trayDragCapture && !committingTrayDrop && !dropIndicator && !context.process &&
-            !touchContact.Active() && GetCapture() != window && animation::RuntimeBarPopupEffect() != animation::NoEffect;
+            !touchContact.Active() && private_pointer::Capture() != window &&
+            animation::RuntimeBarPopupEffect() != animation::NoEffect;
         if (animate)
         {
             if (resize && resize->Targets(next)) return ApplyGeometry({previous, cards});
@@ -1972,7 +1983,7 @@ struct SystemPanel::Impl
                 }
                 else if(wp==kTrayMenuTimer)KillTimer(w,kTrayMenuTimer);
                 if(wp==kTrayMenuTimer)return 0;
-                if (self->current->trayDragCapture && GetCapture() != self->current->trayDragCapture)
+                if (self->current->trayDragCapture && private_pointer::Capture() != self->current->trayDragCapture)
                 { self->Animate(false); return 0; }
                 if (self->current->action == StatusBarAction::InputMethodPanel)
                 {
@@ -2117,7 +2128,8 @@ struct SystemPanel::Impl
                 if (private_pointer::IsDispatchingVirtualInput())
                 {
                     const POINT client{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
-                    if (m == WM_LBUTTONDBLCLK || (!(m == WM_LBUTTONDOWN && self->IsProfilePoint(client)) &&
+                    if (m == WM_LBUTTONDBLCLK || (!(m == WM_LBUTTONDOWN &&
+                        (self->IsProfilePoint(client) || self->IsTrayIconPoint(client))) &&
                         !self->IsCalendarPoint(client, m == WM_RBUTTONDOWN))) return 0;
                 }
                 if (!touch_input::routingTouch) self->trayTaps.Reset();
@@ -2176,7 +2188,7 @@ struct SystemPanel::Impl
                     if(life->alive&&self->input.Dragging())
                     {
                         self->MoveDragFeedback(screen);
-                        if(life->alive){self->Tip(nullptr);SetCursor(LoadCursorW(nullptr,IDC_SIZEALL));}
+                        if(life->alive){self->Tip(nullptr);private_pointer::Cursor(LoadCursorW(nullptr,IDC_SIZEALL));}
                     }
                     else if (life->alive) self->RefreshPointer();
                     return 0;
@@ -2319,14 +2331,17 @@ void SystemPanel::HideTray()
 {
     if (impl_->current && impl_->current->action == StatusBarAction::Tray) Hide();
 }
-void SystemPanel::HideResourcePanel()
+void SystemPanel::HideForDrag(bool keepTray)
 {
+    if (impl_->modal) return;
     const auto& pending = impl_->transition.Pending();
-    if (pending && IsSystemResourceAction(pending->action))
-        impl_->transition.Cancel();
-    if (impl_->showing && !impl_->closing && !impl_->modal &&
-        impl_->current && IsSystemResourceAction(impl_->current->action))
-        Hide();
+    if (keepTray && pending && pending->action == StatusBarAction::Tray) return;
+    if (keepTray && impl_->current && impl_->current->action == StatusBarAction::Tray)
+    {
+        if (pending) impl_->transition.Cancel();
+        return;
+    }
+    if (IsOpen()) Hide();
 }
 void SystemPanel::Hide(){impl_->transition.Cancel();impl_->afterClose={};++impl_->closeGeneration;if(impl_->showing)impl_->Animate(false);}
 void SystemPanel::CloseThen(std::function<void()> next, HWND destinationOwner)
@@ -2350,6 +2365,27 @@ std::optional<SystemPanel::InputMethodPresentation> SystemPanel::InputMethodScen
 HWND SystemPanel::InputMethodWindow() const
 {
     return impl_->InputMethodReady() ? impl_->window : nullptr;
+}
+HWND SystemPanel::TrayWindow() const
+{
+    return impl_->PanelReady(StatusBarAction::Tray) ? impl_->window : nullptr;
+}
+HWND SystemPanel::TrayIconAt(POINT screen) const
+{
+    const auto window = TrayWindow();
+    return window && ScreenToClient(window, &screen) && impl_->IsTrayIconPoint(screen) ? window : nullptr;
+}
+std::vector<RECT> SystemPanel::TrayIconBounds() const
+{
+    std::vector<RECT> bounds;
+    if (!TrayWindow()) return bounds;
+    for (const auto& node : impl_->model->View().nodes)
+    {
+        if (!node.enabled || !node.id.starts_with("tray:")) continue;
+        const auto rect = impl_->ScreenBounds(node);
+        if (!IsRectEmpty(&rect)) bounds.push_back(rect);
+    }
+    return bounds;
 }
 HWND SystemPanel::InputMethodRowAt(POINT screen) const
 {

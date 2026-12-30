@@ -977,7 +977,7 @@ void DesktopApp::OnMouseMoveAt(
             // item drag path, including mixed desktop selections.
             if (dragSession_.SourceList().hasWidgets)
             {
-                DismissWidgetPopupsForDrag();
+                DismissPopupsForDrag();
                 if (!dragSession_.IsActive()) return;
             }
             if (source == GetDesktopGrid())
@@ -1068,7 +1068,7 @@ void DesktopApp::OnMouseMoveAt(
         if (widgetAction_ == WidgetAction::PendingMove)
         {
             widgetAction_ = WidgetAction::Move;
-            DismissWidgetPopupsForDrag();
+            DismissPopupsForDrag();
             if (!mouseDown_ || widgetAction_ != WidgetAction::Move ||
                 mouseDownWidgetIndex_ >= widgets_.size()) return;
             RevealDesktopIconsForDrag();
@@ -1086,7 +1086,7 @@ void DesktopApp::OnMouseMoveAt(
         if (widgetEngine_)
             widgetEngine_->ClearInteractionHover();
         if (widgetAction_ == WidgetAction::Move && !syncMemberDragMode()) return;
-        HideDockWindowPreview();
+        if (widgetAction_ == WidgetAction::Resize) HideDockWindowPreview();
         InvalidateRect(hwnd_, nullptr, FALSE);
         // The transition paint establishes source visibility (including a
         // stack's remaining member) and the initial overlay. Later samples update the

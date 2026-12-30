@@ -31,7 +31,7 @@ public:
         std::shared_ptr<widget_runtime::WidgetSystemDataProvider>);
     void Hide();
     void HideTray();
-    void HideResourcePanel();
+    void HideForDrag(bool keepTray);
     void HideForMonitor(HMONITOR, bool animate = false);
     void CloseThen(std::function<void()>, HWND destinationOwner = nullptr);
     bool IsOpen() const;
@@ -44,6 +44,9 @@ public:
         bool selected, enabled;
     };
     HWND InputMethodWindow() const;
+    HWND TrayWindow() const;
+    HWND TrayIconAt(POINT screen) const;
+    std::vector<RECT> TrayIconBounds() const;
     HWND InputMethodRowAt(POINT screen) const;
     std::vector<InputMethodRow> InputMethodRows() const;
     struct CalendarRow

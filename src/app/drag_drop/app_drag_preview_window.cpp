@@ -8,6 +8,7 @@
 #include "app/dock/persistent_dock_host.h"
 #include "drag_drop/drag_visual_rules.h"
 #include "system/tray/tray_service.h"
+#include "ui/input/private_pointer.h"
 #include "app/popup/popup_window_pair_z_order.h"
 #include "widgets/group_tab_drag_preview.h"
 #include "ui/render/placement_preview.h"
@@ -810,7 +811,7 @@ void DesktopApp::PresentDragPreviewWindow(RECT contentBounds, bool pendingFile)
 bool DesktopApp::BeginTrayDragPreview(HWND captureOwner, const snowdesktop::tray::Icon& icon,
     POINT screen, UINT iconSizePx)
 {
-    if (dragSession_.IsActive() || !captureOwner || GetCapture() != captureOwner ||
+    if (dragSession_.IsActive() || !captureOwner || snowdesktop::private_pointer::Capture() != captureOwner ||
         !icon.width || !icon.height || icon.width > snowdesktop::tray::kIconSize ||
         icon.height > snowdesktop::tray::kIconSize ||
         icon.Pixels().size() < static_cast<std::size_t>(icon.width) * icon.height) return false;
@@ -823,6 +824,10 @@ bool DesktopApp::BeginTrayDragPreview(HWND captureOwner, const snowdesktop::tray
     preview.iconSize = (std::clamp)(iconSizePx, 16u, 256u);
     preview.pixels.assign(icon.Pixels().begin(), icon.Pixels().begin() +
         static_cast<std::size_t>(icon.width) * icon.height);
+    // The icon can belong to a panel being refreshed by dismissal. Copy it
+    // first and keep the tray itself available as a source and a drop target.
+    DismissPopupsForDrag(true);
+    if (snowdesktop::private_pointer::Capture() != captureOwner) return false;
     trayDragPreview_ = std::move(preview);
     // Invalidate the shared surface even when this icon has the same size as
     // the last desktop preview; no previous drag's pixels may be reused.
@@ -921,7 +926,7 @@ bool DesktopApp::RenderTrayDragPreviewFrame()
 void DesktopApp::SyncTrayDragPreviewWindow()
 {
     if (!trayDragPreview_) return;
-    if (dragSession_.IsActive() || GetCapture() != trayDragPreview_->captureOwner ||
+    if (dragSession_.IsActive() || snowdesktop::private_pointer::Capture() != trayDragPreview_->captureOwner ||
         !IsWindowVisible(trayDragPreview_->captureOwner))
     { EndTrayDragPreview(); return; }
     if (graphicsDeviceRecovery_.Pending() || !CreateDragPreviewWindow())

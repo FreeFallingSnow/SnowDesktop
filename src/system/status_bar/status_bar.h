@@ -167,6 +167,7 @@ public:
         std::wstring value;
         std::string metricKey{};
         StatusBarAction action = StatusBarAction::None;
+        bool trayIcon = false;
     };
     std::vector<PrivatePointerTarget> PrivatePointerTargets() const;
     bool OwnsPrivatePointerHost(HWND window) const;

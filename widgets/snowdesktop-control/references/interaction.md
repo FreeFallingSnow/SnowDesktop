@@ -89,6 +89,14 @@ Cancel only a draft you opened using `calendar.edit.back` or
 `calendar.edit.cancel`. Use `ui.dismissCalendar {sessionId}` on the settled
 calendar, then end the input session.
 
+With `trayDragPreview:1`, left-click a visible `status-bar-tray` to toggle
+SnowDesktop's overflow popup. Wait for `tray-panel` in `ui.snapshot`. Use a
+fresh `status-bar-tray-icon` or `tray-panel-icon` rectangle for a private
+left-button drag. Check `input.state.hasCapture`, `app.getState.dragPreviewVisible`
+and popup visibility while holding, then release to discard the preview.
+Icons are anonymous and their IDs are local to the snapshot. Private input
+cannot activate an icon, open its application menu or save a new icon order.
+
 With `statusBarControlCenter:1`, find the intended monitor's
 `status-bar-control-center` button in `ui.snapshot` and left-click its current
 bounds without modifiers. Skip the action if the button is absent. This

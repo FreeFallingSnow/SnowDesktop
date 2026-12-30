@@ -53,7 +53,8 @@ bool DesktopApp::OwnsPrivatePointerWindow(HWND window) const
     if (nativeWidgets_ && nativeWidgets_->Owns(window)) return true;
     if (NativeStorageActive() && nativeWidgets_ && window == nativeWidgets_->PrivateDesktopTarget()) return true;
     if (statusBar_ && statusBar_->OwnsPrivatePointerHost(window)) return true;
-    if (systemPanel_ && (systemPanel_->InputMethodWindow() == window || systemPanel_->CalendarWindow() == window)) return true;
+    if (systemPanel_ && (systemPanel_->InputMethodWindow() == window ||
+        systemPanel_->CalendarWindow() == window || systemPanel_->TrayWindow() == window)) return true;
     if (window == hwnd_ || window == inputHwnd_ || window == floatingDockInputHwnd_ ||
         window == floatingPopupHwnd_ || window == quickNavigation_->hwnd) return true;
     // The desktop host is a child of Explorer's WorkerW. Windows promotes a
@@ -98,6 +99,7 @@ HWND DesktopApp::PrivatePointerWindowAt(POINT point) const
     if (systemPanel_ && systemPanel_->ContainsPoint(point))
     {
         if (const auto calendar = systemPanel_->CalendarRowAt(point)) return calendar;
+        if (const auto tray = systemPanel_->TrayIconAt(point)) return tray;
         return systemPanel_->InputMethodRowAt(point);
     }
     for (const HWND window : {renameInputWindow_, quickNavigation_->hwnd, floatingPopupHwnd_})
