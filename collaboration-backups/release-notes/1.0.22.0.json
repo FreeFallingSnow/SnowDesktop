@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 298,
+  "revision": 308,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -863,13 +863,56 @@
       "batch": "78aedb56657245439e31e939529a0fec",
       "edit": 0,
       "taskName": "副屏右键可应用布局到所有屏幕，精简预设选项并移动屏幕选择"
+    },
+    "7144f1eec707d857131b43da587ebe11d22f542e": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r298 / Back up release notes v1.0.22.0 r298",
+      "ledgerBackup": true
+    },
+    "750f2f519c572185d1341c7176f2dc74bd4c4013": {
+      "subject": "chore(backup): 备份协作反馈 CF-055 r10 / Back up feedback CF-055 r10",
+      "ledgerBackup": true
+    },
+    "14da04b943bc538a5a734d9f4c735d07e42cd706": {
+      "subject": "feat(widget): 融合栏复用音乐 Dock 布局并保留未播放控件 / Match merged music controls to the Dock and retain idle controls",
+      "task": "music-bar-player-panel",
+      "batch": "7951804b95864e60b4c3146854f5e359",
+      "edit": 0,
+      "taskName": "音乐栏上显示、映射跨栏直接转移、Dock 堆叠免 Ctrl 落位状态栏"
+    },
+    "480ef2af31a5143d145482085a63058b5617d261": {
+      "subject": "i18n(settings): 翻译自动化输入边框开关及说明 / Localize the automated input border toggle and help text",
+      "task": "dock-icon-drag-popups",
+      "batch": "7951804b95864e60b4c3146854f5e359",
+      "edit": 0,
+      "taskName": "统一图标起拖关闭弹窗并在 Agent 设置中开关自动化细边框"
+    },
+    "ba4d954ae97327ea4d75a11dc35409b6abe06c0a": {
+      "subject": "feat(settings): 在 Agent 操作页开关自动化输入边框 / Toggle the automated input border in Agent Operations",
+      "task": "dock-icon-drag-popups",
+      "batch": "7951804b95864e60b4c3146854f5e359",
+      "edit": 0,
+      "taskName": "统一图标起拖关闭弹窗并在 Agent 设置中开关自动化细边框"
+    },
+    "2c603928aed6c5e9670a60003d474e1789eea3ef": {
+      "subject": "try(widget): 保留共享采样时刻并移除六卡弹窗（编译通过，待验证） / Preserve sample deadlines and remove the six-card popup (build passed, validation pending)",
+      "task": "task-d40e45a6964d4850869ef462742be3aa",
+      "batch": "e87aeafeb16549da805bb422593e9459",
+      "edit": 0,
+      "taskName": "审查系统状态原生依赖，迁移六项 Lua 详情并修复断线与连点"
+    },
+    "23e3687f0cbb437c92eeb7c98cc6606559b5526f": {
+      "subject": "try(widget): 跨栏转移映射、拖出 Dock 堆叠当前项与菜单预览（编译通过，待验证） / Transfer bar shortcuts, detach the front Dock member and preview choices (build passed, validation pending)",
+      "task": "music-bar-player-panel",
+      "batch": "a899a625a4d54696ba809a4207b60a70",
+      "edit": 0,
+      "taskName": "栏上映射落位预览、跨栏转移、Dock 堆叠前项免 Ctrl 落位及音乐细节"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "29733b65f63a8d1449880b4b1b8ca5501a977933",
+      "target": "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1000,7 +1043,14 @@
         "696e7389cd870ecb537e9def11de58c0135c7b77",
         "7bac925b090c3cfe3b18bccc4224898743407415",
         "898b4d744cb1dff3cc9fffe466e6a4bf9ee2ceab",
-        "29733b65f63a8d1449880b4b1b8ca5501a977933"
+        "29733b65f63a8d1449880b4b1b8ca5501a977933",
+        "7144f1eec707d857131b43da587ebe11d22f542e",
+        "750f2f519c572185d1341c7176f2dc74bd4c4013",
+        "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "480ef2af31a5143d145482085a63058b5617d261",
+        "ba4d954ae97327ea4d75a11dc35409b6abe06c0a",
+        "2c603928aed6c5e9670a60003d474e1789eea3ef",
+        "23e3687f0cbb437c92eeb7c98cc6606559b5526f"
       ],
       "prior": []
     }
@@ -5898,6 +5948,37 @@
         "action": "edit",
         "utc": "2026-12-30T11:49:02.252989+00:00",
         "rev": 4
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "3064385a42d6bac01a8bbccdf03bbb6df381c81c",
+          "35de7b5bb1ceab9348f36e1f4bc3468ca7362fb1",
+          "cc5e4c84eb810c81136f88157c1e019b3f574c0c",
+          "810b3c0f1d7abbf607101000224eaad06f86b2cc",
+          "898b4d744cb1dff3cc9fffe466e6a4bf9ee2ceab",
+          "29733b65f63a8d1449880b4b1b8ca5501a977933"
+        ],
+        "at": "29733b65f63a8d1449880b4b1b8ca5501a977933",
+        "changeAt": "29733b65f63a8d1449880b4b1b8ca5501a977933",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "The merged bar follows the Dock. A separate status bar has its own display mode. In Layout presets, select a monitor to set the island Dock’s display mode or choose the position and shape of the Dock alongside the taskbar. From a secondary monitor’s context menu, apply a layout to its monitor group or to all monitors. Each group uses its own saved options.",
+        "title": "Dock、状态栏和融合栏可以在设置或右键菜单里切换「始终显示」「允许窗口覆盖」和「仅在唤起时显示」。",
+        "detail": "融合栏跟随 Dock，独立状态栏可单独设置。在「布局方案」里，选好屏幕后可为岛式 Dock 设置显示方式，或为搭配任务栏的 Dock 选择位置和栏体形式。从副屏右键切换布局时，可只改当前屏幕组，也可应用到所有屏幕。各屏保留自己的预设选项。",
+        "reason": "按当前预设可调项和副屏右键选择范围修订，保留已有三种显示方式与分屏说明",
+        "evidence": "checked",
+        "proof": "保留 cc5e4c84e 的分屏验证与 810b3c0f1 的菜单核对。1.0.22.0 Run 4308ecf2b7274e53a7933cd51be0c791 实测副屏仅末屏、所有屏幕、取消，双屏状态和还原均核对。五套布局可见项及屏幕切换经独立设置窗口核对。三屏、接受动画未实测。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-30T15:37:11.437339+00:00",
+        "rev": 5
       }
     ],
     "dock-stack-tip-order": [
@@ -6602,6 +6683,34 @@
         "action": "add",
         "utc": "2026-12-30T15:22:04.819029+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "0937d18415974b86d0867da2e5d2846856d64cef",
+          "480ef2af31a5143d145482085a63058b5617d261",
+          "ba4d954ae97327ea4d75a11dc35409b6abe06c0a"
+        ],
+        "at": "ba4d954ae97327ea4d75a11dc35409b6abe06c0a",
+        "changeAt": "ba4d954ae97327ea4d75a11dc35409b6abe06c0a",
+        "state": "include",
+        "kind": "feature",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "A thin border now appears on each display by default during Agent input.",
+        "enDetail": "Turn Show a border during automated input on or off in Settings > Agent Operations at any time. SnowDesktop remembers your choice. Desktop passthrough also uses a thinner border that you can click to exit.",
+        "title": "Agent 操作鼠标或键盘时，默认在每块屏幕边缘显示细框。",
+        "detail": "可在「设置 → Agent 操作」中随时开关「显示自动化输入边框」，选择会自动保存。桌面穿透的边框也变细了，仍可点击退出穿透。",
+        "reason": "新增用户控制的持久化开关，原先始终显示改成默认开启。",
+        "evidence": "checked",
+        "proof": "Run 0296c80f 12/12。双屏实测开关立即生效，新会话遵循关闭状态。复开独立设置仍关闭，恢复初始开启状态。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-30T16:01:18.315342+00:00",
+        "rev": 2
       }
     ],
     "system-dashboard-sampling": [
@@ -6631,6 +6740,100 @@
         "reviewedFailures": [],
         "action": "add",
         "utc": "2026-12-30T15:34:17.500503+00:00",
+        "rev": 1
+      }
+    ],
+    "media-bar-title-spacing": [
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "537afb147b857147e9814b2ea0965e402be0583a",
+          "14da04b943bc538a5a734d9f4c735d07e42cd706"
+        ],
+        "at": "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "changeAt": "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Media Controls use the Dock layout on a merged bar, and scrolling titles fade at clipped edges.",
+        "enDetail": "Single-row status bars now balance the space between the title, artwork and playback buttons.",
+        "title": "融合栏上的媒体控制沿用 Dock 布局，长曲名滚动时在被截断的一侧渐隐。",
+        "detail": "单行状态栏也调整了曲名与封面、播放按钮之间的间距。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "0296c80f 通过两款播放器短标题和长标题宿主预览，实机双屏对照同一社区组件的单行状态栏和融合栏。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-30T16:05:38.836078+00:00",
+        "rev": 1
+      }
+    ],
+    "statusbar-layout-context": [
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "14da04b943bc538a5a734d9f4c735d07e42cd706"
+        ],
+        "at": "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "changeAt": "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Status bar widgets can adjust their layout for a merged bar.",
+        "enDetail": "With widget.statusBar.merged, read context.merged during measurement and rendering to check whether the status bar and Dock share a bar on the current monitor.",
+        "title": "状态栏组件可以针对融合栏调整布局。",
+        "detail": "支持 widget.statusBar.merged 时，组件在测量和绘制时可读取 context.merged，判断当前屏幕的状态栏是否与 Dock 融合。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "0296c80f 实机两屏同一实例同时呈现独立单行和融合双行样式，旧宿主拒绝未支持的能力。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-30T16:05:39.771548+00:00",
+        "rev": 1
+      }
+    ],
+    "bar-marquee-status": [
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "537afb147b857147e9814b2ea0965e402be0583a",
+          "14da04b943bc538a5a734d9f4c735d07e42cd706"
+        ],
+        "at": "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "changeAt": "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widgets can use native scrolling text on the status bar.",
+        "enDetail": "Declare draw.marqueeText.statusBar to use draw.marqueeText in statusBar.render. The Dock and status bar track their own scroll positions and fade text only at clipped edges.",
+        "title": "组件可以在状态栏上使用原生滚动文字。",
+        "detail": "声明 draw.marqueeText.statusBar 后，可在 statusBar.render 中调用 draw.marqueeText。Dock 和状态栏各自保留滚动位置，文字只在溢出的一侧渐隐。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "两屏状态栏与 Dock 帧使用分别缓存，0296c80f 实机融合栏显示了左缘渐隐，长标题预览首帧右缘渐隐。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-30T16:05:40.726625+00:00",
         "rev": 1
       }
     ]
@@ -6670,7 +6873,7 @@
     }
   },
   "publications": [],
-  "updated": "2026-12-30T15:36:42.424870+00:00",
+  "updated": "2026-12-30T16:19:22.243938+00:00",
   "steam": {
     "builds": [
       {
