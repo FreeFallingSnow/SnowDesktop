@@ -175,6 +175,11 @@ member's ID identifies the content. Visible `stack-indicator` buttons expose
 the member they select and the current selection. Use the live bounds with
 private input. This capability covers widget items only.
 
+With `dockWidgetTooltips:1`, standalone and merged Dock widgets use the
+private pointer for hover tips. Move over a widget region that provides a tip,
+allow the hover delay to elapse and inspect `capture.screenshot` on that
+monitor. The tip itself is not an input target.
+
 With `statusBarPresentation:1`, `app.getState.statusBars` has one entry per
 configured bar, identified by `monitorId`. `merged` marks Dock-owned strips.
 `registered` reports the Shell AppBar registration. `visible` measures native

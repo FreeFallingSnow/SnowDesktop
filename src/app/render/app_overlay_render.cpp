@@ -267,7 +267,7 @@ void DesktopApp::SyncDockTitleTooltip()
 {
     POINT screen{};
     if (!hwnd_ || !dcompDevice_ || !dwriteFactory_ || HasActiveContextMenuSession() ||
-        barWidgetPointer_.dragging || !GetCursorPos(&screen))
+        barWidgetPointer_.dragging || !snowdesktop::private_pointer::CursorPosition(&screen))
     {
         dockTitleTooltip_.Hide();
         return;

@@ -20,6 +20,7 @@ struct StatusBarWidgetTooltip
     std::string key;
     std::wstring title, text;
     std::function<void(RECT)> onPanelPlaced;
+    RECT stackIndicator{}; // Visible indicator in screen pixels, if present.
 };
 
 struct StatusBarWidgetItem

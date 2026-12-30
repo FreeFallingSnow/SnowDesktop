@@ -3,6 +3,7 @@
 #include "platform/window_observation.h"
 #include "platform/window_peek_policy.h"
 #include "dock/dock_process_discovery.h"
+#include "dock/dock_stack_indicator.h"
 #include "dock/maximized_app_rules.h"
 #include "dock/dock_task_window_actions.h"
 #include "dock/floating_dock_layer_rules.h"
@@ -734,7 +735,7 @@ struct StatusBar::Impl
             if (barWidgetHovered)
             {
                 POINT point{};
-                if (GetCursorPos(&point) && ScreenToClient(hwnd, &point))
+                if (private_pointer::CursorPosition(&point) && ScreenToClient(hwnd, &point))
                     if (const auto selected = HitTestStatusBarItems(items, point))
                     {
                         const auto& item = items[*selected];
@@ -744,6 +745,7 @@ struct StatusBar::Impl
                             {
                                 RECT anchor{item.bounds.left, 0, item.bounds.right, static_cast<LONG>(height)};
                                 MapWindowPoints(hwnd, nullptr, reinterpret_cast<POINT*>(&anchor), 2);
+                                anchor = DockStackTooltipAnchor(anchor, tip->stackIndicator, monitorLayout.position);
                                 tooltip.SetTarget("widget/" + item.key + '/' + tip->key, std::move(tip->text), anchor,
                                     placement, immediate, std::move(tip->title), 4, std::move(tip->onPanelPlaced));
                                 return;

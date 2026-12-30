@@ -16,6 +16,7 @@
 #include "dock/dock_magnification.h"
 #include "dock/dock_separator.h"
 #include "dock/dock_settings.h"
+#include "dock/dock_stack_indicator.h"
 #include "dock/dock_window_preview.h"
 #include "dock/dock_window_thumbnail.h"
 #include "dock/merged_dock_presentation.h"
@@ -2852,7 +2853,11 @@ RECT DockContainer::GetHoveredTitleBounds(POINT pointer, std::wstring& stackId) 
                             snowdesktop::DockWidgetAxisStart(baseBounds, vertical),
                             snowdesktop::DockWidgetAxisEnd(baseBounds, vertical));
                         if (app_->widgets_[index].type == DesktopWidgetType::LuaStack)
+                        {
                             stackId = hit->id;
+                            widgetTooltipAnchor = snowdesktop::DockStackTooltipAnchor(widgetTooltipAnchor,
+                                app_->DockStackIndicatorBounds(stackId, GetMonitor()), Position());
+                        }
                     }
                 }
         }
@@ -2966,7 +2971,7 @@ void DockContainer::ShowHoveredTitle(POINT pointer, HWND owner, snowdesktop::Nat
     }
     tooltip.ShowAt(std::move(text), bounds, hoveredTitleLayout_);
     if (tooltip.Visible() && !stackId.empty())
-        app_->PlaceDockStackIndicatorBeyondTooltip(stackId, bounds);
+        app_->AvoidDockStackTooltip(stackId, bounds);
 }
 
 bool DockContainer::IsFocusedElementRect(

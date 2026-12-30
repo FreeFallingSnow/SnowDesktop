@@ -695,15 +695,26 @@ bool DesktopApp::IsPointOnLuaDockStackIndicator(POINT point, HMONITOR monitor) c
         (!monitor || MonitorFromWindow(anchor->owner, MONITOR_DEFAULTTONULL) == monitor);
 }
 
-void DesktopApp::PlaceDockStackIndicatorBeyondTooltip(std::wstring_view stackId, RECT screenTooltip)
+RECT DesktopApp::DockStackIndicatorBounds(std::wstring_view stackId, HMONITOR monitor) const
+{
+    const auto& indicator = luaStackIndicator_;
+    if (stackId.empty() || indicator.stackId != stackId || !indicator.dockAnchor ||
+        !IsLuaStackIndicatorVisible()) return {};
+    RECT screen = indicator.bounds;
+    MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&screen), 2);
+    return MonitorFromRect(&screen, MONITOR_DEFAULTTONULL) == monitor ? indicator.bounds : RECT{};
+}
+
+void DesktopApp::AvoidDockStackTooltip(std::wstring_view stackId, RECT screenTooltip)
 {
     auto& indicator = luaStackIndicator_;
     if (stackId.empty() || indicator.stackId != stackId || !indicator.dockAnchor ||
-        !indicator.pressedMember.empty() || IsRectEmpty(&screenTooltip) ||
-        !IsLuaStackIndicatorVisible()) return;
+        !indicator.pressedMember.empty() || IsRectEmpty(&screenTooltip)) return;
     MapWindowPoints(nullptr, hwnd_, reinterpret_cast<POINT*>(&screenTooltip), 2);
-    if (EqualRect(&indicator.dockTooltip, &screenTooltip)) return;
-    // Retain the placement while the pointer crosses the tooltip gap to the dots.
+    // Work-area clamping can push an unusually large tooltip back over the dots.
+    RECT overlap{};
+    if (IsRectEmpty(&indicator.dockTooltip) && !IntersectRect(&overlap, &indicator.bounds, &screenTooltip)) return;
+    if (EqualRect(&indicator.dockTooltip, &screenTooltip) || !IsLuaStackIndicatorVisible()) return;
     indicator.dockTooltip = screenTooltip;
     UpdateLuaStackIndicator(lastMousePoint_, stackId, indicator.dockAnchor);
 }

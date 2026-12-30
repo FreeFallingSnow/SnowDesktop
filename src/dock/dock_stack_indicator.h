@@ -27,53 +27,44 @@ inline DockStackIndicatorPlacement PlaceDockStackIndicator(RECT frame, RECT outp
     if (maximum < minimum) return {};
     const int start = std::clamp((first + last - length) / 2,
         minimum, maximum);
-    const auto place = [&](RECT anchor) {
-        RECT bounds = DockWidgetAxisRect(anchor, !horizontal, start, start + length);
-        switch (edge)
-        {
-        case DockPosition::Top:    bounds.top = anchor.bottom + gap; bounds.bottom = bounds.top + thickness; break;
-        case DockPosition::Bottom: bounds.bottom = anchor.top - gap; bounds.top = bounds.bottom - thickness; break;
-        case DockPosition::Left:   bounds.left = anchor.right + gap; bounds.right = bounds.left + thickness; break;
-        case DockPosition::Right:  bounds.right = anchor.left - gap; bounds.left = bounds.right - thickness; break;
-        }
-        return bounds;
-    };
-    const auto fits = [&](RECT bounds) {
-        return bounds.left >= output.left && bounds.top >= output.top &&
-            bounds.right <= output.right && bounds.bottom <= output.bottom;
-    };
-    RECT bounds = place(frame);
-    if (!IsRectEmpty(&nearTooltip))
+    RECT bounds = DockWidgetAxisRect(frame, !horizontal, start, start + length);
+    switch (edge)
     {
-        RECT expanded{};
-        UnionRect(&expanded, &frame, &nearTooltip);
-        const RECT farther = place(expanded);
-        if (fits(farther))
-            bounds = farther;
-        else
-        {
-            RECT overlap{};
-            if (IntersectRect(&overlap, &bounds, &nearTooltip))
-            {
-                // Use the closer free slot along the bar when depth is limited.
-                const int before = std::min(start, DockWidgetAxisStart(nearTooltip, !horizontal) - gap - length);
-                const int after = std::max(start, DockWidgetAxisEnd(nearTooltip, !horizontal) + gap);
-                if (before >= minimum && (after > maximum || start - before <= after - start))
-                    bounds = DockWidgetAxisRect(bounds, !horizontal, before, before + length);
-                else if (after <= maximum)
-                    bounds = DockWidgetAxisRect(bounds, !horizontal, after, after + length);
-                else
-                    return {};
-            }
-        }
+    case DockPosition::Top:    bounds.top = frame.bottom + gap; bounds.bottom = bounds.top + thickness; break;
+    case DockPosition::Bottom: bounds.bottom = frame.top - gap; bounds.top = bounds.bottom - thickness; break;
+    case DockPosition::Left:   bounds.left = frame.right + gap; bounds.right = bounds.left + thickness; break;
+    case DockPosition::Right:  bounds.right = frame.left - gap; bounds.left = bounds.right - thickness; break;
     }
-    if (!fits(bounds)) return {};
-    // A tooltip can extend beyond both the widget and the dots along the
-    // bar. Retain the path through it without making it an input region.
+    if (bounds.left < output.left || bounds.top < output.top ||
+        bounds.right > output.right || bounds.bottom > output.bottom) return {};
+    RECT overlap{};
+    if (IntersectRect(&overlap, &bounds, &nearTooltip))
+    {
+        // Use the closer free slot along the bar when depth is limited.
+        const int before = std::min(start, DockWidgetAxisStart(nearTooltip, !horizontal) - gap - length);
+        const int after = std::max(start, DockWidgetAxisEnd(nearTooltip, !horizontal) + gap);
+        if (before >= minimum && (after > maximum || start - before <= after - start))
+            bounds = DockWidgetAxisRect(bounds, !horizontal, before, before + length);
+        else if (after <= maximum)
+            bounds = DockWidgetAxisRect(bounds, !horizontal, after, after + length);
+        else
+            return {};
+    }
     RECT bridge{};
     UnionRect(&bridge, &frame, &bounds);
-    UnionRect(&bridge, &bridge, &nearTooltip);
     return {bounds, bridge};
+}
+
+// Extend only the depth. The tip stays centered on the visible widget even
+// when the dots are wider than the widget or shifted at a screen edge.
+inline RECT DockStackTooltipAnchor(RECT frame, RECT indicator, DockPosition edge) noexcept
+{
+    if (IsRectEmpty(&indicator)) return frame;
+    RECT anchor{};
+    UnionRect(&anchor, &frame, &indicator);
+    const bool vertical = !DockStackIndicatorRunsHorizontally(edge);
+    return DockWidgetAxisRect(anchor, vertical,
+        DockWidgetAxisStart(frame, vertical), DockWidgetAxisEnd(frame, vertical));
 }
 
 }

@@ -350,9 +350,14 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
             if (!widgetEngine_ || !widgetEngine_->GetBarInteractionTooltip(id, monitor, dock,
                 x, y, tip.key, tip.title, tip.text)) return {};
             if (!stackId.empty())
+            {
+                tip.stackIndicator = DockStackIndicatorBounds(stackId, monitor);
+                if (!IsRectEmpty(&tip.stackIndicator))
+                    OffsetRect(&tip.stackIndicator, virtualLeft_, virtualTop_);
                 tip.onPanelPlaced = [this, stackId](RECT bounds) {
-                    PlaceDockStackIndicatorBeyondTooltip(stackId, bounds);
+                    AvoidDockStackTooltip(stackId, bounds);
                 };
+            }
             return tip;
         };
     };

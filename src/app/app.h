@@ -3498,7 +3498,8 @@ private:
     bool RemoveLuaStackMember(const std::wstring& stackId, POINT screenPoint,
         std::wstring_view expectedMemberId = {});
     bool IsLuaStackIndicatorVisible() const;
-    void PlaceDockStackIndicatorBeyondTooltip(std::wstring_view stackId, RECT screenTooltip);
+    RECT DockStackIndicatorBounds(std::wstring_view stackId, HMONITOR monitor) const;
+    void AvoidDockStackTooltip(std::wstring_view stackId, RECT screenTooltip);
     bool IsLuaStackIndicatorOccluded(const RECT& bounds) const;
     bool IsPointOnLuaDockStackIndicator(POINT point, HMONITOR monitor = nullptr) const;
     void UpdateLuaStackIndicator(POINT point, std::wstring_view changedStack = {},

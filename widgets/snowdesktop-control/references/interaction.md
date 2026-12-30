@@ -109,6 +109,8 @@ To detach a stack member, press the native move handle or bar item, wait for cap
 
 `ui.dismissMenu` closes an active modern menu once the private event queue has drained. Menu IDs are session-scoped, and names/values are separate fields. Individual component-preview button geometry and some popup/system surfaces remain explicitly pending in the catalog.
 
+With `dockWidgetTooltips:1`, hover a `dock-widget` region that provides a tip on a standalone or merged Dock. Wait for the hover delay and use `capture.screenshot` to check the tip alongside any visible `stack-indicator` buttons.
+
 ## Screen capture
 
 - `capture.screenshot {monitorId?,includeSystemCursor?}` starts a PNG task. Omitting the monitor selects the primary display; cursor inclusion defaults to false.
