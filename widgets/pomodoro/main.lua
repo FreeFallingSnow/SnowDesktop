@@ -3,8 +3,8 @@ local sound = resource.audio("sound")
 -- pomodoro/main.lua - API v2 Pomodoro timer with background deadlines
 local DEFAULT_WORK_COLOR = 0xFF6347
 local DEFAULT_BREAK_COLOR = 0x4ECDC4
-local PANEL_WIDTH = 380
-local PANEL_HEIGHT = 280
+local PANEL_WIDTH = 264
+local PANEL_HEIGHT = 192
 local DIAL_DIAMETER = 150
 
 -- Both bar entry points use the dial's own margins. Keep the host's
@@ -670,10 +670,6 @@ local function buildView(context)
         -- full button span, including the two gaps.
         unit = side and math.min(width / 254, height / 194)
             or math.min(width / 188, height / 246)
-        if panel then
-            -- Leave breathing room on all sides of the headerless popup.
-            unit = math.min(unit, width / 304, height / 228)
-        end
         actionUnit = unit
     end
     content.gap = (side and 18 or 12) * unit

@@ -970,6 +970,13 @@ void DesktopApp::OnMouseMoveAt(
             marqueeActive_ = false;
             marqueeWidgetIndex_ = static_cast<size_t>(-1);
             marqueeDockFolderPopup_ = false;
+            // One-cell desktop widgets and Dock collection entries use the
+            // item drag path, including mixed desktop selections.
+            if (dragSession_.SourceList().hasWidgets)
+            {
+                DismissWidgetPopupsForDrag();
+                if (!dragSession_.IsActive()) return;
+            }
             if (source == GetDesktopGrid())
             {
                 UpdateDragGroupOrigin();
@@ -1058,6 +1065,9 @@ void DesktopApp::OnMouseMoveAt(
         if (widgetAction_ == WidgetAction::PendingMove)
         {
             widgetAction_ = WidgetAction::Move;
+            DismissWidgetPopupsForDrag();
+            if (!mouseDown_ || widgetAction_ != WidgetAction::Move ||
+                mouseDownWidgetIndex_ >= widgets_.size()) return;
             RevealDesktopIconsForDrag();
             UpdateDesktopStackStorageDrag();
             if (rightButtonItemDrag_) suppressRightButtonUp_ = true;

@@ -220,6 +220,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 - `widget.panel.backgroundPress`：在 `optionalFeatures` 声明后，左键按下面板、对话框或弹出层的宿主标题栏或内容外边距时，对应的 `panel`、`dialog` 或 `popover` 事件会收到 `action="backgroundPress"`。关闭按钮和滚动条不触发该通知。通知不授予可信手势权限。内容区空白仍由组件处理，旧宿主仅支持内容区处理。
   surface 内返回声明式树时还应分别探测 `view.surface.panel/dialog/popover`。
 - `widget.bar`：声明状态栏前景及面板，或在 Dock 两端呈现内容。桌面入口沿用 API v2。
+- `widget.bar.compactPanel`：栏上弹窗可以小于旧版的固定最小宽高。依赖紧凑尺寸时列入 `requiredFeatures`。兼容旧宿主时列入 `optionalFeatures` 并在声明状态栏尺寸前用 `widget.hasFeature` 探测。
 - `widget.statusBar.optionalPanel`：允许声明省略 `panel` 的状态栏条目。
 - `widget.statusBar.modeChoice`：允许用 `statusBar.mode="both"` 在桌面拖入状态栏时选择移动或映射。
 - `widget.dock.modeChoice`：允许用 `dock.mode="both"` 在桌面拖入 Dock 时选择移动或映射。
@@ -353,7 +354,8 @@ Dock 的末屏和其余屏使用 `storage.monitorKey("dock_cpuReadoutMode", role
   或探测 `view.surface.popover` 后返回视图树。
   纯展示条目可以在 `optionalFeatures` 声明并通过 `widget.hasFeature("widget.statusBar.optionalPanel")`
   探测省略面板的能力。省略 `panel` 时仍可声明自定义点击动作和右键菜单。
-  `panelWidth` 默认 360，允许 200–720。`panelHeight` 默认 200，允许 120–720。
+  `panelWidth` 默认 360，`panelHeight` 默认 200。两者均接受 1–720 的整数。
+  缺少 `widget.bar.compactPanel` 时，宽度至少 200、高度至少 120。旧宿主会拒绝更小的直接声明。
   声明并探测 `widget.panel.options` 后，`panelOptions` 可传入下文的共用面板选项。里面的 `width`
   和 `height` 优先于 `panelWidth` 和 `panelHeight`，范围相同。默认标题是组件名称。
   状态栏面板的宽高使用逻辑像素，由宿主按入口所在屏幕的 DPI 换算。
@@ -434,10 +436,12 @@ Dock 条目仍使用 `"dock"`。状态栏独立弹窗使用专用的 `statusBar.
   真实宿主的打开/关闭事件为 `{kind="panel", action="opened"|"closed"}`。
   普通 desktop preview、lint 和 quality 不会验证桌面弹窗是否出现。
   `panel` 回调无需自行维护 `opened` 门控；若门控未置为 true 并返回 nil，将没有声明式内容。
-- `title`、`width`、`height` 可覆盖各面板的默认值。普通面板默认 520×620，dialog 默认 520×420，
-  宽度限于 320–900、高度限于 280–900 像素。桌面 popover 默认 360×280，宽度限于 200–720、
+- `title`、`width`、`height` 可覆盖各面板的默认值。普通面板默认 520×620，dialog 默认 520×420。
+  非栏上普通面板和 dialog 的宽度限于 320–900、高度限于 280–900 像素。桌面 popover 默认 360×280，宽度限于 200–720、
   高度限于 120–720 像素。最终尺寸还受屏幕可用空间约束。
 - Dock 或状态栏入口直接调用 `widget.openPanel()` 时，宽高和 `padding` 使用逻辑像素。
+  栏上锚定的 `openPanel` 宽高各为 1–900。缺少 `widget.bar.compactPanel` 的旧宿主会把宽度补到至少 320、高度补到至少 280。
+  紧凑弹窗应为内容、顶栏和边距预留空间，按实际可用区域布局。
   状态栏声明的面板使用相同单位。宿主先校验数值范围，再按入口所在屏幕的 DPI 换算并限制在可用空间内。
   标题栏与渲染时的 `ui.metrics().layoutRowHeight` 使用同一 DPI。组件绘图、输入和布局坐标使用物理像素，
   可从行高派生字号、间距和图标尺寸。此前在栏上入口手动换算 DPI 的组件应直接传未换算的尺寸。

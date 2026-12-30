@@ -2293,6 +2293,15 @@ void SystemPanel::HideTray()
 {
     if (impl_->current && impl_->current->action == StatusBarAction::Tray) Hide();
 }
+void SystemPanel::HideResourcePanel()
+{
+    const auto& pending = impl_->transition.Pending();
+    if (pending && IsSystemResourceAction(pending->action))
+        impl_->transition.Cancel();
+    if (impl_->showing && !impl_->closing && !impl_->modal &&
+        impl_->current && IsSystemResourceAction(impl_->current->action))
+        Hide();
+}
 void SystemPanel::Hide(){impl_->transition.Cancel();impl_->afterClose={};++impl_->closeGeneration;if(impl_->showing)impl_->Animate(false);}
 void SystemPanel::CloseThen(std::function<void()> next, HWND destinationOwner)
 {

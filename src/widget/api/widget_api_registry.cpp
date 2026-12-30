@@ -301,6 +301,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "view.surface.floating",
     "widget.popover",
     "widget.bar",
+    "widget.bar.compactPanel",
     "widget.invalidate.dockRect",
     "widget.statusBar.optionalPanel",
     "widget.statusBar.modeChoice",
@@ -1376,12 +1377,11 @@ int LuaDefineWidget(lua_State* state)
         lua_pop(state, 1);
         for (const char* field : {"panelWidth", "panelHeight"})
         {
-            const int minimum = std::strcmp(field, "panelWidth") == 0 ? 200 : 120;
             lua_getfield(state, -1, field);
             if (!lua_isnil(state, -1) &&
                 (!lua_isinteger(state, -1) ||
-                    lua_tointeger(state, -1) < minimum || lua_tointeger(state, -1) > 720))
-                return luaL_error(state, "widget.define: 'statusBar.%s' must be an integer from %d to 720", field, minimum);
+                    lua_tointeger(state, -1) < 1 || lua_tointeger(state, -1) > 720))
+                return luaL_error(state, "widget.define: 'statusBar.%s' must be an integer from 1 to 720", field);
             lua_pop(state, 1);
         }
         lua_getfield(state, -1, "panelOptions");

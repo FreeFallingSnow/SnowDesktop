@@ -1060,11 +1060,17 @@ struct NativeWidgetLayer::Impl
         if (drag->last.x == screen.x && drag->last.y == screen.y && drag->modifiers == modifiers) return;
         if (!drag->started && std::abs(screen.x - drag->start.x) < GetSystemMetrics(SM_CXDRAG) &&
             std::abs(screen.y - drag->start.y) < GetSystemMetrics(SM_CYDRAG)) return;
-        drag->started = true;
+        const bool starting = !std::exchange(drag->started, true);
         drag->modifiers = modifiers;
         drag->last = screen;
         if (drag->hit == Hit::Move)
         {
+            if (starting)
+            {
+                drag->outsideGeneration = 0;
+                services.beginMove();
+                if (!drag) return;
+            }
             auto drop = services.dragHint(drag->before, screen, drag->right);
             if (!drag) return;
             const bool presentationChanged = drop.Transferring() != drag->drop.Transferring() ||
@@ -2072,6 +2078,7 @@ void DesktopApp::RefreshNativeWidgets()
         };
         using Preview = NativeWidgetLayer::DropPreview;
         using Destination = Preview::Kind;
+        s.beginMove = [this] { DismissWidgetPopupsForDrag(); };
         s.dragHint = [this](const nw::Item& it, POINT screen, bool right) {
             Preview preview;
             const auto restore = [this] {

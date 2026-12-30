@@ -1399,12 +1399,12 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
             lua_getfield(state, -1, "panelWidth");
             if (lua_isinteger(state, -1))
                 barPresentation.panelWidth = static_cast<int>(
-                    std::clamp<lua_Integer>(lua_tointeger(state, -1), 200, 720));
+                    std::clamp<lua_Integer>(lua_tointeger(state, -1), 1, 720));
             lua_pop(state, 1);
             lua_getfield(state, -1, "panelHeight");
             if (lua_isinteger(state, -1))
                 barPresentation.panelHeight = static_cast<int>(
-                    std::clamp<lua_Integer>(lua_tointeger(state, -1), 120, 720));
+                    std::clamp<lua_Integer>(lua_tointeger(state, -1), 1, 720));
             lua_pop(state, 1);
             lua_getfield(state, -1, "panelOptions");
             if (lua_istable(state, -1))
@@ -1414,9 +1414,9 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
                 if (snowdesktop::widget_api::ReadWidgetPanelOverrides(state, -1, overrides, error))
                 {
                     barPresentation.panelWidth = std::clamp(
-                        overrides.width.value_or(barPresentation.panelWidth), 200, 720);
+                        overrides.width.value_or(barPresentation.panelWidth), 1, 720);
                     barPresentation.panelHeight = std::clamp(
-                        overrides.height.value_or(barPresentation.panelHeight), 120, 720);
+                        overrides.height.value_or(barPresentation.panelHeight), 1, 720);
                     barPresentation.panelOptions = std::move(overrides);
                 }
             }

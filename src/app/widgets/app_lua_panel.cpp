@@ -438,6 +438,24 @@ void DesktopApp::FinalizeCloseLuaWidgetPanel(
         OpenLuaWidgetPanel(*pending);
 }
 
+void DesktopApp::DismissWidgetPopupsForDrag()
+{
+    // The opener's click can replace a panel on release. Once a move wins,
+    // neither the deferred outside click nor a queued switch should survive.
+    luaPanelOutsidePressGeneration_ = 0;
+    if (pendingLuaWidgetPanelOpen_ && !pendingLuaWidgetPanelOpen_->modal)
+        pendingLuaWidgetPanelOpen_.reset();
+    if (systemPanel_) systemPanel_->HideResourcePanel();
+    if (!luaWidgetPanelRequest_.widgetId.empty() && !luaWidgetPanelRequest_.modal)
+        CloseLuaWidgetPanel({}, "widget-drag");
+    if (IsCollectionPopupHostedByFloatingWindow() && !dockFolderPopupOpen_)
+    {
+        pendingCollectionPopupOpen_.reset();
+        // Preserve the drag payload and the input focus of the drag source.
+        CloseCollectionPopup(false, false);
+    }
+}
+
 void DesktopApp::CloseLuaWidgetPanel(
     const std::wstring& widgetId,
     const char* reason)

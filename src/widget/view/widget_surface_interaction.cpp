@@ -1652,11 +1652,12 @@ void WidgetEngine::RuntimeOpenWidgetPanel(LuaWidgetPanelRequest request)
     request.panelGesture = trustedGesture && sourceSurface == "panel";
     if (request.desktopGesture && d2dState_)
         request.desktopOpenerKey = d2dState_->desktopPopupOpenerKey;
-    request.width = std::clamp(request.width, 320, 900);
-    request.height = std::clamp(request.height, 280, 900);
     const int index = FindWidget(request.widgetId);
     const auto* bar = d2dState_ ? d2dState_->barSurface : nullptr;
-    if (bar && bar->popupAnchor)
+    const bool barAnchored = bar && bar->popupAnchor;
+    request.width = std::clamp(request.width, barAnchored ? 1 : 320, 900);
+    request.height = std::clamp(request.height, barAnchored ? 1 : 280, 900);
+    if (barAnchored)
     {
         request.anchorRect = bar->popupAnchor->bounds;
         request.hasAnchor = true;

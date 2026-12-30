@@ -688,8 +688,8 @@
 ---@field size? fun(context: SnowWidgetContext, model: any): number Desired width of the custom status bar foreground in logical pixels. Glyph-only entries use the native button width.
 ---@field render? fun(context: SnowWidgetContext, model: any) Draws foreground content on the host's status bar material within the assigned slot.
 ---@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Draws the panel opened from the status bar entry. Omission requires widget.statusBar.optionalPanel.
----@field panelWidth? integer 200–720 logical pixels. Defaults to 360. The host scales this by the opener display's DPI.
----@field panelHeight? integer 120–720. Defaults to 200. Uses the same units as panelWidth.
+---@field panelWidth? integer 1–720 logical pixels, default 360. Widths below 200 require widget.bar.compactPanel.
+---@field panelHeight? integer 1–720 logical pixels, default 200. Heights below 120 require widget.bar.compactPanel.
 ---@field panelOptions? SnowWidgetPanelOptions Declare and probe widget.panel.options. Width and height override panelWidth and panelHeight, with the same limits.
 
 ---@class SnowWidgetDock
@@ -963,8 +963,8 @@
 ---@class SnowWidgetPanelOptions
 ---@field cornerRadius? integer Physical pixels, 0..2048, default 18. Probe widget.panel.cornerRadius.
 ---@field title? string
----@field width? integer Logical pixels for bar-anchored panels. Physical pixels for other panels.
----@field height? integer Uses the same units as width.
+---@field width? integer Bar-anchored openPanel accepts 1–900 logical pixels with widget.bar.compactPanel (otherwise 320–900). Other panels use physical pixels.
+---@field height? integer Bar-anchored openPanel accepts 1–900 logical pixels with widget.bar.compactPanel (otherwise 280–900). Uses the same units as width.
 ---@field showHeader? boolean Declare and probe widget.panel.options. False uses a component-drawn header.
 ---@field padding? integer|SnowWidgetPanelPadding Declare and probe widget.panel.options. Uses the same units as width. A single integer sets all four edges.
 ---@field dismissOnOutside? boolean Defaults to true for nonmodal panels. Probe widget.panel.options for openPanel and statusBar.panelOptions.

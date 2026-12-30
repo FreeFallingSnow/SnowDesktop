@@ -31,6 +31,7 @@ public:
         std::shared_ptr<widget_runtime::WidgetSystemDataProvider>);
     void Hide();
     void HideTray();
+    void HideResourcePanel();
     void HideForMonitor(HMONITOR, bool animate = false);
     void CloseThen(std::function<void()>, HWND destinationOwner = nullptr);
     bool IsOpen() const;

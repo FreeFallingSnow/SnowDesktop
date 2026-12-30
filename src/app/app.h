@@ -3064,6 +3064,7 @@ private:
     void OpenLuaWidgetPanel(
         const LuaWidgetPanelRequest& request);
     void RefreshLuaWidgetPanel(const LuaWidgetPanelRequest& request);
+    void DismissWidgetPopupsForDrag();
     void CloseLuaWidgetPanel(
         const std::wstring& widgetId = L"",
         const char* reason = "dismissed");

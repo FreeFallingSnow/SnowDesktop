@@ -58,6 +58,7 @@ public:
         std::function<void()> syncTooltip, layoutChanged;
         std::function<bool(HWND)> registerDrop;
         std::function<std::function<void()>(const std::wstring&)> takeDrag;
+        std::function<void()> beginMove;
         std::function<DropPreview(const Item&, POINT, bool)> dragHint;
         std::function<void()> focusInput;
         std::function<unsigned(const std::wstring&, bool)> press;
