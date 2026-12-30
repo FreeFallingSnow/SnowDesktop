@@ -1559,6 +1559,22 @@
       "rev": 12,
       "action": "repeat",
       "utc": "2026-12-30T16:29:19.627938+00:00"
+    },
+    {
+      "title": "临时验证和已有测试不能同时申报",
+      "area": "验收与诊断",
+      "priority": "P2",
+      "status": "open",
+      "summary": "public 计划同时声明 selected 和 TemporaryVerification 时仍被拒绝，移除该参数后沿用 Task 登记本轮观察。",
+      "next": "支持公共接口计划附加独立观察或明确 module 限制。",
+      "proof": "plan skill-doc-drift -Scope public -Suites selected -TemporaryVerification 返回 TemporaryVerification describes a separate observation for a module plan. Select existing tests normally or use -Suites none.",
+      "source": "observed",
+      "task": "skill-doc-drift",
+      "batch": "fada3a89c30d433ea4efc71163f0a664",
+      "id": "CF-015",
+      "rev": 6,
+      "action": "repeat",
+      "utc": "2026-12-30T16:40:18.008258+00:00"
     }
   ]
 }
