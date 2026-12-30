@@ -461,11 +461,17 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
                 }
                 else
                 {
-                    const bool series = kind == snowdesktop::CalendarMenuKind::Series;
+                    const bool series = kind == snowdesktop::CalendarMenuKind::Series ||
+                        kind == snowdesktop::CalendarMenuKind::ConvertibleSeries;
                     append(1, _LW(series ? "settings.calendar.editOccurrence" : "settings.calendar.edit"), L"\uF3DD");
                     if (series) append(3, _LW("settings.calendar.editSeries"), L"\uF3DD");
-                    if (kind == snowdesktop::CalendarMenuKind::Convertible)
-                        append(5, _LW("settings.calendar.feishuConvert"), snowdesktop::menu_fluent_glyphs::kLinkAdd);
+                    if (kind == snowdesktop::CalendarMenuKind::Convertible ||
+                        kind == snowdesktop::CalendarMenuKind::ConvertibleSeries)
+                    {
+                        std::wstring label = _LW("settings.calendar.feishuConvert");
+                        if (series) label.append(L" · ").append(_LW("settings.calendar.scope.series"));
+                        append(5, label.c_str(), snowdesktop::menu_fluent_glyphs::kLinkAdd);
+                    }
                     if (kind == snowdesktop::CalendarMenuKind::BindableCloud)
                         append(6, _LW("settings.calendar.feishuLinkLocal"), snowdesktop::menu_fluent_glyphs::kLinkAdd);
                     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);

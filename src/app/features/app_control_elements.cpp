@@ -58,6 +58,7 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
     result.coveredSurfaces.push_back("status-bar-input-method");
     result.coveredSurfaces.push_back("status-bar-input-mode");
     result.coveredSurfaces.push_back("input-method-panel");
+    result.coveredSurfaces.push_back("calendar-panel");
     result.pendingSurfaces = {"native-search-result-extra-controls", "popup-extra-controls", "other-status-bar-and-system-controls",
         "legacy-system-menus", "settings-floating-popups", "system-dialogs-and-external-applications"};
     const auto screen = [&](RECT rect) { OffsetRect(&rect, virtualLeft_, virtualTop_); return rect; };
@@ -335,6 +336,21 @@ snowdesktop::control::ElementSnapshot DesktopApp::ApplicationControlElements()
         }
     if (systemPanel_)
     {
+        const auto calendar = systemPanel_->CalendarWindow();
+        for (const auto& row : systemPanel_->CalendarRows())
+        {
+            auto frame = row.screen;
+            OffsetRect(&frame, -virtualLeft_, -virtualTop_);
+            std::vector<std::string> actions;
+            if (row.clickable) actions.push_back("click");
+            if (row.context) actions.push_back("contextMenu");
+            auto& item = add("calendar/" + ElementKey(row.key), {}, "calendar-panel",
+                row.context ? "item" : row.clickable ? "button" : "text",
+                row.name, frame, frame, calendar, std::move(actions));
+            item.nativeControlKey = row.key;
+            item.selected = row.selected;
+            item.enabled = row.enabled;
+        }
         const auto window = systemPanel_->InputMethodWindow();
         for (const auto& row : systemPanel_->InputMethodRows())
         {

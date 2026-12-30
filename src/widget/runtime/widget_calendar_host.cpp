@@ -249,6 +249,7 @@ std::optional<snowdesktop::calendar::MutationResult> WidgetEngine::RuntimeStartF
     if (accepted != FeishuResult::Ready)
         return MutationResult{false, id, 0,
             accepted == FeishuResult::Busy ? "remoteBusy" :
+            accepted == FeishuResult::Conflict ? "conflict" :
             accepted == FeishuResult::InvalidInput ? "invalidArguments" : "remoteUnavailable"};
     feishuCalendarTask_ = FeishuCalendarTask{taskId, request};
     return std::nullopt;

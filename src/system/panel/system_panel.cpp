@@ -304,10 +304,23 @@ struct SystemPanel::Impl
 
     D2D1_POINT_2F ModelPoint(LONG x,LONG y) const
     {return {static_cast<float>(x-kSurfacePadding)/scale,static_cast<float>(y-kSurfacePadding)/scale};}
-    bool InputMethodReady() const
+    bool PanelReady(StatusBarAction action) const
     {
         return showing && !closing && !modal && !popupMotion.IsAnimating() && !resize && current &&
-            current->action == StatusBarAction::InputMethodPanel && model && window && IsWindowVisible(window);
+            current->action == action && model && window && IsWindowVisible(window);
+    }
+    bool InputMethodReady() const { return PanelReady(StatusBarAction::InputMethodPanel); }
+    bool CalendarReady() const { return PanelReady(StatusBarAction::Calendar); }
+    static bool CalendarClick(std::string_view id)
+    {
+        return id == "calendar.previous" || id == "calendar.next" || id == "calendar.today" ||
+            id.starts_with("date:") || id == "calendar.edit.back" || id == "calendar.edit.cancel";
+    }
+    bool IsCalendarPoint(POINT client, bool rightClick) const
+    {
+        if (!CalendarReady() || !ContainsClientPoint(client)) return false;
+        const auto* node = model->View().Hit(ModelPoint(client.x, client.y));
+        return node && node->enabled && (rightClick ? node->id.starts_with("event:") : CalendarClick(node->id));
     }
     bool IsProfilePoint(POINT client) const
     {
@@ -533,7 +546,7 @@ struct SystemPanel::Impl
         const ui::Node* node=nullptr;POINT screen{};
         bool covered = false;
         const auto pressed = input.Pressed();
-        const bool privatePanel = private_pointer::Active() && InputMethodReady();
+        const bool privatePanel = private_pointer::Active() && (InputMethodReady() || CalendarReady());
         const bool located=(privatePanel ? private_pointer::CursorPosition(&screen) : GetCursorPos(&screen))!=FALSE;
         if(located)pointerHover.Observe(screen);
         if(showing&&!closing&&!modal&&!context.process&&pointerHover.Enabled()&&
@@ -667,8 +680,9 @@ struct SystemPanel::Impl
         else Animate(true);
         backdrop.SetPopupWindowPairZOrder(window,HWND_TOPMOST,true);
         if(Glass()||composedSlide)backdrop.ShowPopupWindowPair(window);
-        ShowWindow(window, r.trayDragCapture ? SW_SHOWNOACTIVATE : SW_SHOW);
-        if (!r.trayDragCapture)
+        const bool privateCalendar = r.action == StatusBarAction::Calendar && private_pointer::Active();
+        ShowWindow(window, r.trayDragCapture || privateCalendar ? SW_SHOWNOACTIVATE : SW_SHOW);
+        if (!r.trayDragCapture && !privateCalendar)
         {
             SetForegroundWindow(window);
             SetFocus(window);
@@ -1611,7 +1625,8 @@ struct SystemPanel::Impl
         const auto life=lifetime;auto active=model;
         const auto kind=subscription?(model->CalendarSubscriptionManagementUrl(id).empty()?
             CalendarMenuKind::Subscription:CalendarMenuKind::ManagedSubscription):
-            model->CalendarEventIsSeries(id)?CalendarMenuKind::Series:
+            model->CalendarEventIsSeries(id)?(model->CanConvertCalendarEvent(id)?
+                CalendarMenuKind::ConvertibleSeries:CalendarMenuKind::Series):
             model->CanLinkCalendarEvent(id)?CalendarMenuKind::BindableCloud:
             model->CanConvertCalendarEvent(id)?CalendarMenuKind::Convertible:CalendarMenuKind::Local;
         StopPointerHover();input.Cancel();modal=menuOpen=true;
@@ -1638,7 +1653,8 @@ struct SystemPanel::Impl
         }
         else
         {
-            if(command==5&&kind==CalendarMenuKind::Convertible)active->ConvertCalendarEvent(id);
+            if(command==5&&(kind==CalendarMenuKind::Convertible||kind==CalendarMenuKind::ConvertibleSeries))
+                active->ConvertCalendarEvent(id);
             else if(command==6&&kind==CalendarMenuKind::BindableCloud)active->LinkCalendarEvent(id);
             else
             {
@@ -1695,6 +1711,7 @@ struct SystemPanel::Impl
         if(id.empty())return;
         if(!model->View().Find(id)){if(!model->CalendarEditing())return;id="picker.confirm";}
         if(model->Reveal(id)&&!Arrange())return;input.Focus(id,keyboard);
+        if(private_pointer::Active())return;
         if(!calendarInputs||!calendarInputs->Focus(id,keyboard))SetFocus(window);
     }
     void TrayPanelContext(int panelId, POINT screen)
@@ -1797,9 +1814,14 @@ struct SystemPanel::Impl
     void Result(ui::InputResult result,POINT screen,bool keyboard=false,bool doubleClick=false)
     {
         if(result.kind==ui::InputResult::Kind::None||!model||!current||modal||closing)return;
-        if (private_pointer::IsDispatchingVirtualInput() &&
-            (!InputMethodReady() || result.kind != ui::InputResult::Kind::Invoke ||
-             !result.id.starts_with("input.profile:"))) return;
+        if (private_pointer::IsDispatchingVirtualInput())
+        {
+            const bool invoke = result.kind == ui::InputResult::Kind::Invoke;
+            const bool profile = InputMethodReady() && invoke && result.id.starts_with("input.profile:");
+            const bool calendarAction = CalendarReady() && ((invoke && CalendarClick(result.id)) ||
+                (result.kind == ui::InputResult::Kind::Context && result.id.starts_with("event:")));
+            if (!profile && !calendarAction) return;
+        }
         if(result.id.starts_with("tray:")&&current->tray)
         {
             const auto key=result.id.substr(5);if(result.kind==ui::InputResult::Kind::Drag){POINT local=screen;ScreenToClient(window,&local);const auto life=lifetime;auto activeModel=model;const bool dropped=activeModel->Drop(key,ModelPoint(local.x,local.y));if(!life->alive)return;if(!dropped&&model==activeModel&&dropOutside){const auto drop=dropOutside;drop(key,screen);}if(life->alive){Arrange();Paint();}return;}
@@ -2092,8 +2114,12 @@ struct SystemPanel::Impl
             }
             if(m==WM_LBUTTONDOWN||m==WM_RBUTTONDOWN||m==WM_LBUTTONDBLCLK)
             {
-                if (private_pointer::IsDispatchingVirtualInput() &&
-                    (m != WM_LBUTTONDOWN || !self->IsProfilePoint({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}))) return 0;
+                if (private_pointer::IsDispatchingVirtualInput())
+                {
+                    const POINT client{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+                    if (m == WM_LBUTTONDBLCLK || (!(m == WM_LBUTTONDOWN && self->IsProfilePoint(client)) &&
+                        !self->IsCalendarPoint(client, m == WM_RBUTTONDOWN))) return 0;
+                }
                 if (!touch_input::routingTouch) self->trayTaps.Reset();
                 self->trayPanelPress.reset();
                 if(std::exchange(self->middleTrayPress,{})&&GetCapture()==w)ReleaseCapture();
@@ -2112,7 +2138,7 @@ struct SystemPanel::Impl
                 }
                 if (!node || node->id != self->hovered) self->ClearPointerHover();
                 const auto axis=self->model->ScrollbarGeometry();const auto viewport=self->model->ScrollViewport();
-                if(m!=WM_RBUTTONDOWN&&axis.CanDrag()&&p.x>=self->model->View().width-12&&p.x<self->model->View().width&&p.y>=viewport.top&&p.y<viewport.bottom)
+                if(!private_pointer::IsDispatchingVirtualInput()&&m!=WM_RBUTTONDOWN&&axis.CanDrag()&&p.x>=self->model->View().width-12&&p.x<self->model->View().width&&p.y>=viewport.top&&p.y<viewport.bottom)
                 {
                     self->ClearPointerHover();self->input.Cancel();SetFocus(w);
                     if(p.y>=axis.thumbStart&&p.y<axis.thumbEnd)
@@ -2340,6 +2366,40 @@ std::vector<SystemPanel::InputMethodRow> SystemPanel::InputMethodRows() const
         const auto bounds = impl_->ScreenBounds(node);
         if (!IsRectEmpty(&bounds))
             rows.push_back({node.id, node.text, node.detail, bounds, node.selected, node.enabled});
+    }
+    return rows;
+}
+HWND SystemPanel::CalendarWindow() const
+{
+    return impl_->CalendarReady() ? impl_->window : nullptr;
+}
+bool SystemPanel::CanDismissCalendar() const
+{
+    return CalendarWindow() && !impl_->model->CalendarEditing();
+}
+HWND SystemPanel::CalendarRowAt(POINT screen) const
+{
+    const auto window = CalendarWindow();
+    return window && ScreenToClient(window, &screen) &&
+        (impl_->IsCalendarPoint(screen, false) || impl_->IsCalendarPoint(screen, true)) ? window : nullptr;
+}
+std::vector<SystemPanel::CalendarRow> SystemPanel::CalendarRows() const
+{
+    std::vector<CalendarRow> rows;
+    if (!CalendarWindow()) return rows;
+    for (const auto& node : impl_->model->View().nodes)
+    {
+        const bool click = Impl::CalendarClick(node.id);
+        const bool context = node.id.starts_with("event:");
+        if (!click && !context && node.id != "calendar.month" && node.id != "calendar.edit.heading" &&
+            node.id != "calendar.edit.destination" && node.id != "calendar.edit.mode" &&
+            node.id != "calendar.edit.date" && node.id != "calendar.edit.monthDay" &&
+            node.id != "calendar.edit.scope" && node.id != "calendar.edit.save" &&
+            node.id != "calendar.edit.error") continue;
+        const auto bounds = impl_->ScreenBounds(node);
+        if (!IsRectEmpty(&bounds))
+            rows.push_back({node.id, node.text, bounds, node.id.starts_with("date:") ? node.outlined : node.selected,
+                node.enabled, click, context});
     }
     return rows;
 }

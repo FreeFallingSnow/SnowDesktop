@@ -198,6 +198,17 @@ including its closing animation and any queued replacement. A click outside
 can clear `revealed` before `panelOpen` clears. Read `visible` separately after
 the bar finishes moving. Windows flyouts and widget panels are excluded.
 
+With `calendarPanel:1`, `ui.openCalendar {sessionId}` opens the built-in
+calendar from the visible clock on the private pointer's monitor. It requires
+an idle session, no other open panel and a clock configured for SnowDesktop.
+Wait for settled `calendar-panel` rows in `ui.snapshot`. Use `nativeControlKey`
+for `calendar.previous`, `calendar.next`, `calendar.today` and `date:YYYY-MM-DD`.
+The selected date is marked `selected`. Right-click an `event:` row to open
+its real menu. The editor exposes visible labels and values for inspection.
+Use `calendar.edit.back` or `calendar.edit.cancel` to return. Private pointer
+input does not submit the editor or confirm deletion. After returning to the
+calendar, `ui.dismissCalendar {sessionId}` closes the settled panel.
+
 With `statusBarControlCenter:1`, `ui.snapshot` lists a visible, unmasked
 `status-bar-control-center` button with `nativeControlKey` set to `controlCenter`
 when the configured action opens the built-in Control Center. A private left
@@ -614,8 +625,11 @@ selected initially. Users can change the selection and switch the account
 through a new authorization. Disconnecting clears the user session while
 retaining the protected app registration for reconnection.
 The connected account determines the service region. Creating a remote event requires
-a selected writable calendar. Converting a local one-off event removes the
-local record after the service confirms creation.
+a selected writable calendar. Uploading a local event keeps it on the device
+and binds it to the destination after the remote write succeeds. For an
+existing recurring event, upload applies to the whole series. Changes and
+cancellations are matched by the original occurrence date. Editing a single
+unbound occurrence does not upload it as a separate event.
 The same connection can list event invitees, invite them by email, remove
 invitees and send an RSVP. The task section appears when the account grants the
 required task scopes. It lists assigned tasks and authorized task lists, and

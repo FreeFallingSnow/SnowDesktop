@@ -32,6 +32,13 @@ constexpr std::size_t kMaximumFileBytes =
 constexpr std::size_t kMaximumTitleBytes = 512;
 constexpr std::size_t kMaximumNotesBytes = 8192;
 
+bool MatchesTemplate(const CalendarEvent& event, const CalendarEvent& base, const std::string& origin)
+{
+    return event.date == origin && event.title == base.title && event.notes == base.notes &&
+        event.allDay == base.allDay && event.startMinutes == base.startMinutes &&
+        event.endMinutes == base.endMinutes && event.reminderMinutes == base.reminderMinutes;
+}
+
 bool ExceptionLimitReached(const std::vector<CalendarSeries>& series)
 {
     std::size_t count = 0;
@@ -736,6 +743,7 @@ FeishuResult CalendarService::ApplyFeishu(FeishuCommand command)
         return LinkFeishuEvent(command.localId, command.localRevision).ok ?
             FeishuResult::Ready : FeishuResult::Failed;
     command.boundTargets.clear();
+    command.uploadExceptions.clear();
     if (command.bindLocal || !command.localId.empty())
         return StartFeishuLocalMutation(std::move(command));
     return feishu_->Apply(std::move(command));
@@ -747,8 +755,12 @@ FeishuResult CalendarService::StartFeishuLocalMutation(FeishuCommand command)
     const bool removing = command.action == FeishuAction::Remove;
     if (feishuMutation_) return FeishuResult::Busy;
     if (command.requestId.empty() || (!creating && command.localId.empty()) ||
+        (command.wholeSeries && command.localId.empty()) ||
+        (!command.localId.empty() && !removing && command.wholeSeries != command.rule.has_value()) ||
         (!creating && !removing && command.action != FeishuAction::Update))
         return FeishuResult::InvalidInput;
+    command.dates.clear();
+    command.recurrence.clear();
     command.bindLocal = true;
     FeishuLocalMutation pending{command.action, command.requestId, command.localId,
         command.localRevision, command.wholeSeries, {}, {}};
@@ -766,10 +778,9 @@ FeishuResult CalendarService::StartFeishuLocalMutation(FeishuCommand command)
             }
         }
         else original = EventById(command.localId);
-        if (!original || original->revision != command.localRevision ||
-            (creating && (original->feishuBinding ||
-                (!command.wholeSeries && !original->seriesId.empty()) ||
-                (originalSeries && !originalSeries->exceptions.empty()))))
+        if (!original || original->revision != command.localRevision)
+            return FeishuResult::Conflict;
+        if (creating && (original->feishuBinding || !original->seriesId.empty()))
             return FeishuResult::InvalidInput;
     }
     if (creating && !original &&
@@ -795,6 +806,24 @@ FeishuResult CalendarService::StartFeishuLocalMutation(FeishuCommand command)
             series.event = event;
             if (!ValidateSeries(series, error) || !SetFeishuSeries(command, series))
                 return FeishuResult::InvalidInput;
+            if (creating && originalSeries)
+            {
+                for (const auto& [origin, exception] : originalSeries->exceptions)
+                {
+                    if (!Matches(series.rule, origin)) continue;
+                    auto& target = command.uploadExceptions[origin];
+                    if (exception.canceled) continue;
+                    const auto& local = exception.event;
+                    auto& remote = target.emplace();
+                    remote.title = local.title;
+                    remote.notes = local.notes;
+                    remote.startDate = remote.endDate = local.date;
+                    remote.allDay = local.allDay;
+                    remote.startMinutes = local.startMinutes;
+                    remote.endMinutes = local.endMinutes;
+                    remote.reminderMinutes = local.reminderMinutes;
+                }
+            }
             pending.series = std::move(series);
             event = pending.series->event;
         }
@@ -842,11 +871,12 @@ FeishuResult CalendarService::StartFeishuLocalMutation(FeishuCommand command)
             command.boundTargets.push_back(binding.eventIds.begin()->second);
         else
         {
-            const auto date = original->occurrenceDate;
-            auto target = feishu_->BoundOccurrence(binding, date);
-            if (!target && original->date != date) target = feishu_->BoundOccurrence(binding, original->date);
+            // Explicit dates retain their original keys. In an instance view
+            // a moved occurrence appears on its current date instead.
+            const auto target = feishu_->BoundOccurrence(binding,
+                binding.eventIds.contains("") ? original->date : original->occurrenceDate);
             if (!target) return FeishuResult::Unavailable;
-            command.boundTargets.push_back(std::move(*target));
+            command.boundTargets.push_back(*target);
         }
         if (command.boundTargets.empty()) return FeishuResult::InvalidInput;
     }
@@ -1074,7 +1104,11 @@ MutationResult CalendarService::Update(
             std::string error;
             if (!ValidateAndNormalize(event, error))
                 return {false, id, series.revision, error};
-            if (!series.exceptions.contains(origin) && ExceptionLimitReached(series_))
+            // Bound instances can still have a separate identity on the server.
+            const bool useTemplate = !series.event.feishuBinding && MatchesTemplate(event, series.event, origin);
+            if (useTemplate && !series.exceptions.contains(origin))
+                return {true, id, series.revision, {}};
+            if (!useTemplate && !series.exceptions.contains(origin) && ExceptionLimitReached(series_))
                 return {false, id, series.revision, "event_limit"};
             const bool scheduleChanged =
                 event.date != current->date ||
@@ -1089,7 +1123,8 @@ MutationResult CalendarService::Update(
             event.occurrenceOverride = true;
             event.revision = ++series.revision;
             event.notifiedTrigger.clear();
-            series.exceptions[origin] = {false, std::move(event)};
+            if (useTemplate) series.exceptions.erase(origin);
+            else series.exceptions[origin] = {false, std::move(event)};
             if (scheduleChanged) series.notifiedTriggers.erase(origin);
             if (!SaveSeries()) { series = std::move(previous); return {false, id, 0, "save_failed"}; }
             if (changedCallback_) changedCallback_("events");
@@ -1457,6 +1492,12 @@ bool CalendarService::LoadSeries()
             series.exceptions.emplace(date->string, std::move(entry));
         }
         if (!valid) break;
+        // Earlier versions recorded an override even on an unchanged save.
+        // Normalize after checking duplicate dates, without rewriting on load.
+        if (!series.event.feishuBinding)
+            std::erase_if(series.exceptions, [&](const auto& item) {
+                return !item.second.canceled && MatchesTemplate(item.second.event, series.event, item.first);
+            });
         for (const auto& entry : notified->array)
         {
             const auto* date = Field(entry, "date", JsonValue::Type::String);

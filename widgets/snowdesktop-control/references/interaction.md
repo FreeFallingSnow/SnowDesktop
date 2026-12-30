@@ -78,6 +78,17 @@ An edge reveal sets `revealed` and `topmost` without reserving space or
 changing `showOnlyWhenSummoned`. Merged bars follow the Dock. On older
 hosts skip these checks.
 
+With `calendarPanel:1`, use `ui.openCalendar {sessionId}` on a monitor with
+a visible clock using the built-in calendar. Wait for `calendar-panel` rows
+in `ui.snapshot`. Click `calendar.next`, `calendar.previous`, `calendar.today`
+or a `date:YYYY-MM-DD` by its live bounds. Re-read the rows after each step.
+Right-click an `event:` row to inspect its menu. For local recurring events,
+upload applies to the entire series. Inspect the editor heading, destination
+and repeat mode. Private input cannot save the editor or confirm a deletion.
+Cancel only a draft you opened using `calendar.edit.back` or
+`calendar.edit.cancel`. Use `ui.dismissCalendar {sessionId}` on the settled
+calendar, then end the input session.
+
 With `statusBarControlCenter:1`, find the intended monitor's
 `status-bar-control-center` button in `ui.snapshot` and left-click its current
 bounds without modifiers. Skip the action if the button is absent. This

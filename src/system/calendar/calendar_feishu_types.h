@@ -77,6 +77,10 @@ struct FeishuCommand
     bool wholeSeries = false;
     std::optional<CalendarSeriesRule> rule;
     std::vector<std::string> boundTargets;
+    // Filled only by CalendarService after checking the local revision. Keys
+    // are original occurrence dates, even when the event was rescheduled.
+    // A missing value represents a cancellation. Never supplied over IPC.
+    std::map<std::string, std::optional<FeishuEvent>> uploadExceptions;
 };
 
 struct FeishuSnapshot

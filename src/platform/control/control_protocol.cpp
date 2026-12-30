@@ -209,6 +209,8 @@ Value Describe()
     add("input.state", false, "{includeTrace?:boolean}");
     add("input.end", true, "{sessionId:string}");
     add("ui.openTrayMenu", true, "{sessionId:string}");
+    add("ui.openCalendar", true, "{sessionId:string}");
+    add("ui.dismissCalendar", true, "{sessionId:string}");
     add("ui.dismissMenu", true, "{}");
     add("ui.dismissChoiceDialog", true, "{sessionId:string,id:string}");
     add("ui.settingsRefresh", false, "{}");
@@ -271,6 +273,7 @@ Value Describe()
             {"dockWidgetTooltips", Number(1)},
             {"statusBarPresentation", Number(1)}, {"statusBarMetrics", Number(1)}, {"statusBarShowDesktop", Number(1)},
             {"statusBarControlCenter", Number(1)}, {"statusBarPanelState", Number(1)},
+            {"calendarPanel", Number(1)},
             {"inputMethodPanel", Number(1)}, {"inputMethodMode", Number(1)},
             {"inputMethodPresentation", Number(1)},
             {"nativePopupControls", Number(1)}, {"menuControlValues", Number(1)}, {"settingsPrivateInput", Number(0)},

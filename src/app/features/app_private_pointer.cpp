@@ -53,7 +53,7 @@ bool DesktopApp::OwnsPrivatePointerWindow(HWND window) const
     if (nativeWidgets_ && nativeWidgets_->Owns(window)) return true;
     if (NativeStorageActive() && nativeWidgets_ && window == nativeWidgets_->PrivateDesktopTarget()) return true;
     if (statusBar_ && statusBar_->OwnsPrivatePointerHost(window)) return true;
-    if (systemPanel_ && systemPanel_->InputMethodWindow() == window) return true;
+    if (systemPanel_ && (systemPanel_->InputMethodWindow() == window || systemPanel_->CalendarWindow() == window)) return true;
     if (window == hwnd_ || window == inputHwnd_ || window == floatingDockInputHwnd_ ||
         window == floatingPopupHwnd_ || window == quickNavigation_->hwnd) return true;
     // The desktop host is a child of Explorer's WorkerW. Windows promotes a
@@ -96,7 +96,10 @@ HWND DesktopApp::PrivatePointerWindowAt(POINT point) const
     // Only supported rows receive input. Other panel content blocks clicks
     // from reaching a desktop item beneath the panel.
     if (systemPanel_ && systemPanel_->ContainsPoint(point))
+    {
+        if (const auto calendar = systemPanel_->CalendarRowAt(point)) return calendar;
         return systemPanel_->InputMethodRowAt(point);
+    }
     for (const HWND window : {renameInputWindow_, quickNavigation_->hwnd, floatingPopupHwnd_})
         if (Contains(window, point)) return window;
     if (luaFloatingWindows_)
@@ -251,7 +254,8 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
         device.End(); runtime.cursor.Hide();
         return PrivatePointerState(false);
     }
-    if (method == "ui.openTrayMenu") Fields(params, {"sessionId"});
+    if (method == "ui.openTrayMenu" || method == "ui.openCalendar" || method == "ui.dismissCalendar")
+        Fields(params, {"sessionId"});
     else if (method == "ui.dismissChoiceDialog") Fields(params, {"sessionId", "id"});
     else if (method == "input.keyboard") Fields(params, {"sessionId", "type", "key", "text"});
     else Fields(params, {"sessionId", "type", "x", "y", "button", "delta"});
@@ -273,6 +277,32 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
     {
         device.End(); runtime.cursor.Hide();
         throw Error("display_changed", "The private pointer monitor changed; begin a new session");
+    }
+    if (method == "ui.openCalendar" || method == "ui.dismissCalendar")
+    {
+        const auto& state = device.Current();
+        if (state.pendingEvents || state.buttons || state.captured || HasActiveContextMenuSession() ||
+            dragSession_.HasContext() || snowdesktop::choice_dialog::Inspect())
+            throw Error("busy", "Finish the current gesture or dialog before using the calendar");
+        if (method == "ui.dismissCalendar")
+        {
+            if (!systemPanel_ || !systemPanel_->CanDismissCalendar())
+                throw Error("busy", "Dismiss only a settled calendar with no open editor");
+            systemPanel_->Hide();
+            return Object({{"status", String("accepted")}});
+        }
+        if (systemPanel_ && systemPanel_->IsOpen())
+            throw Error("busy", "A system panel is already open");
+        const auto monitor = MonitorFromPoint(state.point, MONITOR_DEFAULTTONULL);
+        if (statusBar_ && monitor && !generalSettings_.statusBar.clockSystemPanel)
+            for (const auto& target : statusBar_->KeyboardTargets(false))
+                if (target.action == snowdesktop::StatusBarAction::Calendar &&
+                    MonitorFromRect(&target.bounds, MONITOR_DEFAULTTONULL) == monitor)
+                {
+                    ActivateStatusBar(target.action, target.window, target.bounds);
+                    return Object({{"status", String("accepted")}});
+                }
+        throw Error("input_unavailable", "No visible built-in calendar clock on this monitor");
     }
     if (method == "ui.dismissChoiceDialog")
     {

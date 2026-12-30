@@ -1993,7 +1993,8 @@ void SystemPanelModel::EditCalendar(calendar::CalendarEvent event)
 }
 void SystemPanelModel::SwitchCalendarScope(bool wholeSeries)
 {
-    if(!CalendarEditing()||!calendarSeriesOriginal_)return;
+    if(!CalendarEditing()||!calendarSeriesOriginal_||calendarConverting_||calendarRemotePending_)return;
+    calendarDestination_.clear();calendarRemoteRequest_.clear();
     calendarScopeSeries_=wholeSeries;calendarDiscardConfirmed_=false;
     calendarMode_=wholeSeries?calendarRule_.kind:"single";
     calendarEditor_->draft=wholeSeries?calendarSeriesOriginal_->event:calendarEditor_->original;
@@ -2013,7 +2014,9 @@ std::vector<SystemPanelModel::CalendarChoiceOption> SystemPanelModel::CalendarCh
     std::vector<CalendarChoiceOption> choices;
     if(!CalendarEditing()||calendarConfirmDelete_||calendarPicker_||calendarRemotePending_)return choices;
     const auto add=[&](std::wstring label,bool selected){choices.push_back({std::move(label),selected});};
-    if(field=="calendar.edit.destination"&&(calendarEditor_->original.id.empty()||calendarConverting_))
+    if(field=="calendar.edit.destination"&&source_.calendar.feishuCommand&&
+        (calendarEditor_->original.id.empty()||calendarConverting_||
+            (calendarScopeSeries_&&!calendarEditor_->original.feishuBinding)))
     {
         const auto writable=WritableFeishuCalendars();
         if(writable.empty())return choices;
@@ -2046,7 +2049,7 @@ std::vector<SystemPanelModel::CalendarChoiceOption> SystemPanelModel::CalendarCh
             const auto key="settings.calendar.reminder."+std::to_string(minutes);
             add(_LW(key.c_str()),calendarEditor_->draft.reminderMinutes==minutes);
         }
-    else if(field=="calendar.edit.scope"&&calendarSeriesOriginal_)
+    else if(field=="calendar.edit.scope"&&calendarSeriesOriginal_&&!calendarConverting_)
     {
         add(_LW("settings.calendar.scope.once"),!calendarScopeSeries_);
         add(_LW("settings.calendar.scope.series"),calendarScopeSeries_);
@@ -2174,8 +2177,10 @@ std::vector<calendar::FeishuCalendarInfo> SystemPanelModel::WritableFeishuCalend
 bool SystemPanelModel::CanConvertCalendarEvent(std::string_view nodeId) const
 {
     const auto found=calendarEvents_.find(std::string(nodeId));
-    return found!=calendarEvents_.end()&&found->second.seriesId.empty()&&
-        !found->second.feishuBinding&&found->second.remoteEventId.empty()&&!WritableFeishuCalendars().empty();
+    if(!source_.calendar.feishuCommand||found==calendarEvents_.end())return false;
+    const auto& event=found->second;
+    return !event.feishuBinding&&event.remoteEventId.empty()&&event.subscriptionId.empty()&&
+        (event.seriesId.empty()||source_.calendar.mutations.seriesById)&&!WritableFeishuCalendars().empty();
 }
 bool SystemPanelModel::CanLinkCalendarEvent(std::string_view nodeId) const
 {
@@ -2197,8 +2202,10 @@ bool SystemPanelModel::LinkCalendarEvent(std::string_view nodeId)
 }
 bool SystemPanelModel::ConvertCalendarEvent(std::string_view nodeId)
 {
-    if(!CanConvertCalendarEvent(nodeId)||!CalendarEventCommand(nodeId,false))return false;
-    calendarConverting_=true;calendarDestination_=WritableFeishuCalendars().front().id;
+    if(!CanConvertCalendarEvent(nodeId)||!CalendarEventCommand(nodeId,false,CalendarEventIsSeries(nodeId)))return false;
+    const auto writable=WritableFeishuCalendars();
+    if(writable.empty()){LeaveCalendarEditor(false);Refresh(available_);return false;}
+    calendarConverting_=true;calendarDestination_=writable.front().id;
     Refresh(available_);return true;
 }
 void SystemPanelModel::RefreshFeishuCalendar()
@@ -2226,6 +2233,12 @@ void SystemPanelModel::SubmitFeishuEvent(const calendar::CalendarEvent& candidat
     using namespace calendar;
     auto& editor=*calendarEditor_;
     if(!source_.calendar.feishuCommand||calendarRemotePending_)return;
+    if(!calendarFeishuOriginal_&&!editor.original.feishuBinding)
+    {
+        const auto writable=WritableFeishuCalendars();
+        if(std::ranges::find(writable,calendarDestination_,&FeishuCalendarInfo::id)==writable.end())
+        {editor.error="feishu_failed";return;}
+    }
     if(calendarRemoteRequest_.empty())
     {
         GUID value{};
@@ -2262,7 +2275,7 @@ void SystemPanelModel::SubmitFeishuEvent(const calendar::CalendarEvent& candidat
     {
         editor.draft=candidate;editor.error.clear();calendarRemotePending_=true;
     }
-    else editor.error=result==FeishuResult::Busy?"feishu_busy":result==FeishuResult::InvalidInput?
+    else editor.error=result==FeishuResult::Conflict?"conflict":result==FeishuResult::Busy?"feishu_busy":result==FeishuResult::InvalidInput?
         "invalid_rule":result==FeishuResult::Unauthorized?"feishu_failed":"unavailable";
 }
 bool SystemPanelModel::CalendarCanRefreshSubscription(std::string_view nodeId) const
@@ -2443,6 +2456,7 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
     auto& heading=Add("calendar.edit.heading",ui::Role::Text,Rect(56,10,scene_.width-72,36),
         _LW(calendarConverting_?"settings.calendar.feishuConvert":
             editor->original.id.empty()?"settings.calendar.add":"settings.calendar.edit"));heading.bold=true;heading.fontSize=17;
+    if(calendarConverting_&&calendarScopeSeries_)heading.text.append(L" · ").append(_LW("settings.calendar.scope.series"));
     const bool wide=scene_.width>=560;const float width=scene_.width-32;
     const float leftWidth=wide?(width-16)*.56f:width,right=wide?32+leftWidth:16,rightWidth=wide?width-leftWidth-16:width;
     const auto field=[&](const char* suffix,float x,float y,float w,float h,bool enabled=true){
@@ -2482,7 +2496,7 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
     field("date",right,dateY,rightWidth,36);
     float allDayY=dateY+72;
     const auto destinations=CalendarChoices("calendar.edit.destination");
-    if(!destinations.empty()||calendarRemotePending_&&!calendarDestination_.empty())
+    if(!destinations.empty()||!calendarDestination_.empty())
     {
         const auto selected=std::ranges::find(destinations,true,&CalendarChoiceOption::selected);
         const auto target = std::ranges::find(calendarFeishu_.calendars, calendarDestination_, &calendar::FeishuCalendarInfo::id);
@@ -2571,7 +2585,7 @@ float SystemPanelModel::CalendarEditor(float viewportWidth)
             _LW("settings.calendar.feishuConvertHint"));
         hint.wrap=true;hint.secondary=true;footer+=54;
     }
-    if(calendarSeriesOriginal_)
+    if(calendarSeriesOriginal_&&!calendarConverting_)
     {
         choiceField("calendar.edit.scope",_LW("settings.calendar.scope"),
             _LW(calendarScopeSeries_?"settings.calendar.scope.series":"settings.calendar.scope.once"),

@@ -11,7 +11,7 @@ namespace snowdesktop
 struct SystemCalendarActions;
 struct SystemPanelInputMethodActions;
 enum class SystemPanelShortcut;
-enum class CalendarMenuKind { Local, Series, Subscription, ManagedSubscription, Convertible, BindableCloud };
+enum class CalendarMenuKind { Local, Series, Subscription, ManagedSubscription, Convertible, ConvertibleSeries, BindableCloud };
 class SystemPanel
 {
 public:
@@ -46,6 +46,17 @@ public:
     HWND InputMethodWindow() const;
     HWND InputMethodRowAt(POINT screen) const;
     std::vector<InputMethodRow> InputMethodRows() const;
+    struct CalendarRow
+    {
+        std::string key;
+        std::wstring name;
+        RECT screen;
+        bool selected, enabled, clickable, context;
+    };
+    HWND CalendarWindow() const;
+    HWND CalendarRowAt(POINT screen) const;
+    std::vector<CalendarRow> CalendarRows() const;
+    bool CanDismissCalendar() const;
     struct InputMethodPresentation
     {
         std::string firstKey, selectedKey, hoveredKey;

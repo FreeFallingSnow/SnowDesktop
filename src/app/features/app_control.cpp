@@ -190,6 +190,7 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
     if (!startupInitializationComplete_ || exitRequested_)
         throw Error("not_ready", "Application is starting or shutting down");
     if (method == "ui.openTrayMenu" || method == "ui.dismissChoiceDialog" ||
+        method == "ui.openCalendar" || method == "ui.dismissCalendar" ||
         method == "input.begin" || method == "input.pointer" || method == "input.keyboard" || method == "input.state" || method == "input.end")
         return HandlePrivatePointer(method, params);
     if (method == "settings.search" || method == "settings.catalog" || method == "settings.get" ||

@@ -67,10 +67,16 @@ struct Data
     };
     struct PendingDates
     {
-        std::string calendarId, requestId;
-        std::vector<std::string> bodies;
+        std::string calendarId, source, requestId;
+        std::vector<std::pair<std::string, std::string>> entries;
         std::size_t confirmed = 0;
         std::map<std::string, std::string> eventIds;
+    };
+    struct PendingSeries
+    {
+        std::string key, master;
+        std::map<std::string, std::string> instances;
+        std::size_t confirmed = 0;
     };
     Account account;
     FeishuSnapshot view;
@@ -79,6 +85,7 @@ struct Data
     MonthWindow cacheWindow;
     std::optional<FeishuBinding> createdBinding;
     std::optional<PendingDates> pendingDates;
+    std::optional<PendingSeries> pendingSeries;
 };
 
 std::int64_t Now()
@@ -767,7 +774,8 @@ bool LoadEvents(Client& client, Data& data, const std::string& date, bool setDat
     return true;
 }
 
-std::optional<std::string> MutationBody(const FeishuEvent& event, const FeishuCommand& command)
+std::optional<std::string> MutationBody(const FeishuEvent& event, const std::string& recurrence,
+    std::optional<int> reminderMinutes)
 {
     if (event.title.empty() || event.title.size() > 2048 || event.notes.size() > 32768 ||
         !Day(event.startDate) || !Day(event.endDate) || event.endDate < event.startDate)
@@ -786,17 +794,17 @@ std::optional<std::string> MutationBody(const FeishuEvent& event, const FeishuCo
         const auto endTime = Timestamp(event.endDate, event.endMinutes);
         if (!startTime || !endTime || std::stoll(*startTime) >= std::stoll(*endTime))
             return std::nullopt;
-        const auto timezone = command.recurrence.empty() ? std::string{} :
+        const auto timezone = recurrence.empty() ? std::string{} :
             ",\"timezone\":" + Quote(std::string(current_zone()->name()));
         start = "{\"timestamp\":" + Quote(*startTime) + timezone + "}";
         end = "{\"timestamp\":" + Quote(*endTime) + timezone + "}";
     }
     auto body = "{\"summary\":" + Quote(event.title) + ",\"description\":" + Quote(event.notes) +
         ",\"start_time\":" + start + ",\"end_time\":" + end;
-    if (!command.recurrence.empty()) body += ",\"recurrence\":" + Quote(command.recurrence);
-    if (command.reminderMinutes)
+    if (!recurrence.empty()) body += ",\"recurrence\":" + Quote(recurrence);
+    if (reminderMinutes)
     {
-        const auto minutes = *command.reminderMinutes;
+        const auto minutes = *reminderMinutes;
         if (minutes < -1 || minutes > 40320) return std::nullopt;
         body += minutes < 0 ? ",\"reminders\":[]" :
             ",\"reminders\":[{\"minutes\":" + std::to_string(minutes) + "}]";
@@ -833,32 +841,46 @@ void CreateDates(Client& client, Data& data, const FeishuCommand& command, const
         client.Fail(FeishuResult::InvalidInput);
         return;
     }
-    std::vector<std::string> bodies;
+    std::vector<std::pair<std::string, std::string>> entries;
     auto event = command.event;
     for (const auto& date : command.dates)
     {
+        const auto change = command.uploadExceptions.find(date);
+        if (change != command.uploadExceptions.end() && !change->second) continue;
         event.startDate = event.endDate = date;
-        auto body = MutationBody(event, command);
+        auto body = change == command.uploadExceptions.end() ?
+            MutationBody(event, {}, command.reminderMinutes) :
+            MutationBody(*change->second, {}, change->second->reminderMinutes);
         if (!body)
         {
             client.Fail(FeishuResult::InvalidInput);
             return;
         }
-        bodies.push_back(std::move(*body));
+        entries.emplace_back(date, std::move(*body));
     }
-    if (!data.pendingDates || data.pendingDates->calendarId != calendar.id || data.pendingDates->bodies != bodies)
-        data.pendingDates = Data::PendingDates{calendar.id, command.requestId, std::move(bodies), 0, {}};
+    if (entries.empty())
+    {
+        client.Fail(FeishuResult::InvalidInput);
+        return;
+    }
+    const auto source = command.localId.empty() ? std::string{} :
+        command.localId + "/" + std::to_string(command.localRevision) + "/" + calendar.id;
+    if (!data.pendingDates || data.pendingDates->calendarId != calendar.id ||
+        data.pendingDates->source != source || data.pendingDates->entries != entries)
+        data.pendingDates = Data::PendingDates{calendar.id, source, command.requestId, std::move(entries), 0, {}};
     auto& pending = *data.pendingDates;
     const auto path = CalendarPath(calendar.id) + "/events?idempotency_key=";
-    for (auto& index = pending.confirmed; index < pending.bodies.size(); ++index)
+    for (auto& index = pending.confirmed; index < pending.entries.size(); ++index)
     {
-        const auto key = DateRequestKey(pending.requestId, index);
+        const auto& [origin, body] = pending.entries[index];
+        const auto key = source.empty() ? DateRequestKey(pending.requestId, index) :
+            DateRequestKey(source + "/" + origin + "/" + body, 0);
         if (key.empty())
         {
             client.Fail(index > 0 ? FeishuResult::Partial : FeishuResult::Failed);
             return;
         }
-        const auto response = client.Api(path + key, L"POST", pending.bodies[index]);
+        const auto response = client.Api(path + key, L"POST", body);
         if (!response)
         {
             if (index > 0) data.view.result = FeishuResult::Partial;
@@ -870,7 +892,7 @@ void CreateDates(Client& client, Data& data, const FeishuCommand& command, const
             client.Fail(FeishuResult::Partial);
             return;
         }
-        pending.eventIds.emplace(command.dates[index], id);
+        pending.eventIds.emplace(origin, id);
     }
     if (command.bindLocal)
         data.createdBinding = FeishuBinding{BindingAccountKey(data.account), calendar.id, calendar.name,
@@ -886,7 +908,8 @@ void MutateBound(Client& client, Data& data, const FeishuCommand& command, const
     {
         auto event = command.event;
         if (!command.dates.empty()) event.startDate = event.endDate = command.dates[index];
-        const auto body = deleting ? std::optional<std::string>{std::in_place} : MutationBody(event, command);
+        const auto body = deleting ? std::optional<std::string>{std::in_place} :
+            MutationBody(event, command.recurrence, command.reminderMinutes);
         if (!body)
         {
             client.Fail(FeishuResult::InvalidInput);
@@ -910,6 +933,98 @@ void MutateBound(Client& client, Data& data, const FeishuCommand& command, const
             });
         else RememberEvent(data, *response, calendar);
     }
+}
+
+// Resolve every target before changing any instance. In particular, a move
+// onto another occurrence's date must not change the identity of either one.
+bool ResolveUploadInstances(Client& client, const std::string& path, const FeishuCommand& command,
+    Data::PendingSeries& pending)
+{
+    if (!pending.instances.empty()) return true;
+    if (pending.master.size() <= 2 || !pending.master.ends_with("_0")) return false;
+    std::map<std::string, std::string> instances;
+    const auto prefix = pending.master.substr(0, pending.master.size() - 1);
+    for (const auto& entry : command.uploadExceptions)
+    {
+        const auto& origin = entry.first;
+        if (instances.contains(origin)) continue;
+        const auto day = Day(origin);
+        if (!day) return false;
+        // At most one occurrence a day. Include both adjoining days for
+        // all-day events and open interval endpoints in different zones.
+        const auto response = client.Api(path + "/" + Encode(pending.master) +
+            "/instances?page_size=100&start_time=" + Timestamp(*day - days{1}, 0) +
+            "&end_time=" + Timestamp(*day + days{32}, 0));
+        const auto* items = response ? Items(*response) : nullptr;
+        if (!items || Bool(*response->Find("data"), "has_more")) return false;
+        for (const auto& item : items->array)
+        {
+            const auto id = Field(item, "event_id");
+            if (!Safe(id, 512) || !id.starts_with(prefix) || id.size() == prefix.size() ||
+                id[prefix.size()] == '0' || id.find_first_not_of("0123456789", prefix.size()) != id.npos ||
+                Bool(item, "is_exception") || Field(item, "status") == "cancelled" ||
+                Field(item, "status") == "canceled") continue;
+            std::string date;
+            int minute = 0;
+            if (!ReadTime(item.Find("start_time"), command.event.allDay, date, minute) ||
+                (!command.event.allDay && minute != command.event.startMinutes) ||
+                !command.uploadExceptions.contains(date)) continue;
+            const auto [it, inserted] = instances.emplace(date, id);
+            if (!inserted && it->second != id) return false;
+        }
+        if (!instances.contains(origin)) return false;
+    }
+    std::set<std::string> ids;
+    for (const auto& entry : instances)
+        if (!ids.insert(entry.second).second) return false;
+    pending.instances = std::move(instances);
+    return true;
+}
+
+void CreateWithExceptions(Client& client, Data& data, const FeishuCommand& command,
+    const FeishuCalendarInfo& calendar, const std::string& path, const std::string& key,
+    const std::string& masterBody)
+{
+    // Validate the complete request before creating anything on the server.
+    std::map<std::string, std::string> bodies;
+    for (const auto& [origin, change] : command.uploadExceptions)
+    {
+        if (!change) continue;
+        auto body = MutationBody(*change, {}, change->reminderMinutes);
+        if (!body) { client.Fail(FeishuResult::InvalidInput); return; }
+        bodies.emplace(origin, std::move(*body));
+    }
+    if (!data.pendingSeries || data.pendingSeries->key != key)
+    {
+        const auto response = client.Api(path + "?idempotency_key=" + Encode(key), L"POST", masterBody);
+        if (!response) return;
+        const auto id = RememberEvent(data, *response, calendar);
+        if (!Safe(id, 512)) { client.Fail(FeishuResult::LocalRetained); return; }
+        data.pendingSeries = Data::PendingSeries{key, id, {}, 0};
+    }
+    auto& pending = *data.pendingSeries;
+    if (!ResolveUploadInstances(client, path, command, pending))
+    {
+        data.view.result = FeishuResult::Partial;
+        return;
+    }
+    std::size_t index = 0;
+    for (const auto& [origin, id] : pending.instances)
+    {
+        if (++index <= pending.confirmed) continue;
+        const auto body = bodies.find(origin);
+        const auto response = body == bodies.end() ? client.Api(path + "/" + Encode(id), L"DELETE") :
+            client.Api(path + "/" + Encode(id), L"PATCH", body->second);
+        if (!response)
+        {
+            data.view.result = FeishuResult::Partial;
+            return;
+        }
+        pending.confirmed = index;
+    }
+    data.createdBinding = FeishuBinding{BindingAccountKey(data.account), calendar.id,
+        calendar.name, data.account.region, {{"", pending.master}}};
+    data.pendingSeries.reset();
 }
 
 void Mutate(Client& client, Data& data, const FeishuCommand& command)
@@ -956,18 +1071,24 @@ void Mutate(Client& client, Data& data, const FeishuCommand& command)
         }
         return;
     }
-    const auto body = MutationBody(event, command);
+    const auto body = MutationBody(event, command.recurrence, command.reminderMinutes);
     if (!body || (creating && !Safe(command.requestId, 64)))
     {
         client.Fail(FeishuResult::InvalidInput);
         return;
     }
     const auto key = creating && command.bindLocal && !command.localId.empty()
-        ? DateRequestKey(command.localId + "/" + std::to_string(command.localRevision), 0)
+        ? DateRequestKey(command.localId + "/" + std::to_string(command.localRevision) +
+            "/" + calendar->id + "/" + *body, 0)
         : command.requestId;
     if (creating && key.empty())
     {
         client.Fail(FeishuResult::Failed);
+        return;
+    }
+    if (creating && !command.uploadExceptions.empty())
+    {
+        CreateWithExceptions(client, data, command, *calendar, path, key, *body);
         return;
     }
     const auto response = creating
@@ -991,6 +1112,8 @@ EventDateRanges AffectedEventDates(const Data& data, const FeishuCommand& comman
     if (!command.recurrence.empty() || (command.wholeSeries && command.dates.empty())) return {};
     EventDateRanges dates;
     for (const auto& date : command.dates) dates.emplace_back(date, date);
+    for (const auto& [origin, change] : command.uploadExceptions)
+        if (change && change->startDate != origin) dates.emplace_back(change->startDate, change->endDate);
     if (command.dates.empty() && command.action != FeishuAction::Remove)
         dates.emplace_back(command.event.startDate, command.event.endDate);
     if (command.action != FeishuAction::Create)
@@ -1038,6 +1161,7 @@ void UpdateConnectedView(Data& data)
     data.view.extra.tasksEnabled = data.account.tasksAuthorized;
     data.calendarsLoaded = false;
     data.pendingDates.reset();
+    data.pendingSeries.reset();
 }
 
 bool ConnectDevice(Client& client, Data& data, const FeishuCommand& command,
@@ -1136,6 +1260,7 @@ Data Run(Data data, FeishuCommand command,
             data.view = {};
             data.calendarsLoaded = false;
             data.pendingDates.reset();
+            data.pendingSeries.reset();
         }
         return data;
     }
@@ -1693,11 +1818,17 @@ std::optional<std::string> FeishuCalendar::BoundOccurrence(const FeishuBinding& 
         return mapped->second;
     const auto master = binding.eventIds.find("");
     if (master == binding.eventIds.end()) return std::nullopt;
+    std::optional<std::string> match;
     for (const auto& event : state_->data.view.events)
         if (event.calendarId == binding.calendarId && event.startDate == date &&
             event.id != master->second && MasterId(event) == master->second)
-            return event.id;
-    return std::nullopt;
+        {
+            // Two occurrences can land on one day after rescheduling. Never
+            // pick one by cache order for a destructive operation.
+            if (match && *match != event.id) return std::nullopt;
+            match = event.id;
+        }
+    return match;
 }
 
 void FeishuCalendar::CompleteLocalMutation(const std::string& id, int revision, bool ok)

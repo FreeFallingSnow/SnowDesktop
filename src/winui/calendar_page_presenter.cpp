@@ -915,8 +915,8 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
             destination.SelectedIndex(destinationId.empty() ? 0 : found == destinationItems.end() ? -1 :
                 static_cast<int>(found - destinationItems.begin()) + 1);
         }
-        const bool eligible = editing.feishuBinding || (editingSeries.id.empty() || editingSeriesMode &&
-            editingSeries.exceptions.empty()) && (!destinationItems.empty() || !destinationId.empty());
+        const bool eligible = editing.feishuBinding || (editing.seriesId.empty() || editingSeriesMode) &&
+            (!destinationItems.empty() || !destinationId.empty());
         destinationRow.root.Visibility(eligible ? mux::Visibility::Visible : mux::Visibility::Collapsed);
         updatingDestination = false;
         UpdateCloudButtons();
@@ -1001,7 +1001,8 @@ struct CalendarPagePresenter::Impl : std::enable_shared_from_this<Impl>
         const auto result = actions.feishuCommand(generation, std::move(command));
         if (result != calendar::FeishuResult::Ready)
         {
-            SetError(L(result == calendar::FeishuResult::Busy ? "settings.calendar.feishuBusy" :
+            SetError(L(result == calendar::FeishuResult::Conflict ? "settings.calendar.conflict" :
+                result == calendar::FeishuResult::Busy ? "settings.calendar.feishuBusy" :
                 result == calendar::FeishuResult::InvalidInput ? "settings.calendar.invalid" :
                 result == calendar::FeishuResult::Unauthorized ? "settings.calendar.feishuPermissionError" :
                     "settings.calendar.failed"));
