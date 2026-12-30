@@ -13,16 +13,19 @@
 namespace snowdesktop
 {
 inline constexpr D2D1_COLOR_F kBarWidgetPlacementStroke{0.39f, 0.66f, 1.f, 0.95f};
+inline constexpr D2D1_COLOR_F kBarWidgetMemberStroke{.19f, .85f, .64f, .98f};
 inline constexpr float kBarWidgetPlacementFillOpacity = .08f;
 
 struct BarWidgetDropGuide
 {
     RECT bounds{};
     bool verticalLine = false;
+    bool memberOnly = false;
 };
 
 inline void DrawBarWidgetDropGuides(ID2D1RenderTarget* context, std::span<const BarWidgetDropGuide> guides,
-    UINT dpi, D2D1_COLOR_F color = kBarWidgetPlacementStroke)
+    UINT dpi, D2D1_COLOR_F color = kBarWidgetPlacementStroke,
+    D2D1_COLOR_F memberColor = kBarWidgetMemberStroke)
 {
     if (std::none_of(guides.begin(), guides.end(), [](const auto& guide) {
         return !IsRectEmpty(&guide.bounds);
@@ -40,6 +43,7 @@ inline void DrawBarWidgetDropGuides(ID2D1RenderTarget* context, std::span<const 
     {
         const auto& bounds = guide.bounds;
         if (IsRectEmpty(&bounds)) continue;
+        brush->SetColor(guide.memberOnly ? memberColor : color);
         const float left = static_cast<float>(bounds.left), top = static_cast<float>(bounds.top);
         const float right = static_cast<float>(bounds.right), bottom = static_cast<float>(bounds.bottom);
         const float width = static_cast<float>(bounds.right - bounds.left);

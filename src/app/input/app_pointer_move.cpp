@@ -66,10 +66,16 @@ void DesktopApp::ShowBarWidgetDropHint(POINT point)
 {
     std::wstring hint;
     bool highlighted = barWidgetRevealHidden_;
+    const bool memberOnly = barWidgetDrop_ && !barWidgetDrop_->memberOwnerId.empty();
     if (barWidgetDrop_)
     {
         hint = snowdesktop::IsDockWidgetPosition(barWidgetDrop_->position)
             ? _LW("settings.nav.dock") : _LW("settings.nav.statusBar");
+        if (memberOnly)
+        {
+            hint += L" · ";
+            hint += _LW("core.drag.bar_active_only");
+        }
         if (!barWidgetDrop_->stackTarget.empty())
         {
             hint += L" · ";
@@ -93,7 +99,8 @@ void DesktopApp::ShowBarWidgetDropHint(POINT point)
     else { HideDragHintWindow(); return; }
 
     const auto source = barWidgetPointer_.dragging ? FindWidgetIndexById(barWidgetPointer_.id) : mouseDownWidgetIndex_;
-    if (!rightButtonItemDrag_ && source < widgets_.size() && widgets_[source].type == DesktopWidgetType::LuaStack)
+    if (!memberOnly && !rightButtonItemDrag_ && source < widgets_.size() &&
+        widgets_[source].type == DesktopWidgetType::LuaStack)
     {
         hint += L" · ";
         hint += _LW("core.drag.lua_stack_detach_hint");

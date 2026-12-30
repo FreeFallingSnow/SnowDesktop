@@ -34,6 +34,10 @@ bool DesktopApp::IsBarWidgetPlacementDrag(bool& dockEligibilityConfirmed) const
     if (widget.type == DesktopWidgetType::LuaStack)
     {
         snowdesktop::performance::Scope check("input", "widget.stack.dock_support");
+        // A loaded top card can offer a lane even if another member rules out the stack.
+        const auto active = snowdesktop::lua_stack::Active(widgets_, mouseDownWidgetIndex_);
+        if (active < widgets_.size() && !snowdesktop::lua_stack::IsStorageMember(widgets_[active]) &&
+            widgetEngine_->GetBarPresentation(widgets_[active].id)) return true;
         dockEligibilityConfirmed = CanDockLuaWidget(widget);
         return dockEligibilityConfirmed;
     }
@@ -508,12 +512,13 @@ void DesktopApp::SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDrop
             previous.neighbor == next.neighbor && previous.afterNeighbor == next.afterNeighbor &&
             previous.mixedNeighbor == next.mixedNeighbor && previous.leftNeighbor == next.leftNeighbor &&
             previous.afterAppName == next.afterAppName &&
-            previous.stackTarget == next.stackTarget &&
+            previous.stackTarget == next.stackTarget && previous.memberOwnerId == next.memberOwnerId &&
             previous.statusMonitor == next.statusMonitor && previous.dockMonitor == next.dockMonitor &&
             previous.choice == next.choice && previous.draggedId == next.draggedId && previous.requestedExtent == next.requestedExtent &&
             EqualRect(&previous.marker, &next.marker)) return;
     }
-    const bool dockGuidesChanged = barWidgetDropGuides_.dock != guides.dock;
+    const bool dockGuidesChanged = barWidgetDropGuides_.dock != guides.dock ||
+        barWidgetDropGuides_.dockMemberOnly != guides.dockMemberOnly;
     const bool dockTargetChanged = (barWidgetDrop_ && barWidgetDrop_->dockMonitor) || (target && target->dockMonitor);
     const auto invalidateEmbeddedDock = [this](const auto& placement) {
         if (!hwnd_ || !placement || !placement->dockMonitor) return;
@@ -598,22 +603,39 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
     const auto index = FindWidgetIndexById(id);
     if (!widgetEngine_ || index >= widgets_.size()) return {};
     const auto& widget = widgets_[index];
-    const bool allowDock = dockEligibilityConfirmed || CanDockLuaWidget(widget);
-    const auto data = widgetEngine_->GetBarPresentation(id);
-    const int mask = snowdesktop::lua_stack::Placement(widgets_, widget).visibility;
-    const auto statusChoice = AvailableBarChoice(widget, false, mask);
-    const auto dockChoice = AvailableBarChoice(widget, true, mask);
+    const bool wholeDock = dockEligibilityConfirmed || CanDockLuaWidget(widget);
+    // Resolve the two lanes independently. Never arm the live Ctrl gesture here:
+    // leaving a member-only lane must immediately resume dragging the whole stack.
+    const auto active = !memberDrag && widget.type == DesktopWidgetType::LuaStack && !widget.barPlacement.OnBar()
+        ? snowdesktop::lua_stack::Active(widgets_, index) : widgets_.size();
+    const bool hasMember = active < widgets_.size() && !snowdesktop::lua_stack::IsStorageMember(widgets_[active]);
+    const auto& statusWidget = hasMember ? widgets_[active] : widget;
+    const auto& dockWidget = wholeDock ? widget : statusWidget;
+    const bool allowDock = wholeDock || (hasMember && CanDockLuaWidget(dockWidget));
+    const auto data = widgetEngine_->GetBarPresentation(statusWidget.id);
+    const auto choiceFor = [this](const DesktopWidget& candidate, bool dock) {
+        return AvailableBarChoice(candidate, dock, snowdesktop::lua_stack::Placement(widgets_, candidate).visibility);
+    };
+    const auto statusChoice = data ? choiceFor(statusWidget, false) : std::nullopt;
+    const auto dockChoice = allowDock ? choiceFor(dockWidget, true) : std::nullopt;
     const snowdesktop::BarWidgetDropCapabilities allowed{
         statusChoice && data && !data->statusContent && !data->statusGlyph.empty(),
-        allowDock && dockChoice.has_value(), statusChoice && data && data->statusContent};
+        dockChoice.has_value(), statusChoice && data && data->statusContent,
+        hasMember && statusChoice.has_value(), hasMember && !wholeDock && dockChoice.has_value()};
     if (guides) *guides = allowed;
     if (!allowed || occluded) return {};
-    const auto* content = ResolveLuaWidgetContent(&widget);
-    const auto& renderId = content ? content->id : id;
+    const auto* content = ResolveLuaWidgetContent(&dockWidget);
+    const auto& renderId = content ? content->id : dockWidget.id;
     const auto resolveStack = [&](snowdesktop::BarWidgetDropTarget target) {
-        target.draggedId = id;
-        target.choice = (snowdesktop::IsDockWidgetPosition(target.position) ? dockChoice : statusChoice).value_or("");
-        if (!target.stackTarget.empty() && CanCombineDockWidgets(id, target.stackTarget, memberDrag))
+        const bool dock = snowdesktop::IsDockWidgetPosition(target.position);
+        target.draggedId = dock ? dockWidget.id : statusWidget.id;
+        target.memberOwnerId = target.draggedId == id ? std::wstring{} : id;
+        target.choice = (dock ? dockChoice : statusChoice).value_or("");
+        snowdesktop::lua_stack::MemberDrag implicit;
+        const auto* member = memberDrag;
+        if (!target.stackTarget.empty() && !target.memberOwnerId.empty() && implicit.Begin(widgets_, index))
+            member = &implicit;
+        if (!target.stackTarget.empty() && CanCombineDockWidgets(target.draggedId, target.stackTarget, member))
             target.marker = target.stackFrame;
         else
         {
@@ -625,7 +647,7 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
     const POINT screen{desktopPoint.x + virtualLeft_, desktopPoint.y + virtualTop_};
     if (statusBar_)
         if (auto target = statusBar_->FindWidgetDropTarget(screen, id, allowed,
-            [this, &widget, &renderId, &dockChoice, &statusChoice](snowdesktop::WidgetBarPosition position,
+            [this, &dockWidget, &renderId, &dockChoice, &statusChoice](snowdesktop::WidgetBarPosition position,
                 HMONITOR monitor, UINT dpi, int height) -> LONG {
                 const bool dock = snowdesktop::IsDockWidgetPosition(position);
                 const auto& choice = dock ? dockChoice : statusChoice;
@@ -633,7 +655,7 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
                     return snowdesktop::DockReadout(dwriteFactory_.Get(), systemDataProvider_.get(), *choice,
                         generalSettings_.statusBar, snowdesktop::bar_readouts::Presentation(*widgetEngine_, renderId, *choice, BarRoleForMonitor(monitor), dock), dpi, height);
                 return dock
-                    ? MeasureDockWidgetLength(widget, monitor, height, dpi, false)
+                    ? MeasureDockWidgetLength(dockWidget, monitor, height, dpi, false)
                     : widgetEngine_->MeasureWidgetStatusBar(renderId, monitor, dpi, height);
             }))
             return resolveStack(std::move(*target));
@@ -649,7 +671,7 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
                         generalSettings_.statusBar, snowdesktop::bar_readouts::Presentation(
                             *widgetEngine_, renderId, *dockChoice, BarRoleForMonitor(monitor), true),
                         dpi, thickness, nullptr, {}, {}, vertical);
-                return MeasureDockWidgetLength(widget, monitor, thickness, dpi, vertical);
+                return MeasureDockWidgetLength(dockWidget, monitor, thickness, dpi, vertical);
             }))
         {
             OffsetRect(&target->marker, virtualLeft_, virtualTop_);

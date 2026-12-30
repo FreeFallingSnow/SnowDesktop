@@ -145,6 +145,8 @@ std::array<BarWidgetDropGuide, kWidgetDropPositions.size()> StatusBarWidgetDropG
     if (!allowed.icons) leading = trailing = {};
     if (!allowed.content) mixed = {};
     if (!allowed.dock || !merged) dockLeading = dockTrailing = {};
+    leading.memberOnly = trailing.memberOnly = mixed.memberOnly = allowed.statusMemberOnly;
+    dockLeading.memberOnly = dockTrailing.memberOnly = allowed.dockMemberOnly;
     return zones;
 }
 
@@ -1887,7 +1889,8 @@ struct StatusBar::Impl
             visualState.indicator.reset();
             if (gap != previewItems.end() && !IsRectEmpty(&gap->bounds))
                 visualState.indicator = gap->bounds;
-            visualState.indicatorStyle = StatusBarDropIndicatorStyle::Widget;
+            visualState.indicatorStyle = widgetDropPreview->memberOwnerId.empty()
+                ? StatusBarDropIndicatorStyle::Widget : StatusBarDropIndicatorStyle::WidgetMember;
             return S_OK;
         }
         void Paint(bool prepareHidden = false, bool trayOnly = false, TrayScrollFrame* scrollFrame = nullptr,
@@ -2178,7 +2181,9 @@ struct StatusBar::Impl
             if (dirty) context->PushAxisAlignedClip(D2D1::RectF(static_cast<float>(dirty->left),
                 static_cast<float>(dirty->top), static_cast<float>(dirty->right),
                 static_cast<float>(dirty->bottom)), D2D1_ANTIALIAS_MODE_ALIASED);
-            DrawBarWidgetDropGuides(context, guides, dpi, palette.highContrast ? palette.highlight : kBarWidgetPlacementStroke);
+            DrawBarWidgetDropGuides(context, guides, dpi,
+                palette.highContrast ? palette.highlight : kBarWidgetPlacementStroke,
+                palette.highContrast ? palette.highlight : kBarWidgetMemberStroke);
             if (dirty) context->PopAxisAlignedClip();
         }
 
@@ -4053,10 +4058,16 @@ std::optional<BarWidgetDropTarget> StatusBar::FindWidgetDropTarget(POINT screen,
             kWidgetDropPositions[static_cast<size_t>(zone - zones.begin())];
         if (position == WidgetBarPosition::Desktop)
         {
-            if (window->widgetDropPreview && window->widgetDropSource == sourceId &&
+            const auto& previous = window->widgetDropPreview;
+            const auto stillAllowed = [&](WidgetBarPosition lane) {
+                if (IsDockWidgetPosition(lane)) return merged && allowed.dock;
+                return lane == WidgetBarPosition::StatusMixed ? allowed.content : allowed.icons;
+            };
+            if (previous && stillAllowed(previous->position) && (window->widgetDropSource == sourceId ||
+                (!sourceId.empty() && previous->memberOwnerId == sourceId)) &&
                 ((window->paintedInteraction.indicator && PtInRect(&*window->paintedInteraction.indicator, point)) ||
-                    PtInRect(&window->widgetDropPreview->marker, screen)))
-                return window->widgetDropPreview;
+                    PtInRect(&previous->marker, screen)))
+                return previous;
             if (!merged || !allowed.dock || !PtInRect(&layout.dockCenter, point)) continue;
             const LONG midpoint = layout.dockCenter.left + (layout.dockCenter.right - layout.dockCenter.left) / 2;
             position = point.x < midpoint ? WidgetBarPosition::DockLeading : WidgetBarPosition::DockTrailing;
@@ -4124,6 +4135,7 @@ void StatusBar::SetWidgetDropPreview(const BarWidgetDropTarget* target, std::wst
         }
         const auto& previous = window->widgetDropPreview;
         const bool samePreview = preview ? previous && window->widgetDropSource == source &&
+            preview->memberOwnerId == previous->memberOwnerId &&
             preview->position == previous->position && preview->neighbor == previous->neighbor &&
             preview->mixedNeighbor == previous->mixedNeighbor && preview->leftNeighbor == previous->leftNeighbor &&
             preview->afterAppName == previous->afterAppName &&

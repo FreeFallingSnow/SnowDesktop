@@ -437,6 +437,13 @@ bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& 
     const auto& id = target.draggedId;
     const auto index = FindWidgetIndexById(id);
     if (index >= widgets_.size() || !widgetEngine_) return false;
+    snowdesktop::lua_stack::MemberDrag implicit;
+    if (!target.memberOwnerId.empty())
+    {
+        if (memberDrag || !implicit.Begin(widgets_, FindWidgetIndexById(target.memberOwnerId)) ||
+            implicit.MemberIndex(widgets_) != index) return false;
+        memberDrag = &implicit;
+    }
     const auto presentation = widgetEngine_->GetBarPresentation(id);
     if (snowdesktop::IsDockWidgetPosition(target.position) || !presentation ||
         presentation->statusMode != WidgetBarPresentation::StatusMode::Both)
@@ -470,6 +477,8 @@ bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& 
     if (!selected || !widgetEngine_ || exitRequested_) return false;
     const auto rebound = FindWidgetIndexById(id);
     if (rebound >= widgets_.size()) return false;
+    if (!target.memberOwnerId.empty() &&
+        snowdesktop::lua_stack::Active(widgets_, implicit.OwnerIndex(widgets_)) != rebound) return false;
     const auto& current = widgets_[rebound];
     if (current.packageId != package || current.barPlacement != source ||
         current.gridCell.pageId != cell.pageId || current.gridCell.column != cell.column ||

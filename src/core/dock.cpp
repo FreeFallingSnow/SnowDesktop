@@ -5084,22 +5084,24 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* d
         const std::array guides{
             BarWidgetDropGuide{WidgetDropZone(regions[0], guidePanel, false)},
             BarWidgetDropGuide{WidgetDropZone(regions[1], guidePanel, true)}};
-        DrawBarWidgetDropGuides(context, guides, dpi);
+        DrawBarWidgetDropGuides(context, guides, dpi, app_->barWidgetDropGuides_.dockMemberOnly
+            ? kBarWidgetMemberStroke : kBarWidgetPlacementStroke);
     }
+    const auto& drop = app_->barWidgetDrop_;
+    const auto stroke = drop && !drop->memberOwnerId.empty() ? kBarWidgetMemberStroke : kBarWidgetPlacementStroke;
     if (app_->GetDockWidgetInsertionPreview(monitor))
     {
-        DrawBarWidgetPlacementFrame(context, insertionFrame, dpi, kBarWidgetPlacementStroke,
+        DrawBarWidgetPlacementFrame(context, insertionFrame, dpi, stroke,
             kBarWidgetPlacementFillOpacity);
         return;
     }
 
     const RECT marker = app_->BarWidgetDropMarker();
     if (IsRectEmpty(&marker) || IsMergedWithStatusBar()) return;
-    const auto& drop = app_->barWidgetDrop_;
     const bool stacking = drop && drop->dockMonitor == monitor && !drop->stackTarget.empty();
     const auto drawMarker = [&](RECT bounds) {
         if (stacking) DrawBarWidgetStackPlacementFrame(context, bounds, dpi);
-        else DrawBarWidgetPlacementFrame(context, bounds, dpi, kBarWidgetPlacementStroke, kBarWidgetPlacementFillOpacity);
+        else DrawBarWidgetPlacementFrame(context, bounds, dpi, stroke, kBarWidgetPlacementFillOpacity);
     };
     for (const auto& region : regions)
     {
