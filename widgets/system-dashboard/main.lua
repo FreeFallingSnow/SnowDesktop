@@ -295,30 +295,26 @@ local function cardGrid(w, h, count, showChart, strip)
 end
 
 local function dashboard(context, model)
-    local panel = context.surface == "popover"
     local w, h = layout.contentWidth(), layout.contentHeight()
-    if panel then w, h = layout.width(), layout.height() end
     if w <= 0 or h <= 0 then return end
     local placement = context.placementId or "desktop"
     local dpi = context.dpi.scaleX
     local ink, muted, cpuColor, gpuColor, memoryColor = colors()
     local visible = {}
     for _, item in ipairs(cards) do
-        if panel or enabled(item.setting) then visible[#visible + 1] = item.key end
+        if enabled(item.setting) then visible[#visible + 1] = item.key end
     end
-    if not panel then
-        interaction.region({key = "dashboard", shape = {type = "rect", x = 0, y = 0, width = w, height = h},
-            events = {contextMenu = {id = "dashboard.menu", scope = "component"}},
-            accessibility = {role = "group", label = l10n.tr("dash.name")}})
-        rotating[placement] = nil
-        if #visible > 1 and layout.columns() == 1 and layout.rows() == 1 then
-            rotating[placement] = true
-            visible = {visible[math.floor(time.now() / rotationMs) % #visible + 1]}
-        end
+    interaction.region({key = "dashboard", shape = {type = "rect", x = 0, y = 0, width = w, height = h},
+        events = {contextMenu = {id = "dashboard.menu", scope = "component"}},
+        accessibility = {role = "group", label = l10n.tr("dash.name")}})
+    rotating[placement] = nil
+    if #visible > 1 and layout.columns() == 1 and layout.rows() == 1 then
+        rotating[placement] = true
+        visible = {visible[math.floor(time.now() / rotationMs) % #visible + 1]}
     end
     local count = #visible
     local values = sample(model)
-    local strip = not panel and layout.rows() == 1
+    local strip = layout.rows() == 1
     local showChart = not strip and enabled("chart") and w >= 270 * dpi and h >= 300 * dpi
     local rows, columns, down, across = cardGrid(w / dpi, h / dpi, math.max(1, count), showChart, strip)
     local scale = math.min(dpi * 1.25, w / (across * 86), h / (down * 54))
@@ -363,7 +359,7 @@ local function dashboard(context, model)
         end
         if horizontal then dx = scroll.offset else dy = scroll.offset end
         draw.pushClip(0, viewport.y, w, viewport.height, {scroll = scroll, fadeLength = pad})
-    elseif not panel then
+    else
         scrollLayouts[placement] = nil
     end
 
@@ -521,7 +517,7 @@ return widget.define({
     bg = 0x101925, alpha = 0.75, border = 0xE1ECFF, borderAlpha = 0.16, gradientEndA = 0.66,
     settings = settings,
     setup = setup, render = dashboard, menu = menu,
-    statusBar = {size = size, render = bar, panel = dashboard, panelWidth = 366, panelHeight = 340},
+    statusBar = {size = size, render = bar},
     dock = {size = size, render = bar},
     event = function(_, model, event)
         if event.kind == "schedule" and event.id == "cards.rotate" and next(rotating) then

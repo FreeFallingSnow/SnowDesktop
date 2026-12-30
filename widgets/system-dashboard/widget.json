@@ -58,7 +58,6 @@
     "schedule.basic",
     "schedule.visibility",
     "widget.bar",
-    "widget.panel",
     "draw.immediate",
     "draw.advanced",
     "draw.text.inkAlignment",

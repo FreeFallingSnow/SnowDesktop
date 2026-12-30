@@ -861,11 +861,9 @@ bool WidgetSystemDataProvider::StopTopic(
                 (void)id;
                 interval = std::min(interval, value);
             }
-            auto& schedule = schedules_.at(std::string(topic));
-            schedule.interval = interval;
-            schedule.due = Clock::now() + interval;
-            ++configurationGeneration_;
-            condition_.notify_all();
+            // Removing a consumer can only keep or lengthen the interval. Keep
+            // the pending sample on time and use the new interval after it.
+            schedules_.at(demand->first).interval = interval;
             return true;
         }
         demands_.erase(demand);
