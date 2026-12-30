@@ -115,7 +115,7 @@ local function label(x, y, width, text, size, color, bold, align)
         nil, nil, nil, {x = align or "center", y = "center"})
 end
 
-local function history(handle, options, width, height, color, scale, dashed, preview)
+local function history(handle, options, width, height, plotTop, color, scale, dashed, preview)
     local samples = handle and handle:history(options) or {}
     if preview and #samples < 2 then
         -- Offline thumbnails only. Live panels wait for real, consecutive samples.
@@ -156,7 +156,7 @@ local function history(handle, options, width, height, color, scale, dashed, pre
             if last and (point.timestamp <= last or point.timestamp - last > 2500) then flush() end
             path[#path + 1] = {op = last and "line" or "move",
                 x = width * (1 - math.max(0, point.ageMs) / 60000),
-                y = height - 2 * scale - (height - 4 * scale) * math.max(0, math.min(1, point.value / 100))}
+                y = height - 2 * scale - (height - plotTop - 4 * scale) * math.max(0, math.min(1, point.value / 100))}
             last = point.timestamp
         end
     end
@@ -164,24 +164,25 @@ local function history(handle, options, width, height, color, scale, dashed, pre
     return ready
 end
 
-local function chart(context, model, values, w, graph, header, pad, scale, ink, muted, cpuColor, gpuColor)
+local function chart(context, model, values, w, graph, pad, scale, ink, muted, cpuColor, gpuColor)
+    -- Keep the grid behind the legend, but leave the full 0–100% range unobstructed.
+    local plotTop = 24 * scale
     for index = 0, 6 do
         local x = w * index / 6
         draw.line(x, 0, x, graph, 0.5 * scale, muted, 0.2)
     end
     for index = 0, 4 do
-        local y = graph * index / 4
+        local y = plotTop + (graph - plotTop) * index / 4
         draw.line(0, y, w, y, 0.5 * scale, muted, 0.2)
     end
-    local cpu = history(model.cpu, nil, w, graph, cpuColor, scale, false, context.preview)
+    local cpu = history(model.cpu, nil, w, graph, plotTop, cpuColor, scale, false, context.preview)
     local gpu = (context.preview or values.adapter) and history(model.gpu, {adapterId = values.adapter},
-        w, graph, gpuColor, scale, true, context.preview)
+        w, graph, plotTop, gpuColor, scale, true, context.preview)
     if not cpu and not gpu then
-        label(w / 2, graph / 2, w - 2 * pad, l10n.tr("dash.waiting"), 12 * scale, muted)
+        label(w / 2, (plotTop + graph) / 2, w - 2 * pad, l10n.tr("dash.waiting"), 12 * scale, muted)
     end
 
-    local y = graph + header / 2
-    label(pad, y, w - 2 * pad - 136 * scale, l10n.tr("dash.name"), 17 * scale, ink, true, "start")
+    local y = plotTop / 2
     for n, key in ipairs({"CPU", "GPU"}) do
         local x = w - pad - (2 - n) * 64 * scale - 51 * scale
         if n == 1 then draw.line(x, y, x + 18 * scale, y, 1.5 * scale, cpuColor)
@@ -190,7 +191,7 @@ local function chart(context, model, values, w, graph, header, pad, scale, ink, 
                 draw.line(x + j * 7 * scale, y, x + (j * 7 + 4) * scale, y, 1.5 * scale, gpuColor)
             end
         end
-        label(x + 23 * scale, y, 32 * scale, key, 12 * scale, muted, false, "start")
+        label(x + 23 * scale, y, 32 * scale, key, 12 * scale, ink, false, "start")
     end
 end
 
@@ -279,11 +280,10 @@ local function dashboard(context, model)
     local top = pad
     if showChart then
         local unit = math.min(scale, w / 280)
-        local header = 38 * unit
-        local graph = math.min(h * 0.34, w * 0.7, h - header - pad - down * 64 * dpi)
-        if count == 0 then graph = h - header - 40 * dpi end
-        chart(context, model, values, w, graph, header, pad, unit, ink, muted, cpuColor, gpuColor)
-        top = graph + header
+        local graph = math.min(h * 0.38, w * 0.7, h - 2 * pad - down * 64 * dpi)
+        if count == 0 then graph = h - pad - 40 * dpi end
+        chart(context, model, values, w, graph, pad, unit, ink, muted, cpuColor, gpuColor)
+        top = graph + pad
     end
     if count == 0 then
         scrollLayouts[placement] = nil
@@ -402,7 +402,7 @@ local settings = {
     groups = {{id = "cards", label = l10n.tr("dash.cards")}},
     fields = {
         {key = "chart", type = "bool", label = l10n.tr("dash.chart"), default = true,
-         agentDescription = "Shows the last minute of CPU and GPU load with the heading and legend on multi-row desktop panels at least 270 by 300 logical pixels. Independent of which cards are selected."},
+         agentDescription = "Shows the last minute of CPU and GPU load with a legend inside the chart at the top right on multi-row desktop panels at least 270 by 300 logical pixels. Independent of which cards are selected."},
         {key = "temperatures", type = "bool", label = l10n.tr("dash.temps"), default = true,
          agentDescription = "Shows available CPU and GPU temperatures on this desktop panel when the card is large enough."},
     },
