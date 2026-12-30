@@ -693,6 +693,7 @@
 ---@field panelOptions? SnowWidgetPanelOptions Declare and probe widget.panel.options. Width and height override panelWidth and panelHeight, with the same limits.
 
 ---@class SnowWidgetDock
+---@field mode? 'placement'|'both' Defaults to placement. With widget.dock.modeChoice, both offers Move or Map on a desktop drop into a Dock slot. Direct creation stays Dock-only.
 ---@field size? fun(context: SnowWidgetContext, model: any): number Desired length in logical pixels along the Dock. The measurement context is square, with both dimensions equal to the bar thickness.
 ---@field render fun(context: SnowWidgetContext, model: any): SnowViewNode? Draw immediately or return a view tree with view.surface.dock.
 

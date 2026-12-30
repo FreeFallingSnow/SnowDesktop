@@ -2,6 +2,7 @@ local player = module.require("modules/player.lua")
 local localPlayback = module.require("modules/local_playback.lua")
 local systemAudio = module.require("modules/system_audio.lua")
 local responsive = module.require("modules/responsive.lua")
+local bar = module.require("modules/bar.lua")
 
 local mediaCurrent
 local mediaArtwork
@@ -84,6 +85,10 @@ local settings = {
         },
     },
 }
+
+for _, field in ipairs(bar.fields) do
+    settings.fields[#settings.fields + 1] = field
+end
 
 local function previewSession()
     return {
@@ -885,6 +890,41 @@ local function viewTree(context, model)
     })
 end
 
+local function barTitle(model, session)
+    local title = session and session.title
+    if not title or title == "" then
+        title = localPlayback.isLocal(model.localPlayback) and l10n.tr("music.empty")
+            or l10n.tr("workshop.aurora_player.empty")
+    end
+    return (title:gsub("[\r\n\t]+", " "))
+end
+
+local function measureBar(context, model)
+    return bar.size(context, barTitle(model, currentSession(model)))
+end
+
+local function barTrack(model)
+    local session, timestamp = currentSession(model)
+    syncMediaIdentity(model, session, timestamp)
+    local playing = session and session.playbackStatus == "playing"
+    if model.pendingPlayback then playing = model.pendingPlayback == "playing" end
+    return {
+        title = barTitle(model, session),
+        artist = session and (session.artist ~= "" and session.artist or session.sourceName) or "",
+        artwork = currentArtwork(model, session),
+        controls = session and session.controls or {},
+        playing = playing, permitted = model.preview or controlAllowed(model),
+    }
+end
+
+local function renderBar(context, model)
+    bar.render(context, model, barTrack(model), palette(context, false), glyphs)
+end
+
+local function renderStatusPanel(context, model)
+    bar.panel(barTrack(model), palette(context, false), glyphs)
+end
+
 local function seekRelative(model, delta)
     local session = currentSession(model)
     if not player.canControl(session,
@@ -930,6 +970,7 @@ local function commitSeek(model, session, timeline, fraction)
 end
 
 local function event(context, model, value)
+    if bar.event(model, value) then return end
     if value.kind=="panel" or value.kind=="popover" then
         if value.action=="opened" then model.auxiliarySurface=value.kind
         elseif value.action=="closed" and model.auxiliarySurface==value.kind then
@@ -1093,7 +1134,10 @@ local function event(context, model, value)
     elseif value.id == "launcher.open" then
         if localPlayback.isLocal(model.localPlayback) and not session then
             localPlayback.event(context,model.localPlayback,{kind="action",id="local.files"})
-        elseif not localPlayback.isLocal(model.localPlayback) and not session then startLauncher(model) end
+        elseif not localPlayback.isLocal(model.localPlayback) and (not session or
+            ((value.surface=="dock" or value.surface=="statusBar") and session.playbackStatus~="playing")) then
+            startLauncher(model)
+        end
     elseif value.id == "launcher.configure" then
         chooseLauncher()
     elseif value.id == "launcher.clear" then
@@ -1135,6 +1179,7 @@ local function menu(_context, model, request)
             icon = fluent.settings, iconFont = "fluent",
         },
     }
+    table.insert(items, 1, bar.displayMenu())
     local sourceItems=localPlayback.menuItems(model.localPlayback)
     sourceItems[#sourceItems+1]={type="separator"}
     for _, item in ipairs(items) do sourceItems[#sourceItems+1]=item end
@@ -1246,6 +1291,7 @@ local function dispose(_context,model)
     if model and model.localPlayback then model.localPlayback.player:stop() end
     animation.cancelFrame(RECORD_FRAME)
     schedule.cancel(PROGRESS_TICK)
+    bar.dispose()
     if mediaCurrent then mediaCurrent:unsubscribe() end
     if mediaArtwork then mediaArtwork:unsubscribe() end
     if audioAnalysis then audioAnalysis:unsubscribe() end
@@ -1274,6 +1320,11 @@ descriptor = {
         blurRadius = 8,
     },
     view = viewTree,
+    statusBar = {
+        mode = "both", glyph = bar.statusGlyph, size = measureBar, render = renderBar,
+        panel = renderStatusPanel, panelWidth = 370, panelHeight = 170,
+    },
+    dock = { mode = "both", size = measureBar, render = renderBar },
     panel = function(context,model)
         if model.systemAudio.surface=="panel" then return systemAudio.view(model.systemAudio,model.localPlayback) end
         return localPlayback.panel(context,model.localPlayback,currentSession(model),controlAllowed(model))

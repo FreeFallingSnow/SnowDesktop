@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.20.0",
+  "minHostVersion": "1.0.22.0",
   "author": "SnowDesktop Workshop Lab",
   "license": "GPL-3.0-only",
   "name": "Music Controls",
   "nameKey": "workshop.aurora_player.name",
-  "version": "1.1.24",
+  "version": "1.2.0",
   "description": "System media controls and local music playback with album art, playlists, shuffle, repeat, playback speed, and optional live spectrum.",
   "descriptionKey": "workshop.aurora_player.description",
   "preview": "workshop-preview.png",
@@ -19,6 +19,12 @@
   ],
   "locales": {
     "en-US": {
+      "workshop.aurora_player.display": "Show",
+      "workshop.aurora_player.show_artwork": "Show Artwork",
+      "workshop.aurora_player.show_title": "Show Track Title",
+      "workshop.aurora_player.show_previous": "Show Previous Button",
+      "workshop.aurora_player.show_play_pause": "Show Play/Pause Button",
+      "workshop.aurora_player.show_next": "Show Next Button",
       "workshop.aurora_player.name": "Music Controls",
       "workshop.aurora_player.description": "Control system media or play local music, with album art, playlists, playback modes, speed, and an optional live spectrum.",
       "workshop.aurora_player.visualizer": "Show live spectrum",
@@ -104,6 +110,12 @@
       "music.faster": "Faster"
     },
     "zh-CN": {
+      "workshop.aurora_player.display": "显示内容",
+      "workshop.aurora_player.show_artwork": "显示封面",
+      "workshop.aurora_player.show_title": "显示曲名",
+      "workshop.aurora_player.show_previous": "显示上一曲按钮",
+      "workshop.aurora_player.show_play_pause": "显示播放／暂停按钮",
+      "workshop.aurora_player.show_next": "显示下一曲按钮",
       "workshop.aurora_player.name": "音乐控制",
       "workshop.aurora_player.description": "控制系统媒体或播放本地音乐，支持专辑封面、播放列表、播放模式、倍速和可选实时频谱。",
       "workshop.aurora_player.visualizer": "显示实时频谱",
@@ -189,6 +201,12 @@
       "music.faster": "提高速度"
     },
     "zh-TW": {
+      "workshop.aurora_player.display": "顯示內容",
+      "workshop.aurora_player.show_artwork": "顯示封面",
+      "workshop.aurora_player.show_title": "顯示曲名",
+      "workshop.aurora_player.show_previous": "顯示上一首按鈕",
+      "workshop.aurora_player.show_play_pause": "顯示播放／暫停按鈕",
+      "workshop.aurora_player.show_next": "顯示下一首按鈕",
       "workshop.aurora_player.name": "音樂控制",
       "workshop.aurora_player.description": "控制系統媒體或播放本機音樂，支援專輯封面、播放清單、播放模式、倍速和可選即時頻譜。",
       "workshop.aurora_player.visualizer": "顯示即時頻譜",
@@ -274,6 +292,12 @@
       "music.faster": "提高速度"
     },
     "ja-JP": {
+      "workshop.aurora_player.display": "表示項目",
+      "workshop.aurora_player.show_artwork": "カバーアートを表示",
+      "workshop.aurora_player.show_title": "曲名を表示",
+      "workshop.aurora_player.show_previous": "前の曲ボタンを表示",
+      "workshop.aurora_player.show_play_pause": "再生・一時停止ボタンを表示",
+      "workshop.aurora_player.show_next": "次の曲ボタンを表示",
       "workshop.aurora_player.name": "音楽コントロール",
       "workshop.aurora_player.description": "システムメディアの操作とローカル音楽の再生。アルバムアート、プレイリスト、再生モード、再生速度、任意のリアルタイムスペクトラムに対応。",
       "workshop.aurora_player.visualizer": "リアルタイムスペクトラムを表示",
@@ -359,6 +383,12 @@
       "music.faster": "速くする"
     },
     "ko-KR": {
+      "workshop.aurora_player.display": "표시 항목",
+      "workshop.aurora_player.show_artwork": "앨범 아트 표시",
+      "workshop.aurora_player.show_title": "곡 제목 표시",
+      "workshop.aurora_player.show_previous": "이전 곡 버튼 표시",
+      "workshop.aurora_player.show_play_pause": "재생/일시 정지 버튼 표시",
+      "workshop.aurora_player.show_next": "다음 곡 버튼 표시",
       "workshop.aurora_player.name": "음악 제어",
       "workshop.aurora_player.description": "시스템 미디어 제어와 로컬 음악 재생을 지원하며 앨범 표지, 재생 목록, 재생 모드, 속도 및 선택적 실시간 스펙트럼을 제공합니다.",
       "workshop.aurora_player.visualizer": "실시간 스펙트럼 표시",
@@ -444,6 +474,12 @@
       "music.faster": "빠르게"
     },
     "de-DE": {
+      "workshop.aurora_player.display": "Anzeige",
+      "workshop.aurora_player.show_artwork": "Cover anzeigen",
+      "workshop.aurora_player.show_title": "Titelnamen anzeigen",
+      "workshop.aurora_player.show_previous": "Schaltfläche „Vorheriger Titel“ anzeigen",
+      "workshop.aurora_player.show_play_pause": "Schaltfläche für Wiedergabe und Pause anzeigen",
+      "workshop.aurora_player.show_next": "Schaltfläche „Nächster Titel“ anzeigen",
       "workshop.aurora_player.name": "Musiksteuerung",
       "workshop.aurora_player.description": "Systemmedien steuern oder lokale Musik mit Albumcover, Wiedergabelisten, Wiedergabemodi, Geschwindigkeit und optionalem Echtzeitspektrum abspielen.",
       "workshop.aurora_player.visualizer": "Live-Spektrum anzeigen",
@@ -529,6 +565,12 @@
       "music.faster": "Schneller"
     },
     "fr-FR": {
+      "workshop.aurora_player.display": "Affichage",
+      "workshop.aurora_player.show_artwork": "Afficher la pochette",
+      "workshop.aurora_player.show_title": "Afficher le titre du morceau",
+      "workshop.aurora_player.show_previous": "Afficher le bouton Morceau précédent",
+      "workshop.aurora_player.show_play_pause": "Afficher le bouton Lecture/Pause",
+      "workshop.aurora_player.show_next": "Afficher le bouton Morceau suivant",
       "workshop.aurora_player.name": "Commandes musicales",
       "workshop.aurora_player.description": "Contrôlez les médias du système ou écoutez votre musique locale avec pochettes, listes, modes de lecture, vitesse et spectre en temps réel facultatif.",
       "workshop.aurora_player.visualizer": "Afficher le spectre en direct",
@@ -614,6 +656,12 @@
       "music.faster": "Accélérer"
     },
     "es-ES": {
+      "workshop.aurora_player.display": "Mostrar",
+      "workshop.aurora_player.show_artwork": "Mostrar portada",
+      "workshop.aurora_player.show_title": "Mostrar el título de la pista",
+      "workshop.aurora_player.show_previous": "Mostrar el botón Pista anterior",
+      "workshop.aurora_player.show_play_pause": "Mostrar el botón Reproducir/Pausar",
+      "workshop.aurora_player.show_next": "Mostrar el botón Pista siguiente",
       "workshop.aurora_player.name": "Controles de música",
       "workshop.aurora_player.description": "Controla los medios del sistema o reproduce música local con carátulas, listas, modos de reproducción, velocidad y un espectro en tiempo real opcional.",
       "workshop.aurora_player.visualizer": "Mostrar espectro en directo",
@@ -699,6 +747,12 @@
       "music.faster": "Más rápido"
     },
     "es-419": {
+      "workshop.aurora_player.display": "Mostrar",
+      "workshop.aurora_player.show_artwork": "Mostrar carátula",
+      "workshop.aurora_player.show_title": "Mostrar el título de la canción",
+      "workshop.aurora_player.show_previous": "Mostrar el botón Canción anterior",
+      "workshop.aurora_player.show_play_pause": "Mostrar el botón Reproducir/Pausar",
+      "workshop.aurora_player.show_next": "Mostrar el botón Canción siguiente",
       "workshop.aurora_player.name": "Controles de música",
       "workshop.aurora_player.description": "Controla los medios del sistema o reproduce música local con portadas, listas, modos de reproducción, velocidad y un espectro en tiempo real opcional.",
       "workshop.aurora_player.visualizer": "Mostrar espectro en vivo",
@@ -784,6 +838,12 @@
       "music.faster": "Más rápido"
     },
     "pt-BR": {
+      "workshop.aurora_player.display": "Exibir",
+      "workshop.aurora_player.show_artwork": "Mostrar capa",
+      "workshop.aurora_player.show_title": "Mostrar o título da faixa",
+      "workshop.aurora_player.show_previous": "Mostrar o botão Faixa anterior",
+      "workshop.aurora_player.show_play_pause": "Mostrar o botão Reproduzir/Pausar",
+      "workshop.aurora_player.show_next": "Mostrar o botão Próxima faixa",
       "workshop.aurora_player.name": "Controles de música",
       "workshop.aurora_player.description": "Controle a mídia do sistema ou reproduza músicas locais com capas, listas, modos de reprodução, velocidade e espectro em tempo real opcional.",
       "workshop.aurora_player.visualizer": "Mostrar espectro ao vivo",
@@ -869,6 +929,12 @@
       "music.faster": "Mais rápido"
     },
     "ru-RU": {
+      "workshop.aurora_player.display": "шоу",
+      "workshop.aurora_player.show_artwork": "Показать искусство",
+      "workshop.aurora_player.show_title": "Название Track",
+      "workshop.aurora_player.show_previous": "Показать предыдущий бутон",
+      "workshop.aurora_player.show_play_pause": "Кнопка паузы / Pause Button",
+      "workshop.aurora_player.show_next": "Показать следующий бутон",
       "workshop.aurora_player.name": "Управление музыкой",
       "workshop.aurora_player.description": "Управление системным мультимедиа и воспроизведение локальной музыки. Обложки, плейлисты, перемешивание, повтор, скорость и дополнительный звуковой спектр.",
       "workshop.aurora_player.visualizer": "Показать живой спектр",
@@ -954,6 +1020,12 @@
       "music.faster": "быстрее"
     },
     "pl-PL": {
+      "workshop.aurora_player.display": "pokazy",
+      "workshop.aurora_player.show_artwork": "Wyświetlanie sztuki",
+      "workshop.aurora_player.show_title": "Wyświetlanie tytułu",
+      "workshop.aurora_player.show_previous": "Przeczytaj Poprzedni przycisk",
+      "workshop.aurora_player.show_play_pause": "Pokaż przycisk Play/Pause",
+      "workshop.aurora_player.show_next": "Pokaż następny przycisk",
       "workshop.aurora_player.name": "Sterowanie muzyką",
       "workshop.aurora_player.description": "Sterowanie multimediami systemowymi i odtwarzanie lokalnej muzyki z okładkami, listami odtwarzania, losowaniem, powtarzaniem, regulacją prędkości i opcjonalnym widmem dźwięku.",
       "workshop.aurora_player.visualizer": "Spektrum na żywo",
@@ -1039,6 +1111,12 @@
       "music.faster": "szybciej"
     },
     "tr-TR": {
+      "workshop.aurora_player.display": "Göster",
+      "workshop.aurora_player.show_artwork": "Sanat Eserlerini Göster",
+      "workshop.aurora_player.show_title": "Parça Başlığı Göster",
+      "workshop.aurora_player.show_previous": "Önceki Düğmeyi Göster",
+      "workshop.aurora_player.show_play_pause": "Oynat/Duraklat Düğmesini Göster",
+      "workshop.aurora_player.show_next": "Sonraki Düğmeyi Göster",
       "workshop.aurora_player.name": "Müzik Denetimleri",
       "workshop.aurora_player.description": "Sistem medyasını denetler ve yerel müziği çalar. Albüm kapağı, çalma listesi, karıştırma, yineleme, hız ayarı ve isteğe bağlı canlı spektrum içerir.",
       "workshop.aurora_player.visualizer": "Canlı spektrumu göster",
@@ -1188,9 +1266,15 @@
     "data.media.current",
     "data.subscribe",
     "draw.advanced",
+    "draw.glyph",
+    "draw.imageFit.roundedClip",
+    "draw.marqueeText.dock",
+    "draw.text.inkAlignment",
     "draw.immediate",
     "interaction.contextMenu",
     "interaction.contextMenu.submenu",
+    "interaction.region",
+    "interaction.tooltip",
     "l10n.basic",
     "lifecycle.event",
     "lifecycle.model",
@@ -1217,6 +1301,9 @@
     "view.transform.affine",
     "view.tree.core",
     "widget.backgroundLayer",
+    "widget.bar",
+    "widget.statusBar.modeChoice",
+    "widget.dock.modeChoice",
     "widget.size.aspectRatio",
     "settings.permissionOnEnable",
     "view.icon.glyphInk",

@@ -37,7 +37,7 @@ struct WidgetBarPlacement
     int visibility = kAllBarMonitorRoles;
     bool shortcut = false;
 
-    // A status shortcut is a second view of the same instance. Its desktop
+    // A bar shortcut is a second view of the same instance. Its desktop
     // card may live in the grid or on the native desktop.
     bool nativeShortcut = false;
     std::string choice;

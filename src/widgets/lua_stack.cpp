@@ -343,7 +343,7 @@ bool CanCombine(const std::vector<DesktopWidget>& widgets, size_t source, size_t
         Owner(widgets, widgets[target].id) < widgets.size() || widget_groups::HasNativeGroup(widgets, widgets[source]) ||
         widget_groups::HasNativeGroup(widgets, widgets[target])) return false;
     const auto& targetPlacement = widgets[target].barPlacement;
-    const bool dock = IsDockWidgetPosition(targetPlacement.position);
+    const bool dock = IsDockWidgetPosition(targetPlacement.position) && !targetPlacement.shortcut;
     if (targetPlacement.ReplacesDesktop() && !targetPlacement.Native() && !dock) return false;
     const size_t member = memberDrag ? memberDrag->MemberIndex(widgets) : widgets.size();
     if (memberDrag && (member >= widgets.size() || memberDrag->OwnerIndex(widgets) != source ||
@@ -388,7 +388,7 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
     const std::wstring sourceId = widgets[source].id;
     const bool removeSource = widgets[source].type == DesktopWidgetType::LuaStack;
     const auto targetPlacement = widgets[target].barPlacement;
-    const bool dock = IsDockWidgetPosition(targetPlacement.position);
+    const bool dock = IsDockWidgetPosition(targetPlacement.position) && !targetPlacement.shortcut;
     if (widgets[target].type != DesktopWidgetType::LuaStack)
     {
         if (newId.empty() || std::any_of(widgets.begin(), widgets.end(), [&](const auto& w) { return w.id == newId; }))

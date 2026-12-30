@@ -78,6 +78,8 @@ bool DesktopApp::CanCombineDockWidgets(const std::wstring& sourceId, const std::
     const auto target = FindWidgetIndexById(targetId);
     return moving < widgets_.size() && source < widgets_.size() && target < widgets_.size() &&
         (!memberDrag || memberDrag->MemberIndex(widgets_) == moving) &&
+        // A Dock stack owns its members. Never consume a desktop card through its shortcut.
+        !widgets_[moving].barPlacement.shortcut && !widgets_[target].barPlacement.shortcut &&
         snowdesktop::IsDockWidgetPosition(widgets_[target].barPlacement.position) &&
         snowdesktop::lua_stack::CanCombine(widgets_, source, target, false, memberDrag) &&
         CanDockLuaWidget(widgets_[moving]) && CanDockLuaWidget(widgets_[target]);
@@ -839,10 +841,10 @@ bool DesktopApp::CommitBarWidgetDrop(
     if (memberDrag && memberDrag->MemberIndex(widgets_) != index) return false;
     if (!target.stackTarget.empty()) return dock && CommitDockWidgetStack(id, target.stackTarget, memberDrag);
     const auto& previous = widgets_[index].barPlacement;
-    const bool reordering = previous.OnBar() && !snowdesktop::IsDockWidgetPosition(previous.position);
-    const bool shortcut = !dock && shortcutChoice.value_or(
-        reordering && data->statusMode == WidgetBarPresentation::StatusMode::Both
-            ? previous.shortcut : data->KeepsDesktopByDefault());
+    // A stack shell has no Lua presentation. Direct creation in Dock stays bar-only.
+    const bool shortcut = data && (data->OffersModeChoice(dock)
+        ? shortcutChoice.value_or(previous.OnBar() ? previous.shortcut : !dock)
+        : !dock && data->KeepsDesktopByDefault());
     const auto ownerIndex = snowdesktop::lua_stack::Owner(widgets_, id);
     const bool detachDockMember = memberDrag && ownerIndex < widgets_.size() &&
         snowdesktop::IsDockWidgetPosition(widgets_[ownerIndex].barPlacement.position);
@@ -1140,7 +1142,7 @@ bool DesktopApp::RemoveBarWidgetPlacement(const std::wstring& id, std::optional<
     const auto index = FindWidgetIndexById(id);
     if (index >= widgets_.size() || !widgets_[index].barPlacement.OnBar()) return false;
     auto& widget = widgets_[index];
-    // Removing a status shortcut leaves the desktop card exactly where it was.
+    // Removing a shortcut leaves the desktop card exactly where it was.
     const bool keepNativeCard = widget.barPlacement.Native() && widget.barPlacement.shortcut;
     const bool restoreDesktop = !keepNativeCard && widget.barPlacement.ReplacesDesktop();
     if (restoreDesktop && !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled &&
@@ -1324,7 +1326,9 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
         SetMenuItemIcon(menu, snowdesktop::LuaStackSwitchMenu::kSubmenuCommand,
             snowdesktop::menu_fluent_glyphs::kPages, MenuIconFont::FluentRegular);
     }
-    else if (modTarget.empty() && choices.empty()) AppendWidgetContextMenuQuickAction(menu, moveOut, _LW("app.lua_stack.release"), L"\uF582");
+    else if (modTarget.empty() && choices.empty())
+        AppendWidgetContextMenuQuickAction(menu, moveOut, placement.shortcut
+            ? _LW("app.dock.remove_mapping") : _LW("app.lua_stack.release"), L"\uF582");
     if (GetMenuItemCount(menu) > 0) AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
     const POINT local{screen.x - bounds.left, screen.y - bounds.top};
@@ -1799,7 +1803,9 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
         const auto cell = dropping && !target
             ? FindBarWidgetDesktopDropCell(desktopId, desktop, desktopMember != nullptr) : std::nullopt;
         const bool nativeDrop = dropping && !target && CanDropBarWidgetOnNativeDesktop(screen);
-        const auto desktopStack = nativeDrop ? NativeWidgetStackTarget(barWidgetPointer_.id, screen, desktopMember) :
+        const auto nativeIndex = nativeDrop && !desktopMember ? FindWidgetIndexById(desktopId) : widgets_.size();
+        const bool unmapNative = nativeIndex < widgets_.size() && widgets_[nativeIndex].barPlacement.shortcut;
+        const auto desktopStack = nativeDrop && !unmapNative ? NativeWidgetStackTarget(barWidgetPointer_.id, screen, desktopMember) :
             cell ? FindBarWidgetDesktopStackTarget(desktopId, desktop, desktopMember) : std::wstring{};
         SetBarWidgetDesktopDropPreview({});
         SetNativeWidgetDropPreview();
@@ -1833,6 +1839,8 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
                         RefreshBarWidgetPresentation();
                     }
                 }
+                else if (unmapNative)
+                    committed = RemoveBarWidgetPlacement(drag.id, {});
                 else if (nativeDrop)
                     committed = MoveWidgetToNativeDesktop(drag.id, screen, drag.DesktopMember());
                 else if (cell) committed = drag.DesktopMember() ? CommitLuaStackMemberDrag(*cell, drag.DesktopMember()) :
@@ -1890,6 +1898,16 @@ void DesktopApp::UpdateBarWidgetPointerDrop()
         if (barWidgetDrop_) ShowBarWidgetDropHint(desktop);
         else if (nativeDrop)
         {
+            const auto index = !desktopMember ? FindWidgetIndexById(barWidgetPointer_.id) : widgets_.size();
+            if (index < widgets_.size() && widgets_[index].barPlacement.shortcut)
+            {
+                const auto& card = ResolveLuaWidgetFrameOwner(widgets_[index]);
+                SetNativeWidgetDropPreview(nativeWidgets_->Bounds(card.id).value_or(RECT{}), false);
+                const bool dock = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position);
+                ShowDragHintWindowScreen(screen, dock ? _LW("core.drag.remove_dock_map") :
+                    _LW("core.drag.remove_status_map"), false);
+                return;
+            }
             stack = NativeWidgetStackTarget(barWidgetPointer_.id, screen, desktopMember);
             if (!stack.empty()) preview = nativeWidgets_->Bounds(stack).value_or(RECT{});
             else MoveWidgetToNativeDesktop(barWidgetPointer_.id, screen, desktopMember, false, &preview);

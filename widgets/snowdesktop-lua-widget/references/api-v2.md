@@ -222,6 +222,7 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 - `widget.bar`：声明状态栏前景及面板，或在 Dock 两端呈现内容。桌面入口沿用 API v2。
 - `widget.statusBar.optionalPanel`：允许声明省略 `panel` 的状态栏条目。
 - `widget.statusBar.modeChoice`：允许用 `statusBar.mode="both"` 在桌面拖入状态栏时选择移动或映射。
+- `widget.dock.modeChoice`：允许用 `dock.mode="both"` 在桌面拖入 Dock 时选择移动或映射。
 - `widget.menuItemVisibility`：作者可用 `ui.menu` 菜单项的 `visibleOn` 声明显示位置。
 
 ### `widget`
@@ -360,7 +361,13 @@ Dock 的末屏和其余屏使用 `storage.monitorKey("dock_cpuReadoutMode", role
   右键点击单字形时，宿主向 `menu(context, model, request)` 投递组件菜单请求 `component.menu`。
   自定义前景通过 `interaction.region` 声明自己的组件菜单请求。
   区域可用 `tooltip` 声明悬停详情。宿主仅在命中该区域时显示详情。
-- `dock={size?, render}`。可选的 `size(context, model)` 返回主轴长度，单位为逻辑像素。
+- `dock={mode?, size?, render}`。默认 `mode="placement"` 将组件移到 Dock。
+  声明 `widget.dock.modeChoice` 后可设 `mode="both"`。从桌面把单个组件拖到 Dock 两端的空位时，
+  用户可以选择移动或映射。映射保留桌面卡片，共用同一实例和存储，拖回桌面时只移除映射。
+  取消保留原布局，栏内排序和重启保留已选模式。直接添加到 Dock 时只在 Dock 显示。
+  整个堆叠的移动及合并不弹出模式选择。Dock 映射不参与栏内堆叠。
+  兼容旧宿主时可将该能力列入 `optionalFeatures`，探测后再传入 `"both"`，否则省略 `mode`。
+  可选的 `size(context, model)` 返回主轴长度，单位为逻辑像素。
   测量时 `context.logicalSize` 的两个维度均为栏厚，`context.orientation` 给出
   `"horizontal"` 或 `"vertical"`。省略尺寸时宿主按栏厚分配主轴长度。
   `render(context, model)` 使用实际分配的 `layout.width()`、`layout.height()` 即时绘制。

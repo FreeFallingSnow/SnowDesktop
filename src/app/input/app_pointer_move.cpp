@@ -94,7 +94,10 @@ void DesktopApp::ShowBarWidgetDropHint(POINT point)
         const auto index = FindWidgetIndexById(barWidgetPointer_.DesktopDraggedId());
         const bool removeShortcut = !barWidgetPointer_.DesktopMember() && index < widgets_.size() &&
             widgets_[index].barPlacement.shortcut;
-        hint = removeShortcut ? _LW("core.drag.remove_status_map") : _LW("core.drag.move_widget");
+        if (removeShortcut)
+            hint = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position)
+                ? _LW("core.drag.remove_dock_map") : _LW("core.drag.remove_status_map");
+        else hint = _LW("core.drag.move_widget");
     }
     else { HideDragHintWindow(); return; }
 

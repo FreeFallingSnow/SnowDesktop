@@ -1819,7 +1819,7 @@ bool NativeWidgetLayer::Add(DesktopWidget& widget, POINT point, bool automatic, 
     const auto target = DisplayAt(displays, point);
     auto items = dragging ? impl_->drag->original : reuse ? impl_->items : impl_->services.collect();
     if (!reuse) nw::Project(items, displays);
-    // A shortcut returning from the status bar already owns a desktop card.
+    // A card being repositioned may already own a slot on this desktop.
     std::erase_if(items, [&](const Item& item) { return item.id == widget.id; });
     items.push_back(Model(widget, impl_->services.zoom()));
     const size_t index = items.size() - 1;

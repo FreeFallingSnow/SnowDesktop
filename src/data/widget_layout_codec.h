@@ -29,7 +29,7 @@ inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
         widget.barPlacement.order = std::max(0, saved.barOrder);
         if (saved.barVisibility >= 1 && saved.barVisibility <= kAllBarMonitorRoles)
             widget.barPlacement.visibility = saved.barVisibility;
-        widget.barPlacement.shortcut = saved.barShortcut && !dock;
+        widget.barPlacement.shortcut = saved.barShortcut && widget.type == DesktopWidgetType::LuaScript;
         widget.barPlacement.nativeShortcut = widget.barPlacement.shortcut && !saved.nativeDisplay.empty();
     }
     // Before these flags were split, both views used the software values.

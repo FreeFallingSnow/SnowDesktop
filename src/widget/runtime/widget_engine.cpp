@@ -1426,6 +1426,13 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
 
         lua_getfield(state, -1, "dock");
         barPresentation.dock = lua_istable(state, -1);
+        if (barPresentation.dock)
+        {
+            lua_getfield(state, -1, "mode");
+            barPresentation.dockModeChoice = lua_type(state, -1) == LUA_TSTRING &&
+                std::string_view(lua_tostring(state, -1)) == "both";
+            lua_pop(state, 1);
+        }
         lua_pop(state, 1);
     }
 

@@ -304,6 +304,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.invalidate.dockRect",
     "widget.statusBar.optionalPanel",
     "widget.statusBar.modeChoice",
+    "widget.dock.modeChoice",
     "widget.menuItemVisibility",
     "view.actionControls",
     "view.accessibility.metadata",
@@ -1405,6 +1406,16 @@ int LuaDefineWidget(lua_State* state)
             !FieldIsNilOrFunction(state, dock, "render") ||
             !FieldIsNilOrFunction(state, dock, "size"))
             return luaL_error(state, "widget.define: 'dock.render' and optional 'dock.size' must be functions");
+        lua_getfield(state, dock, "mode");
+        if (!lua_isnil(state, -1))
+        {
+            std::size_t length = 0;
+            const char* mode = lua_type(state, -1) == LUA_TSTRING ? lua_tolstring(state, -1, &length) : nullptr;
+            const std::string_view value(mode ? mode : "", length);
+            if (value != "placement" && value != "both")
+                return luaL_error(state, "widget.define: 'dock.mode' must be 'placement' or 'both'");
+        }
+        lua_pop(state, 1);
     }
     lua_pop(state, 1);
 

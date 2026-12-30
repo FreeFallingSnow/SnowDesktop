@@ -62,7 +62,12 @@ to provide the desktop `render` or `view` for older hosts.
   the host's native button size. Give a clicked panel its own `panel` callback
   and layout. For a readout that needs no panel, probe `widget.statusBar.optionalPanel`
   before registering an entry without `panel`.
-- **Dock.** Use `context.orientation` to select the main axis. A horizontal
+- **Dock.** The default `mode="placement"` moves the widget. With
+  `widget.dock.modeChoice`, set `dock.mode="both"` to offer Move or Map when
+  dropping a desktop card into a Dock slot. A shortcut shares the desktop
+  instance and can be dragged off without moving the card. Direct creation
+  adds only a Dock entry. Stack moves and merges retain their own behavior.
+  Use `context.orientation` to select the main axis. A horizontal
   Dock has limited height and grows in width. A vertical Dock has limited
   width and grows in height. In `dock.size`, measure in logical pixels and invalidate
   the surface when the data that controls its length changes. In

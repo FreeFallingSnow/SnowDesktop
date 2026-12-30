@@ -159,13 +159,30 @@ local function currentTemperature(data, unit)
     end
     return temperature
 end
-local function statusWeatherMetrics(context, model, thickness)
+local function barMetrics(context, model, thickness)
     local scale = context.dpi.scaleX
     local data = model.weather.weather
     local conditionKey, kind = weather.condition(data and data.code, data and data.night)
     local condition = l10n.tr(conditionKey)
     local unit = storage.get("unit") == "f" and "f" or "c"
     local temperature = currentTemperature(data, unit)
+    if context.orientation == "vertical" then
+        local padding = math.min(4 * scale, thickness * 0.08)
+        local width = thickness - 2 * padding
+        local icon = math.min(26 * scale, width * 0.72)
+        local font = math.min(13 * scale, width * 0.43)
+        local label = temperature
+        if draw.measureText(label, font, 0, false).width > width then
+            label = weather.temperature(data and data.temp, unit)
+        end
+        local measured = draw.measureText(label, font, 0, false)
+        font = font * math.min(1, width / math.max(1, measured.width))
+        local gap = font >= 8 * scale and padding or 0
+        if gap == 0 then font = 0 end
+        return {kind=kind, condition=condition, temperature=temperature, primary=label,
+            iconSize=icon, textSize=font, gap=gap, textWidth=width,
+            extent=2*padding+icon+gap+font*1.4}
+    end
     local primary, secondary = temperature, nil
     if data and thickness >= 40 * context.dpi.scaleY then
         primary = temperature .. "  " .. condition
@@ -186,13 +203,13 @@ local function statusWeatherMetrics(context, model, thickness)
         textSize = textSize, detailSize = detailSize, first = first, second = second, iconSize = iconSize, gap = gap,
         padding = padding, textWidth = textWidth, extent = 2 * padding + iconSize + gap + textWidth}
 end
-local function measureStatusWeather(context, model)
-    return statusWeatherMetrics(context, model, context.pixelSize.height).extent / context.dpi.scaleX
+local function measureBar(context, model)
+    local vertical = context.orientation == "vertical"
+    local thickness = vertical and context.pixelSize.width or context.pixelSize.height
+    return math.ceil(barMetrics(context, model, thickness).extent /
+        (vertical and context.dpi.scaleY or context.dpi.scaleX))
 end
-local function renderStatusWeather(context, model)
-    local width, height = layout.width(), layout.height()
-    local row = statusWeatherMetrics(context, model, height)
-    local color = widget.theme().contentTheme == 1 and 0x202020 or 0xFFFFFF
+local function drawHorizontal(row, width, height, color)
     local columnWidth = math.min(row.textWidth, width - 2 * row.padding - row.iconSize - row.gap)
     local showText = columnWidth >= row.textSize * 1.5
     local contentWidth = row.iconSize + (showText and row.gap + columnWidth or 0)
@@ -210,6 +227,25 @@ local function renderStatusWeather(context, model)
             textAtInkCenter(x, secondY, row.secondary, row.detailSize, color, columnWidth, false, row.second)
         end
     end
+end
+local function renderBar(context, model)
+    local width, height = layout.width(), layout.height()
+    local vertical = context.orientation == "vertical"
+    local row = barMetrics(context, model, vertical and width or height)
+    local color = widget.theme().contentTheme == 1 and 0x202020 or 0xFFFFFF
+    if vertical then
+        local textHeight = row.textSize * 1.4
+        local show = textHeight > 0 and height >= row.iconSize + row.gap + textHeight
+        local step = show and row.gap + textHeight or 0
+        draw.glyph(statusWeatherIcons[row.kind], width/2, (height-step)/2,
+            math.min(height, row.iconSize), color, "fluent")
+        if show then
+            text(width/2, (height+row.iconSize+row.gap)/2, row.primary, row.textSize,
+                color, row.textWidth, false, textHeight, {x="center", y="center"})
+        end
+    else
+        drawHorizontal(row, width, height, color)
+    end
     local data = model.weather.weather
     local tooltip
     if data then
@@ -221,12 +257,15 @@ local function renderStatusWeather(context, model)
         if row.secondary then details = details .. "\n" .. row.secondary end
         tooltip = {title = model.weather.city or config().cityName or "", text = details}
     end
+    local dock = context.surface == "dock"
+    local events = { contextMenu = { id = "weather.menu", scope = "component" } }
+    if dock then events.click = { id = "weather.details" } end
     interaction.region({
-        key = "weather.statusBar",
+        key = dock and "weather.dock" or "weather.statusBar",
         shape = { type = "rect", x = 0, y = 0, width = width, height = height },
-        events = { contextMenu = { id = "weather.menu", scope = "component" } },
+        events = events, cursor = "hand",
         tooltip = tooltip,
-        accessibility = { role = "group", label = row.condition .. " " .. row.temperature ..
+        accessibility = { role = "button", label = row.condition .. " " .. row.temperature ..
             (row.secondary and " " .. row.secondary or "") },
     })
 end
@@ -517,7 +556,7 @@ local function render(_context,m)
 end
 local function panel(context,m)
     -- The host can constrain the requested panel to the monitor work area.
-    local inline=context.surface=="popover"
+    local inline=m.pickingCity==true
     local row=math.min(ui.metrics().layoutRowHeight,layout.contentHeight()/(inline and 12 or cityPanelRows))
     local colors={field="surface",border="border",selected="surfaceVariant",accent="info"}
     local function label(key,value,size,height,secondary,bold)
@@ -612,8 +651,8 @@ local function panel(context,m)
     return view.column({key="cities.panel",width="fill",height="fill",padding={vertical=row*0.2},gap=row*0.36,children=children})
 end
 
-local function statusPanel(context,m)
-    if m.pickingCity then return panel(context,m) end
+local function weatherPanel(context,m)
+    if m.pickingCity or (context.surface=="panel" and m.cityOnly) then return panel(context,m) end
     renderStatusPanel(context,m)
 end
 
@@ -703,12 +742,17 @@ local function event(_context,m,e)
         local id=e.id
         if id=="keyboard" then if e.key~="Enter" and e.key~="Space" then return end;id=e.value end
         if id=="cities" or id=="cities.empty" then
+            m.cityOnly=true
             widget.openPanel({title=l10n.tr("lua_widget.sky_weather.choose_city"),width=440,height=520})
+        elseif id=="weather.details" then
+            m.cityOnly=false
+            widget.openPanel({width=388,height=392,showHeader=false})
         elseif id=="weather.cities" or id=="weather.choose" then
             schedule.cancel("weather.details")
             m.pickingCity=true
         elseif id=="weather.back" then returnToWeather(m)
-        elseif id=="weather.close" then widget.closePopover()
+        elseif id=="weather.close" then
+            if e.surface=="panel" then widget.closePanel() else widget.closePopover() end
         elseif id=="refresh" and not m.preview then m.weather:refresh(true)
         elseif id=="settings" then widget.openSettings()
         elseif id=="choose" and not m.preview then choose(m,e.value)
@@ -736,9 +780,10 @@ local function dispose(_context,m)
     schedule.cancel("weather.tick");schedule.cancel("city.search");schedule.cancel("weather.details")
 end
 return widget.define({name=l10n.tr("lua_widget.sky_weather.name"),useCustomStyle=true,followPersonalizationDefault=true,showTitle=false,
-    backgroundLayer={render=background,blurRadius=0},render=render,panel=panel,setup=setup,event=event,dispose=dispose,
-    statusBar={mode="both",size=measureStatusWeather,render=renderStatusWeather,
-        panel=statusPanel,panelWidth=388,panelHeight=392,panelOptions={showHeader=false}},
+    backgroundLayer={render=background,blurRadius=0},render=render,panel=weatherPanel,setup=setup,event=event,dispose=dispose,
+    statusBar={mode="both",size=measureBar,render=renderBar,
+        panel=weatherPanel,panelWidth=388,panelHeight=392,panelOptions={showHeader=false}},
+    dock={mode="both",size=measureBar,render=renderBar},
     menu=function() return ui.menu({{id="cities",label=l10n.tr("lua_widget.sky_weather.choose_city"),icon=fluent.city,iconFont="fluent"},
         {id="refresh",label=l10n.tr("lua_widget.sky_weather.refresh"),icon=fluent.refresh,iconFont="fluent"},
         {id="settings",label=l10n.tr("lua_widget.sky_weather.settings"),icon=fluent.settings,iconFont="fluent"}}) end,

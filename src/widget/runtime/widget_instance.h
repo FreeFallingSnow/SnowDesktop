@@ -51,6 +51,11 @@ struct WidgetBarPresentation
     bool statusIcon = false;
     bool statusPanel = false;
     bool dock = false;
+    bool dockModeChoice = false;
+    bool OffersModeChoice(bool onDock) const noexcept
+    {
+        return onDock ? dockModeChoice : statusMode == StatusMode::Both;
+    }
     int panelWidth = 360;
     int panelHeight = 200;
     snowdesktop::widget_api::WidgetPanelOverrides panelOptions;

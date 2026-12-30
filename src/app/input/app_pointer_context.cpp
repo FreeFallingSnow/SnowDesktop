@@ -445,8 +445,8 @@ bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& 
         memberDrag = &implicit;
     }
     const auto presentation = widgetEngine_->GetBarPresentation(id);
-    if (snowdesktop::IsDockWidgetPosition(target.position) || !presentation ||
-        presentation->statusMode != WidgetBarPresentation::StatusMode::Both)
+    const bool dock = snowdesktop::IsDockWidgetPosition(target.position);
+    if (!target.stackTarget.empty() || !presentation || !presentation->OffersModeChoice(dock))
     {
         const bool placed = CommitBarWidgetDrop(id, target, memberDrag);
         if (!placed && widgetAction_ == WidgetAction::Move) MessageBeep(MB_ICONWARNING);
@@ -469,8 +469,8 @@ bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& 
         CommitDragVisualEndBeforeShellOperation();
     }
     const std::vector<snowdesktop::right_drag_actions::Choice> choices{
-        {1, DROPEFFECT_MOVE, 0, L10N_KEY("app.widget.status_move")},
-        {3, DROPEFFECT_LINK, 0, L10N_KEY("app.widget.status_map")},
+        {1, DROPEFFECT_MOVE, 0, dock ? L10N_KEY("app.widget.dock_move") : L10N_KEY("app.widget.status_move")},
+        {3, DROPEFFECT_LINK, 0, dock ? L10N_KEY("app.widget.dock_map") : L10N_KEY("app.widget.status_map")},
     };
     const auto selected = snowdesktop::right_drag_actions::Select(choices,
         ShowRightDragChoices(choices, DesktopWidgetType::LuaScript, screen, false));
@@ -484,7 +484,7 @@ bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& 
         current.gridCell.pageId != cell.pageId || current.gridCell.column != cell.column ||
         current.gridCell.row != cell.row || (!member && IsGroupedWidget(current))) return false;
     const auto active = widgetEngine_->GetBarPresentation(id);
-    if (!active || active->statusMode != WidgetBarPresentation::StatusMode::Both) return false;
+    if (!active || !active->OffersModeChoice(dock)) return false;
     return CommitBarWidgetDrop(id, target, member ? &*member : nullptr, selected->effect == DROPEFFECT_LINK);
 }
 

@@ -1638,9 +1638,10 @@ void DesktopApp::OnLeftButtonUpAt(WPARAM wp, POINT upPoint,
             sampleDrop();
             DWORD menuKeyState = MK_RBUTTON;
             const auto barSource = rightDrop && barWidgetDrop_ && widgetEngine_ &&
-                !snowdesktop::IsDockWidgetPosition(barWidgetDrop_->position)
+                barWidgetDrop_->stackTarget.empty()
                 ? widgetEngine_->GetBarPresentation(barWidgetDrop_->draggedId) : std::nullopt;
-            const bool chooseBarMode = barSource && barSource->statusMode == WidgetBarPresentation::StatusMode::Both;
+            const bool chooseBarMode = barSource && barSource->OffersModeChoice(
+                snowdesktop::IsDockWidgetPosition(barWidgetDrop_->position));
             const bool commitMove = !rightDrop || chooseBarMode || ChooseRightDragDropAction(upPoint,
                 menuKeyState, DROPEFFECT_MOVE | DROPEFFECT_COPY, false);
             const auto menuPairAction = widgetPairAction_;
