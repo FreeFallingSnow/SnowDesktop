@@ -2014,11 +2014,11 @@ void DrawStatusBarDropIndicator(ID2D1DeviceContext* context, const std::optional
     }
     if (indicatorStyle != StatusBarDropIndicatorStyle::Tray)
     {
-        const bool member = indicatorStyle == StatusBarDropIndicatorStyle::WidgetMember;
-        const bool filled = member || indicatorStyle == StatusBarDropIndicatorStyle::Widget ||
+        const bool wholeStack = indicatorStyle == StatusBarDropIndicatorStyle::WholeStack;
+        const bool filled = wholeStack || indicatorStyle == StatusBarDropIndicatorStyle::Widget ||
             indicatorStyle == StatusBarDropIndicatorStyle::WidgetStack;
         DrawBarWidgetPlacementFrame(context, *indicator, dpi,
-            palette.highContrast ? palette.highlight : member ? kBarWidgetMemberStroke : kBarWidgetPlacementStroke,
+            palette.highContrast ? palette.highlight : wholeStack ? kBarWholeStackStroke : kBarWidgetPlacementStroke,
             filled ? kBarWidgetPlacementFillOpacity : 0.f);
         return;
     }

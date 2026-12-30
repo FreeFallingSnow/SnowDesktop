@@ -4771,7 +4771,8 @@ private:
     ComPtr<IDCompositionSurface> dragPreviewDcompSurface_;
     RECT dragPreviewContentBounds_{};
     RECT nativeWidgetDropPreview_{};
-    bool nativeWidgetStackPreview_ = false;
+    enum class NativeWidgetPreviewKind { Single, WholeStack, Combine };
+    NativeWidgetPreviewKind nativeWidgetPreviewKind_ = NativeWidgetPreviewKind::Single;
     RECT dragPreviewWindowBounds_{};
     bool dragPreviewWindowBoundsValid_ = false;
     UINT dragPreviewCompWidth_ = 0;

@@ -140,15 +140,22 @@ void DesktopApp::SetNativeWidgetDropPreview(RECT screen, bool stack)
     if (fileDropDrag_.dragging || trayDragPreview_ || (dragSession_.IsActive() &&
         (!NativeStorageActive() || GetWidgetPairDragSource().widgetIndex >= widgets_.size()))) return;
     OffsetRect(&screen, -virtualLeft_, -virtualTop_);
+    auto kind = stack ? NativeWidgetPreviewKind::Combine : NativeWidgetPreviewKind::Single;
+    if (!stack && barWidgetPointer_.dragging && !barWidgetPointer_.DesktopMember())
+    {
+        const auto index = FindWidgetIndexById(barWidgetPointer_.id);
+        if (index < widgets_.size() && widgets_[index].type == DesktopWidgetType::LuaStack)
+            kind = NativeWidgetPreviewKind::WholeStack;
+    }
     if (dragPreviewItemIndices_.empty() && EqualRect(&screen, &nativeWidgetDropPreview_) &&
-        stack == nativeWidgetStackPreview_ && IsWindowVisible(dragPreviewHwnd_)) return;
-    if (!dragPreviewItemIndices_.empty() || stack != nativeWidgetStackPreview_ || IsRectEmpty(&nativeWidgetDropPreview_))
+        kind == nativeWidgetPreviewKind_ && IsWindowVisible(dragPreviewHwnd_)) return;
+    if (!dragPreviewItemIndices_.empty() || kind != nativeWidgetPreviewKind_ || IsRectEmpty(&nativeWidgetDropPreview_))
         dragPreviewRenderRevision_ = ~dragSession_.StaticSceneRevision();
     // A bare destination (including a stack) must never reuse drag items
     // left over from an earlier desktop, Dock or group-tab preview.
     dragPreviewItemIndices_.clear();
     dragPreviewItemBounds_.clear();
-    nativeWidgetStackPreview_ = stack;
+    nativeWidgetPreviewKind_ = kind;
     nativeWidgetDropPreview_ = screen;
     PresentDragPreviewWindow(screen, false);
 }
@@ -344,13 +351,16 @@ bool DesktopApp::RenderDragPreviewCompositionFrame(
         const auto monitor = MonitorFromWindow(dragPreviewHwnd_, MONITOR_DEFAULTTONEAREST);
         const float scale = nativeWidgets_ ? nativeWidgets_->GridFor(monitor).scale : 1.f;
         const float radius = static_cast<float>(ScaleWidgetCu(CurrentPersonalization().cornerRadius, scale));
-        const float strokeWidth = std::max(1.f, (nativeWidgetStackPreview_ ? 2.5f : 2.f) * scale);
+        const bool combine = nativeWidgetPreviewKind_ == NativeWidgetPreviewKind::Combine;
+        const unsigned color = nativeWidgetPreviewKind_ == NativeWidgetPreviewKind::WholeStack
+            ? snowdesktop::kWholeStackMoveColor : 0x459BFF;
+        const float strokeWidth = std::max(1.f, (combine ? 2.5f : 2.f) * scale);
         const float inset = strokeWidth * .5f;
         const auto& r = nativeWidgetDropPreview_;
         const auto outline = D2D1::RectF(r.left + inset, r.top + inset, r.right - inset, r.bottom - inset);
         DrawD2DRoundedRectangle(context.Get(), outline, std::max(0.f, radius - inset),
-            nativeWidgetStackPreview_ ? snowdesktop::kWidgetStackPlacementFill : D2D1::ColorF(0x459BFF, .2f),
-            nativeWidgetStackPreview_ ? snowdesktop::kWidgetStackPlacementStroke : D2D1::ColorF(0x459BFF, .95f),
+            combine ? snowdesktop::kWidgetStackPlacementFill : D2D1::ColorF(color, .2f),
+            combine ? snowdesktop::kWidgetStackPlacementStroke : D2D1::ColorF(color, .95f),
             strokeWidth);
     }
     else if (pendingFile)
@@ -664,7 +674,7 @@ void DesktopApp::SyncDragPreviewWindow()
             tabLanding.bottom - tabLanding.top != nativeWidgetDropPreview_.bottom - nativeWidgetDropPreview_.top)
             dragPreviewRenderRevision_ = ~dragSession_.StaticSceneRevision();
         nativeWidgetDropPreview_ = tabLanding;
-        nativeWidgetStackPreview_ = false;
+        nativeWidgetPreviewKind_ = NativeWidgetPreviewKind::Single;
         UnionRect(&contentBounds, &contentBounds, &tabLanding);
     }
     PresentDragPreviewWindow(contentBounds, false);

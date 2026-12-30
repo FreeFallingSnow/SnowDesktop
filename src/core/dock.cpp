@@ -5084,11 +5084,11 @@ void DockContainer::DrawWidgetRegions(ID2D1DeviceContext* context, const RECT* d
         const std::array guides{
             BarWidgetDropGuide{WidgetDropZone(regions[0], guidePanel, false)},
             BarWidgetDropGuide{WidgetDropZone(regions[1], guidePanel, true)}};
-        DrawBarWidgetDropGuides(context, guides, dpi, app_->barWidgetDropGuides_.dockMemberOnly
-            ? kBarWidgetMemberStroke : kBarWidgetPlacementStroke);
+        DrawBarWidgetDropGuides(context, guides, dpi, app_->barWidgetDropGuides_.dockWholeStack
+            ? kBarWholeStackStroke : kBarWidgetPlacementStroke);
     }
     const auto& drop = app_->barWidgetDrop_;
-    const auto stroke = drop && !drop->memberOwnerId.empty() ? kBarWidgetMemberStroke : kBarWidgetPlacementStroke;
+    const auto stroke = drop && drop->wholeStack ? kBarWholeStackStroke : kBarWidgetPlacementStroke;
     if (app_->GetDockWidgetInsertionPreview(monitor))
     {
         DrawBarWidgetPlacementFrame(context, insertionFrame, dpi, stroke,

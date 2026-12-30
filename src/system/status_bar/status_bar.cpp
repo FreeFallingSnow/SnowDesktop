@@ -145,8 +145,7 @@ std::array<BarWidgetDropGuide, kWidgetDropPositions.size()> StatusBarWidgetDropG
     if (!allowed.icons) leading = trailing = {};
     if (!allowed.content) mixed = {};
     if (!allowed.dock || !merged) dockLeading = dockTrailing = {};
-    leading.memberOnly = trailing.memberOnly = mixed.memberOnly = allowed.statusMemberOnly;
-    dockLeading.memberOnly = dockTrailing.memberOnly = allowed.dockMemberOnly;
+    dockLeading.wholeStack = dockTrailing.wholeStack = allowed.dockWholeStack;
     return zones;
 }
 
@@ -1889,8 +1888,8 @@ struct StatusBar::Impl
             visualState.indicator.reset();
             if (gap != previewItems.end() && !IsRectEmpty(&gap->bounds))
                 visualState.indicator = gap->bounds;
-            visualState.indicatorStyle = widgetDropPreview->memberOwnerId.empty()
-                ? StatusBarDropIndicatorStyle::Widget : StatusBarDropIndicatorStyle::WidgetMember;
+            visualState.indicatorStyle = widgetDropPreview->wholeStack
+                ? StatusBarDropIndicatorStyle::WholeStack : StatusBarDropIndicatorStyle::Widget;
             return S_OK;
         }
         void Paint(bool prepareHidden = false, bool trayOnly = false, TrayScrollFrame* scrollFrame = nullptr,
@@ -2183,7 +2182,7 @@ struct StatusBar::Impl
                 static_cast<float>(dirty->bottom)), D2D1_ANTIALIAS_MODE_ALIASED);
             DrawBarWidgetDropGuides(context, guides, dpi,
                 palette.highContrast ? palette.highlight : kBarWidgetPlacementStroke,
-                palette.highContrast ? palette.highlight : kBarWidgetMemberStroke);
+                palette.highContrast ? palette.highlight : kBarWholeStackStroke);
             if (dirty) context->PopAxisAlignedClip();
         }
 
@@ -4136,6 +4135,7 @@ void StatusBar::SetWidgetDropPreview(const BarWidgetDropTarget* target, std::wst
         const auto& previous = window->widgetDropPreview;
         const bool samePreview = preview ? previous && window->widgetDropSource == source &&
             preview->memberOwnerId == previous->memberOwnerId &&
+            preview->wholeStack == previous->wholeStack &&
             preview->position == previous->position && preview->neighbor == previous->neighbor &&
             preview->mixedNeighbor == previous->mixedNeighbor && preview->leftNeighbor == previous->leftNeighbor &&
             preview->afterAppName == previous->afterAppName &&

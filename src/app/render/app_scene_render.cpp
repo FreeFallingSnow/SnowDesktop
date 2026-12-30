@@ -603,6 +603,10 @@ void DesktopApp::DrawDynamicOverlays(
                 ? luaStackMemberDrag_.MemberIndex(widgets_) : mouseDownWidgetIndex_;
             const auto* previewSource = barFrameOwner ? barFrameOwner :
                 sourceIndex < widgets_.size() ? &widgets_[sourceIndex] : nullptr;
+            // A shortcut can borrow its stack's frame without moving the stack.
+            const auto* moving = barDesktopDrop ? &widgets_[barSource] :
+                widgetAction_ == WidgetAction::Move ? previewSource : nullptr;
+            const bool wholeStack = moving && moving->type == DesktopWidgetType::LuaStack;
             const auto* content = ResolveLuaWidgetContent(previewSource);
             snowdesktop::widget_runtime::WidgetOutlineGeometry outline;
             RECT envelope = previewBounds;
@@ -638,13 +642,17 @@ void DesktopApp::DrawDynamicOverlays(
                 if (outline.positioned)
                 {
                     snowdesktop::DrawPlacementPreview(ctx, outline.positioned.Get(),
-                        GetItemLayoutScale(previewBounds), ok, barDesktopDrop ? nullptr : &previewBounds);
+                        GetItemLayoutScale(previewBounds), ok, barDesktopDrop ? nullptr : &previewBounds, wholeStack);
                 }
                 else
                 {
-                    const D2D1::ColorF fill = ok ? D2D1::ColorF(0.39f, 0.66f, 1.0f, 0.15f)
+                    const auto validColor = [wholeStack](float opacity) {
+                        return wholeStack ? D2D1::ColorF(snowdesktop::kWholeStackMoveColor, opacity)
+                                          : D2D1::ColorF(0.39f, 0.66f, 1.0f, opacity);
+                    };
+                    const D2D1::ColorF fill = ok ? validColor(.15f)
                                                 : D2D1::ColorF(1.0f, 0.30f, 0.30f, 0.18f);
-                    const D2D1::ColorF border = ok ? D2D1::ColorF(0.39f, 0.66f, 1.0f, 0.75f)
+                    const D2D1::ColorF border = ok ? validColor(.75f)
                                                   : D2D1::ColorF(1.0f, 0.25f, 0.25f, 0.85f);
                     DrawD2DRoundedRectangle(ctx, previewBounds, 8.0f, fill, border, 2.0f);
                 }

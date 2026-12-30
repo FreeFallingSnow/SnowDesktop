@@ -40,8 +40,7 @@ struct BarWidgetDropCapabilities
     bool icons = false;
     bool dock = false;
     bool content = false;
-    bool statusMemberOnly = false;
-    bool dockMemberOnly = false;
+    bool dockWholeStack = false;
     bool operator==(const BarWidgetDropCapabilities&) const = default;
     explicit operator bool() const noexcept { return icons || dock || content; }
 };
@@ -77,5 +76,6 @@ struct BarWidgetDropTarget
     std::string choice;
     // Only set when an unmodified desktop stack drag resolves to its active member.
     std::wstring memberOwnerId;
+    bool wholeStack = false;
 };
 }

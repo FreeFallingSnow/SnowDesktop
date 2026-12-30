@@ -226,7 +226,7 @@ enum class StatusBarDropIndicatorStyle
 {
     Tray,
     Widget,
-    WidgetMember,
+    WholeStack,
     WidgetStack,
     Metric,
 };
