@@ -976,7 +976,8 @@ HWND DesktopApp::ResolveWindowBelowDragPreviewAt(
         const HWND overlay = hit ? GetAncestor(hit, GA_ROOT) : nullptr;
         // A hint can overlap the pointer as it moves or when the tip is clamped
         // to a monitor edge. It must not change the drop target it describes.
-        if (!overlay || (overlay != dragPreviewHwnd_ && overlay != hintHwnd_))
+        if (!overlay || (overlay != dragPreviewHwnd_ && overlay != hintHwnd_ &&
+            !(overlay == floatingPopupHwnd_ && IsOutsideCapturedPopupPanel(screenPoint))))
             return hit;
         first = GetWindow(overlay, GW_HWNDNEXT);
     }
@@ -989,6 +990,7 @@ HWND DesktopApp::ResolveWindowBelowDragPreviewAt(
         // The paired visual is already presentation-only. A disabled but
         // visible window still occludes a floating drop.
         if (candidate == draggedInput || !IsWindowVisible(candidate) ||
+            (candidate == floatingPopupHwnd_ && IsOutsideCapturedPopupPanel(screenPoint)) ||
             (!draggedInput && !IsWindowEnabled(candidate)))
             continue;
         RECT windowRect{};

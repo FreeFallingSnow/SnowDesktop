@@ -1098,8 +1098,9 @@ private:
     bool IsCollectionPopupHostedByFloatingWindow() const;
     bool IsLuaPanelHostedByFloatingWindow() const;
     bool ShouldShowFloatingPopupWindow() const;
-    RECT CalculateFloatingPopupWindowBounds() const;
+    RECT CalculateFloatingPopupWindowBounds(RECT& reservedCollection) const;
     RECT GetFloatingCollectionPopupRegion() const;
+    bool IsOutsideCapturedPopupPanel(POINT screenPoint) const;
     bool StartFloatingPopupOutsideClickMonitor();
     void StopFloatingPopupOutsideClickMonitor();
     void AdvanceFloatingPopupContentGeneration();
@@ -4791,6 +4792,8 @@ private:
     // Desktop coordinates. The HWND itself stays at the virtual desktop origin.
     RECT floatingPopupContentBounds_{};
     RECT floatingPopupCollectionRegion_{};
+    // During captured drags the HWND can cover more than the current panel.
+    RECT floatingPopupCollectionFence_{};
     RECT floatingPopupLuaPanelRegion_{};
     int floatingPopupLuaPanelRadius_ = 0;
     RECT floatingStackIndicatorRegion_{};

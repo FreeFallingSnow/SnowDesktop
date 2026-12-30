@@ -500,9 +500,25 @@ RECT DesktopApp::GetFloatingCollectionPopupRegion() const
     return region;
 }
 
-RECT DesktopApp::CalculateFloatingPopupWindowBounds() const
+bool DesktopApp::IsOutsideCapturedPopupPanel(POINT screenPoint) const
+{
+    if (EqualRect(&floatingPopupCollectionFence_, &floatingPopupCollectionRegion_)) return false;
+    // The captured pointer is routed explicitly. Only the visible pose can
+    // act as a drop surface, even when looking through the drag image.
+    if (!ScreenToClient(hwnd_, &screenPoint)) return true;
+    if (!PtInRect(&floatingPopupCollectionRegion_, screenPoint)) return true;
+    const auto* popup = GetOpenPopupWidget();
+    if (!popup) return true;
+    const auto shape = snowdesktop::popup_round_geometry::Resolve(
+        floatingPopupCollectionRegion_, 18.f * GetCollectionPopupLayoutMetrics(*popup).scale);
+    return !snowdesktop::popup_round_geometry::Contains(shape,
+        {static_cast<float>(screenPoint.x), static_cast<float>(screenPoint.y)});
+}
+
+RECT DesktopApp::CalculateFloatingPopupWindowBounds(RECT& reservedCollection) const
 {
     RECT bounds{};
+    reservedCollection = {};
     if (IsCollectionPopupHostedByFloatingWindow())
     {
         if (const DesktopWidget* popup = GetOpenPopupWidget())
@@ -510,6 +526,7 @@ RECT DesktopApp::CalculateFloatingPopupWindowBounds() const
             RECT panel = GetCollectionPopupRect(*popup);
             if (const auto* motion = GetCollectionPopupResizeTransition())
                 panel = motion->ReservedPanel(panel);
+            reservedCollection = panel;
             bounds = InflateCopy(panel, kPopupSurfacePadding);
         }
     }
@@ -795,6 +812,7 @@ void DesktopApp::DestroyFloatingPopupWindow()
     floatingPopupDcompTarget_.Reset();
     floatingPopupContentBounds_ = {};
     floatingPopupCollectionRegion_ = {};
+    floatingPopupCollectionFence_ = {};
     floatingPopupLuaPanelRegion_ = {};
     floatingStackIndicatorRegion_ = {};
     floatingPopupModalRegion_ = false;
@@ -1451,6 +1469,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
         floatingPopupBackdropUpdatePending_ = false;
         floatingPopupContentBounds_ = {};
         floatingPopupCollectionRegion_ = {};
+        floatingPopupCollectionFence_ = {};
         floatingPopupLuaPanelRegion_ = {};
         floatingStackIndicatorRegion_ = {};
         floatingPopupModalRegion_ = false;
@@ -1466,8 +1485,8 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
         StartFloatingPopupOutsideClickMonitor();
     else StopFloatingPopupOutsideClickMonitor();
 
-    const RECT nextBounds =
-        CalculateFloatingPopupWindowBounds();
+    RECT reservedCollection{};
+    const RECT nextBounds = CalculateFloatingPopupWindowBounds(reservedCollection);
     const RECT nextStackRegion = IsLuaStackIndicatorVisible() ? luaStackIndicator_.bounds : RECT{};
     if (IsRectEmpty(&nextBounds) && IsRectEmpty(&nextStackRegion))
         return;
@@ -1477,6 +1496,14 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
         !EqualRect(&nextBounds, &floatingPopupContentBounds_);
 
     const RECT nextCollectionRegion = GetFloatingCollectionPopupRegion();
+    // Only an internal drag with owned capture can reserve the whole travel.
+    // Clicks and OLE must retain the native per-pose region across processes.
+    const bool capturedResize = GetCollectionPopupResizeTransition() &&
+        !IsRectEmpty(&nextCollectionRegion) && IsRectEmpty(&nextStackRegion) &&
+        !IsLuaPanelHostedByFloatingWindow() && dragSession_.IsActive() &&
+        !dragDropController_.IsTransportActive() &&
+        IsOwnedPointerCaptureWindow(snowdesktop::private_pointer::Capture());
+    const RECT nextCollectionFence = capturedResize ? reservedCollection : nextCollectionRegion;
     const bool stackRegionChanged = !EqualRect(&nextStackRegion, &floatingStackIndicatorRegion_);
     RECT nextLuaPanelRegion{};
     const bool nextModalRegion =
@@ -1493,16 +1520,16 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             ? nextBounds : nativeSlide ? GetLuaWidgetPanelReservedRect() : GetLuaWidgetPanelVisualRect();
     }
     const int nextLuaRadius = nextModalRegion || nativeSlide ? 0 : luaWidgetPanelRequest_.CornerRadius(nextLuaPanelRegion);
-    const bool regionChanged =
+    const bool nativeRegionChanged =
         nextLuaRadius != floatingPopupLuaPanelRadius_ ||
-        !EqualRect(
-            &nextCollectionRegion,
-            &floatingPopupCollectionRegion_) ||
+        !EqualRect(&nextCollectionFence, &floatingPopupCollectionFence_) ||
         !EqualRect(
             &nextLuaPanelRegion,
             &floatingPopupLuaPanelRegion_) ||
         stackRegionChanged ||
         nextModalRegion != floatingPopupModalRegion_;
+    const bool regionChanged = nativeRegionChanged ||
+        !EqualRect(&nextCollectionRegion, &floatingPopupCollectionRegion_);
 
     const RECT desktopFrame{
         virtualLeft_, virtualTop_, virtualLeft_ + std::max(1, virtualWidth_), virtualTop_ + std::max(1, virtualHeight_)};
@@ -1533,6 +1560,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
 
     floatingPopupContentBounds_ = nextBounds;
     floatingPopupCollectionRegion_ = nextCollectionRegion;
+    floatingPopupCollectionFence_ = nextCollectionFence;
     floatingPopupLuaPanelRegion_ = nextLuaPanelRegion;
     floatingPopupLuaPanelRadius_ = nextLuaRadius;
     floatingStackIndicatorRegion_ = nextStackRegion;
@@ -1595,7 +1623,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             UpdateCollectionPopupBackdrop();
     }
 
-    if (!wasVisible || boundsChanged || regionChanged || viewportChanged)
+    if (!wasVisible || boundsChanged || nativeRegionChanged || viewportChanged)
     {
         snowdesktop::performance::Scope applyRegion("popup", "hit_region");
         HRGN windowRegion = CreateRectRgn(0, 0, 0, 0);
@@ -1617,7 +1645,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
             else regionReady = false;
         };
         const auto* popup = IsCollectionPopupHostedByFloatingWindow() ? GetOpenPopupWidget() : nullptr;
-        appendRegion(floatingPopupCollectionRegion_, popup ?
+        appendRegion(floatingPopupCollectionFence_, popup ?
             18.f * GetCollectionPopupLayoutMetrics(*popup).scale : 18.f);
         appendRegion(
             floatingPopupLuaPanelRegion_,
@@ -1974,6 +2002,8 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
         UpdateFloatingPopupWindowBounds(true);
         return 0;
     case WM_NCHITTEST:
+        if (IsOutsideCapturedPopupPanel({GET_X_LPARAM(lp), GET_Y_LPARAM(lp)}))
+            return HTTRANSPARENT;
         if (luaWidgetPanelAnimationCompositorDriven_ && luaWidgetPanelRequest_.barPopupEdge &&
             !floatingPopupModalRegion_ && snowdesktop::animation::RuntimeBarPopupEffect() == snowdesktop::animation::BarSlide)
         {
@@ -2111,6 +2141,8 @@ LRESULT DesktopApp::HandleFloatingPopupMessage(
         return 0;
     case WM_CANCELMODE:
     case WM_CAPTURECHANGED:
+        if (!EqualRect(&floatingPopupCollectionFence_, &floatingPopupCollectionRegion_))
+            PostMessageW(hwnd, kRefreshPopupBoundsMessage, 0, 0);
         luaStackIndicator_.pressedMember.clear();
         if (msg == WM_CANCELMODE) CancelRenameClick();
         ForgetLuaWidgetPanelCapture(hwnd);
