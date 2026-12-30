@@ -3473,5 +3473,7 @@
   "settings.desktopStyle.savedOptions": "Options are saved automatically and take effect when you apply this layout here or from the context menu.",
   "settings.desktopStyle.scoped": "Only the Dock and status bar on the selected displays change. The Windows taskbar stays unchanged.",
   "core.drag.bar_active_only": "Current widget only",
-  "app.run.other_version_migration": "To bring your data with you, switch versions, open {0} and select the current version’s folder above. Import backs up the destination and replaces its data. It leaves the source untouched and does not merge folders."
+  "app.run.other_version_migration": "To bring your data with you, switch versions, open {0} and select the current version’s folder above. Import backs up the destination and replaces its data. It leaves the source untouched and does not merge folders.",
+  "app.widget.dock_map": "Add shortcut to Dock (keep desktop widget)",
+  "app.widget.dock_move": "Move to Dock"
 }

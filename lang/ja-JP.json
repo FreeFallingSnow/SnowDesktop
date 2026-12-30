@@ -3473,5 +3473,7 @@
   "settings.desktopStyle.savedOptions": "選択内容は自動保存され、ここまたは右クリックメニューでレイアウトを適用すると反映されます。",
   "settings.desktopStyle.scoped": "選択した画面の Dock とステータスバーのみ変更します。Windows タスクバーは変更しません。",
   "core.drag.bar_active_only": "現在のウィジェットのみ",
-  "app.run.other_version_migration": "データを引き継ぐには、切り替え後に「{0}」を開き、上記の現在のバージョンのフォルダーを選択します。移行先のデータはバックアップ後に置き換えられます。データは統合されず、移行元に変更はありません。"
+  "app.run.other_version_migration": "データを引き継ぐには、切り替え後に「{0}」を開き、上記の現在のバージョンのフォルダーを選択します。移行先のデータはバックアップ後に置き換えられます。データは統合されず、移行元に変更はありません。",
+  "app.widget.dock_map": "Dock にショートカットを追加（デスクトップに残す）",
+  "app.widget.dock_move": "Dock に移動"
 }

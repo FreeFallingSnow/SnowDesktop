@@ -3473,5 +3473,7 @@
   "settings.desktopStyle.savedOptions": "選項會自動儲存，從這裡或右鍵選單套用配置時生效。",
   "settings.desktopStyle.scoped": "只變更所選螢幕的 Dock 和狀態列，Windows 工作列維持不變。",
   "core.drag.bar_active_only": "僅目前的元件",
-  "app.run.other_version_migration": "若要沿用目前的資料，請在切換後開啟「{0}」，選取上方的目前版本資料夾。移轉時會先備份，再取代目標資料，不會合併或變更來源資料。"
+  "app.run.other_version_migration": "若要沿用目前的資料，請在切換後開啟「{0}」，選取上方的目前版本資料夾。移轉時會先備份，再取代目標資料，不會合併或變更來源資料。",
+  "app.widget.dock_map": "映射到 Dock（保留桌面元件）",
+  "app.widget.dock_move": "移到 Dock"
 }

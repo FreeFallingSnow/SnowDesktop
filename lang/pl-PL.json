@@ -3473,5 +3473,7 @@
   "settings.desktopStyle.savedOptions": "Opcje są zapisywane automatycznie i działają po zastosowaniu układu tutaj lub z menu kontekstowego.",
   "settings.desktopStyle.scoped": "Zmienia się tylko Dock i pasek stanu na wybranych ekranach. Pasek zadań Windows pozostaje bez zmian.",
   "core.drag.bar_active_only": "Tylko bieżący widżet",
-  "app.run.other_version_migration": "Aby zachować dane, po przełączeniu otwórz {0} i wybierz podany wyżej folder bieżącej wersji. Import tworzy kopię zapasową danych docelowych, a następnie je zastępuje. Nie łączy folderów ani nie zmienia źródła."
+  "app.run.other_version_migration": "Aby zachować dane, po przełączeniu otwórz {0} i wybierz podany wyżej folder bieżącej wersji. Import tworzy kopię zapasową danych docelowych, a następnie je zastępuje. Nie łączy folderów ani nie zmienia źródła.",
+  "app.widget.dock_map": "Dodaj skrót do Docka (zachowaj widżet na pulpicie)",
+  "app.widget.dock_move": "Przenieś do Docka"
 }

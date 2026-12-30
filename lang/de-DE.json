@@ -3473,5 +3473,7 @@
   "settings.desktopStyle.savedOptions": "Die Optionen werden automatisch gespeichert und beim Anwenden des Layouts hier oder im Kontextmenü wirksam.",
   "settings.desktopStyle.scoped": "Nur Dock und Statusleiste auf den gewählten Bildschirmen ändern sich. Die Windows-Taskleiste bleibt unverändert.",
   "core.drag.bar_active_only": "Nur das aktuelle Widget",
-  "app.run.other_version_migration": "Öffnen Sie nach dem Wechsel {0} und wählen Sie den oben angegebenen Ordner der aktuellen Version. Der Import sichert und ersetzt die Zieldaten. Die Quelle bleibt unverändert. Die Ordner werden nicht zusammengeführt."
+  "app.run.other_version_migration": "Öffnen Sie nach dem Wechsel {0} und wählen Sie den oben angegebenen Ordner der aktuellen Version. Der Import sichert und ersetzt die Zieldaten. Die Quelle bleibt unverändert. Die Ordner werden nicht zusammengeführt.",
+  "app.widget.dock_map": "Im Dock verknüpfen (Desktop-Widget behalten)",
+  "app.widget.dock_move": "Ins Dock verschieben"
 }

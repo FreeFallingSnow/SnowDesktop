@@ -3473,5 +3473,7 @@
   "settings.desktopStyle.savedOptions": "As opções são salvas automaticamente e entram em vigor ao aplicar o layout aqui ou pelo menu de contexto.",
   "settings.desktopStyle.scoped": "Só mudam o Dock e a barra de status nas telas selecionadas. A barra de tarefas do Windows permanece igual.",
   "core.drag.bar_active_only": "Apenas o widget atual",
-  "app.run.other_version_migration": "Para continuar usando seus dados, após a troca abra {0} e selecione a pasta da versão atual indicada acima. A importação faz um backup dos dados de destino antes de substituí-los, sem mesclar as pastas nem alterar a origem."
+  "app.run.other_version_migration": "Para continuar usando seus dados, após a troca abra {0} e selecione a pasta da versão atual indicada acima. A importação faz um backup dos dados de destino antes de substituí-los, sem mesclar as pastas nem alterar a origem.",
+  "app.widget.dock_map": "Criar atalho no Dock (manter widget na área de trabalho)",
+  "app.widget.dock_move": "Mover para o Dock"
 }
