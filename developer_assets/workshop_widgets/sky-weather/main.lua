@@ -660,13 +660,19 @@ local function leavePicker(m)
     if m.locationTask then task.cancel(m.locationTask);m.locationTask=nil end
     m.locating=false;m.searchLoading=false;schedule.cancel("city.search")
 end
+local function returnToWeather(m)
+    leavePicker(m)
+    -- The button release can reuse the picker tree for its visual frame.
+    -- Request one fresh layout after switching back to immediate drawing.
+    schedule.after("weather.details",100,{whenHidden="pause"})
+end
 local function choose(m,p)
     if not cities.valid(p) then return end
     if m.locationTask then task.cancel(m.locationTask);m.locationTask=nil;m.locating=false end
     storage.set("citySelection",p)
     if not p.device then storage.set("recentCities",cities.recent(storage.get("recentCities"),p)) end
     m.weather:refresh(true)
-    if m.pickingCity then leavePicker(m)
+    if m.pickingCity then returnToWeather(m)
     elseif not p.device then widget.closePanel() end
 end
 local function event(_context,m,e)
@@ -691,6 +697,7 @@ local function event(_context,m,e)
     elseif e.kind=="visibility" and e.visible and not m.preview then m.weather:tick()
     elseif e.kind=="settings.changed" and not e.preview and not m.preview then m.weather:tick()
     elseif (e.kind=="panel" or e.kind=="popover") and e.action=="closed" then
+        schedule.cancel("weather.details")
         leavePicker(m)
     elseif e.kind=="action" then
         local id=e.id
@@ -698,8 +705,9 @@ local function event(_context,m,e)
         if id=="cities" or id=="cities.empty" then
             widget.openPanel({title=l10n.tr("lua_widget.sky_weather.choose_city"),width=440,height=520})
         elseif id=="weather.cities" or id=="weather.choose" then
+            schedule.cancel("weather.details")
             m.pickingCity=true
-        elseif id=="weather.back" then leavePicker(m)
+        elseif id=="weather.back" then returnToWeather(m)
         elseif id=="weather.close" then widget.closePopover()
         elseif id=="refresh" and not m.preview then m.weather:refresh(true)
         elseif id=="settings" then widget.openSettings()
@@ -725,7 +733,7 @@ local function dispose(_context,m)
     m.weather:dispose()
     m.citySearch:cancel()
     if m.locationTask then task.cancel(m.locationTask) end
-    schedule.cancel("weather.tick");schedule.cancel("city.search")
+    schedule.cancel("weather.tick");schedule.cancel("city.search");schedule.cancel("weather.details")
 end
 return widget.define({name=l10n.tr("lua_widget.sky_weather.name"),useCustomStyle=true,followPersonalizationDefault=true,showTitle=false,
     backgroundLayer={render=background,blurRadius=0},render=render,panel=panel,setup=setup,event=event,dispose=dispose,
