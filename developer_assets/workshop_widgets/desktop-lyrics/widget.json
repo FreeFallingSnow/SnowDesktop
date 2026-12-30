@@ -12,7 +12,7 @@
   "nameKey": "lua_widget.desktop_lyrics.name",
   "description": "Read-only lyrics synchronized to Windows SMTC, on a transparent background.",
   "descriptionKey": "lua_widget.desktop_lyrics.description",
-  "version": "1.1.27",
+  "version": "1.1.28",
   "locales": {
     "en-US": {
       "lua_widget.desktop_lyrics.dock_dots": "Show Dock lyric dots",
