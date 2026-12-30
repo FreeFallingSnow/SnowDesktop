@@ -201,23 +201,34 @@ local function card(x, y, w, h, key, field, extra, color, scale, ink, muted)
     -- Keep chrome at the grid scale, but let larger cards use the extra space for text.
     local textScale = math.max(scale, math.min(width / 74, h / 70))
     local wide = w >= 2.8 * h and width >= 176 * scale
-    local font = math.min(13 * textScale, h * (wide and 0.28 or 0.22))
+    local font = wide and math.min(19 * textScale, h * 0.36) or math.min(13 * textScale, h * 0.22)
     local title = field[1]
-    if color and extra and extra ~= unavailable then
+    if not wide and color and extra and extra ~= unavailable then
         local detail = title .. " " .. extra
         local base = math.min(font, 13 * scale)
         if draw.measureText(detail, base, 0, false).width <= width * 0.91 then title = detail end
     end
     draw.rect(x, y, w, h, ink, 8 * scale, 0.075)
     local right = left + width
-    if not wide then
+    local titleWidth
+    if wide then
+        -- Give the metric name priority over the optional secondary reading.
+        titleWidth = math.min(width * 0.52, math.max(width * 0.28,
+            draw.measureText(title, font, 0, true).width / 0.91))
+        label(left, y + h * (color and 0.43 or 0.5), titleWidth, title, font, ink, true, "start")
+    else
         label(left, y + h * 0.2, width, title, font, muted, false, "start")
     end
     if color then
         if wide then
             local middle = y + h * 0.43
-            label(left, middle, width * 0.6, title, font, muted, false, "start")
-            label(right, middle, width * 0.4, field[2], math.min(26 * textScale, h * 0.46), ink, true, "end")
+            local valueWidth = width * 0.32
+            local detailWidth = width - titleWidth - valueWidth - 8 * scale
+            if extra and extra ~= unavailable and detailWidth >= 40 * scale then
+                label(right - valueWidth - 8 * scale, middle, detailWidth, extra,
+                    math.min(15 * textScale, h * 0.28), muted, false, "end")
+            end
+            label(right, middle, valueWidth, field[2], math.min(26 * textScale, h * 0.46), ink, true, "end")
         else
             label(left, y + h * 0.55, width, field[2], math.min(26 * textScale, h * 0.38), ink, true, "start")
         end
@@ -240,17 +251,16 @@ local function card(x, y, w, h, key, field, extra, color, scale, ink, muted)
         draw.measureText(second, size, 0, true).width)
     if wide then
         local middle = y + h / 2
-        local titleWidth = math.min(width * 0.35, math.max(width * 0.23,
-            draw.measureText(title, font, 0, false).width / 0.91))
-        label(left, middle, titleWidth, title, font, muted, false, "start")
         local slot = (width - titleWidth) / 2
-        local fit = math.min(size, size * slot * 0.91 / longest)
-        if fit >= font * 0.9 then
+        -- A change in watts or throughput must not reflow the row.
+        if slot >= 5.8 * size then
+            local fit = math.min(size, size * slot * 0.91 / longest)
             label(right - slot, middle, slot, first, fit, ink, true, "end")
             label(right, middle, slot, second, fit, ink, true, "end")
         else
-            label(right, y + h * 0.3, slot * 2, first, size, ink, true, "end")
-            label(right, y + h * 0.7, slot * 2, second, size, ink, true, "end")
+            local stacked = math.min(size, size * slot * 2 * 0.91 / longest)
+            label(right, y + h * 0.3, slot * 2, first, stacked, ink, true, "end")
+            label(right, y + h * 0.7, slot * 2, second, stacked, ink, true, "end")
         end
     else
         if longest > width * 0.91 then size = size * width * 0.91 / longest end
