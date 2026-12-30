@@ -1345,7 +1345,8 @@ private:
     std::optional<snowdesktop::fullscreen::WindowSnapshot> RecheckFullscreenSource(HMONITOR monitor) const;
     bool RefreshSystemTaskbarAppearance(
         bool forceWindowScan = false,
-        bool skipUnchangedWindowState = false);
+        bool skipUnchangedWindowState = false,
+        bool observedThisTick = false);
     void RestartSystemTaskbarShellVisibilityDetectors();
     static void CALLBACK DockForegroundWinEventProc(HWINEVENTHOOK hook, DWORD event,
         HWND window, LONG objectId, LONG childId, DWORD eventThread, DWORD eventTime);
@@ -4422,6 +4423,7 @@ private:
     RECT dockWindowPreviewActionAnchorScreen_{};
     DWORD systemTaskbarBackdropRefreshTick_ = 0;
     DWORD windowObservationTick_ = 0;
+    std::optional<DWORD> resizeObservationDeferredSince_;
     DWORD systemTaskbarBackdropForegroundTick_ = 0;
     HWINEVENTHOOK dockForegroundEventHook_ = nullptr;
     std::vector<HWINEVENTHOOK> systemTaskbarWindowEventHooks_;

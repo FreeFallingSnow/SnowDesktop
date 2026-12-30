@@ -142,6 +142,7 @@ void DesktopApp::StopDockForegroundMonitor()
     dockWindowListChangedTick_.store(0);
     observedWindowRevision_ = 0;
     windowObservationTick_ = 0;
+    resizeObservationDeferredSince_.reset();
     taskbarObservedShellRevision_ = 0;
     {
         std::scoped_lock lock(
@@ -542,7 +543,7 @@ void LogTaskbarTarget(const SystemTaskbarTargetAppearance& target)
 }
 
 bool DesktopApp::RefreshSystemTaskbarAppearance(
-    bool forceWindowScan, bool skipUnchangedWindowState)
+    bool forceWindowScan, bool skipUnchangedWindowState, bool observedThisTick)
 {
     snowdesktop::performance::Scope trace("shared.taskbar", "refresh");
     if (exitRequested_) return false;
@@ -625,9 +626,13 @@ bool DesktopApp::RefreshSystemTaskbarAppearance(
         return true;
     }
 
-    if (forceWindowScan || windowObservationTick_ == 0 ||
-        windowObservationRevision_.load() != observedWindowRevision_)
+    // WinEvents can arrive while enumerating windows. In a guard callback
+    // consume the snapshot we just took and leave newer revisions pending.
+    const bool pendingWindowChange = windowObservationRevision_.load() != observedWindowRevision_;
+    if (forceWindowScan || windowObservationTick_ == 0 || (pendingWindowChange && !observedThisTick))
         RefreshWindowObservations();
+    else if (pendingWindowChange)
+        snowdesktop::performance::Value("shared.taskbar", "guard.scan_reused", {}, 1);
     bool shellChanged = false;
     if (forceWindowScan || taskbarObservedShellRevision_ != observedWindowRevision_)
     {

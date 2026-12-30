@@ -911,25 +911,34 @@ void DesktopApp::OnTimer(WPARAM timerId)
         // auto-hide changes, including when appearance effects are disabled.
         const bool controlRefreshDue = now - systemTaskbarBackdropRefreshTick_ >=
             (deferPeriodic && systemTaskbarBackdropRefreshTick_ != 0 ? 1500u : 1000u);
-        // Keep the revision pending until the first guard tick after resizing.
-        // Limit the age of the snapshot even during repeated navigation. Foreground,
-        // scene, idle-hide protection and shell recovery must still see fresh data.
+        // Bound the wait from the first deferred notification. Counting time
+        // before the animation can put the catch-up scan on its last frame.
+        // deferPeriodic still caps the absolute snapshot age during navigation.
         const bool idleNeedsWindows = generalSettings_.desktopIdleHideEnabled &&
             generalSettings_.desktopIdleHidePauseWithWindows && !mouseDown_ &&
             !quickNavigation_->open && luaWidgetPanelRequest_.widgetId.empty();
-        constexpr DWORD maxResizeSnapshotAgeMs = 400;
+        constexpr DWORD maxResizeDeferralMs = 250;
         const bool deferDirty = dirtyDue && resizingPopup && deferPeriodic && !movingCard &&
-            now - windowObservationTick_ < maxResizeSnapshotAgeMs && !idleNeedsWindows &&
+            now - resizeObservationDeferredSince_.value_or(now) < maxResizeDeferralMs && !idleNeedsWindows &&
             !controlRefreshDue && !(taskbarObserverActive && foregroundSettling) &&
             !desktopHostRecoveryInProgress_ && !displayTopologyWindowSyncPending_ &&
             !ExplorerRecoveryActive();
         const bool windowStateRefreshDue = dirtyDue && !deferDirty;
         if (deferDirty)
+        {
+            if (!resizeObservationDeferredSince_) resizeObservationDeferredSince_ = now;
             snowdesktop::performance::Value("shared.taskbar", "guard.resize_dirty_deferred", {}, 1);
+        }
+        else resizeObservationDeferredSince_.reset();
+        bool observedThisTick = false;
         if ((observeDesktopWindows || taskbarObserverActive) &&
             (windowStateRefreshDue || windowObservationTick_ == 0 ||
                 (!deferPeriodic && now - windowObservationTick_ >= 1000)))
+        {
+            const DWORD previousObservation = windowObservationTick_;
             RefreshWindowObservations();
+            observedThisTick = windowObservationTick_ != previousObservation;
+        }
         else if (deferPeriodic && now - windowObservationTick_ >= 1000)
             snowdesktop::performance::Value("shared.taskbar",
                 resizingPopup ? "guard.resize_deferred" : "guard.drag_deferred", {}, 1);
@@ -953,7 +962,7 @@ void DesktopApp::OnTimer(WPARAM timerId)
                 snowdesktop::performance::Value("shared.taskbar", "guard.window_dirty_due", {}, 1);
             if (foregroundSettling)
                 snowdesktop::performance::Value("shared.taskbar", "guard.foreground_settling", {}, 1);
-            RefreshSystemTaskbarAppearance(false, !controlRefreshDue);
+            RefreshSystemTaskbarAppearance(false, !controlRefreshDue, observedThisTick);
             systemTaskbarBackdropForegroundTick_ = foregroundTick;
         }
         else snowdesktop::performance::Value("shared.maintenance", "taskbar.refresh.not_due", {}, 1);
