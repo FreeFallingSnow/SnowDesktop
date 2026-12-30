@@ -1485,6 +1485,20 @@
       "rev": 17,
       "action": "repeat",
       "utc": "2026-12-30T15:19:21.718670+00:00"
+    },
+    {
+      "title": "begin 等待已封口批次只提示 editing phase 和 plan blocked",
+      "area": "任务与等待",
+      "priority": "P2",
+      "status": "open",
+      "summary": "7d2ca012 已提交，随后 begin music-bar-player-panel 等待 78aedb56657245439e31e939529a0fec，仅提示 editing phase; editing peers inspect-screen-scope-label。不能从输出确定本任务需等待封口批次冻结，已保持原会话。",
+      "next": "区分封口和可加入编辑中的批次，并指明冻结后自动继续。",
+      "source": "observed",
+      "task": "music-bar-player-panel",
+      "id": "CF-058",
+      "rev": 4,
+      "action": "repeat",
+      "utc": "2026-12-30T15:21:38.616875+00:00"
     }
   ]
 }
