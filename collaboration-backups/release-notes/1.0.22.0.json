@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 308,
+  "revision": 319,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -906,13 +906,68 @@
       "batch": "a899a625a4d54696ba809a4207b60a70",
       "edit": 0,
       "taskName": "栏上映射落位预览、跨栏转移、Dock 堆叠前项免 Ctrl 落位及音乐细节"
+    },
+    "fc8bf428abdd645d23a813eb6af58b2a4fd19a62": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r308 / Back up release notes v1.0.22.0 r308",
+      "ledgerBackup": true
+    },
+    "e71903ddae189fc049884eaa7d62cf64a3880def": {
+      "subject": "chore(backup): 备份协作反馈 CF-055 r11 / Back up feedback CF-055 r11",
+      "ledgerBackup": true
+    },
+    "5b8f2681d1bdee1c8c2e5c258d300deb795b5fe3": {
+      "subject": "chore(backup): 备份协作反馈 CF-055 r12 / Back up feedback CF-055 r12",
+      "ledgerBackup": true
+    },
+    "1ea41d66480050c36264f548813ac4ce7322732b": {
+      "subject": "chore(backup): 备份协作反馈 CF-015 r6 / Back up feedback CF-015 r6",
+      "ledgerBackup": true
+    },
+    "4333feca5cf6b18414b24e28d9308e3a444842e0": {
+      "subject": "try(widget): 内置可查询的 Lua 开发手册（编译通过，待验证） / Embed searchable Lua authoring docs (build passed, validation pending)",
+      "task": "skill-doc-drift",
+      "batch": "fada3a89c30d433ea4efc71163f0a664",
+      "edit": 0,
+      "taskName": "为 snowwidget 内置可搜索的组件开发手册，移除 Skill 重复清单"
+    },
+    "43a74e1158166fed6f07fba9e40d7ab1f64c4a06": {
+      "subject": "try(widget): 系统状态栏上读数和单项详情迁到 Lua（编译通过，待验证） / Move System Monitor bar readings and details to Lua (build passed, validation pending)",
+      "task": "task-d40e45a6964d4850869ef462742be3aa",
+      "batch": "fada3a89c30d433ea4efc71163f0a664",
+      "edit": 0,
+      "taskName": "审查系统状态原生依赖，迁移六项 Lua 详情并修复断线与连点"
+    },
+    "be485f9d7104526510217135d4c3675cb12c4f12": {
+      "subject": "chore(backup): 备份协作反馈 CF-011 r18 / Back up feedback CF-011 r18",
+      "ledgerBackup": true
+    },
+    "19d6b606a8231ba337d0b66f972024ebb643fe1b": {
+      "subject": "fix(widget): 统一系统状态显卡选择和历史分段，去除遮挡曲线的提示 / Share System Monitor GPU selection and chart segmentation and remove the overlapping tooltip",
+      "task": "task-d40e45a6964d4850869ef462742be3aa",
+      "batch": "cd8db80d101f4eb0b4bdc757841f836a",
+      "edit": 0,
+      "taskName": "审查系统状态原生依赖，迁移六项 Lua 详情并修复断线与连点"
+    },
+    "ce16e3844343f6490acbc332bdaf20db9c75d3fc": {
+      "subject": "feat(widget): 按需查询组件接口和采样历史用法 / Look up widget APIs and sampling history on demand",
+      "task": "skill-doc-drift",
+      "batch": "cd8db80d101f4eb0b4bdc757841f836a",
+      "edit": 0,
+      "taskName": "为 snowwidget 内置可搜索的组件开发手册，移除 Skill 重复清单"
+    },
+    "649156b40de1b22004da2fb19bb0b555694392a5": {
+      "subject": "fix(widget): 在放置菜单打开时显示状态栏映射预览 / Show the status bar shortcut preview while choosing placement",
+      "task": "music-bar-player-panel",
+      "batch": "cd8db80d101f4eb0b4bdc757841f836a",
+      "edit": 0,
+      "taskName": "栏上映射落位预览、跨栏转移、Dock 堆叠前项免 Ctrl 落位及音乐细节"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+      "target": "649156b40de1b22004da2fb19bb0b555694392a5",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1050,7 +1105,17 @@
         "480ef2af31a5143d145482085a63058b5617d261",
         "ba4d954ae97327ea4d75a11dc35409b6abe06c0a",
         "2c603928aed6c5e9670a60003d474e1789eea3ef",
-        "23e3687f0cbb437c92eeb7c98cc6606559b5526f"
+        "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+        "fc8bf428abdd645d23a813eb6af58b2a4fd19a62",
+        "e71903ddae189fc049884eaa7d62cf64a3880def",
+        "5b8f2681d1bdee1c8c2e5c258d300deb795b5fe3",
+        "1ea41d66480050c36264f548813ac4ce7322732b",
+        "4333feca5cf6b18414b24e28d9308e3a444842e0",
+        "43a74e1158166fed6f07fba9e40d7ab1f64c4a06",
+        "be485f9d7104526510217135d4c3675cb12c4f12",
+        "19d6b606a8231ba337d0b66f972024ebb643fe1b",
+        "ce16e3844343f6490acbc332bdaf20db9c75d3fc",
+        "649156b40de1b22004da2fb19bb0b555694392a5"
       ],
       "prior": []
     }
@@ -4275,6 +4340,58 @@
         "action": "edit",
         "utc": "2026-12-30T08:01:30.148438+00:00",
         "rev": 12
+      },
+      {
+        "tasks": [
+          "widget-settings-review-5038604"
+        ],
+        "commits": [
+          "13245408b77d3adf883e9fddbada9f53e1d58c18",
+          "4b53b66a4b93b20ea8bf0f3e6d85df1690f59f3e",
+          "504c2574093269f64290954141ababde1474b23f",
+          "64a52a70318ce09ca02ab587393f4841f115fd45",
+          "7652c682830056cd373d5af2a63d30f4f30ca808",
+          "1e095e01e812740882be0955707cf11765be7b27",
+          "5a7db086bc3d03536736e1808103ca47249ebae2",
+          "1f378c2aca731941b60d155222794f657e531ae2",
+          "957de72f6b578585d09c33a4cb3fe3d0e8ee9f4e",
+          "6b76b12100b4829479e7687bb8b07ff7612445ad",
+          "a22cdef5614ea7913d13c3fbd3941970402d5bbc",
+          "2ea44c8d90ad459d95843a6aa253c30b9bf1a573",
+          "6ff0a5f399c2678f252a471682635783142d4e82",
+          "e82bdf1a0e9ed75e41a7e98b1c5bb925738c4f71",
+          "c5ecef6c3308ac130c7486f6ddeeca8851eefd75",
+          "05348cd59ea2c63dfdbd6a7db362d862fac9dd3e",
+          "a0e8bae0436e65bdbfde6852bc2c7a3d59c51214",
+          "5cbcd1eeef2e8faa77c0168f709ae71c64b3829e",
+          "6d56dc53f81a704d00dfdfd34cb95297967edc7f",
+          "10b80b1a3465a4ec9bfd83b66b9366cd0945166b",
+          "23bfe9c7ae57bc1b685db8a2b941be2498eaf1af",
+          "55fe02b06b300781811d65d326b9e3e5d9b42d1e",
+          "2c603928aed6c5e9670a60003d474e1789eea3ef",
+          "43a74e1158166fed6f07fba9e40d7ab1f64c4a06",
+          "19d6b606a8231ba337d0b66f972024ebb643fe1b"
+        ],
+        "at": "19d6b606a8231ba337d0b66f972024ebb643fe1b",
+        "changeAt": "19d6b606a8231ba337d0b66f972024ebb643fe1b",
+        "state": "include",
+        "kind": "feature",
+        "rank": 10,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Click a reading for details. Click again to interrupt opening and close it. VRAM and power follow the selected GPU. Right-click to choose CPU, GPU, memory, power, network or disk, or to pick desktop cards. Single cells cycle. Wide strips scroll horizontally, tall strips vertically. Large cards enlarge text. Wide cards put bold labels left and values right, even in narrow panels. CPU and GPU charts have a top-right legend. Add readings to the Dock and set each bar per screen in Global Settings. Existing Classic widgets stay. New installs can enable Classic under Legacy built-in widgets.",
+        "title": "升级后，状态栏里已启用的 CPU、内存等读数会自动迁移到新版「系统状态」组件，保留原来的排列顺序、显示屏幕和显示方式。",
+        "detail": "点击读数查看单项详情，再点一次即可中途收回。切换显卡后，显存和功耗也会显示所选设备的数据。右键读数选择 CPU、显卡、内存、功耗、网速和磁盘读写，右键桌面组件选择卡片。单格轮播，宽条左右滚动，竖条上下滚动。大卡片放大文字，长条卡片左侧加粗显示名称，右侧显示读数，单列窄面板也适用。空间足够时显示 CPU 和 GPU 曲线，图例在图内右上角。读数可放到 Dock，在「全局设置」按屏幕调整两栏。已添加的旧组件保留并更名为「系统状态（经典版）」。新安装时经典版默认停用，可在「历史自带组件」中启用。",
+        "reason": "补充单项详情、收回动画和显卡选择，保留已有迁移说明和未验证项。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-30T17:13:36.220986+00:00",
+        "rev": 13
       }
     ],
     "diagnostic-log-toggle-language": [
@@ -5743,6 +5860,39 @@
         "action": "edit",
         "utc": "2026-12-30T14:37:17.216560+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "c3443537e17767fd98afa035404ab1d3bd524f3b",
+          "dd71ae2aacbecfe7b9f4a1688eb929d6f2e7ceb5",
+          "f38e7185adc8c8a29b93a7cb0834ea8fa544d1f2",
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "23e3687f0cbb437c92eeb7c98cc6606559b5526f"
+        ],
+        "at": "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+        "changeAt": "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+        "state": "include",
+        "kind": "feature",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "When dragging a widget itself to a supported Dock or status bar, you can move it or create a shortcut.",
+        "enDetail": "Each bar can display the widget once. Drag a shortcut to the other bar to transfer it and leave the original in place. Dragging a Dock stack to the status bar offers its front widget if supported. Returning the stack to the desktop removes shortcuts and brings the other widgets back.",
+        "title": "把组件本体拖入支持两种放置方式的 Dock 或状态栏时，可以选择移动或映射。",
+        "detail": "每个栏位可以显示同一组件一次。将已有映射拖到另一栏时，会直接转移这份映射，本体留在原处。拖动 Dock 堆叠到状态栏，可直接放置支持状态栏的当前项。把堆叠拖回桌面时，映射会解除，其余成员回到桌面。",
+        "reason": "补充已有映射跨栏、免 Ctrl 取出当前项两条规则；菜单预览待补验。",
+        "evidence": "checked",
+        "proof": "177359f1 实测双栏映射及堆叠回桌面。917a9f7c 双向转移各零菜单，桌面位置(16,1)不变。天气和音乐组成堆叠，无 Ctrl 将天气移至状态栏，音乐仍在 Dock。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-30T16:21:43.714992+00:00",
+        "rev": 3
       }
     ],
     "statusbar-mode-choice-api": [
@@ -5801,6 +5951,38 @@
         "action": "edit",
         "utc": "2026-12-30T14:37:18.129911+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "dd71ae2aacbecfe7b9f4a1688eb929d6f2e7ceb5",
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "23e3687f0cbb437c92eeb7c98cc6606559b5526f"
+        ],
+        "at": "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+        "changeAt": "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Set dock.mode or statusBar.mode to both and declare widget.dock.modeChoice or widget.statusBar.modeChoice, respectively. The Dock still defaults to moving the widget. Existing shortcuts transfer directly if the destination supports shortcuts and does not already display that instance.",
+        "title": "组件作者可以分别为 Dock 和状态栏提供移动或映射的选择。",
+        "detail": "分别设置 dock.mode 或 statusBar.mode 为 both，并声明 widget.dock.modeChoice 或 widget.statusBar.modeChoice。Dock 默认仍为移动。已有映射跨栏时直接转移，目标栏需支持映射且未显示该实例。",
+        "reason": "保留对本体提供双模式选择的接口，补充已有映射的跨栏限制。",
+        "evidence": "checked",
+        "proof": "917a9f7c 两方向拖动映射均无选择菜单，拖堆叠中的本体仍弹出选择。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-30T16:21:44.763805+00:00",
+        "rev": 3
       }
     ],
     "statusbar-shortcut-removal-hint": [
@@ -6836,6 +7018,95 @@
         "utc": "2026-12-30T16:05:40.726625+00:00",
         "rev": 1
       }
+    ],
+    "resource-history-continuity": [
+      {
+        "tasks": [],
+        "commits": [
+          "2c603928aed6c5e9670a60003d474e1789eea3ef"
+        ],
+        "at": "2c603928aed6c5e9670a60003d474e1789eea3ef",
+        "changeAt": "2c603928aed6c5e9670a60003d474e1789eea3ef",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "cec1832bcec47d83b4e94c8c77f92fdf820e416e",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed gaps in power, RAM and VRAM charts when repeatedly opening and closing System Monitor details.",
+        "enDetail": "",
+        "title": "修复了反复开关系统状态详情时，功耗、内存和显存曲线中间可能出现空白的问题。",
+        "detail": "",
+        "reason": "退订重置下一次采样的代码自 cec1832bc 已存在。原机 1.0.22.0 长间隔已复现，待同场景复验。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-30T16:27:03.275868+00:00",
+        "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "2c603928aed6c5e9670a60003d474e1789eea3ef",
+          "43a74e1158166fed6f07fba9e40d7ab1f64c4a06",
+          "19d6b606a8231ba337d0b66f972024ebb643fe1b"
+        ],
+        "at": "19d6b606a8231ba337d0b66f972024ebb643fe1b",
+        "changeAt": "19d6b606a8231ba337d0b66f972024ebb643fe1b",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "cec1832bcec47d83b4e94c8c77f92fdf820e416e",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed gaps in power, RAM and VRAM charts when repeatedly opening and closing System Monitor details.",
+        "enDetail": "",
+        "title": "修复了反复开关系统状态详情时，功耗、内存和显存曲线中间可能出现空白的问题。",
+        "detail": "",
+        "reason": "确认快速开关引起的采样推迟已经消除",
+        "evidence": "checked",
+        "proof": "重启后实机交替连点功耗、内存六轮。详情打开与关闭时仅有组件订阅，关闭后一分钟历史的内存和显存最大间隔 1015 ms，功耗 2016 ms。缺测仍按实分段。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-30T17:12:51.958698+00:00",
+        "rev": 2
+      }
+    ],
+    "lua-text-line-style": [
+      {
+        "tasks": [],
+        "commits": [
+          "43a74e1158166fed6f07fba9e40d7ab1f64c4a06"
+        ],
+        "at": "43a74e1158166fed6f07fba9e40d7ab1f64c4a06",
+        "changeAt": "43a74e1158166fed6f07fba9e40d7ab1f64c4a06",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Lua widgets can set text weight, alignment, line height, baseline and digit width, and draw paths with dashes and line caps.",
+        "enDetail": "",
+        "title": "Lua 组件可以设置文字的字重、对齐、行高、基线和数字宽度，也能为路径设置虚线和线帽。",
+        "detail": "",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "系统状态的栏上读数和详情直接使用这些选项，实机核对了排版、图例和曲线。组件开发工具和 Lua 运行时测试均通过。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-30T17:12:53.120119+00:00",
+        "rev": 1
+      }
     ]
   },
   "checks": {
@@ -6873,7 +7144,7 @@
     }
   },
   "publications": [],
-  "updated": "2026-12-30T16:19:22.243938+00:00",
+  "updated": "2026-12-30T17:13:52.189650+00:00",
   "steam": {
     "builds": [
       {
