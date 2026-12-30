@@ -1,98 +1,12 @@
-# SnowDesktop Lua 组件 API v2
+# SnowDesktop Lua 组件开发示例与行为说明
 
-本文档描述当前宿主已经实现并放入 API v2 沙箱的接口。清单中保留的权限名或
-路线图能力不代表组件已经可以调用它们。可在运行时使用
-`widget.apiInfo()`、`widget.hasFeature(id)` 和 `system.capabilities()` 探测能力。
-作者工具的 `snowwidget capabilities` 协议 v2 将可执行契约明确列为
-`executableSchemaVersions:[2]` / `executableApiVersions:[2]`。宿主、校验、预览和打包
-只接受 schema/API v2。
+先按[目标版本工具定位](../SKILL.md#use-the-bundled-tools)取得 `$SnowWidget`。
+用 `& $SnowWidget docs` 浏览目录，`docs --list <类别>` 看摘要，`docs <名称>` 查用法和约束。
+已知名称时直接查详情。支持范围以该构建的注册项为准。下文提供场景、示例及实现背景，
+未提到的能力可按名称或用途查询。旧工具缺少字段时，按[排障流程](api-troubleshooting.md)核实。
 
-PowerShell 中按 [工具路径设置](../SKILL.md#use-the-bundled-tools) 解析 `$SnowWidget`。
-下文的 `snowwidget` 命令均通过 `& $SnowWidget` 调用。
-
-编辑器类型定义位于 `library/snowdesktop-v2.lua`，其函数签名是本文档的配套
-机器可读契约。
-
-运行 `snowwidget api-contract` 可获得当前沙箱完整的宿主 Lua 函数目录。导出按库列出
-`qualifiedName`、`sinceApi`、`untilApi` 和函数级 `requiredPermission`，同时给出沙箱中
-允许使用的 Lua 标准库与宿主库集合。桌面运行时和该命令由同一个注册清单生成；作者工具应先
-用它确定函数及版本是否存在，再使用 `library/snowdesktop-v2.lua` 获取参数与返回值类型。
-
-运行 `snowwidget lint <组件目录>` 可在启动组件前先调用 Lua 编译器检查语法，再静态检查源码。
-它从同一宿主 API、系统
-能力和视图节点目录识别不存在或版本不匹配的调用，核对字面量 `data.subscribe`/`task.start`
-能力所需权限是否已经由 manifest 必选或可选声明，并拒绝 API v2 沙箱没有的 `require/os/io/debug/
-package/coroutine`。对于使用字面量属性表的声明式节点，它还检查缺失、空或重复的字面量 `key`，
-并警告明显的硬编码 `text/label/title/placeholder/alt` 等界面文案。结果是带文件、行号、稳定
-问题码和错误/警告计数的 JSON；语法失败使用 `lua.syntax` 并保留编译器行号，动态拼装的调用、
-能力名或属性表仍由运行时最终校验。
-
-运行 `snowwidget test <组件目录>` 可执行包内 `tests/` 下的 Lua 测试文件。每个文件必须返回
-`{ ["测试名"] = function() ... end }`，函数无返回值/返回 true 即通过，返回 false 或抛错即失败。
-每个文件使用独立的 16 MiB Lua 状态和宿主相同的指令/时间上限，只开放基础纯函数、string、
-table、math、utf8 以及仅能读取包内 `modules/*.lua` 的 `module.require`；不注册网络、文件、
-Shell、系统数据、存储或其他副作用 API。命令输出文件数、用例数、通过/失败数、稳定问题码和
-有界错误文本 JSON。它适合纯逻辑与模块测试；完整 view/宿主 mock 场景继续由 preview 工具负责。
-
-运行 `snowwidget preview <组件目录> <输出.png>` 会先复用包校验器，再启动真实 SnowDesktop
-预览宿主，以 `WidgetEngine::InitPreview` 注册完整 API v2 沙箱，执行入口、生命周期和 render/view，
-通过离屏 D2D/WIC 输出 PNG。它使用隔离的 manifest `previewData.storage` 覆盖层，不写实例持久化
-存储；`--storage key=value` 可重复覆盖预览值，`--columns/--rows` 必须落在清单尺寸范围内，
-`--dpi` 支持 96–480，`--locale` 选择宿主已安装语言。`--appearance` 可为
-`dark/light/glass-dark/glass-light/glass-transparent/acrylic-dark/acrylic-light`；旧参数 `--theme dark/light`
-继续作为普通深/浅外观的简写，但不能和 `--appearance` 同时使用。生成最终打包预览时应通过
-`--background <图片文件>` 显式选择背景；该图片只参与合成，不会被 `pack` 自动加入组件包。
-需要正方形创意工坊图片时，可继续用组件真实的 `--columns/--rows` 渲染透明组件层，并加上
-`--canvas-size 512 --padding 48`。宿主会保持组件原始宽高比，将透明层等比放入带内边距的
-正方形画布，再把它合成到按 center-cover 裁切的背景上；不会拉伸背景，也不会为了方图改变
-组件布局跨度。`--padding` 只在指定 `--canvas-size` 时有效，且必须为画布留下正尺寸内容区。
-未指定背景时使用中性的兼容背景。默认 PNG 完全不透明，包含背景、解析后的宿主材质和组件内容。
-`--content-only` 输出透明背景的组件前景，省略舞台与宿主表面合成，且不能与 `--background` 同用。
-组件自定义材质优先，`followPersonalization` 则回到所选宿主外观。打包、隔离安装和升级验证见
-[验证与打包](validation-and-packaging.md#deliver-an-installable-archive)。
-`--data-state` 可为 `ready/empty/loading/error/stale/permission-denied`，用于让全部预览数据订阅
-返回对应的确定性包络；`empty` 保留 `available=true` 但使用空/零值，`error` 返回
-`providerUnavailable`，拒权返回 `permissionDenied`；包络时间戳与 `time.now()` 共用固定预览
-时钟，stale 时间固定落在两个请求采样周期之前。以上环境在 Lua `setup()` 前注入，预览
-显示器摘要固定标记为 unavailable；accent、无障碍默认值、region、UTC 时区和输入语言也由
-所选 locale 的确定性预览环境提供，不读取开发机对应设置。命令返回包含稳定 `stage`、最终像素
-尺寸、栅格尺寸、DPI、locale、基础 theme、appearance、dataState 和 background 的 JSON。复制到
-SnowDesktop 安装目录外的 CLI 可用 `--host <SnowDesktop.exe>` 或 `SNOWDESKTOP_HOST` 指定宿主。
-
-运行 `snowwidget permissions <组件目录>` 可从宿主同一权限 descriptor、公共函数目录和 system
-topic/task 目录生成机器可读报告。每个必选/可选声明包含风险类别、是否需要用户同意以及受该权限
-保护的函数、数据或任务；网络段单独列出精确域名、Internet 与 local 范围，并给出与运行时授权
-状态使用同一算法的 scope fingerprint。该命令只分析包声明，不读取或修改用户授权。
-
-运行 `snowwidget view-contract` 可获得宿主当前公开的声明式视图 JSON 契约。顶层
-`schemaVersion=3` 版本化该导出格式，`apiVersion` 表示组件 API；`nodes`、`properties` 和
-`events` 分别登记节点适用属性与逐节点默认值、属性类型/枚举/范围/影响域，以及事件 payload
-类别。属性策略为 `closed-world`，每个节点的 `properties` 与 `prohibitedProperties` 明确划分
-全部公共属性；未知字段和节点禁止字段都不会被静默忽略。`limits` 直接导出宿主当前使用的
-全树、文本、资源、集合与虚拟化额度；`transitions`
-登记更新/入退场动画允许字段、基础时长、easing 及预览/宿主有效动画偏好关闭时的静态终点行为；
-其中宿主的有效动画偏好与 Lua 返回的系统 `reducedMotion` 不同，见下文“宿主动画偏好”。
-`transitions.runtime.reducedMotionSource="host-effective-animation-preference"` 与
-`durationScaleSource="host-animation-speed"` 说明这两项宿主呈现策略的来源；既有
-`reducedMotion="final-state"` 表示宿主有效策略关闭动画时直接采用终点。这两个字段只作
-补充说明，旧宿主可能不返回；它们不改变 Lua 系统状态，也不新增组件 feature、`apiVersion`
-或 `minHostVersion` 要求。
-每个属性的 `transitionEffects` 进一步标出该字段变化可驱动 visual、transform 或 layout
-过渡。`directionality` 固定 auto/ltr/rtl 的解析、start/end 对齐以及声明顺序不随视觉方向反转；
-`validation` 则说明未知/禁止/错误值会原子拒绝整棵候选树并保留上一棵成功树。
-视图链路错误统一写成 `[code] message`；`diagnosticCodes` 导出稳定的阶段码，例如
-`view.parse`、`view.layout` 和 `view.hostControls`。工具可以依赖阶段码分类，但不应依赖后面的
-人类可读说明逐字不变。
-`preview` 表明预览复用宿主校验和渲染、使用隔离存储覆盖层。作者工具应调用该命令，不要复制
-维护另一份节点、属性、动画或额度白名单。
-
-运行 `snowwidget system-contract` 可离线获得与 `system.capabilities()` 同源的系统能力目录。
-其中 `functions`、`dataTopics`、`tasks` 分别公开 feature 与权限；同步函数公开有序
-`parameters[{name,type,optional}]` 和 `resultType`。数据主题还公开可见/隐藏采样
-间隔、空闲释放、风险属性以及对应的 LuaLS `optionsType/valueType`，任务公开可信手势要求、
-每实例并发上限和 `argumentsType/resultType`。无参数任务的 `argumentsType` 为 null；类型名均指向
-随工具分发的 `library/snowdesktop-v2.lua`，作者工具不应再靠任务名猜测结构。该导出只描述系统能力，
-不会读取当前组件的授权状态；实例是否已授权仍应在运行时查询 `system.capabilities(id)`。
+运行时用 `widget.hasFeature` 和 `system.capabilities` 核对支持情况与当前授权。
+查看工具参数用 `--help`，验证与交付见[验证与打包](validation-and-packaging.md)。
 
 ## 入口契约
 
@@ -180,51 +94,9 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 要求可信手势的 task。
 不要定义已移除的全局回调；入口必须返回 v2 描述符。
 
-## 已实现能力
+## 开发场景
 
-### 基础 feature 探测索引
-
-以下基础能力也有稳定 feature ID，组件需要按版本降级时应使用
-`widget.hasFeature(id)` 或 `system.capabilities(id)`，不要通过函数是否为 `nil` 猜测宿主版本：
-
-- `system.environment`：`system.info/capabilities`；`time.basic`：`time.now/monotonic`；
-  `time.calendar`：`time.parts/format/add/compare`；
-- `layout.relativeUnits`：与声明式 View Tree 根内容框同坐标系的
-  `layout.contentWidth/contentHeight/vw/vh/vmin/vmax`，以及
-  `widget.context().layoutSize`；
-- `layout.referencePixels`：`layout.rpx` 按 manifest `defaultSize` 的标准短边
-  将设计坐标线性缩放到当前内容短边；
-- `layout.referenceAxes`：`layout.rpxX/rpxY` 分别按 manifest `defaultSize`
-  的标准内容宽、高缩放设计坐标；
-- `ui.semanticMetrics.rowUnit`：`ui.metrics()` 仅返回
-  `layoutRowHeight`，表示输入框、普通按钮或单行条目的可见内容高度，不包含外边距和行间距；
-  组件按固定比例自行派生字体、间距、图标和描边，一至两行使用页面基准，更高组件只随
-  纵向跨度缓慢增长，横向跨度不影响；
-- `settings.changeEvent`：宿主设置界面改变已声明设置或宿主外观后发送结构化
-  `settings.changed` 生命周期事件；
-- `draw.imageRegion`：按源像素矩形绘制图集或图片局部。
-- `draw.gradientRect.stops`：`draw.gradientRect` 支持多色标调用形式。
-- `resource.image.rgba`：创建和更新当前实例的 RGBA 位图。
-- `draw.imageFit.roundedClip`：允许即时绘制的 `draw.imageFit` 通过可选
-  `cornerRadius` 对目标矩形执行抗锯齿圆角裁切；
-- `module.package`：安全包内模块；`resource.package`：包内图片、字体和资源状态；
-- `resource.image.lazy`：`resource.image(name, {lazy=true})` 显式延后像素解码；
-  句柄仍在加载阶段创建，首次绘制前 `resource.status` 可以返回 `pending`；
-- `resource.image.onDemand`：`resource.image(name, {onDemand=true})` 创建包内图片引用，绘制时后台读取并解码，停止使用后释放像素和图片额度；
-- `state.transient`：仅存活于当前实例 VM 的瞬态状态；`schedule.visibility`：计划的
-  `whenHidden=pause|throttle|continue` 生命周期；
-- `slots.mutation.userGesture`：binding/collection 的选择、清除、移除、撤销与重做仍要求
-  当前可信用户动作；
-- `widget.panel`、`widget.dialog`、`widget.popover`：对应宿主 surface 的打开和关闭能力；
-- `widget.panel.options`：允许组件覆盖面板顶栏、内容边距和关闭行为，状态栏面板也支持同一组选项。
-- `widget.panel.backgroundPress`：在 `optionalFeatures` 声明后，左键按下面板、对话框或弹出层的宿主标题栏或内容外边距时，对应的 `panel`、`dialog` 或 `popover` 事件会收到 `action="backgroundPress"`。关闭按钮和滚动条不触发该通知。通知不授予可信手势权限。内容区空白仍由组件处理，旧宿主仅支持内容区处理。
-  surface 内返回声明式树时还应分别探测 `view.surface.panel/dialog/popover`。
-- `widget.bar`：声明状态栏前景及面板，或在 Dock 两端呈现内容。桌面入口沿用 API v2。
-- `widget.bar.compactPanel`：栏上弹窗可以小于旧版的固定最小宽高。依赖紧凑尺寸时列入 `requiredFeatures`。兼容旧宿主时列入 `optionalFeatures` 并在声明状态栏尺寸前用 `widget.hasFeature` 探测。
-- `widget.statusBar.optionalPanel`：允许声明省略 `panel` 的状态栏条目。
-- `widget.statusBar.modeChoice`：允许用 `statusBar.mode="both"` 在桌面拖入状态栏时选择移动或映射。
-- `widget.dock.modeChoice`：允许用 `dock.mode="both"` 在桌面拖入 Dock 时选择移动或映射。
-- `widget.menuItemVisibility`：作者可用 `ui.menu` 菜单项的 `visibleOn` 声明显示位置。
+按命名空间查看能力摘要，例如 `docs --list feature widget.`。只在使用可选能力的分支里探测对应 ID。
 
 ### `widget`
 
@@ -420,7 +292,7 @@ Dock 条目仍使用 `"dock"`。状态栏独立弹窗使用专用的 `statusBar.
   `bg`、alpha、壁纸和 normal/glass/acrylic 材质相互独立。`widget.context().theme.mode`
   的等价映射为 `"dark"` 使用浅色前景、`"light"` 使用深色前景。组件不得根据背景
   RGB 亮度或材质名称反推前景主题。
-  在 `panel`、`dialog`、`popover` 回调内，主题快照、`ui.theme()` 和声明式颜色令牌
+  在 `panel`、`dialog`、`popover` 回调内，主题快照、`widget.theme()` 和声明式颜色令牌
   使用宿主设置的“弹窗主题”；桌面回调继续使用组件卡片主题。弹窗打开时及设置变化时
   宿主会更新该主题。不要缓存桌面主题并用于弹窗。此行为纠正保持 API/schema v2，
   早期宿主仍可能让弹窗继承卡片前景主题。
@@ -668,54 +540,8 @@ return widget.define({
 
 ### `view.tree.core` 声明式视图
 
-当前过渡 feature `view.tree.core` 提供 `view.box/row/column/stack/text/image/button/icon/
-iconButton/shape/progressBar/progressRing/spacer`；额外的 `view.dataSeries` feature 提供
-`sparkline/lineChart/barChart/waveform/spectrum`，`view.statusVisuals` 提供
-`badge/divider/meter`，`view.selectionControls` 提供 `toggle/checkbox`，
-`view.actionControls` 提供 `link/radioGroup/slider`，
-`view.inputControls` 一次提供 `textInput/textArea/searchBox/numberInput/select`，
-`view.keyboardNavigation.basic` 提供桌面与活动 panel surface 的通用宿主键盘焦点与激活，
-`view.keyboard.events` 提供聚焦元素不可取消的按下/释放观察事件，
-`view.keyboard.accessKey` 提供宿主管理的组件内 Alt 访问键和快捷键语义文本，
-`view.pointer.events` 提供显式的声明式 pointerMove/wheel 观察，
-`view.focus.request` 将可信手势焦点请求扩展到任意可聚焦声明式元素，
-`view.flex.layout` 提供 row/column 主轴切换、换行与多行交叉轴对齐，
-`view.flex.sizing` 提供线性布局的 basis/grow/shrink 尺寸分配，
-`view.text.flow` 提供文本块的换行、行数、溢出和垂直对齐，
-`view.text.typography` 提供字体粗细、字形、行高和字距，
-`view.text.locale` 提供 BCP 47 locale 与双向文本基准方向，
-`view.theme.tokens` 提供宿主解析的声明式语义颜色，
-`view.tooltip` 提供宿主管理的字符串元素提示，`view.tooltip.rich` 提供有界标题+正文描述，
-`view.layout.overflow` 提供容器后代裁剪，`view.shadow` 提供有界宿主阴影，
-`view.image.tint` 提供保留图片 alpha 的 RGB 着色，
-`view.transform.basic` 提供布局后的平移、统一缩放和变换原点，
-`view.transform.affine` 提供非统一缩放、旋转、斜切和精确逆矩阵命中，
-`view.transition.visual` 提供宿主驱动的有限视觉样式过渡，
-`view.transition.transform` 将该过渡扩展到声明式 transform，
-`view.state.selected` 提供通用受控选中样式，`view.checkbox.indeterminate` 提供复选框混合态，
-`view.progress.indeterminate` 提供宿主驱动的不确定进度条与进度环，
-`view.state.visibility` 明确区分参与布局的隐藏状态与完全折叠状态，
-`view.input.selection` 提供文本输入的受控选区，`view.input.required` 提供表单必填语义，
-`view.keyboardNavigation.order` 提供显式焦点参与和顺序，
-`view.grid.uniform` 提供基础 `grid`，`view.grid.placement` 提供显式格位与跨度，
-`view.grid.tracks` 提供受限 fixed/auto/fr/minmax 列轨和行轨，
-`view.flow.wrap` 提供横向换行 `flow`，`view.identity.diagnostics` 提供开发者场景标识。
-`view.scroll` 提供宿主滚动视口，`view.scroll.initialTarget` 提供首次声明式定位，
-`view.collection.basic` 提供基础集合，
-`view.collection.orientation` 提供普通 list 横纵方向，
-`view.collection.virtual.orientation` 提供 fixed/variable virtualList 横向主轴，
-`view.collection.selection` 提供受控单选/多选，`view.collection.stickyHeaders` 提供 eager 纵向分组标题，
-`view.collection.contentStates` 提供空态/加载态，
-`view.collection.virtual` 提供固定行高虚拟集合与可见范围查询，
-`view.collection.virtual.stickyHeaders` 提供 virtualList 的全局分组索引与窗口外活动标题，
-`view.collection.virtual.variableExtent` 为 virtualList 增加宿主测量的可变主轴尺寸；
-`view.styledText.basic` 提供有界样式 span，`view.styledText.inlineIcons` 提供宿主图标字体 span，
-`view.styledText.actions` 提供精确行内交互目标，
-`view.monthCalendar` 提供受控月历日期网格，
-`view.logicalSlots` 提供与 manifest 宿主管理槽位严格对应的 `slotSurface/slotItem`，
-`view.logicalSlots.dropStyle` 提供主题感知、宿主有界的合法拖放目标样式，
-`view.logicalSlots.emptyContent` 提供与宿主空快照绑定的单节点槽位空态，
-`view.referenceIcon` 提供只接收实例自有 opaque ref 的宿主图标节点。
+用 `docs --list node` 浏览节点。`docs node/<名称>` 返回可用属性和事件，
+`docs property/<名称>` 返回类型、约束及各节点默认值。布局和动画限制见 `docs limits transitions`。
 
 探测 `view.identity.diagnostics` 后，任意声明式节点可增加可选 `debugName` 和 `testId`。
 `debugName` 是 1–256 UTF-8 字节且不含控制字符的开发者可读名称；`testId` 是 1–128 字节、只接受 ASCII
@@ -951,20 +777,8 @@ region 声明过该作用域，其返回项就会注册到整个组件表面，�
 “打开组件面板”时则忽略元素绑定，直接使用该 surface 已注册的组件菜单。面向具体目标的操作应
 使用默认的 `scope="element"`；同一 surface 重复声明组件作用域时应使用同一个稳定绑定。
 
-事件名称和节点适用性由宿主公共契约固定，未知名称会拒绝整棵 scene，而不是被静默忽略：
-
-| 事件 | 可声明节点 | 主要负载 |
-|---|---|---|
-| `pointerEnter/Leave/Down/Move/Up` | 任意节点 | `targetKey`、局部 `x/y`、指针按钮与修饰键；move 需 `view.pointer.events` |
-| `click/doubleClick/contextMenu` | 任意节点 | `targetKey`、`source`、点击次数或菜单目标 |
-| `wheel` | 任意节点 | `targetKey`、`delta`、修饰键；需 `view.pointer.events` |
-| `keyDown/keyUp` | 运行时实际可聚焦的节点 | `key`、`virtualKey`、`repeat`、修饰键；需 `view.keyboard.events` |
-| `change` | 输入、选择、滑块、日历和声明了 selection 的集合 | 原值及宿主建议的新值/选择；组件仍负责写回 model |
-| `selectionChange` | `textInput/textArea/searchBox` | UTF-8 字节边界的 `previousSelection/selection` |
-| `focus/blur/submit` | `textInput/textArea/searchBox/numberInput` | `targetKey`、`source`；submit 同时携带当前文本或数值 |
-| `scrollEnd` | `scroll/virtualList/virtualGrid` | `targetKey`、`source` 与已提交的滚动状态；需 `view.scroll.events` |
-
-表中“任意节点”只表示类型级适用性；事件仍受可见、命中、enabled、焦点、feature probe 和
+用 `docs --list event` 选择事件，再查 `docs event/<名称>` 了解负载类型与可声明节点。
+未知事件会导致整棵树提交失败。类型级支持仍受可见性、命中、启用状态、焦点、能力和
 可信手势规则约束。例如没有实际焦点的节点不会收到 key 事件，selectionMode 为 none 的集合也
 不会产生 change。所有事件动作继续使用 `SnowInteractionAction`，不能保存 Lua 闭包或取消宿主默认行为。
 
@@ -2229,14 +2043,8 @@ ID 必须是 1–128 字节有效 UTF-8；同名请求在同一帧内合并，�
 
 ### `data`
 
-按需数据源包括 `system.cpu`、`system.cpu.telemetry`、`system.memory`、`process.summary`、`system.gpu`、`system.power`、`system.screenTime`、
-`system.network.status`、`system.network.traffic`、`system.storage.volumes`、
-`system.storage.io`、`system.display.topology`、`system.display.current`、
-`audio.output.default`、`audio.output.volume`、`audio.output.analysis`、
-`media.sessions`、`media.current`、`media.timeline`、`media.artwork`、`desktop.items`、
-`desktop.selection`、`desktop.changes`、`desktop.pages`、`calendar.events` 和
-`calendar.selectedDate`、`app.indexStatus`，以及 `filesystem.watch`、`clipboard.changes`。在 `setup` 或模块
-入口创建订阅，不要在每次 `render` 中重复订阅。
+用 `docs --list topic` 查找数据源，`docs topic/<名称>` 核对权限、选项、快照类型和更新条件。
+在 `setup` 或模块入口创建订阅，避免在每次 `render` 中重复订阅。
 
 `system.screenTime` 受 `system.screenTime.read` 保护，返回今日的 `enabled`、
 `totalSeconds`、24 项的 `hours` 和最多 8 项的 `apps`。每项应用包含
@@ -2265,15 +2073,7 @@ local function render()
 end
 ```
 
-`data.subscribe(topic, options?)` 返回句柄。`options.maxAgeMs` 为 1–86400000，
-表达请求采样周期；快照在连续错过下一次完整采样机会后才标记 `stale=true`，
-不会因为线程调度比请求周期晚几毫秒而短暂过期。CPU 最快 500 ms，内存和进程摘要最快 1000 ms，
-电源、存储卷和显示拓扑最快 2000 ms；存储 I/O、默认音频端点和主音量最快
-1000 ms；`media.sessions` 最快 500 ms，`media.current`、`media.timeline` 和
-`media.artwork` 最快 100 ms；桌面和日历事件 topic 最快 100 ms，
-音频分析最快 16 ms。`whenHidden` 可为
-`pause`、`throttle`（默认）或 `continue`；
-当前系统 provider 不承诺后台 continue，因此会收敛为隐藏 throttle。
+设置请求周期时，按目标主题的最短间隔和隐藏策略选择。快照在连续错过下一次完整采样机会后才标记过期。
 `handle:value()` 返回
 `available/value/timestamp/stale/warmingUp/error` 包络，CPU value 包含
 `usagePercent/logicalProcessors/name`，内存 value 包含
@@ -2309,35 +2109,12 @@ end
 `writeBytesPerSecond`、`busyPercent` 和 `temperatureCelsius`。移除磁盘或重启后编号可能重新分配。
 温度来自 Windows 存储设备查询，设备未上报时省略。原有速率字段仍是总量，忙碌率仍取最忙物理磁盘。
 
-能力 `data.subscription.history` 为订阅句柄增加只读 `handle:history(options?)`，API 版本仍为 2。
-支持 `system.cpu`、`system.memory`、`system.gpu` 和 `system.network.traffic`，
-沿用该主题的读取权限，不启动额外采样。内存和 GPU 历史分别用新增能力
-`data.system.memory.history`、`data.system.gpu.history` 探测；早期只有基础历史能力的宿主仅支持 CPU/网络。
-若宿主已有其他监控消费者，创建订阅后即可读取共享缓存；无缓存时返回空数组。
-返回 `points, error?`：最多 61 个点，按时间递增，每秒最多一个点，限定最近 60 秒。
-每点包含 Unix 毫秒 `timestamp`、读取时的 `ageMs`，以及可选的 `value/secondary`。
-CPU、内存、GPU 的 `value` 为 0–100 百分比，其中内存为已用物理内存占比；
-网络的 `value/secondary` 分别为下载/上传字节每秒。
-GPU 订阅必须启用 `includeDetails=true`，并调用 `handle:history({adapterId=id})`，
-其中 `id` 来自 `value.adapters`；可接受宿主已确认的逻辑别名，读取其当前物理显卡对应的同一条历史。
-不同显卡独立缓存，不提供隐式首选显卡或合计值。其他三个主题使用无参 `history()`。
-缺失值代表采样不可用，绘图应保留断点；不能将其补零或插值成有效样本。
-组件可使用 `time.monotonic() - point.ageMs` 定位横轴，避免混用时钟。
-预览返回空数组，不读取实时历史；取消订阅后返回空数组和 `unsubscribed`，
-权限不足返回 `permissionDenied`，不支持的主题返回 `historyUnavailable`。
-GPU 未启用详细订阅时返回 `detailsRequired`，未提供显卡时返回 `adapterRequired`，
-显卡不在当前快照中返回 `adapterNotFound`。选项非表、`adapterId` 非字符串/为空/超过 1024 字节，
-或给非 GPU 主题传入显卡选择时返回 `invalidHistoryOptions`。这些错误均伴随空数组。
-此方法不保存持久历史；最后一个消费者停止后的缓存生命周期由宿主采样器管理。
-发布依赖此能力的组件前应先发布宿主。兼容旧宿主及同版本早期构建时，
-将能力列入 `optionalFeatures`，先用 `widget.hasFeature` 探测，再退回组件自己采集的历史。
+要画历史曲线，请先查目标主题的详情。工具会给出该主题的历史读取方式、通道含义、单位、
+时间窗口和额外条件。程序可读取 `system-contract` 中的 `dataTopics[].history`。
+值为 `null` 表示这个主题不支持共享历史。旧工具没有这个字段时，须进一步核实，不能据此判定不支持。
 
-```lua
-if widget.hasFeature("data.system.gpu.history") then
-    -- gpu is an existing includeDetails=true subscription; selected.id comes from its adapters.
-    local points, reason = gpu:history({adapterId=selected.id})
-end
-```
+在已经授权的订阅上读取历史。没有样本时先检查返回的错误原因。预览或刚开始采样时允许返回空数组。
+按采样年龄定位横轴，保留缺值造成的断点。单设备读数与整机汇总不可混用。
 
 所有轮询采样 provider 都在 API 层统一稳定包络语义：数值、速率和仍处于可用态的
 value 会逐样本更新；从可用态进入 `warmingUp`、不可用或错误态时，必须连续两次采样
@@ -2463,19 +2240,7 @@ Windows 友好 `name` 和 `state`；`audio.output.volume` 包含匹配的 `endpo
 `available=false,error="notPresent"`。这两个 topic 只读取 endpoint 元数据与主音量，
 不会启动 loopback、取得 PCM 或暴露原生 endpoint ID；预览使用固定模拟设备。
 
-1.0.8.0 新增以下设备状态主题，沿用 `data.subscribe` 和 API v2。组件必须同时声明
-`minHostVersion: "1.0.8.0"`，并通过 `widget.hasFeature("data.<主题>")` 检测功能；同版本
-早期构建可能缺少这些 feature。必需能力放入 `requiredFeatures`，可选能力缺失时隐藏
-对应入口，不调用未知主题。新主题不改变旧音量、媒体主题及其权限。
-
-| 主题 | feature | 读取权限 | value |
-| --- | --- | --- | --- |
-| `audio.devices` | `data.audio.devices` | `audio.devices.read` | `devices[]`：`id/name/direction/state/isDefault/available`，输入与输出端点 |
-| `audio.input.volume` | `data.audio.input.volume` | `audio.input.read` | `endpointId/volume/muted/minimum/maximum`，默认麦克风音量，不采集录音 |
-| `system.display.brightness` | `data.system.display.brightness` | `system.display.read` | `monitors[]`：`id/name/kind/available/brightness?/error?`；亮度为 0–100 |
-| `network.wifi` | `data.network.wifi` | `network.wifi.read` | `interfaces[]`，各网卡独立的开关、网络与保存配置列表 |
-| `bluetooth.devices` | `data.bluetooth.devices` | `bluetooth.read` | `radios[]`、已配对 `devices[]`，连接能力与可选电量 |
-| `system.power.plans` | `data.system.power.plans` | `system.power.read` | `plans[]/activePlanId/modeSupported/acMode?/dcMode?` 与可选电池状态 |
+设备状态的订阅条件和返回字段见相应主题详情。先确认目标构建支持所选数据源，再依照实际授权显示控制入口。
 
 `system.power.plans.charging` 是追加的可选布尔字段。仅在电池存在且 Windows 已报告状态时提供；
 未知或无电池时省略。API v2、权限和原有字段保持不变，不要求提高旧组件的最低宿主版本；
@@ -2698,29 +2463,9 @@ end
 
 ### `task`
 
-当前公开异步媒体动作 `media.play`、`media.pause`、`media.toggle`、`media.stop`、
-`media.next`、`media.previous`、`media.seek`、`media.setRate`、`media.setShuffle`、
-`media.setRepeat`，
-默认音频输出动作 `audio.output.setVolume/setMute`，应用任务
-`app.search`、`app.launch`，桌面项目任务 `desktop.search`、`everything.search`、
-`shell.openItem`、`shell.revealItem`、`desktop.refresh`、`desktop.pages.switch`，通知任务
-`notification.show/update/dismiss/schedule/cancel`，以及本地日历写入任务
-`calendar.create`、`calendar.update`、`calendar.remove`、网络请求
-任务 `network.request`、外部链接动作 `shell.openUri`、受控设置动作
-`system.openSettings`、有界剪贴板任务 `clipboard.read/write/clear`，以及用户选择文件
-范围的 `filesystem.pickOpen/pickSave/pickFolder`。设备与电源扩展见下节；
-旧任务继续使用既有契约。基础任务对应
-feature ID `task.start`、`task.media.control`、`task.audio.output.control`、`task.app.search`、`task.app.launch`
-、`task.notification.show`、`task.notification.lifecycle`、`task.notification.schedule`、
-`task.notification.structured`、`task.notification.actions`、
-`task.calendar.write`、`task.network.request` 和
-`task.shell.openUri`、`task.system.openSettings`、`task.clipboard.text`、
-`task.clipboard.html`、`task.clipboard.image`、`task.clipboard.image.write`、
-`task.clipboard.fileReference`、`task.clipboard.fileReference.write`、
-`task.filesystem.picker`、`task.filesystem.access`、`task.filesystem.binary`，以及 `task.desktop.search`、`task.everything.search`、
-`task.shell.item`、`task.desktop.refresh`、`task.desktop.pages.switch`。媒体动作要求 `media.action` 权限，而且只能在
-`click/doubleClick/pointerDown/pointerUp/wheel`、宿主按钮、菜单命令或由宿主明确
-标记来源的打开回调同步调用栈内启动：
+用 `docs --list task` 浏览异步动作。按名称查询每个任务的参数、返回值、权限、可信手势要求和并发限制。
+需要手势的任务须在宿主认可的用户操作回调中同步发起。以下示例切换所选媒体会话的播放状态。
+
 
 ```lua
 local taskId, err = task.start("media.toggle", {
@@ -2920,42 +2665,9 @@ task.start("audio.setPlaybackMode", {playbackId=id, shuffle=true, repeatMode="li
 
 #### 设备与电源写任务（宿主 1.0.8.0 起）
 
-以下十九项是 API v2 的增量任务，成功值统一为 `SnowAcceptedTaskValue`
-（`{ accepted = true }`），不改变上面两个输出音量任务的参数和结果契约。
-依赖这些任务的组件设置 `minHostVersion: "1.0.8.0"`，并检测对应 feature 或任务的
-`system.capabilities(name).hostAvailable`；同版本早期构建也可能尚无这些能力。
-每组需要独立申请表中的写权限，已有读取权限和 `audio.output.control` 均不隐含新权限。
-
-| 任务 | 严格参数 | 权限／feature |
-| --- | --- | --- |
-| `audio.output.selectDevice` | `{ endpointId: string }` | `audio.devices.control`／`task.audio.devices.control` |
-| `audio.input.selectDevice` | `{ endpointId: string }` | 同上 |
-| `audio.input.setVolume` | `{ volume: number }`，有限值由宿主截断到 0–1 | `audio.input.control`／`task.audio.input.control` |
-| `audio.input.setMute` | `{ muted: boolean }` | 同上 |
-| `system.display.setBrightness` | `{ monitorId: string, brightness: number }`，有限数值 0–100 | `system.display.control`／`task.system.display.control` |
-| `network.wifi.setRadio` | `{ interfaceId: string, enabled: boolean }` | `network.wifi.control`／`task.network.wifi.control` |
-| `network.wifi.scan` | `{ interfaceId: string }` | 同上 |
-| `network.wifi.connect` | `{ interfaceId, networkId?, profileName?, ssid?, hidden?, security? }`，见下文 | 同上 |
-| `network.wifi.disconnect` | `{ interfaceId: string }` | 同上 |
-| `network.wifi.forget` | `{ interfaceId: string, profileName: string }` | 同上，另需宿主确认 |
-| `bluetooth.setRadio` | `{ radioId: string, enabled: boolean }` | `bluetooth.control`／`task.bluetooth.control` |
-| `bluetooth.connect` | `{ deviceId: string }` | 同上 |
-| `bluetooth.disconnect` | `{ deviceId: string }` | 同上 |
-| `system.power.setPlan` | `{ planId: string }` | `system.power.control`／`task.system.power.control` |
-| `system.power.setMode` | `{ mode: "balanced" / "efficiency" / "performance" }` | 同上 |
-| `system.power.lock` | 无参数 | `system.power.action`／`task.system.power.action` |
-| `system.power.sleep` | 无参数，另需宿主确认 | 同上 |
-| `system.power.restart` | 无参数，另需宿主确认 | 同上 |
-| `system.power.shutdown` | 无参数，另需宿主确认 | 同上 |
-
-所有 ID 必须是对应读取主题返回的非空字符串。所有十九项，包括主动无线扫描，都要求
-当前可信用户手势；定时回调、采样回调和组件自行声称的手势不能提交写操作。参数必须保留
-真实 Lua 数字／布尔类型；未知键、字符串代替数字、`password`、`hostConfirmed`、任意 XML
-或系统命令都不接受。参数类型／格式错误在 `task.start` 同步抛出 Lua 错误，可用 `pcall`
-捕获；已创建任务的异步失败则由 `task.done` 报告。新任务默认每个实例同时一项；
-`audio.input.setVolume` 与 `system.display.setBrightness` 允许最多四项待处理请求，
-共享服务合并同一实例、同一目标的连续调节，旧任务会收到取消结果。组件仍应限制提交频率，
-并以最新任务和真实回读更新界面。原有输出音量任务的并发与参数契约不变。
+先查目标任务，使用对应读取主题返回的设备 ID。读取设备信息与更改设备状态需要分别核对授权。
+只在真实输入回调内提交要求可信手势的操作，保留参数的 Lua 类型。用 `pcall` 处理同步参数错误，
+用 `task.done` 处理已经创建的任务。连续调节可能合并，旧任务可能被取消。限制提交频率并以最新任务和真实回读更新界面。
 
 `network.wifi.connect` 必填 `interfaceId`，且 `networkId`、`profileName`、`ssid` 三者
 必须且只能提供一个非空字符串。`ssid` 是至多 32 字节的 UTF-8 字符串；直接指定它时必须
@@ -4493,18 +4205,10 @@ widget.invalidate()
 不能只按版本号判断支持。已有布局在旧宿主中仍可能提供删除入口，因此此声明不保证
 降级宿主后的数据保护；依赖此能力的组件应与支持它的宿主一起或之后发布。
 
-## 当前明确未开放
+## 核对沙箱边界
 
-当前沙箱不提供已移除的同步 `desktop`、`media`、`http` 和 `sys` 库，也不提供任意
-原始键盘事件、原生 UI Automation 对象、系统路径、Shell verb、进程、WMI、注册表或
-原生句柄。声明式 `view.tree.core`、宿主生成的 UI Automation 语义、元素级交互和独立
-右键菜单已经开放；组件只能声明语义，不能直接操作 UIA Provider。
-
-剪贴板、文件选择/句柄访问、应用/桌面搜索与启动、媒体控制、通知、HTTP 请求和系统状态
-均已通过 `task.start` / `data.subscribe` 的窄能力开放，并继续受清单权限、可信手势、额度、
-取消和预览无副作用策略约束。尚未出现在 `system.capabilities()`、feature 目录和 LuaLS 中的
-能力仍视为未开放；不要根据权限词汇自行推测函数名。
-
+用目标构建的 `api-contract` 查看沙箱库和可调用函数。涉及系统资源时，查找受控的数据主题或任务，
+核对权限、可信手势与预览行为。权限名称本身不能证明存在同名函数。
 
 ### `ui.datePicker` 日期与范围选择
 

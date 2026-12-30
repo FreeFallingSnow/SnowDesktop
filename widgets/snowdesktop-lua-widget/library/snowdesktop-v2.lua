@@ -818,7 +818,7 @@
 ---@field state? 'unavailable'|'locked'|'idle'|'listening'|'invited'|'connecting'|'waiting'|'roomReady'|'waitingPeer'|'connected'|'busy' Steam multiplayer.state.
 ---@field host? boolean Whether this instance owns the active Steam lobby.
 ---@field fromHost? boolean Whether a multiplayer.message came from the lobby owner.
----@field task? 'audio.play'|'audio.pause'|'audio.resume'|'audio.stop'|'audio.seek'|'audio.setVolume'|'audio.setLoop'|'audio.setPlaybackRate'|'audio.setPlaybackMode'|'media.play'|'media.pause'|'media.toggle'|'media.stop'|'media.next'|'media.previous'|'media.seek'|'media.setRate'|'media.setShuffle'|'media.setRepeat'|'audio.output.setVolume'|'audio.output.setMute'|'audio.output.selectDevice'|'audio.input.selectDevice'|'audio.input.setVolume'|'audio.input.setMute'|'system.display.setBrightness'|'network.wifi.setRadio'|'network.wifi.scan'|'network.wifi.connect'|'network.wifi.disconnect'|'network.wifi.forget'|'bluetooth.setRadio'|'bluetooth.connect'|'bluetooth.disconnect'|'system.power.setPlan'|'system.power.setMode'|'system.power.lock'|'system.power.sleep'|'system.power.restart'|'system.power.shutdown'|'system.openSettings'|'clipboard.read'|'clipboard.write'|'clipboard.clear'|'filesystem.pickOpen'|'filesystem.pickSave'|'filesystem.pickFolder'|'filesystem.stat'|'filesystem.list'|'filesystem.image'|'filesystem.read'|'filesystem.write'|'filesystem.release'|'app.search'|'app.launch'|'desktop.search'|'everything.search'|'shell.openItem'|'shell.revealItem'|'desktop.pages.switch'|'desktop.refresh'|'notification.show'|'notification.update'|'notification.dismiss'|'notification.schedule'|'notification.cancel'|'calendar.create'|'calendar.update'|'calendar.remove'|'network.request'|'native.request'|'native.watch'|'shell.openUri'|string
+---@field task? string Task name from the target task catalog. Use taskId to identify the request.
 ---@field ok? boolean
 ---@field value? SnowAudioPlayValue|SnowMediaTaskValue|SnowAudioOutputTaskValue|SnowSystemSettingsTaskValue|SnowClipboardReadTaskValue|SnowFilesystemPickerTaskValue|SnowFilesystemMetadata|SnowFilesystemListTaskValue|SnowFilesystemImageTaskValue|SnowFilesystemReadTaskValue|SnowFilesystemWriteTaskValue|SnowAppSearchTaskValue|SnowItemSearchTaskValue|SnowNotificationTaskValue|SnowCalendarMutationTaskValue|SnowNetworkTaskValue|SnowNativeTaskValue|SnowLocationTaskValue|SnowStateValue
 ---@field error? string
@@ -2036,16 +2036,16 @@ function animation.cancelFrame(id) end
 
 ---@class SnowDataHistoryPoint
 ---@field timestamp integer Unix epoch milliseconds.
----@field ageMs integer Age at the history read, from 0 to 60000 milliseconds.
----@field value? number CPU, physical memory or selected GPU percent; network download bytes per second. Nil marks missing data.
----@field secondary? number Network upload bytes per second; nil marks missing data.
+---@field ageMs integer Sample age when read. See the topic's shared history window in snowwidget docs.
+---@field value? number Primary reading. Query the topic for its meaning and units. Nil marks missing data.
+---@field secondary? number Optional second reading. Query the topic before plotting a second series.
 
 ---@class SnowDataHistoryOptions
----@field adapterId? string Required for GPU: opaque current adapter ID or confirmed alias; 1–1024 bytes. Other topics omit it.
+---@field adapterId? string Use the selected adapter ID only when the topic's history requires one.
 
 ---@class SnowDataSubscription<T>
 ---@field value fun(self: SnowDataSubscription<T>): SnowDataSnapshot<T>
----@field history fun(self: SnowDataSubscription<T>, options?: SnowDataHistoryOptions): SnowDataHistoryPoint[], string? Requires data.subscription.history. CPU/network: no options. Memory: data.system.memory.history. GPU: data.system.gpu.history, includeDetails=true and adapterId. Empty plus reason on error; previews return empty.
+---@field history fun(self: SnowDataSubscription<T>, options?: SnowDataHistoryOptions): SnowDataHistoryPoint[], string? See snowwidget docs topic/<name> for support, options and channels. Check the error before interpreting an empty result.
 ---@field unsubscribe fun(self: SnowDataSubscription<T>): boolean
 
 ---@class snow.data
@@ -2582,11 +2582,7 @@ function data.subscribe(topic, options) end
 ---@class snow.task
 task = {}
 
----Start an asynchronous one-shot task. Search, notification, calendar
----create/update, and network tasks do not require a gesture. Launch, open,
----reveal, refresh, system media controls, shell.openUri, and calendar removal do.
----VM-owned audio playback controls do not require a gesture.
----Filesystem pickers also require the current trusted user gesture.
+---Start an asynchronous one-shot task. Check snowwidget docs task/<name> for arguments, permissions and gesture requirements.
 ---Runtime rejections return nil plus a stable error code.
 ---@overload fun(name: 'audio.play', arguments: SnowAudioPlayArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'audio.pause'|'audio.resume'|'audio.stop', arguments: SnowAudioPlaybackArguments): taskId: integer?, error: string?
@@ -2664,7 +2660,7 @@ task = {}
 ---@overload fun(name: 'network.request', arguments: SnowNetworkRequestArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'game.artwork', arguments: SnowGameArtworkArguments): taskId: integer?, error: string?
 ---@overload fun(name: 'shell.openUri', arguments: SnowShellOpenUriArguments): taskId: integer?, error: string?
----@param name 'audio.play'|'audio.pause'|'audio.resume'|'audio.stop'|'audio.seek'|'audio.setVolume'|'audio.setLoop'|'audio.setPlaybackRate'|'audio.setPlaybackMode'|'media.play'|'media.pause'|'media.toggle'|'media.stop'|'media.next'|'media.previous'|'media.seek'|'media.setRate'|'media.setShuffle'|'media.setRepeat'|'audio.output.setVolume'|'audio.output.setMute'|'audio.output.selectDevice'|'audio.input.selectDevice'|'audio.input.setVolume'|'audio.input.setMute'|'system.display.setBrightness'|'network.wifi.setRadio'|'network.wifi.scan'|'network.wifi.connect'|'network.wifi.disconnect'|'network.wifi.forget'|'bluetooth.setRadio'|'bluetooth.connect'|'bluetooth.disconnect'|'system.power.setPlan'|'system.power.setMode'|'system.power.lock'|'system.power.sleep'|'system.power.restart'|'system.power.shutdown'|'system.openSettings'|'clipboard.read'|'clipboard.write'|'clipboard.clear'|'filesystem.pickOpen'|'filesystem.pickSave'|'filesystem.pickFolder'|'filesystem.stat'|'filesystem.list'|'filesystem.image'|'filesystem.read'|'filesystem.write'|'filesystem.release'|'app.search'|'app.launch'|'desktop.search'|'everything.search'|'shell.openItem'|'shell.revealItem'|'desktop.pages.switch'|'desktop.refresh'|'notification.show'|'notification.update'|'notification.dismiss'|'notification.schedule'|'notification.cancel'|'calendar.create'|'calendar.update'|'calendar.remove'|'network.request'|'native.request'|'native.watch'|'shell.openUri'
+---@param name string Use the task name from snowwidget docs --list task.
 ---@param arguments? table Strict task-specific argument table.
 ---@return integer? taskId
 ---@return string? error

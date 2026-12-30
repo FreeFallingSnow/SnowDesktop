@@ -18,7 +18,8 @@ pass its explicit `-HostExecutable` to the resolver. No Skill installation is
 needed. Keep lookup, lint, preview and packaging on that same build.
 
 ```powershell
-$tools = & (Join-Path $SkillRoot 'scripts\resolve_tools.ps1')
+$resolve = Join-Path $SkillRoot 'scripts\resolve_tools.ps1'
+$tools = & $resolve  # For a checkout use: $tools = & $resolve -HostExecutable $TargetExe
 $SnowWidget = $tools.SnowWidget
 $HostExe = $tools.HostExe
 $tools
@@ -31,12 +32,14 @@ known ID. Each row below is an alternative.
 | --- | --- |
 | Discover kinds and namespaces | `& $SnowWidget docs` |
 | Browse summaries without knowing names | `& $SnowWidget docs --list topic` or `& $SnowWidget docs --list function draw.` |
-| Find candidates by meaning | `& $SnowWidget docs --search power` |
-| Get usage, parameters and constraints together | `& $SnowWidget docs system.gpu.telemetry draw.text` |
-| Inspect a returned type or narrow an ambiguous name | `& $SnowWidget docs type/SnowGpuTelemetryReading node/button` |
+| Find candidates by English keywords | `& $SnowWidget docs --search disk history` |
+| Get usage, parameters and constraints together | `& $SnowWidget docs draw.text node/button` |
+| Inspect a referenced type or property | `& $SnowWidget docs type/SnowRect property/textAlign` |
 
-Use exact names returned by this build. Request `docs --all` only for a
-complete export. Check feature support separately from permission and live
+Before coding, read the selected entries by exact name. Follow type links
+only for fields still unclear. If a search misses, drop a keyword or browse
+the relevant kind and prefix. On a coverage warning run `docs --check`.
+Reserve `docs --all` for a complete export. Check support separately from permission and live
 data availability. An empty search, omitted field or empty preview cannot
 establish that a feature is unsupported.
 
@@ -57,7 +60,7 @@ remaining uncertainty. Never silently switch to a copied tool or another build.
   bounds and palette for each callback. Let the host compose the outer material.
 - Declare only the features and permissions in use. Probe optional dependencies.
   Publish a supporting host before requiring new features in Workshop packages.
-- Run `& $SnowWidget lint $Widget` on the edited package. For changed visuals
+- Set `$Widget` to the package directory and run `& $SnowWidget lint $Widget`. For changed visuals
   use `preview` and inspect the result. Verify interactive behavior in the host.
   Use `& $SnowWidget --help` for current command options.
 
@@ -67,6 +70,7 @@ remaining uncertainty. Never silently switch to a copied tool or another build.
 | --- | --- |
 | Layout, sizing or visual review | [Layout system](references/layout-system.md), [patterns](references/layout-patterns.md), [visual review](references/visual-authoring.md) |
 | Explain settings and actions to assistants | [Agent operations](references/agent-operations.md) |
+| Look up a lifecycle example | Search the [scenario notes](references/api-v2.md) for the relevant section. |
 | Diagnose a discrepancy or a missing result | [API troubleshooting](references/api-troubleshooting.md) |
 | Validate, preview or export a package | [Validation and packaging](references/validation-and-packaging.md) |
 | Measure performance | [Performance evaluation](references/performance-evaluation.md) |

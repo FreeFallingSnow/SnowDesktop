@@ -6,14 +6,18 @@ Run the executable beside the target SnowDesktop.exe. The offline `docs`
 command reads the compiled registries and embedded Lua declarations. It does
 not start SnowDesktop or load user data. Use `docs` for the namespace index,
 `docs --list function draw.` for summaries, `docs --search gpu power` to
-intersect literal terms and `docs name [name ...]` for selected details.
+match all keywords and `docs name [name ...]` for selected details.
+Search covers names, summaries, guidance, signatures and field descriptions.
+It ignores ASCII case and recognizes prefixes of words and camel-case parts.
+Terms longer than three bytes also match substrings.
 Use the displayed `kind/name` to disambiguate. `docs --all [kind]` is a bulk
 export. No match returns 1. Invalid command syntax returns 2.
 
 Maintain short descriptions and call guidance in
 [`widget_author_docs.inc`](../../src/widget/authoring/widget_author_docs.inc).
 Register operations in the owning runtime catalog. Keep values, limits and
-permissions there. `docs --check` reports coverage gaps and orphaned entries.
+permissions there. Queries warn about incomplete coverage. `docs --check`
+lists missing guidance, signatures and stale entries and exits nonzero on gaps.
 Review behavior separately when changing an existing API's meaning.
 
 For programs, the JSON exports remain available. In `system-contract`,

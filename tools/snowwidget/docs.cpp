@@ -39,6 +39,7 @@ using TextMap = std::map<std::string, std::string, std::less<>>;
 struct Entry
 {
     std::string kind, name, summary, details;
+    std::string searchTerms{};
 };
 
 std::string Lower(std::string text)
@@ -46,6 +47,35 @@ std::string Lower(std::string text)
     for (char& c : text)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
     return text;
+}
+
+// Split identifiers on punctuation and camel-case boundaries. In particular
+// "ink" should match textInkAligned without matching link or blinking.
+std::string SearchWords(std::string_view text)
+{
+    std::string words;
+    char previous = 0;
+    for (const char c : text)
+    {
+        const bool upper = c >= 'A' && c <= 'Z';
+        const bool lower = c >= 'a' && c <= 'z';
+        if (upper && previous >= 'a' && previous <= 'z') words += ' ';
+        words += upper || lower || (c >= '0' && c <= '9') || static_cast<unsigned char>(c) >= 128
+            ? c : ' ';
+        previous = c;
+    }
+    return " " + Lower(std::move(words));
+}
+
+bool Matches(const Entry& entry, const std::vector<std::string>& terms)
+{
+    const std::string text = entry.name + " " + entry.summary + " " + entry.searchTerms;
+    const auto words = SearchWords(text);
+    const auto literal = Lower(text);
+    return std::all_of(terms.begin(), terms.end(), [&](const auto& term) {
+        return words.find(" " + term) != std::string::npos ||
+            (term.size() > 3 && literal.find(term) != std::string::npos);
+    });
 }
 
 std::string ReadDeclarations()
@@ -84,7 +114,12 @@ struct Declarations
             else if (line.starts_with("function "))
             {
                 const auto name = line.substr(9, line.find('(') - 9);
-                functions[name] = line.substr(9, line.rfind(')') - 8) + "\n" + notes;
+                const auto signature = line.substr(9, line.rfind(')') - 8) + "\n" + notes;
+                const auto colon = name.find(':');
+                if (colon != std::string::npos && types.contains(name.substr(0, colon)))
+                    types[name.substr(0, colon)] += signature;
+                else
+                    functions[name] = signature;
                 notes.clear();
                 type.clear();
             }
@@ -92,7 +127,7 @@ struct Declarations
             {
                 // Named topic/task overloads are already individual catalog entries.
                 if (!line.starts_with("---@overload fun(topic:") &&
-                    !line.starts_with("---@overload fun(name:") && line.size() < 500)
+                    !line.starts_with("---@overload fun(name:"))
                     notes += "  " + line.substr(line.starts_with("---@") ? 4 : 3) + "\n";
             }
             else
@@ -146,7 +181,7 @@ std::string Format(const JsonValue& value)
 
 std::string DescribeHistory(const JsonValue& history)
 {
-    if (history.IsNull()) return "No shared history for this topic.\n";
+    if (history.IsNull()) return "Shared history unavailable for this topic.\n";
     std::string text = "History  ";
     if (Field(history, "requiresIncludeDetails").boolean) text += "subscribe with includeDetails=true, then ";
     text += Field(history, "requiresAdapterId").boolean
@@ -180,6 +215,7 @@ struct Catalog
         {
             entry.summary = it->second.summary;
             if (*it->second.advice) entry.details = std::string(it->second.advice) + "\n";
+            entry.searchTerms = entry.details;
         }
         return entry;
     }
@@ -203,7 +239,11 @@ struct Catalog
             const auto name = std::string(function.library) + "." + function.name;
             auto& entry = Add("function", name);
             if (const auto it = lua.functions.find(name); it != lua.functions.end())
+            {
                 entry.details += it->second;
+                entry.searchTerms += it->second;
+                lua.functions.erase(it);
+            }
             else issues.push_back("Missing Lua signature for " + name);
             if (function.requiredPermission)
                 entry.details += std::string("Permission  ") + function.requiredPermission + "\n";
@@ -214,6 +254,7 @@ struct Catalog
             }
             if (!related.contains(name) || related[name] != name) Link(name, entry);
         }
+        for (const auto& item : lua.functions) issues.push_back("Unregistered Lua signature for " + item.first);
     }
 
     void AddOperations(const JsonValue& system, bool topic)
@@ -241,7 +282,16 @@ struct Catalog
                 if (Field(item, "supportsHiddenContinue").boolean)
                     out += ", hidden interval " + Format(Field(item, "hiddenIntervalMs")) + " ms";
                 else out += ", no hidden continuation";
-                out += ".\n" + DescribeHistory(Field(item, "history"));
+                const auto& history = Field(item, "history");
+                const auto description = DescribeHistory(history);
+                out += ".\n" + description;
+                if (!history.IsNull())
+                {
+                    entry.searchTerms += description;
+                    Link(Field(history, "feature").string, entry);
+                    if (const auto& extra = Field(history, "topicFeature"); extra.IsString())
+                        Link(extra.string, entry);
+                }
             }
             else
             {
@@ -253,7 +303,11 @@ struct Catalog
             {
                 if (type->empty()) continue;
                 const auto it = lua.types.find(*type);
-                if (it != lua.types.end()) out += it->second;
+                if (it != lua.types.end())
+                {
+                    out += it->second;
+                    entry.searchTerms += it->second;
+                }
                 else out += "Type  " + *type + "\n";
             }
         }
@@ -266,14 +320,11 @@ struct Catalog
         for (const auto& node : Field(view, "nodes").array)
         {
             const auto& name = Field(node, "name").string;
-            for (auto& item : entries)
-                if (item.kind == "function" && item.name == "view." + name)
-                    item.details += "Properties and events  docs node/" + name + "\n";
             auto& entry = Add("node", name, "function view." + name);
             const auto& feature = Field(node, "feature").string;
             Link(feature, entry);
-            entry.details += "view." + name + "(options)   Feature  " + feature +
-                "   Children  " + Field(node, "childPolicy").string + "\n";
+            const auto start = entry.details.size();
+            entry.details += "Feature  " + feature + "   Children  " + Field(node, "childPolicy").string + "\n";
             std::string required, optional;
             for (const auto& p : Field(node, "properties").array)
             {
@@ -283,16 +334,26 @@ struct Catalog
                 const auto& value = Field(Field(p, "default"), "expression").string;
                 appliesTo[key] += " " + name + (needed ? "*" : value.empty() ? "" : "=" + value);
             }
-            entry.details += "Required" + required + "\nOptional" + optional + "\n";
+            if (!required.empty()) entry.details += "Required" + required + "\n";
+            if (!optional.empty()) entry.details += "Optional" + optional + "\n";
             const auto& events = Field(node, "events");
             if (!events.array.empty()) entry.details += "Events  " + Format(events) + "\n";
             for (const auto& event : events.array) triggers[event.string] += " " + name;
+            const auto function = "view." + name;
+            for (auto& item : entries)
+                if (item.kind == "function" && item.name == function)
+                    item.details.append(entry.details, start);
+            entry.details.insert(start, function + "(options)   ");
         }
         for (const auto& p : Field(view, "properties").array)
         {
             const auto& name = Field(p, "name").string;
             auto& entry = Add("property", name);
-            if (lua.properties.contains(name)) entry.details += lua.properties[name] + "\n";
+            if (lua.properties.contains(name))
+            {
+                entry.details += lua.properties[name] + "\n";
+                entry.searchTerms += lua.properties[name];
+            }
             entry.details += "Type  " + Field(p, "type").string;
             if (const auto& values = Field(p, "enumValues"); !values.array.empty())
                 entry.details += "  " + Format(values);
@@ -339,12 +400,19 @@ struct Catalog
         AddViews();
         AddFeatures();
         for (const auto& [name, body] : lua.types)
-            entries.push_back({"type", name, body.substr(0, body.find('\n')), body});
+        {
+            const auto first = body.find('\n');
+            const auto header = body.substr(0, first);
+            const auto fields = body.substr(first + 1);
+            entries.push_back({"type", name, header, fields, body});
+        }
 
         for (const auto& entry : entries)
         {
             const auto key = entry.kind + " " + entry.name;
-            if (entry.summary.empty() || entry.details.empty()) issues.push_back("Missing docs for " + key);
+            // Single-line aliases and opaque handles are complete in the declaration itself.
+            if (entry.summary.empty() || (entry.details.empty() && entry.kind != "type"))
+                issues.push_back("Missing docs for " + key);
             if ((entry.kind == "function" || entry.kind == "topic" || entry.kind == "task") &&
                 guidanceByKey.contains(key) && !*guidanceByKey.at(key).advice)
                 issues.push_back("Missing call guidance for " + key);
@@ -413,15 +481,22 @@ int Query(const Catalog& catalog, std::span<const std::string> args)
         (mode == "--search" && args.size() >= 2))
     {
         const bool search = mode == "--search";
+        std::vector<std::string> terms;
+        if (search)
+        {
+            for (const auto& argument : args.subspan(1))
+            {
+                std::istringstream words(Lower(argument));
+                for (std::string term; words >> term;) terms.push_back(std::move(term));
+            }
+            if (terms.empty()) return 2;
+        }
         std::size_t count = 0;
         for (const auto& e : catalog.entries)
         {
             if (search)
             {
-                auto haystack = Lower(e.name + " " + e.summary + " " + e.details);
-                if (!std::all_of(args.begin() + 1, args.end(), [&](const auto& term) {
-                        return !term.empty() && haystack.find(Lower(term)) != std::string::npos;
-                    })) continue;
+                if (!Matches(e, terms)) continue;
             }
             else if ((args.size() >= 2 && args[1] != e.kind) ||
                 (args.size() == 3 && !e.name.starts_with(args[2]))) continue;
