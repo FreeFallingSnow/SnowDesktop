@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 285,
+  "revision": 287,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -786,13 +786,39 @@
       "batch": "6a69ee0292ad4e8982590053b7978cd7",
       "edit": 0,
       "taskName": "缩小番茄钟栏上弹窗，组件和托盘起拖时关闭无关弹窗"
+    },
+    "22d68f088cbcfba3cfc713fc749732b1d9875693": {
+      "subject": "feat(widget): 为音乐双栏弹窗设计独立播放器并对齐唱片纹路 / Give the music bar popup a dedicated player and align record grooves"
+    },
+    "9341cc2c574a0a15f85e5cb2184d09e556018976": {
+      "subject": "chore(backup): 备份协作反馈 CF-063 r1 / Back up feedback CF-063 r1",
+      "ledgerBackup": true
+    },
+    "b8aca17e5f4b846f1b9d74fc9032809e21c72a99": {
+      "subject": "chore(backup): 备份协作反馈 CF-063 r2 / Back up feedback CF-063 r2",
+      "ledgerBackup": true
+    },
+    "3666ff31572d0bed8558cc918c50b037d4e0cd43": {
+      "subject": "chore(backup): 备份更新日志 v1.0.21.0 r1 / Back up release notes v1.0.21.0 r1",
+      "ledgerBackup": true
+    },
+    "4d6cb1d7f60cf2e625543cbb8867327884017dab": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r285 / Back up release notes v1.0.22.0 r285",
+      "ledgerBackup": true
+    },
+    "56a21a7f226975dd5312dc7722d0e1f8b0b2ac74": {
+      "subject": "build(collaboration): 在开发分支自动备份协作反馈与更新日志 / Back up feedback and release notes on the development branch",
+      "task": "notes-feedback-backup-scope-1230",
+      "batch": "7d2ca012315d449a8ba735d5f3dd6aec",
+      "edit": 0,
+      "taskName": "实现更新日志与协作反馈的独立 Git 备份"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "b7a3e1f5533e3a200326c0b252899524e5dd0dbc",
+      "target": "56a21a7f226975dd5312dc7722d0e1f8b0b2ac74",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -908,7 +934,13 @@
         "003e48ce2537f4be6cad7179be9b7fa6232d03a1",
         "6c52d8b4c7676a08dd0a7358ebadc2e5bd7b63bd",
         "b032b67d3311eef23622cf6c2b4af7f32bd721c0",
-        "b7a3e1f5533e3a200326c0b252899524e5dd0dbc"
+        "b7a3e1f5533e3a200326c0b252899524e5dd0dbc",
+        "22d68f088cbcfba3cfc713fc749732b1d9875693",
+        "9341cc2c574a0a15f85e5cb2184d09e556018976",
+        "b8aca17e5f4b846f1b9d74fc9032809e21c72a99",
+        "3666ff31572d0bed8558cc918c50b037d4e0cd43",
+        "4d6cb1d7f60cf2e625543cbb8867327884017dab",
+        "56a21a7f226975dd5312dc7722d0e1f8b0b2ac74"
       ],
       "prior": []
     }
@@ -1186,6 +1218,36 @@
         "action": "add",
         "utc": "2026-12-28T16:32:19.918942+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [
+          "notes-feedback-backup-scope-1230",
+          "task-59513ead03d04e9483b5b1eb83b9cd83"
+        ],
+        "commits": [
+          "3b390d1d0e0575cd55a2dc8390c4820e2f20d562",
+          "56a21a7f226975dd5312dc7722d0e1f8b0b2ac74"
+        ],
+        "at": "56a21a7f226975dd5312dc7722d0e1f8b0b2ac74",
+        "changeAt": "56a21a7f226975dd5312dc7722d0e1f8b0b2ac74",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "协作反馈、更新日志的 Git 备份和分支收尾仅影响内部开发流程，不涉及玩家功能。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-30T15:12:56.011112+00:00",
+        "rev": 2
       }
     ],
     "statusbar-summon-panel-dismiss": [
@@ -6372,7 +6434,7 @@
     }
   },
   "publications": [],
-  "updated": "2026-12-30T14:51:34.831492+00:00",
+  "updated": "2026-12-30T15:12:56.012118+00:00",
   "steam": {
     "builds": [
       {
