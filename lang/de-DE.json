@@ -966,12 +966,12 @@
   "app.run.restart_failed": "Neustart fehlgeschlagen",
   "app.run.restart_error": "Eine neue SnowDesktop-Instanz kann nicht gestartet werden.\nFehlercode: {0}",
   "app.run.other_version_title": "SnowDesktop-Version wechseln",
-  "app.run.other_version_instruction": "SnowDesktop v{0}{1} läuft bereits",
-  "app.run.other_version_details": "Derzeit läuft: v{0}{1}\nDatenordner: {2}\n\nAngefordert: v{3}{4}\nDatenordner: {5}\n\nDie beiden Versionen können nicht gleichzeitig ausgeführt werden. Beim Wechsel wird nur die laufende Version geschlossen und v{3} gestartet; Es werden keine Daten kopiert, zusammengeführt oder überschrieben.",
-  "app.run.other_version_shared_data": "Beide Versionen verwenden denselben Datenordner, sodass keine Migration erforderlich ist. Sichern Sie zuerst; Eine ältere Version versteht möglicherweise die von einer neueren Version geschriebenen Daten nicht.",
-  "app.run.other_version_separate_data": "Die beiden Versionen behalten getrennte Daten bei, und wenn man wechselt, welche Version startet, werden die Daten nicht automatisch migriert. Um die aktuellen Daten in der Version, die Sie starten möchten, weiterhin zu verwenden, wechseln Sie zunächst, öffnen Sie dann Einstellungen → Sicherung → Datenmigration, wählen Sie „Vollständige Daten migrieren“ und wählen Sie den oben angezeigten Datenordner für die aktuell laufende Version aus. Bei der Migration werden zunächst die aktuellen Daten der Zielversion gesichert und dann als Einheit ersetzt. Die beiden Datenordner werden nicht zusammengeführt, und die Quelldaten bleiben unverändert.",
-  "app.run.other_version_switch": "Wechseln und starten Sie v{0}{1}\nSchließen Sie die laufende Version und verwenden Sie die angeforderte Version mit ihrem Datenordner",
-  "app.run.other_version_keep": "Verwenden Sie weiterhin v{0}{1}\nÖffnen Sie die Einstellungen in der laufenden Version",
+  "app.run.other_version_instruction": "Zu SnowDesktop v{0}{1} wechseln?",
+  "app.run.other_version_details": "Aktuelle Version v{0}{1}\n{2}\n\nZielversion v{3}{4}\n{5}",
+  "app.run.other_version_shared_data": "Die aktuelle Version v{0}{1} wird geschlossen.\nBeide Versionen nutzen denselben Datenordner. Sichern Sie ihn zuerst, da ältere Versionen neuere Daten eventuell nicht lesen können.",
+  "app.run.other_version_separate_data": "Die aktuelle Version v{0}{1} wird geschlossen.\nDie Datenordner sind getrennt. Beim Wechsel werden keine Daten übertragen.",
+  "app.run.other_version_switch": "Wechseln",
+  "app.run.other_version_keep": "Version behalten",
   "app.run.other_version_switch_failed": "SnowDesktop v{0}{1} konnte nicht geschlossen werden. Die angeforderte Version wurde nicht gestartet und es wurden keine Daten geändert.",
   "app.run.other_version_installed": "Installiert",
   "app.run.other_version_deployment_suffix": " ({0})",
@@ -3472,5 +3472,6 @@
   "settings.desktopStyle.target": "Zielbildschirm",
   "settings.desktopStyle.savedOptions": "Die Optionen werden automatisch gespeichert und beim Anwenden des Layouts hier oder im Kontextmenü wirksam.",
   "settings.desktopStyle.scoped": "Nur Dock und Statusleiste auf den gewählten Bildschirmen ändern sich. Die Windows-Taskleiste bleibt unverändert.",
-  "core.drag.bar_active_only": "Nur das aktuelle Widget"
+  "core.drag.bar_active_only": "Nur das aktuelle Widget",
+  "app.run.other_version_migration": "Öffnen Sie nach dem Wechsel {0} und wählen Sie den oben angegebenen Ordner der aktuellen Version. Der Import sichert und ersetzt die Zieldaten. Die Quelle bleibt unverändert. Die Ordner werden nicht zusammengeführt."
 }

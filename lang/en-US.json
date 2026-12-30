@@ -966,12 +966,12 @@
     "app.run.restart_failed": "Restart Failed",
     "app.run.restart_error": "Unable to start a new SnowDesktop instance.\nError code: {0}",
     "app.run.other_version_title": "Switch SnowDesktop Version",
-    "app.run.other_version_instruction": "SnowDesktop v{0}{1} is already running",
-    "app.run.other_version_details": "Currently running: v{0}{1}\nData folder: {2}\n\nRequested: v{3}{4}\nData folder: {5}\n\nThe two versions cannot run at the same time. Switching only closes the running version and starts v{3}; it does not copy, merge, or overwrite data.",
-    "app.run.other_version_shared_data": "Both versions use the same data folder, so no migration is needed. Back up first; an older version might not understand data written by a newer version.",
-    "app.run.other_version_separate_data": "The two versions keep separate data, and switching which one starts does not migrate data automatically. To continue using the current data in the version you are about to start, switch first, then open Settings → Backup → Data Migration, choose “Import All Data”, and select the data folder shown above for the currently running version. Importing first backs up the target version's current data, then replaces it with a copy of the source data; the two data folders are not merged, and the source data is left unchanged.",
-    "app.run.other_version_switch": "Switch and start v{0}{1}\nClose the running version and use the requested version with its data folder",
-    "app.run.other_version_keep": "Keep using v{0}{1}\nOpen Settings in the running version",
+    "app.run.other_version_instruction": "Switch to SnowDesktop v{0}{1}?",
+    "app.run.other_version_details": "Current version v{0}{1}\n{2}\n\nRequested version v{3}{4}\n{5}",
+    "app.run.other_version_shared_data": "This will close v{0}{1}.\nBoth versions use the same data folder. Back up first, as older versions may not read newer data.",
+    "app.run.other_version_separate_data": "This will close v{0}{1}.\nThe versions use separate folders. Switching won’t transfer your data.",
+    "app.run.other_version_switch": "Switch and start",
+    "app.run.other_version_keep": "Keep current",
     "app.run.other_version_switch_failed": "SnowDesktop v{0}{1} could not be closed. The requested version was not started, and no data was changed.",
     "app.run.other_version_installed": "Installed",
     "app.run.other_version_deployment_suffix": " ({0})",
@@ -3472,5 +3472,6 @@
   "settings.desktopStyle.target": "Target display",
   "settings.desktopStyle.savedOptions": "Options are saved automatically and take effect when you apply this layout here or from the context menu.",
   "settings.desktopStyle.scoped": "Only the Dock and status bar on the selected displays change. The Windows taskbar stays unchanged.",
-  "core.drag.bar_active_only": "Current widget only"
+  "core.drag.bar_active_only": "Current widget only",
+  "app.run.other_version_migration": "To bring your data with you, switch versions, open {0} and select the current version’s folder above. Import backs up the destination and replaces its data. It leaves the source untouched and does not merge folders."
 }

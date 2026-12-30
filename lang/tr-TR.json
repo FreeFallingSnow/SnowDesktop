@@ -966,12 +966,12 @@
   "app.run.restart_failed": "Yeniden başlatılamadı",
   "app.run.restart_error": "Yeni bir SnowDesktop örneği başlatılamadı.\nHata kodu: {0}",
   "app.run.other_version_title": "Switch SnowDesktop Sürümü",
-  "app.run.other_version_instruction": "SnowDesktop v{0}{1} Şimdiden çalışıyor",
-  "app.run.other_version_details": "Şu anda çalışan: v{0}{1}\nVeri klasörü: {2}\n\nİstenen: v{3}{4}\nVeri klasörü: {5}\n\nİki sürüm aynı anda çalışamaz. Anahtarlama yalnızca çalışan sürümü kapatır ve v{3}'i başlatır; verileri kopyalamaz, birleştirmez veya üzerine yazmaz.",
-  "app.run.other_version_shared_data": "Her iki sürüm de aynı veri klasörünü kullanır, bu nedenle herhangi bir göç gerekmez. Önce yedekleyin; eski bir sürüm daha yeni bir sürüm tarafından yazılmış verileri anlamayabilir.",
-  "app.run.other_version_separate_data": "İki sürüm ayrı verileri tutar ve hangisinin başladığını değiştirmek otomatik olarak veriyi taşımaz. Başlatmak üzere olduğunuz sürümdeki mevcut verileri kullanmaya devam etmek için önce geçiş yapın, ardından Ayarlar  ⁇  Yedekleme  ⁇  Veri Göçü'nü açın, \"Tüm Verileri İçe Aktar\"ı seçin ve şu anda çalışan sürüm için yukarıda gösterilen veri klasörünü seçin. İlk önce içe aktarma, hedef sürümün geçerli verilerini yedekler, daha sonra onu kaynak verilerin bir kopyasıyla değiştirir; iki veri klasörü birleştirilmez.",
-  "app.run.other_version_switch": "V'yi değiştir ve başlat{0}{1}\nÇalışan sürümü kapatın ve veri klasörü ile istenen sürümü kullanın",
-  "app.run.other_version_keep": "Kullanmaya devam et v{0}{1}\nÇalışan sürümde Ayarlar'ı aç",
+  "app.run.other_version_instruction": "SnowDesktop v{0}{1} sürümüne geçilsin mi?",
+  "app.run.other_version_details": "Geçerli sürüm v{0}{1}\n{2}\n\nSeçilen sürüm v{3}{4}\n{5}",
+  "app.run.other_version_shared_data": "Geçerli sürüm v{0}{1} kapatılacak.\nİki sürüm aynı klasörü kullanıyor. Eski sürüm yeni verileri okuyamayabileceğinden önce yedek alın.",
+  "app.run.other_version_separate_data": "Geçerli sürüm v{0}{1} kapatılacak.\nHer sürüm ayrı bir klasör kullanır. Veriler otomatik olarak aktarılmaz.",
+  "app.run.other_version_switch": "Geçiş yap",
+  "app.run.other_version_keep": "Geçerli sürümde kal",
   "app.run.other_version_switch_failed": "SnowDesktop v{0}{1} kapatılamadı. İstenen sürüm başlatılmadı ve hiçbir veri değiştirilmedi.",
   "app.run.other_version_installed": "Kuruldu",
   "app.run.other_version_deployment_suffix": " ({0})",
@@ -3472,5 +3472,6 @@
   "settings.desktopStyle.target": "Hedef ekran",
   "settings.desktopStyle.savedOptions": "Seçenekler otomatik kaydedilir ve düzeni buradan veya sağ tık menüsünden uyguladığınızda geçerli olur.",
   "settings.desktopStyle.scoped": "Yalnızca seçilen ekranlardaki Dock ve durum çubuğu değişir. Windows görev çubuğu aynı kalır.",
-  "core.drag.bar_active_only": "Yalnızca geçerli pencere öğesi"
+  "core.drag.bar_active_only": "Yalnızca geçerli pencere öğesi",
+  "app.run.other_version_migration": "Verilerinizi taşımak için geçişten sonra {0} yolunu açıp yukarıdaki geçerli sürüm klasörünü seçin. Hedef veriler önce yedeklenir, ardından değiştirilir. Klasörler birleştirilmez ve kaynak veriler değişmez."
 }

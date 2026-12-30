@@ -966,12 +966,12 @@
   "app.run.restart_failed": "重啟失敗",
   "app.run.restart_error": "無法啟動新的 SnowDesktop 執行個體。\n錯誤碼：{0}",
   "app.run.other_version_title": "SnowDesktop 版本切換",
-  "app.run.other_version_instruction": "SnowDesktop v{0}{1} 正在執行",
-  "app.run.other_version_details": "目前執行：v{0}{1}\n資料夾：{2}\n\n要求版本：v{3}{4}\n資料夾：{5}\n\n兩個版本無法同時執行。切換操作只會關閉目前執行的版本並啟動 v{3}；不會複製、合併或覆寫資料。",
-  "app.run.other_version_shared_data": "兩個版本使用相同的資料目錄，因此不需要移轉。建議先備份再切換；較舊版本可能無法正確讀取較新版本寫入的資料。",
-  "app.run.other_version_separate_data": "兩個版本的資料彼此獨立，切換啟動不會自動移轉資料。若要在即將啟動的版本繼續使用目前資料，請先完成切換，再開啟「設定 → 備份與資料 → 資料移轉」，選擇「移入完整資料」，並選取上方目前執行版本的資料目錄。移轉時會先備份目標版本的目前資料，再完整取代；不會合併兩個 data 目錄，且來源資料會保持不變。",
-  "app.run.other_version_switch": "切換並啟動 v{0}{1}\n關閉目前執行的版本，並使用要求的版本及其資料目錄",
-  "app.run.other_version_keep": "繼續使用 v{0}{1}\n開啟目前執行版本的設定",
+  "app.run.other_version_instruction": "切換至 SnowDesktop v{0}{1}？",
+  "app.run.other_version_details": "目前版本 v{0}{1}\n{2}\n\n目標版本 v{3}{4}\n{5}",
+  "app.run.other_version_shared_data": "目前的 v{0}{1} 將關閉。\n兩個版本共用資料夾。舊版可能無法讀取新版資料，建議先備份。",
+  "app.run.other_version_separate_data": "目前的 v{0}{1} 將關閉。\n兩個版本的資料各自獨立，切換時不會自動移轉。",
+  "app.run.other_version_switch": "切換並啟動",
+  "app.run.other_version_keep": "繼續使用目前版本",
   "app.run.other_version_switch_failed": "無法關閉 SnowDesktop v{0}{1}。要求啟動的版本尚未執行，資料也沒有變更。",
   "app.run.other_version_installed": "安裝版",
   "app.run.other_version_deployment_suffix": "（{0}）",
@@ -3472,5 +3472,6 @@
   "settings.desktopStyle.target": "目標螢幕",
   "settings.desktopStyle.savedOptions": "選項會自動儲存，從這裡或右鍵選單套用配置時生效。",
   "settings.desktopStyle.scoped": "只變更所選螢幕的 Dock 和狀態列，Windows 工作列維持不變。",
-  "core.drag.bar_active_only": "僅目前的元件"
+  "core.drag.bar_active_only": "僅目前的元件",
+  "app.run.other_version_migration": "若要沿用目前的資料，請在切換後開啟「{0}」，選取上方的目前版本資料夾。移轉時會先備份，再取代目標資料，不會合併或變更來源資料。"
 }

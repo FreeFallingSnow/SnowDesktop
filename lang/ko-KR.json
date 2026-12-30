@@ -966,12 +966,12 @@
   "app.run.restart_failed": "다시 시작 실패",
   "app.run.restart_error": "새 SnowDesktop 인스턴스를 시작할 수 없습니다.\n오류 코드: {0}",
   "app.run.other_version_title": "SnowDesktop 버전 전환",
-  "app.run.other_version_instruction": "SnowDesktop v{0}{1}가 이미 실행 중입니다.",
-  "app.run.other_version_details": "현재 실행 중: v{0}{1}\n데이터 폴더: {2}\n\n요청됨: v{3}{4}\n데이터 폴더: {5}\n\n두 버전은 동시에 실행할 수 없습니다. 전환하면 실행 중인 버전만 닫히고 v{3}가 시작됩니다. 데이터를 복사, 병합 또는 덮어쓰지 않습니다.",
-  "app.run.other_version_shared_data": "두 버전 모두 동일한 데이터 폴더를 사용하므로 마이그레이션이 필요하지 않습니다. 먼저 백업하세요. 이전 버전은 최신 버전에서 작성된 데이터를 이해하지 못할 수 있습니다.",
-  "app.run.other_version_separate_data": "두 버전의 데이터는 서로 독립적이며 버전을 전환해도 자동으로 마이그레이션되지 않습니다. 시작하려는 버전에서 현재 데이터를 계속 사용하려면 전환한 다음 ‘설정 → 백업 → 데이터 마이그레이션’에서 ‘전체 데이터 가져오기’를 선택하고 위에 표시된 현재 실행 버전의 데이터 폴더를 지정하세요. 가져오기 전에 대상 버전의 현재 데이터가 백업된 후 전체가 교체되며 두 data 폴더는 병합되지 않고 원본 데이터는 변경되지 않습니다.",
-  "app.run.other_version_switch": "전환 및 v{0}{1} 시작\n실행 중인 버전을 닫고 해당 데이터 폴더와 함께 요청된 버전을 사용합니다.",
-  "app.run.other_version_keep": "v{0}{1}를 계속 사용하세요\n실행 중인 버전에서 설정 열기",
+  "app.run.other_version_instruction": "SnowDesktop v{0}{1}(으)로 전환할까요?",
+  "app.run.other_version_details": "현재 버전 v{0}{1}\n{2}\n\n전환할 버전 v{3}{4}\n{5}",
+  "app.run.other_version_shared_data": "현재 버전 v{0}{1}이 종료됩니다.\n두 버전은 같은 데이터 폴더를 사용합니다. 이전 버전에서 새 데이터를 읽지 못할 수 있으니 먼저 백업하세요.",
+  "app.run.other_version_separate_data": "현재 버전 v{0}{1}이 종료됩니다.\n버전별로 별도의 폴더를 사용하며 데이터는 자동으로 이전되지 않습니다.",
+  "app.run.other_version_switch": "전환 후 실행",
+  "app.run.other_version_keep": "현재 버전 유지",
   "app.run.other_version_switch_failed": "SnowDesktop v{0}{1}를 닫을 수 없습니다. 요청한 버전이 시작되지 않았으며 데이터가 변경되지 않았습니다.",
   "app.run.other_version_installed": "설치 버전",
   "app.run.other_version_deployment_suffix": " ({0})",
@@ -3472,5 +3472,6 @@
   "settings.desktopStyle.target": "대상 화면",
   "settings.desktopStyle.savedOptions": "옵션은 자동 저장되며 여기 또는 오른쪽 클릭 메뉴에서 레이아웃을 적용할 때 반영됩니다.",
   "settings.desktopStyle.scoped": "선택한 화면의 Dock과 상태 표시줄만 변경합니다. Windows 작업 표시줄은 유지합니다.",
-  "core.drag.bar_active_only": "현재 위젯만"
+  "core.drag.bar_active_only": "현재 위젯만",
+  "app.run.other_version_migration": "기존 데이터를 사용하려면 전환 후 {0}에서 위에 표시된 현재 버전의 폴더를 선택하세요. 대상 데이터를 백업한 뒤 교체합니다. 폴더를 병합하거나 원본을 변경하지 않습니다."
 }

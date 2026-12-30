@@ -966,12 +966,12 @@
   "app.run.restart_failed": "Échec du redémarrage",
   "app.run.restart_error": "Impossible de démarrer une nouvelle instance SnowDesktop.\nCode d'erreur : {0}",
   "app.run.other_version_title": "Changer la version de SnowDesktop",
-  "app.run.other_version_instruction": "SnowDesktop v{0}{1} est déjà en cours d’exécution",
-  "app.run.other_version_details": "En cours d’exécution : v{0}{1}\nDossier de données : {2}\n\nVersion à démarrer : v{3}{4}\nDossier de données : {5}\n\nLes deux versions ne peuvent pas fonctionner simultanément. Le basculement ferme uniquement la version actuelle et démarre v{3} ; aucune donnée n’est copiée, fusionnée ou remplacée.",
-  "app.run.other_version_shared_data": "Les deux versions utilisent le même dossier de données, aucune migration n'est donc nécessaire. Sauvegardez d’abord ; une ancienne version peut ne pas comprendre les données écrites par une version plus récente.",
-  "app.run.other_version_separate_data": "Les deux versions utilisent des données distinctes et le basculement ne les importe pas automatiquement. Pour continuer à utiliser les données actuelles dans la version à démarrer, basculez d’abord, puis ouvrez Paramètres → Sauvegarde → Migration de données, choisissez « Importer toutes les données » et sélectionnez le dossier de données de la version actuellement exécutée indiqué ci-dessus. La migration sauvegarde d’abord les données actuelles de la version cible, puis les remplace intégralement ; les deux dossiers data ne sont pas fusionnés et les données source restent inchangées.",
-  "app.run.other_version_switch": "Basculer et démarrer v{0}{1}\nFermer la version actuelle et utiliser la version demandée avec son dossier de données",
-  "app.run.other_version_keep": "Continuer à utiliser v{0}{1}\nOuvrir les paramètres de la version actuelle",
+  "app.run.other_version_instruction": "Passer à SnowDesktop v{0}{1} ?",
+  "app.run.other_version_details": "Version actuelle v{0}{1}\n{2}\n\nVersion demandée v{3}{4}\n{5}",
+  "app.run.other_version_shared_data": "La version v{0}{1} va se fermer.\nLes deux versions partagent le même dossier. Sauvegardez vos données, car une ancienne version risque de ne pas lire les données récentes.",
+  "app.run.other_version_separate_data": "La version v{0}{1} va se fermer.\nChaque version a son propre dossier. Vos données ne seront pas transférées automatiquement.",
+  "app.run.other_version_switch": "Changer de version",
+  "app.run.other_version_keep": "Garder la version",
   "app.run.other_version_switch_failed": "SnowDesktop v{0}{1} n'a pas pu être fermé. La version demandée n'a pas été démarrée et aucune donnée n'a été modifiée.",
   "app.run.other_version_installed": "Installé",
   "app.run.other_version_deployment_suffix": " ({0})",
@@ -3472,5 +3472,6 @@
   "settings.desktopStyle.target": "Écran cible",
   "settings.desktopStyle.savedOptions": "Les options sont enregistrées automatiquement et prennent effet quand vous appliquez la disposition ici ou via le menu contextuel.",
   "settings.desktopStyle.scoped": "Seuls le Dock et la barre d’état des écrans sélectionnés changent. La barre des tâches Windows reste inchangée.",
-  "core.drag.bar_active_only": "Widget actuel uniquement"
+  "core.drag.bar_active_only": "Widget actuel uniquement",
+  "app.run.other_version_migration": "Pour conserver vos données, ouvrez {0} après le changement et choisissez le dossier de la version actuelle indiqué ci-dessus. L’importation sauvegarde puis remplace les données de destination sans fusionner les dossiers ni modifier la source."
 }

@@ -966,12 +966,12 @@
   "app.run.restart_failed": "再起動に失敗しました",
   "app.run.restart_error": "新しい SnowDesktop インスタンスを開始できません。\nエラーコード: {0}",
   "app.run.other_version_title": "SnowDesktop のバージョン切り替え",
-  "app.run.other_version_instruction": "SnowDesktop v{0}{1} はすでに実行されています",
-  "app.run.other_version_details": "現在実行中: v{0}{1}\nデータフォルダ：{2}\n\nリクエスト済み: v{3}{4}\nデータフォルダ：{5}\n\n2 つのバージョンを同時に実行することはできません。切り替えると、実行中のバージョンが閉じられ、v{3} が開始されるだけです。データのコピー、マージ、上書きは行いません。",
-  "app.run.other_version_shared_data": "どちらのバージョンも同じデータ フォルダーを使用するため、移行は必要ありません。まずバックアップしてください。古いバージョンは、新しいバージョンによって書き込まれたデータを理解できない可能性があります。",
-  "app.run.other_version_separate_data": "2 つのバージョンのデータは互いに独立しており、起動するバージョンを切り替えてもデータは自動的に移行されません。起動予定のバージョンで現在のデータを引き続き使用するには、切り替え後に [設定 → バックアップ → データ移行] を開き、[完全なデータを取り込む] を選択して、上に表示された現在実行中のバージョンのデータ フォルダーを指定してください。移行時には移行先の現在のデータが先にバックアップされ、その後すべて置き換えられます。2 つの data フォルダーは統合されず、移行元のデータは変更されません。",
-  "app.run.other_version_switch": "切り替えて v{0}{1} を開始します\n実行中のバージョンを閉じて、要求されたバージョンとそのデータ フォルダーを使用します。",
-  "app.run.other_version_keep": "v{0}{1} を使い続ける\n実行中のバージョンで設定を開きます",
+  "app.run.other_version_instruction": "SnowDesktop v{0}{1} に切り替えますか？",
+  "app.run.other_version_details": "現在のバージョン v{0}{1}\n{2}\n\n切り替え先 v{3}{4}\n{5}",
+  "app.run.other_version_shared_data": "現在の v{0}{1} を終了します。\n両バージョンは同じデータフォルダーを使います。旧版では新しいデータを読み込めない場合があるため、先にバックアップしてください。",
+  "app.run.other_version_separate_data": "現在の v{0}{1} を終了します。\nデータはバージョンごとに保存され、自動では移行されません。",
+  "app.run.other_version_switch": "切り替えて起動",
+  "app.run.other_version_keep": "現在の版を使う",
   "app.run.other_version_switch_failed": "SnowDesktop v{0}{1} を閉じることができませんでした。要求されたバージョンは開始されておらず、データは変更されませんでした。",
   "app.run.other_version_installed": "インストール版",
   "app.run.other_version_deployment_suffix": " ({0})",
@@ -3472,5 +3472,6 @@
   "settings.desktopStyle.target": "対象画面",
   "settings.desktopStyle.savedOptions": "選択内容は自動保存され、ここまたは右クリックメニューでレイアウトを適用すると反映されます。",
   "settings.desktopStyle.scoped": "選択した画面の Dock とステータスバーのみ変更します。Windows タスクバーは変更しません。",
-  "core.drag.bar_active_only": "現在のウィジェットのみ"
+  "core.drag.bar_active_only": "現在のウィジェットのみ",
+  "app.run.other_version_migration": "データを引き継ぐには、切り替え後に「{0}」を開き、上記の現在のバージョンのフォルダーを選択します。移行先のデータはバックアップ後に置き換えられます。データは統合されず、移行元に変更はありません。"
 }
