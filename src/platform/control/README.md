@@ -13,10 +13,18 @@ system capture/focus. Normal physical operation keeps its existing Win32 path
 when there is no private session. During a session, SnowDesktop native hosts
 ignore physical pointer/keyboard input; other applications receive it normally.
 
-- `input.begin {monitorId,x?,y?,showCursor?}` binds a fresh session to one exact
-  entry from `capture.monitors`. Coordinates are physical screen pixels, including
+- `input.begin {monitorId,x?,y?,showCursor?,crossMonitor?}` starts a fresh session on
+  one entry from `capture.monitors`. Coordinates are physical screen pixels, including
   negative monitor origins. Supply x/y together, or start at the monitor center.
   `showCursor` defaults to true. The returned `sessionId` identifies this lifetime.
+  By default moves stay on the starting monitor. With capability
+  `crossMonitorPointer:1`, pass `crossMonitor:true` to drag across displays in a
+  single session. Start inside the named monitor. Each move must land on a
+  connected display. Points in gaps return `private_pointer_outside_bounds`.
+  A change in display IDs, primary display or bounds ends this multi-display
+  session with `display_changed` on the next input event. Query `capture.monitors`
+  again before restarting. `input.state` reports the starting `monitorId`,
+  the `crossMonitor` flag and the current screen coordinates.
 - `input.pointer {sessionId,type,...}` queues one raw event. `type:"move"` needs
   integer x/y; `"down"` or `"up"` needs `button:"left"|"right"|"middle"`;
   `"wheel"` needs a nonzero integer `delta` in [-12000,12000]. Fields from another

@@ -9,6 +9,7 @@
 #include "winui/widgets_page_backend.h"
 #include "demo/export_service.h"
 #include <chrono>
+#include <vector>
 
 namespace snowdesktop::app_control
 {
@@ -19,6 +20,7 @@ struct Runtime
     private_pointer::Device privatePointer;
     bool privatePointerShowCursor = true;
     std::wstring privatePointerMonitor;
+    std::vector<screen_capture::Monitor> privatePointerScreens;
     std::string privatePointerSessionId;
     std::string privatePointerVisualError;
     std::chrono::steady_clock::time_point privatePointerStarted{};

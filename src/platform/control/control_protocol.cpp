@@ -203,7 +203,7 @@ Value Describe()
     add("api.describe", false, "{}");
     add("app.getState", false, "{}");
     add("ui.snapshot", false, "{}");
-    add("input.begin", true, "{monitorId:string,x?:integer,y?:integer,showCursor?:boolean}");
+    add("input.begin", true, "{monitorId:string,x?:integer,y?:integer,showCursor?:boolean,crossMonitor?:boolean}");
     add("input.pointer", true, "{sessionId:string,type:string,x?:integer,y?:integer,button?:string,delta?:integer}");
     add("input.keyboard", true, "{sessionId:string,type:string,key?:integer,text?:string}");
     add("input.state", false, "{includeTrace?:boolean}");
@@ -258,7 +258,7 @@ Value Describe()
             {"components", String("Use native-widget for built-in storage component view and content settings and widget for Lua-authored settings and host appearance. Discover a loaded Lua instance's optional English action declarations with widgets.agentActions. A delivered action ran the component event callback; verify the outcome separately.")},
         })},
         {"capabilities", Object({{"elements", Number(1)}, {"privatePointer", Number(1)}, {"privateKeyboard", Number(1)},
-            {"demoCursor", Number(1)}, {"monitorCapture", Number(1)}, {"menus", Number(1)},
+            {"crossMonitorPointer", Number(1)}, {"demoCursor", Number(1)}, {"monitorCapture", Number(1)}, {"menus", Number(1)},
             {"settingsAutomation", Number(1)}, {"settingsBackgroundOpen", Number(1)},
             {"previewRender", Number(1)}, {"monitorRecording", Number(1)},
             {"nativeWidgetControls", Number(1)}, {"demoElementTargets", Number(1)},

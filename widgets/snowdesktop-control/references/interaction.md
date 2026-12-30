@@ -28,7 +28,7 @@ These extensions share the application control endpoint. Discover support using 
 ## Private input
 
 1. Get an exact monitor ID and physical screen bounds from `capture.monitors`.
-2. Start `input.begin {monitorId,x?,y?,showCursor?}`; x and y must be supplied together. Retain the returned `sessionId`.
+2. Start `input.begin {monitorId,x?,y?,showCursor?,crossMonitor?}` on the source monitor. Supply x and y together. Retain the returned `sessionId`. For a drag between monitors, check `api.describe.capabilities.crossMonitorPointer:1` and set `crossMonitor:true`. Keep one session through button release, sending moves only to physical points on the reported displays. Skip gaps between displays. If the display layout changes, refresh `capture.monitors` and begin again. Leave the option out for single-monitor input or older hosts.
 3. Inspect `ui.snapshot` for currently visible native element bounds. Coordinates are physical screen pixels, including negative monitor origins. Refresh after layout, menu, popup or search changes. Wait for popup animations to settle before resolving targets.
 4. Queue `input.pointer` events: `move` with integer x/y; `down` or `up` with `button:"left"|"right"|"middle"`; `wheel` with nonzero integer `delta` in [-12000,12000]. Clicks are move/down/up; drags move while a button is held. Only supply fields belonging to that event type.
 5. Use `input.keyboard` with `type:"down"|"up"` and a supported Windows virtual-key `key`, or `type:"text"` and Unicode `text` (maximum 4096 UTF-8 bytes). Input goes to the current application-local logical focus.

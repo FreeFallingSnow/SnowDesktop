@@ -144,6 +144,7 @@ snowdesktop::control::Value DesktopApp::PrivatePointerState(bool includeTrace) c
         {"enabled", Boolean(state.enabled)}, {"closing", Boolean(state.closing)},
         {"source", String("application-private-pointer")}, {"coordinateSpace", String("physical-screen-pixels")},
         {"monitorId", String(WideToUtf8(runtime.privatePointerMonitor))},
+        {"crossMonitor", Boolean(!runtime.privatePointerScreens.empty())},
         {"x", Number(state.point.x)}, {"y", Number(state.point.y)}, {"buttons", Number(state.buttons)},
         {"sequence", String(std::to_string(state.sequence))}, {"pendingEvents", Number(static_cast<double>(state.pendingEvents))},
         {"error", String(state.error.empty() ? runtime.privatePointerVisualError : state.error)}, {"hasCapture", Boolean(state.captured != nullptr)},
@@ -174,7 +175,7 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
     { Fields(params, {"includeTrace"}); return PrivatePointerState(Flag(params, "includeTrace", false)); }
     if (method == "input.begin")
     {
-        Fields(params, {"monitorId", "x", "y", "showCursor"});
+        Fields(params, {"monitorId", "x", "y", "showCursor", "crossMonitor"});
         if (device.Current().enabled || snowdesktop::private_pointer::Active() || mouseDown_ || dragSession_.IsActive() ||
             widgetAction_ != WidgetAction::None || HasActiveContextMenuSession() || runtime.settings.Current().status == "running")
             throw Error("busy", "Another input session or native interaction is active");
@@ -189,12 +190,20 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
         if ((params.Find("x") != nullptr) != (params.Find("y") != nullptr))
             throw Error("invalid_params", "x and y must be supplied together", -32602);
         if (params.Find("x")) { initial.x = Integer(params, "x", -1000000, 1000000); initial.y = Integer(params, "y", -1000000, 1000000); }
+        const bool crossMonitor = Flag(params, "crossMonitor", false);
+        RECT bounds = monitor->bounds;
+        if (crossMonitor)
+        {
+            if (!PtInRect(&monitor->bounds, initial))
+                throw Error("invalid_params", "Start the pointer on the selected monitor", -32602);
+            for (const auto& screen : monitors) UnionRect(&bounds, &bounds, &screen.bounds);
+        }
         runtime.privatePointerShowCursor = Flag(params, "showCursor", true);
         runtime.privatePointerMonitor = monitorId; runtime.privatePointerSessionId = SessionId();
         runtime.privatePointerVisualError.clear(); runtime.privatePointerStarted = std::chrono::steady_clock::now();
         device.SetObserver([this](const auto&) { PresentPrivatePointer(); });
         std::string error;
-        if (!device.Begin(monitor->bounds, initial, [this](POINT point) { return PrivatePointerWindowAt(point); },
+        if (!device.Begin(bounds, initial, [this](POINT point) { return PrivatePointerWindowAt(point); },
             [this](HWND window) { return OwnsPrivatePointerWindow(window); }, error,
             [this](HWND window, POINT screen, POINT& client) {
                 if (nativeWidgets_ && NativeStorageActive() && window == nativeWidgets_->PrivateDesktopTarget())
@@ -205,6 +214,8 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
                 return snowdesktop::text_input::MapPrivatePointerPoint(window, screen, client);
             }))
         { device.SetObserver({}); throw Error(error.empty() ? "input_unavailable" : error, "Private pointer session could not start"); }
+        runtime.privatePointerScreens.clear();
+        if (crossMonitor) runtime.privatePointerScreens = monitors;
         if (runtime.privatePointerShowCursor)
         {
             runtime.privatePointerTimerHost = hwnd_;
@@ -240,8 +251,18 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
     if (Text(params, "sessionId") != runtime.privatePointerSessionId || !device.Current().enabled || device.Current().closing)
         throw Error("input_session_not_found", "Begin a current private input session first");
     const auto currentMonitors = snowdesktop::screen_capture::Monitors();
-    if (std::none_of(currentMonitors.begin(), currentMonitors.end(), [&](const auto& monitor) {
-        return monitor.id == runtime.privatePointerMonitor && EqualRect(&monitor.bounds, &device.Current().bounds); }))
+    const auto& screens = runtime.privatePointerScreens;
+    const bool changed = screens.empty()
+        ? std::ranges::none_of(currentMonitors, [&](const auto& monitor) {
+            return monitor.id == runtime.privatePointerMonitor && EqualRect(&monitor.bounds, &device.Current().bounds);
+        })
+        : screens.size() != currentMonitors.size() || std::ranges::any_of(screens, [&](const auto& previous) {
+            return std::ranges::none_of(currentMonitors, [&](const auto& monitor) {
+                return monitor.id == previous.id && monitor.primary == previous.primary &&
+                    EqualRect(&monitor.bounds, &previous.bounds);
+            });
+        });
+    if (changed)
     {
         device.End(); runtime.cursor.Hide();
         throw Error("display_changed", "The private pointer monitor changed; begin a new session");
@@ -294,7 +315,16 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
         (type != "down" && type != "up" && params.Find("button")) || (type != "wheel" && params.Find("delta")))
         throw Error("invalid_params", "Pointer fields must match the event type", -32602);
     std::string error; bool accepted = false;
-    if (type == "move") accepted = device.Move({Integer(params, "x", -1000000, 1000000), Integer(params, "y", -1000000, 1000000)}, error);
+    if (type == "move")
+    {
+        const POINT point{Integer(params, "x", -1000000, 1000000), Integer(params, "y", -1000000, 1000000)};
+        // The enclosing rectangle can contain gaps between displays.
+        if (!screens.empty() && std::ranges::none_of(screens, [&](const auto& screen) {
+                return PtInRect(&screen.bounds, point);
+            }))
+            throw Error("private_pointer_outside_bounds", "Move to a point on a connected monitor");
+        accepted = device.Move(point, error);
+    }
     else if (type == "down" || type == "up")
     {
         const auto text = Text(params, "button");

@@ -197,6 +197,18 @@ SettingsActionResult SettingsController::Reload()
         loaded.category = current.category;
     // Desktop layout and system startup settings can change outside the store.
     loaded.desktop = current.desktop;
+    // Migrated switches and the scopes of live placements come from the layout.
+    // Reopening settings reloads the general file, which omits those switches.
+    auto& bar = loaded.general.statusBar;
+    const auto& activeBar = current.general.statusBar;
+    if (!bar.pendingReadoutMigration && !activeBar.pendingReadoutMigration)
+    {
+        for (const auto& metric : kStatusBarMetricFields)
+            bar.*metric.enabled = activeBar.*metric.enabled;
+        for (const auto& field : kStatusBarItemMonitorVisibilityFields)
+            if (const auto* metric = StatusBarMetricForKey(field.key); metric && activeBar.*metric->enabled)
+                bar.itemMonitorVisibility.*field.member = activeBar.itemMonitorVisibility.*field.member;
+    }
     if (state_->originalBarLayout_)
         CopyBarPlacementSettings(loaded.general.statusBar, current.general.statusBar);
     loaded.general.dockEnabled = current.general.dockEnabled;
