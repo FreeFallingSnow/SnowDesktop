@@ -14,30 +14,9 @@ local cards = {
 local rotationMs = 4000
 local rotating, scrollLayouts = {}, {}
 
-local function setup()
-    local function source(topic, permission, options)
-        if widget.hasPermission(permission) then
-            return data.subscribe(topic, options or {maxAgeMs = 1000, whenHidden = "pause"})
-        end
-    end
-    local performance = "system.performance.read"
-    local telemetry = {maxAgeMs = 2000, whenHidden = "pause"}
-    schedule.every("cards.rotate", rotationMs, {whenHidden = "pause"})
-    return {
-        cpu = source("system.cpu", performance),
-        gpu = source("system.gpu", performance, {maxAgeMs = 1000, whenHidden = "pause", includeDetails = true}),
-        memory = source("system.memory", performance),
-        cpuInfo = source("system.cpu.telemetry", performance, telemetry),
-        gpuInfo = source("system.gpu.telemetry", performance, telemetry),
-        traffic = source("system.network.traffic", "system.network.read"),
-        disk = source("system.storage.io", "system.storage.read"),
-    }
-end
-
-local function value(handle)
-    local snapshot = handle and handle:value()
-    return snapshot and snapshot.available and not snapshot.warmingUp and snapshot.value or {}
-end
+local readings = module.require("modules/readings.lua")
+local timeline = module.require("modules/timeline.lua")
+local value = readings.current
 
 local function enabled(key)
     local flag = storage.get(key)
@@ -60,20 +39,9 @@ local function percent(n)
 end
 
 local function sample(model)
-    local cpu, ram, adapters = value(model.cpu), value(model.memory), value(model.gpu).adapters or {}
-    local selected = storage.get("gpuAdapter")
-    local gpu
-    for _, candidate in ipairs(adapters) do
-        if candidate.id == selected then gpu = candidate break end
-        if not gpu or (candidate.dedicatedMemoryBytes or 0) > (gpu.dedicatedMemoryBytes or 0) then
-            gpu = candidate
-        end
-    end
-    gpu = gpu or {}
-    local cpuInfo, gpuInfo = value(model.cpuInfo), {}
-    for _, info in ipairs(value(model.gpuInfo).adapters or {}) do
-        if info.id == gpu.id then gpuInfo = info break end
-    end
+    local cpu, ram = value(model.cpu), value(model.memory)
+    local gpu = readings.gpuData(model)
+    local cpuInfo, gpuInfo = value(model.cpuInfo), readings.gpuInfo(model, gpu.id)
     local net, io = value(model.traffic), value(model.disk)
     local temperatures = enabled("temperatures")
     local function capacity(n)
@@ -127,14 +95,8 @@ local function history(handle, options, width, height, plotTop, color, scale, da
         end
     end
     if #samples < 2 then return false end
-    -- Repaints can precede the next sample. Only show elapsed idle time after a real gap.
-    local gapMs = 2500
-    local latest = samples[#samples]
-    local finish = latest.timestamp + (latest.ageMs > gapMs and latest.ageMs or 0)
-    local path, last, ready = {}, nil, false
-    local function flush()
-        if #path >= 2 then
-            ready = true
+    return timeline.plot(timeline.series(samples, "value"), width, plotTop + 2 * scale,
+        height - 2 * scale, 100, function(path)
             for i = 2, #path do
                 local a, b = path[i - 1], path[i]
                 if not dashed then
@@ -152,21 +114,7 @@ local function history(handle, options, width, height, plotTop, color, scale, da
             path[#path + 1] = {op = "line", x = path[1].x, y = height}
             path[#path + 1] = {op = "close"}
             draw.path(path, {fillColor = color, alpha = 0.10})
-        end
-        path, last = {}, nil
-    end
-    for _, point in ipairs(samples) do
-        if not point.value or point.ageMs > 60000 then flush()
-        else
-            if last and (point.timestamp <= last or point.timestamp - last > gapMs) then flush() end
-            path[#path + 1] = {op = last and "line" or "move",
-                x = width * (1 - (finish - point.timestamp) / 60000),
-                y = height - 2 * scale - (height - plotTop - 4 * scale) * math.max(0, math.min(1, point.value / 100))}
-            last = point.timestamp
-        end
-    end
-    flush()
-    return ready
+        end)
 end
 
 local function chart(context, model, values, w, graph, pad, scale, ink, muted, cpuColor, gpuColor)
@@ -406,7 +354,7 @@ local function menu(_, model, request)
 end
 
 local details = module.require("modules/details.lua")
-local bar = module.require("modules/bar.lua")(details.readings)
+local bar = module.require("modules/bar.lua")(readings.values)
 
 local settings = {
     instanceHeading = l10n.tr("dash.barModes"),
@@ -481,7 +429,11 @@ return widget.define({
     name = l10n.tr("dash.name"), showTitle = false, useCustomStyle = true, followPersonalizationDefault = true,
     bg = 0x101925, alpha = 0.75, border = 0xE1ECFF, borderAlpha = 0.16, gradientEndA = 0.66,
     settings = settings,
-    setup = setup, render = dashboard, menu = menu,
+    setup = function()
+        schedule.every("cards.rotate", rotationMs, {whenHidden = "pause"})
+        return readings.setup()
+    end,
+    render = dashboard, menu = menu,
     statusBar = bar, dock = bar, panel = details.render,
     event = function(_, model, event)
         if details.action(model, event) then return end

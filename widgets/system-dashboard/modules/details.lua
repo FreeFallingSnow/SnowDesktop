@@ -5,76 +5,9 @@ local titles = {
     processorPower = l10n.tr("detail.processorPower"), traffic = l10n.tr("detail.traffic"),
     diskIo = l10n.tr("detail.diskIo"),
 }
-local units = {"B", "KiB", "MiB", "GiB", "TiB"}
-local function bytes(n, speed)
-    if not n then return missing end
-    local i = 1
-    while n >= 1024 and i < #units do n, i = n / 1024, i + 1 end
-    if speed then n = math.floor(math.min(n, 999.9) * 10 + .5) / 10 end
-    return string.format("%.1f ", n) .. units[i] .. (speed and "/s" or "")
-end
-
-local function percent(n)
-    if not n or n < 0 or n > 100 then return missing end
-    return tostring(math.floor(n + .5)) .. "%"
-end
-
-local function watts(n) return n and string.format("%.1f W", n) or missing end
-local function degrees(n) return n and string.format("%.0f °C", n) or missing end
-local function clock(n) return n and string.format("%.2f GHz", n / 1000) or missing end
-local function current(handle)
-    local snapshot = handle and handle:value()
-    if not snapshot or not snapshot.available or snapshot.warmingUp or
-        (snapshot.timestamp and snapshot.timestamp > 0 and time.now() - snapshot.timestamp > 5000) then return {} end
-    return snapshot.value or {}
-end
-
-local function gpuData(model)
-    local adapters = current(model.gpu).adapters or {}
-    local selected = storage.get("gpuAdapter")
-    local gpu
-    for _, item in ipairs(adapters) do
-        if item.id == selected then gpu = item break end
-        if not gpu or item.dedicatedMemoryBytes > gpu.dedicatedMemoryBytes then gpu = item end
-    end
-    return gpu or {}, adapters
-end
-
-local function gpuInfo(model, id)
-    for _, item in ipairs(current(model.gpuInfo).adapters or {}) do
-        if item.id == id then return item end
-    end
-    return {}
-end
-
-local function values(choice, model)
-    if choice == "cpu" then
-        local cpu, info = current(model.cpu), current(model.cpuInfo)
-        return {{"CPU", percent(cpu.usagePercent)}, {"CPU", degrees(info.temperatureCelsius)}},
-            cpu, info
-    elseif choice == "gpu" then
-        local gpu, adapters = gpuData(model)
-        return {{"GPU", percent(gpu.usageAvailable and gpu.usagePercent)}, {"GPU", degrees(gpu.temperatureCelsius)}},
-            gpu, gpuInfo(model, gpu.id), adapters
-    elseif choice == "memory" then
-        local memory, gpu = current(model.memory), gpuData(model)
-        local vram = gpu.dedicatedUsageAvailable and gpu.dedicatedMemoryBytes > 0 and
-            100 * gpu.dedicatedUsedBytes / gpu.dedicatedMemoryBytes
-        return {{"RAM", percent(memory.usagePercent)}, {"VRAM", percent(vram)}}, memory, gpu
-    elseif choice == "processorPower" then
-        local gpu = gpuData(model)
-        return {{"CPU", watts(current(model.cpuInfo).packagePowerWatts)},
-            {"GPU", watts(gpuInfo(model, gpu.id).powerWatts)}}, gpu
-    elseif choice == "diskIo" then
-        local io = current(model.disk)
-        return {{l10n.tr("detail.diskRead"), bytes(io.readBytesPerSecond, true)},
-            {l10n.tr("detail.diskWrite"), bytes(io.writeBytesPerSecond, true)}}
-    end
-    local network = current(model.traffic)
-    return {{"↓", bytes(network.downloadBytesPerSecond, true)},
-        {"↑", bytes(network.uploadBytesPerSecond, true)}}, network
-end
-details.readings = values
+local readings = module.require("modules/readings.lua")
+local timeline = module.require("modules/timeline.lua")
+local bytes, watts, clock = readings.bytes, readings.watts, readings.clock
 
 local function history(handle, id)
     if not handle then return {} end
@@ -82,7 +15,7 @@ local function history(handle, id)
 end
 
 local function content(choice, model)
-    local rows, first, second, adapters = values(choice, model)
+    local rows, first, second, adapters = readings.values(choice, model)
     local a, b = rows[1][2], rows[2][2]
     local result = {cards = {}, available = a ~= missing, title = titles[choice]}
     local function card(label, text) result.cards[#result.cards + 1] = {label, text} end
@@ -97,7 +30,7 @@ local function content(choice, model)
         else
             card(l10n.tr("detail.dedicated"), bytes(first.dedicatedUsageAvailable and first.dedicatedUsedBytes))
             card(l10n.tr("detail.shared"), bytes(first.sharedUsageAvailable and first.sharedUsedBytes))
-            card(l10n.tr("detail.capacity"), bytes(first.dedicatedMemoryBytes))
+            card(l10n.tr("detail.capacity"), bytes(first.dedicatedMemoryBytes and first.dedicatedMemoryBytes > 0 and first.dedicatedMemoryBytes))
         end
         result.sensors = {
             {l10n.tr("detail.temperature"), b},
@@ -114,7 +47,7 @@ local function content(choice, model)
         card(l10n.tr("detail.total"), bytes(first.totalBytes))
         card(l10n.tr("detail.committed"), bytes(first.commitLimitBytes and first.commitLimitBytes > 0 and first.commitUsedBytes))
         card(l10n.tr("detail.dedicated"), bytes(second.dedicatedUsageAvailable and second.dedicatedUsedBytes))
-        card(l10n.tr("detail.capacity"), bytes(second.dedicatedMemoryBytes))
+        card(l10n.tr("detail.capacity"), bytes(second.dedicatedMemoryBytes and second.dedicatedMemoryBytes > 0 and second.dedicatedMemoryBytes))
     elseif choice == "processorPower" then
         result.primary = history(model.cpuInfo)
         result.secondary = first.id and history(model.gpuInfo, first.id) or {}
@@ -154,43 +87,21 @@ local function chart(data, scale, width, accent, grid)
         draw.line(0, height * i / 4, width, height * i / 4, .5 * scale, grid, .09)
     end
     local maximum = data.minimum or 100
-    local traces = {{data.primary, "value"}}
-    if data.secondary then traces[2] = {data.secondary, data.secondField or "secondary"} end
-    for _, trace in ipairs(traces) do
-        local latest = trace[1][#trace[1]]
-        -- The GPU and CPU can arrive on different ticks. Anchor each trace to its own last real sample.
-        trace.finish = latest and latest.timestamp + (latest.ageMs > 2500 and latest.ageMs or 0)
-        if data.absolute then
-            for _, p in ipairs(trace[1]) do maximum = math.max(maximum, p[trace[2]] or 0) end
-        end
+    local traces = {timeline.series(data.primary, "value")}
+    if data.secondary then traces[2] = timeline.series(data.secondary, data.secondField or "secondary") end
+    if data.absolute then
+        for _, trace in ipairs(traces) do maximum = timeline.maximum(trace, maximum) end
     end
     for channel, trace in ipairs(traces) do
-        local path, previous = {}, nil
-        local function flush()
-            if #path >= 2 then
-                local count = #path
-                path[count + 1] = {op = "line", x = path[count].x, y = height}
-                path[count + 2] = {op = "line", x = path[1].x, y = height}
-                path[count + 3] = {op = "close"}
-                draw.path(path, {fillColor = accent, alpha = .10})
-                path[count + 1], path[count + 2], path[count + 3] = nil, nil, nil
-                stroke(path, scale, accent, channel == 2)
-            end
-            path, previous = {}, nil
-        end
-        for _, point in ipairs(trace[1]) do
-            local v = point[trace[2]]
-            if previous and (point.timestamp <= previous or point.timestamp - previous > 2500) then flush() end
-            if not v or v < 0 or v > maximum or trace.finish - point.timestamp > 60000 then
-                flush()
-            else
-                path[#path + 1] = {op = #path == 0 and "move" or "line",
-                    x = width * (1 - (trace.finish - point.timestamp) / 60000),
-                    y = scale * (150 - 148 * v / maximum)}
-                previous = point.timestamp
-            end
-        end
-        flush()
+        timeline.plot(trace, width, 2 * scale, height - 2 * scale, maximum, function(path)
+            local count = #path
+            path[count + 1] = {op = "line", x = path[count].x, y = height}
+            path[count + 2] = {op = "line", x = path[1].x, y = height}
+            path[count + 3] = {op = "close"}
+            draw.path(path, {fillColor = accent, alpha = .10})
+            path[count + 1], path[count + 2], path[count + 3] = nil, nil, nil
+            stroke(path, scale, accent, channel == 2)
+        end)
     end
     draw.popClip()
 end

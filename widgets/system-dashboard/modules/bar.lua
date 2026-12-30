@@ -101,7 +101,7 @@ return function(readings)
             key = "reading." .. choice, cursor = "hand",
             shape = {type = "rect", x = 0, y = 0, width = layout.width(), height = layout.height()},
             events = {click = {id = "details." .. choice}},
-            tooltip = label, accessibility = {role = "button", label = label}
+            accessibility = {role = "button", label = label}
         })
     end
     return {size = size, render = render}

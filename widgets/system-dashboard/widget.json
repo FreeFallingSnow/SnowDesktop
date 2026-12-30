@@ -18,6 +18,7 @@
   "settingsPageIcon": "performance",
   "settingsPageInNavigation": false,
   "instanceSettings": [
+    "gpuAdapter",
     "cpuReadoutMode", "gpuReadoutMode", "memoryReadoutMode", "processorPowerReadoutMode", "trafficReadoutMode", "diskIoReadoutMode",
     "cpuReadoutMode_last", "gpuReadoutMode_last", "memoryReadoutMode_last", "processorPowerReadoutMode_last", "trafficReadoutMode_last", "diskIoReadoutMode_last",
     "cpuReadoutMode_other", "gpuReadoutMode_other", "memoryReadoutMode_other", "processorPowerReadoutMode_other", "trafficReadoutMode_other", "diskIoReadoutMode_other",
