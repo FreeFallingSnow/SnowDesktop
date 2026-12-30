@@ -467,6 +467,7 @@ bool DecodeWidgets(const JsonValue& root, Document& document,
             !ReadInteger(object, "barOrder", path + ".barOrder", record.barOrder, error) ||
             !ReadInteger(object, "barVisibility", path + ".barVisibility", record.barVisibility, error) ||
             !ReadBoolean(object, "barShortcut", path + ".barShortcut", record.barShortcut, error) ||
+            !ReadBoolean(object, "barDockPrimary", path + ".barDockPrimary", record.barDockPrimary, error) ||
             !ReadString(object, "sourceFolderPath",
                 path + ".sourceFolderPath", record.sourceFolderPath,
                 error) ||

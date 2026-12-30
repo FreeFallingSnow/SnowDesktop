@@ -13,7 +13,11 @@ bool IsSurface(DesktopWidgetType type) noexcept;
 bool IsDesktopSurface(DesktopWidgetType type) noexcept;
 bool IsStorageMember(const DesktopWidget& widget) noexcept;
 // A shared storage widget may be in one stack per desktop. Lua instances
-// still have exactly one parent. Owner follows the currently projected view.
+// can have a desktop frame and a separate Dock stack containing their shortcut.
+// Owner follows the desktop frame for shortcuts and the owning stack otherwise.
+size_t DockOwner(const std::vector<DesktopWidget>& widgets, std::wstring_view member);
+std::vector<std::wstring> ReturningMembers(const std::vector<DesktopWidget>& widgets, const DesktopWidget& stack);
+void Unmap(DesktopWidget& widget);
 size_t StorageOwner(const std::vector<DesktopWidget>& widgets, std::wstring_view member, bool native);
 size_t Owner(const std::vector<DesktopWidget>& widgets, std::wstring_view member);
 // Stack children own their content choice. The shell owns the Dock lane and display scope.
@@ -31,10 +35,11 @@ bool MoveAdjacentMember(std::vector<DesktopWidget>& widgets, size_t owner,
 bool Supports(const DesktopWidget& widget, GridSpan span) noexcept;
 // When dragging a member, source is still its owning stack.
 bool CanCombine(const std::vector<DesktopWidget>& widgets, size_t source, size_t target,
-    bool checkCachedSizes = true, const MemberDrag* memberDrag = nullptr);
+    bool checkCachedSizes = true, const MemberDrag* memberDrag = nullptr, bool dockTarget = false);
 // The target provides the placement and remains active in the resulting stack.
 bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
-    std::wstring newId, const MemberDrag* memberDrag = nullptr, std::wstring* resultingOwnerId = nullptr);
+    std::wstring newId, const MemberDrag* memberDrag = nullptr, std::wstring* resultingOwnerId = nullptr,
+    bool dockTarget = false);
 bool PlaceOnDock(std::vector<DesktopWidget>& widgets, size_t index, WidgetBarPlacement placement);
 void Normalize(std::vector<DesktopWidget>& widgets);
 // Dissolution inherits the wrapper's geometry; no member settings/storage are copied.

@@ -1715,48 +1715,46 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
             {
                 if (widget.id != widgetId || widget.type != DesktopWidgetType::LuaScript)
                     continue;
-                const auto& frameOwner = ResolveLuaWidgetFrameOwner(widget);
-                if (frameOwner.barPlacement.Native())
+                const auto owner = snowdesktop::lua_stack::DockOwner(widgets_, widgetId);
+                const auto& dockFrame = owner < widgets_.size() ? widgets_[owner] : widget;
+                if (widget.barPlacement.OnStatus() && (surface.empty() || surface == "statusBar"))
+                {
+                    if (requestedDirty && surface == "statusBar" && statusBar_)
+                    {
+                        for (const auto monitor : BarWidgetMonitors(false))
+                            statusBar_->RefreshWidgetFrame(monitor, widgetId, *requestedDirty, false);
+                    }
+                    else QueueBarWidgetRefresh(widgetId, false);
+                }
+                if (snowdesktop::IsDockWidgetPosition(dockFrame.barPlacement.position) && !gameMode_.dockMasked &&
+                    (surface.empty() || surface == "dock") && ResolveDockWidgetContent(dockFrame) == &widget)
+                {
+                    if (surface == "dock" && requestedDirty)
+                    {
+                        for (const auto& candidate : containers_)
+                        {
+                            auto* strip = dynamic_cast<DockContainer*>(candidate.get());
+                            if (!strip) continue;
+                            if (strip->IsMergedWithStatusBar())
+                            {
+                                if (statusBar_) statusBar_->RefreshWidgetFrame(
+                                    strip->GetMonitor(), dockFrame.id, *requestedDirty, true);
+                                continue;
+                            }
+                            auto dirty = strip->ProjectWidgetDamage(dockFrame.id, *requestedDirty);
+                            if (!dirty || IsRectEmpty(&*dirty)) continue;
+                            if (auto* host = FindPersistentDockHost(strip); host && host->active)
+                                host->QueueWidgetPaint(*dirty);
+                            else InvalidateRect(hwnd_, &*dirty, FALSE);
+                        }
+                    }
+                    else QueueBarWidgetRefresh(widgetId, true);
+                }
+                if (ResolveLuaWidgetFrameOwner(widget).barPlacement.Native())
                 {
                     if (nativeWidgets_ && snowdesktop::widget_composition_layer_rules::SurfaceIncludesDesktop(surface))
                         nativeWidgets_->Invalidate(widgetId, requestedDirty);
                     return;
-                }
-                const bool dockMember = &frameOwner != &widget &&
-                    snowdesktop::IsDockWidgetPosition(frameOwner.barPlacement.position);
-                if ((widget.barPlacement.OnBar() || dockMember) &&
-                    (surface.empty() || surface == "dock" || surface == "statusBar"))
-                {
-                    const bool dock = dockMember || snowdesktop::IsDockWidgetPosition(widget.barPlacement.position);
-                    if ((!dock || !gameMode_.dockMasked) &&
-                        (surface.empty() || surface == (dock ? "dock" : "statusBar")))
-                    {
-                        if (dock && surface == "dock" && requestedDirty)
-                        {
-                            if (const auto* active = ResolveLuaWidgetContent(&frameOwner); active && active->id == widgetId)
-                            {
-                                for (const auto& candidate : containers_)
-                                {
-                                    auto* strip = dynamic_cast<DockContainer*>(candidate.get());
-                                    if (!strip) continue;
-                                    if (strip->IsMergedWithStatusBar())
-                                    {
-                                        if (statusBar_) statusBar_->RefreshDockWidgetFrame(
-                                            strip->GetMonitor(), frameOwner.id, *requestedDirty);
-                                        continue;
-                                    }
-                                    auto dirty = strip->ProjectWidgetDamage(frameOwner.id, *requestedDirty);
-                                    if (!dirty || IsRectEmpty(&*dirty)) continue;
-                                    if (auto* host = FindPersistentDockHost(strip); host && host->active)
-                                    {
-                                        host->QueueWidgetPaint(*dirty);
-                                    }
-                                    else InvalidateRect(hwnd_, &*dirty, FALSE);
-                                }
-                            }
-                        }
-                        else QueueBarWidgetRefresh(widgetId, dock);
-                    }
                 }
                 if (snowdesktop::widget_composition_layer_rules::
                         SurfaceIncludesDesktop(surface) &&

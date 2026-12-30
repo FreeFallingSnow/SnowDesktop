@@ -1179,6 +1179,7 @@ bool WidgetDeclaresNativeMarquee(const LuaWidget& widget)
 bool HasActiveNativeMarquee(
     const LuaWidget::NativeMarqueeSurface& surface) noexcept
 {
+    if (surface.spin && surface.spin->speed > 0) return true;
     return std::any_of(surface.marquees.begin(), surface.marquees.end(),
         [](const LuaWidget::NativeMarqueeText& marquee) {
             return marquee.scrolling;
@@ -1189,6 +1190,12 @@ std::optional<RECT> NativeMarqueeDirtyRect(
     const LuaWidget::NativeMarqueeSurface& surface)
 {
     std::optional<RECT> result;
+    if (surface.spin && surface.spin->speed > 0)
+    {
+        const auto& box = surface.spin->destination;
+        result = RECT{static_cast<LONG>(std::floor(box.left)), static_cast<LONG>(std::floor(box.top)),
+            static_cast<LONG>(std::ceil(box.right)), static_cast<LONG>(std::ceil(box.bottom))};
+    }
     for (const auto& marquee : surface.marquees)
     {
         if (!marquee.scrolling) continue;
@@ -1237,6 +1244,9 @@ static void StepNativeMarqueeOffsets(LuaWidget::NativeMarqueeSurface& surface,
     // The compositor runs between host refreshes. Only the software tick
     // limits catch-up after the UI thread stalls.
     const float delta = surface.compositionManaged ? elapsed : std::min(elapsed, 100.0f);
+    if (auto& spin = surface.spin; spin && spin->speed > 0)
+        spin->angle = std::fmod(spin->angle + delta * 0.001f * spin->speed /
+            static_cast<float>(snowdesktop::animation::RuntimeDurationScale()), 360.0f);
     for (auto& marquee : surface.marquees)
     {
         if (!marquee.scrolling) continue;
@@ -1288,6 +1298,19 @@ static void DrawNativeMarqueeSurface(D2DState* state,
     if (!state || !state->ctx) return;
     if (surface.staticCommands)
         state->ctx->DrawImage(surface.staticCommands.Get());
+    if (const auto& spin = surface.spin)
+    {
+        const auto& r = spin->destination;
+        const auto origin = D2D1::Point2F((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        auto* ctx = state->ctx;
+        D2D1_MATRIX_3X2_F previous{};
+        ctx->GetTransform(&previous);
+        ctx->PushLayer(D2D1::LayerParameters(r, spin->clip.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), nullptr);
+        ctx->SetTransform(D2D1::Matrix3x2F::Rotation(reducedMotion ? 0.0f : spin->angle, origin) * previous);
+        ctx->DrawBitmap(spin->bitmap.Get(), r, spin->alpha, spin->interpolation, spin->source);
+        ctx->SetTransform(previous);
+        ctx->PopLayer();
+    }
     if (!drawMarquees) return;
     for (const auto& marquee : surface.marquees)
     {
@@ -2338,11 +2361,12 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
     SetWidgetRectContext(d2dState_, bounds);
     WidgetPanelContentClip contentClip(context, bounds);
     std::string error;
-    const bool nativeDock = dock && WidgetDeclaresFeature(widget, "draw.marqueeText.dock");
+    const bool barSpin = WidgetDeclaresFeature(widget, "draw.imageFit.barSpin");
+    const bool recordBar = barSpin || (dock && WidgetDeclaresFeature(widget, "draw.marqueeText.dock"));
     const bool dockView = dock && WidgetDeclaresFeature(widget, "view.surface.dock");
     const bool staticMotion = widget.preview || !widgetTimerRequestCallback_ || HostManagedAnimationsSuppressed();
-    const auto revision = widget.barPresentation.dockRevision;
-    if (nativeDock)
+    const auto revision = dock ? widget.barPresentation.dockRevision : widget.barPresentation.statusRevision;
+    if (recordBar)
     {
         if (!frame.marquee) frame.marquee.emplace();
         EnsureBitmapCachesForCurrentDevice(d2dState_);
@@ -2352,7 +2376,7 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
             frame.contentRevision == revision && EqualRect(&frame.bounds, &bounds) &&
             frame.dpi == effectiveDpi && frame.vertical == vertical && frame.contentTheme == contentTheme)
         {
-            snowdesktop::performance::Scope replay("widget.bar", "dock.marquee.replay", widgetId);
+            snowdesktop::performance::Scope replay("widget.bar", dock ? "dock.marquee.replay" : "statusBar.image.replay", widgetId);
             marquee.framePending = false;
             DrawNativeMarqueeSurface(d2dState_, marquee, staticMotion);
             if (frame.view)
@@ -2385,12 +2409,15 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
     }
     d2dState_->widgetClipDepth = 0;
     snowdesktop::widget_runtime::WidgetCommandCapture capture;
-    const bool recording = nativeDock && BeginNativeMarqueeCapture(d2dState_, *frame.marquee, capture);
+    const bool recording = recordBar && BeginNativeMarqueeCapture(d2dState_, *frame.marquee, capture);
+    snowdesktop::widget_runtime::BarImageSpin spin;
+    auto* previousSpin = std::exchange(d2dState_->barImageSpin, recording && barSpin ? &spin : nullptr);
     const bool accepted = [&] {
         snowdesktop::performance::Scope scope("widget.bar", dock ? "dock.lua" : "statusBar.lua", widgetId);
         return snowdesktop::lua_runtime::ProtectedCall(state, 2, dockView ? 1 : 0) == LUA_OK;
     }();
     snowdesktop::widget_runtime::PopWidgetClips(*d2dState_);
+    d2dState_->barImageSpin = previousSpin;
     if (recording) frame.marquee->collecting = false;
     if (!accepted)
     {
@@ -2434,6 +2461,13 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
             return false;
         }
         CommitNativeMarqueeCapture(d2dState_, *frame.marquee, capture.TakeCommands());
+        auto& previous = frame.marquee->spin;
+        if (spin.bitmap)
+        {
+            if (previous) spin.angle = previous->angle;
+            previous = std::move(spin);
+        }
+        else previous.reset();
         DrawNativeMarqueeSurface(d2dState_, *frame.marquee, staticMotion);
         if (!staticMotion && HasActiveNativeMarquee(*frame.marquee)) (void)ScheduleAnimationFrame(widget);
     }

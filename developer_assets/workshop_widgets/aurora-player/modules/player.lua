@@ -95,6 +95,33 @@ function M.hasTimeline(timeline)
         maximum > minimum
 end
 
+-- Artwork and the timeline arrive in separate samples. Hold a complete
+-- presentation together, never attach an old cover to the new track's title.
+function M.present(state, session, artwork, timeline, now)
+    local status = session and session.playbackStatus
+    if status == "stopped" or status == "ended" or status == "error" or status == "closed" then
+        state.session, state.artwork, state.timeline, state.deadline = nil, nil, nil, nil
+        return session, artwork, timeline
+    end
+    if state.session and (not session or status == "loading" or
+        (state.artwork and not artwork) or (state.hasTimeline and not M.hasTimeline(timeline)) or
+        (state.session.title and state.session.title ~= "" and (not session.title or session.title == ""))) then
+        -- Repeated measurements, missing samples and rapid skips share one deadline.
+        state.deadline = state.deadline or now + 650
+        if now < state.deadline then
+            return state.session, state.artwork, state.timeline, state.deadline - now
+        end
+    end
+    state.deadline = nil
+    if status == "loading" then
+        state.session, state.artwork, state.timeline = nil, nil, nil
+        return session, artwork, timeline
+    end
+    state.session, state.artwork, state.timeline = session, artwork, timeline
+    state.hasTimeline = M.hasTimeline(timeline)
+    return session, artwork, timeline
+end
+
 function M.duration(timeline)
     if type(timeline) ~= "table" then return 0 end
     local minimum, maximum = timelineBounds(timeline)

@@ -31,6 +31,7 @@ inline void RestorePlacement(const layout_storage::WidgetRecord& saved,
             widget.barPlacement.visibility = saved.barVisibility;
         widget.barPlacement.shortcut = saved.barShortcut && widget.type == DesktopWidgetType::LuaScript;
         widget.barPlacement.nativeShortcut = widget.barPlacement.shortcut && !saved.nativeDisplay.empty();
+        widget.barPlacement.dockPrimary = saved.barDockPrimary && !dock && !saved.barShortcut;
     }
     // Before these flags were split, both views used the software values.
     // Restore even a parked card whose native span has not been assigned yet.
@@ -197,6 +198,7 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
     }
     if (w.type == DesktopWidgetType::LuaScript && !w.barPlacement.choice.empty())
         file << ", \"barChoice\": \"" << escape(std::wstring(w.barPlacement.choice.begin(), w.barPlacement.choice.end())) << "\"";
+    if (w.barPlacement.dockPrimary && w.barPlacement.OnStatus()) file << ", \"barDockPrimary\": true";
     if (w.barPlacement.OnBar())
         file << ", \"barPosition\": " << static_cast<int>(w.barPlacement.position)
              << ", \"barOrder\": " << w.barPlacement.order

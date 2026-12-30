@@ -161,7 +161,14 @@ std::optional<GridSpan> DesktopApp::ResolveBarWidgetDesktopSpan(const DesktopWid
         !snowdesktop::IsDockWidgetPosition(widget.barPlacement.position)) return widget.gridSpan;
     DesktopWidget limits;
     limits.type = DesktopWidgetType::LuaStack;
-    limits.childWidgetIds = widget.childWidgetIds;
+    limits.childWidgetIds = snowdesktop::lua_stack::ReturningMembers(widgets_, widget);
+    if (limits.childWidgetIds.size() <= 1)
+    {
+        const auto child = limits.childWidgetIds.empty() ? snowdesktop::lua_stack::Active(widgets_, FindWidgetIndexById(widget.id))
+            : FindWidgetIndexById(limits.childWidgetIds.front());
+        if (child >= widgets_.size()) return {};
+        return widgets_[child].gridSpan;
+    }
     if (!ResolveLuaStackGridLimits(limits)) return {};
     const int columns = page ? page->columns : (std::numeric_limits<int>::max)();
     const int rows = page ? page->rows : (std::numeric_limits<int>::max)();

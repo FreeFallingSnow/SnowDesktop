@@ -15,6 +15,7 @@
 #include "widget/view/widget_interaction_region.h"
 #include "widget/view/widget_outline.h"
 #include "widget/view/widget_native_marquee.h"
+#include "widget/view/widget_draw_context.h"
 #include "widget/view/widget_surface_context.h"
 #include "widget/view/widget_surface_theme.h"
 #include "widget/view/widget_text_input_rules.h"
@@ -73,6 +74,7 @@ struct LuaWidgetPanelState
         Microsoft::WRL::ComPtr<ID2D1CommandList> staticCommands;
         std::vector<NativeMarqueeText> marquees;
         std::vector<NativeMarqueeText> pendingMarquees;
+        std::optional<snowdesktop::widget_runtime::BarImageSpin> spin;
         std::chrono::steady_clock::time_point lastAdvance{};
         bool collecting = false;
         bool framePending = false;

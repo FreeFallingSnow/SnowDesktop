@@ -138,7 +138,8 @@ void DesktopApp::RefreshDockWidgetContent(const std::unordered_set<std::wstring>
         const auto index = FindWidgetIndexById(id);
         if (index >= widgets_.size()) continue;
         const auto& member = widgets_[index];
-        const auto& widget = ResolveLuaWidgetFrameOwner(member);
+        const auto parent = snowdesktop::lua_stack::DockOwner(widgets_, member.id);
+        const auto& widget = parent < widgets_.size() ? widgets_[parent] : member;
         if (!snowdesktop::IsDockWidgetPosition(widget.barPlacement.position)) continue;
         if (ResolveDockWidgetContent(widget) == &member) updates.push_back(&widget);
     }

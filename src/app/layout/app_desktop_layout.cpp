@@ -172,24 +172,26 @@ void DesktopApp::SyncBarWidgetRuntime()
         if (widget.HasCollectionRenderer())
             widgetEngine_->SetWidgetSamplingPaused(widget.collectionRendererId, gameMode_.active);
         if (widget.type != DesktopWidgetType::LuaScript) continue;
-        const auto& owner = ResolveLuaWidgetFrameOwner(widget);
-        const bool dockMember = &owner != &widget && snowdesktop::IsDockWidgetPosition(owner.barPlacement.position);
-        const bool visible = dockMember ? ResolveLuaWidgetContent(&owner) == &widget : widget.barPlacement.OnBar();
-        if ((!visible && !dockMember) || widgetEngine_->EnsureWidgetLoaded(widget.id, widget.packageId))
+        const auto dockOwner = snowdesktop::lua_stack::DockOwner(widgets_, widget.id);
+        const bool dockMember = dockOwner < widgets_.size();
+        const bool dock = dockMember ? ResolveLuaWidgetContent(&widgets_[dockOwner]) == &widget :
+            snowdesktop::IsDockWidgetPosition(widget.barPlacement.position);
+        const bool status = widget.barPlacement.OnStatus();
+        if ((!status && !dock && !dockMember) || widgetEngine_->EnsureWidgetLoaded(widget.id, widget.packageId))
         {
-            const bool dock = dockMember || snowdesktop::IsDockWidgetPosition(widget.barPlacement.position);
-            bool masked = dock && gameMode_.dockMasked;
-            if (visible && !dock && gameMode_.informationMasked)
+            bool statusVisible = status;
+            if (status && gameMode_.informationMasked)
             {
                 const auto presentation = widgetEngine_->GetBarPresentation(widget.id);
-                masked = widget.barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed ||
-                    (presentation && presentation->statusContent);
+                statusVisible = widget.barPlacement.position != snowdesktop::WidgetBarPosition::StatusMixed &&
+                    (!presentation || !presentation->statusContent);
             }
-            widgetEngine_->SetWidgetBarVisible(widget.id, visible && !masked);
-            widgetEngine_->SetWidgetSamplingPaused(widget.id, gameMode_.active && (!visible || masked));
+            const bool visible = statusVisible || (dock && !gameMode_.dockMasked);
+            widgetEngine_->SetWidgetBarVisible(widget.id, visible);
+            widgetEngine_->SetWidgetSamplingPaused(widget.id, gameMode_.active && !visible);
         }
         if (widget.barPlacement.Native()) continue;
-        if (dockMember || widget.barPlacement.ReplacesDesktop())
+        if ((dockMember && !widget.barPlacement.shortcut) || widget.barPlacement.ReplacesDesktop())
             widgetEngine_->SetWidgetDesktopVisible(widget.id, false);
     }
     RefreshNativeWidgets();

@@ -20,10 +20,30 @@ void ClearDockStackMemberPlacement(DesktopWidget& member)
     member.selected = false;
 }
 
+void KeepDockMember(DesktopWidget& member, const WidgetBarPlacement& placement)
+{
+    if (member.barPlacement.OnStatus()) return;
+    if (!member.barPlacement.shortcut || !IsDockWidgetPosition(member.barPlacement.position))
+    {
+        ClearDockStackMemberPlacement(member);
+        return;
+    }
+    // The shell owns the lane. The mapped card still owns its desktop geometry.
+    member.barPlacement.position = placement.position;
+    member.barPlacement.order = placement.order;
+    member.barPlacement.visibility = placement.visibility;
+}
+
 void SetDockPlacement(DesktopWidget& widget, WidgetBarPlacement placement)
 {
     if (widget.type == DesktopWidgetType::LuaStack) placement.choice.clear();
     else if (!widget.barPlacement.choice.empty()) placement.choice = widget.barPlacement.choice;
+    if (widget.type == DesktopWidgetType::LuaScript && widget.barPlacement.shortcut &&
+        IsDockWidgetPosition(widget.barPlacement.position))
+    {
+        KeepDockMember(widget, placement);
+        return;
+    }
     ClearDockStackMemberPlacement(widget);
     placement.shortcut = false;
     widget.barPlacement = placement;
@@ -63,6 +83,41 @@ size_t StorageOwner(const std::vector<DesktopWidget>& widgets, std::wstring_view
     return widgets.size();
 }
 
+size_t DockOwner(const std::vector<DesktopWidget>& widgets, std::wstring_view member)
+{
+    for (size_t i = 0; i < widgets.size(); ++i)
+    {
+        const auto& stack = widgets[i];
+        if (stack.type == DesktopWidgetType::LuaStack && IsDockWidgetPosition(stack.barPlacement.position) &&
+            std::ranges::find(stack.childWidgetIds, member) != stack.childWidgetIds.end()) return i;
+    }
+    return widgets.size();
+}
+
+void Unmap(DesktopWidget& widget)
+{
+    if (widget.barPlacement.OnStatus())
+    {
+        if (widget.barPlacement.dockPrimary) widget.barPlacement.shortcut = true;
+        widget.barPlacement.dockPrimary = false;
+        return;
+    }
+    const bool native = widget.barPlacement.Native();
+    widget.barPlacement = {};
+    if (native) widget.barPlacement.position = WidgetBarPosition::NativeDesktop;
+}
+
+std::vector<std::wstring> ReturningMembers(const std::vector<DesktopWidget>& widgets, const DesktopWidget& stack)
+{
+    auto members = Members(stack);
+    if (stack.type == DesktopWidgetType::LuaStack && IsDockWidgetPosition(stack.barPlacement.position))
+        std::erase_if(members, [&](const auto& id) {
+            const auto child = std::ranges::find(widgets, id, &DesktopWidget::id);
+            return child != widgets.end() && child->barPlacement.DockReference();
+        });
+    return members;
+}
+
 size_t Owner(const std::vector<DesktopWidget>& widgets, std::wstring_view member)
 {
     const auto first = widget_groups::FindParent(widgets, member, DesktopWidgetType::LuaStack);
@@ -71,14 +126,22 @@ size_t Owner(const std::vector<DesktopWidget>& widgets, std::wstring_view member
     if (child != widgets.end() && SupportsStorageRenderer(child->type) &&
         widgets[*first].barPlacement.Native() != child->IsProjectedStorage())
         return StorageOwner(widgets, member, child->IsProjectedStorage());
+    if (child != widgets.end() && (child->barPlacement.shortcut || child->barPlacement.OnStatus()) &&
+        IsDockWidgetPosition(widgets[*first].barPlacement.position))
+    {
+        for (size_t i = *first + 1; i < widgets.size(); ++i)
+            if (widgets[i].type == DesktopWidgetType::LuaStack && !IsDockWidgetPosition(widgets[i].barPlacement.position) &&
+                std::ranges::find(widgets[i].childWidgetIds, member) != widgets[i].childWidgetIds.end()) return i;
+        return widgets.size();
+    }
     return *first;
 }
 
 const WidgetBarPlacement& Placement(const std::vector<DesktopWidget>& widgets, const DesktopWidget& widget)
 {
-    if (widget.type == DesktopWidgetType::LuaScript && !widget.barPlacement.OnBar())
+    if (widget.type == DesktopWidgetType::LuaScript && (!widget.barPlacement.OnBar() || widget.barPlacement.shortcut))
     {
-        const auto parent = Owner(widgets, widget.id);
+        const auto parent = DockOwner(widgets, widget.id);
         if (parent < widgets.size() && IsDockWidgetPosition(widgets[parent].barPlacement.position))
             return widgets[parent].barPlacement;
     }
@@ -219,8 +282,14 @@ bool MemberDrag::Detach(std::vector<DesktopWidget>& widgets, GridCell landing) c
     if (owner >= widgets.size() || member >= widgets.size() || landing.pageId.empty() ||
         landing.column < 0 || landing.row < 0) return false;
     auto& widget = widgets[member];
+    if (IsDockWidgetPosition(widgets[owner].barPlacement.position) && widget.barPlacement.DockReference())
+    {
+        Unmap(widget);
+        RemoveFromOwner(widgets, owner);
+        return true;
+    }
     if (IsDockWidgetPosition(widgets[owner].barPlacement.position))
-        widget.barPlacement = {};
+        Unmap(widget);
     else
         widget.gridSpan = widgets[owner].gridSpan;
     widget.gridCell = std::move(landing);
@@ -334,22 +403,29 @@ bool Supports(const DesktopWidget& widget, GridSpan span) noexcept
 }
 
 bool CanCombine(const std::vector<DesktopWidget>& widgets, size_t source, size_t target,
-    bool checkCachedSizes, const MemberDrag* memberDrag)
+    bool checkCachedSizes, const MemberDrag* memberDrag, bool dockTarget)
 {
     if (source >= widgets.size() || target >= widgets.size() || source == target ||
         !IsDesktopSurface(widgets[source].type) || !IsDesktopSurface(widgets[target].type) ||
         (!IsSurface(widgets[source].type) && !IsSurface(widgets[target].type)) ||
-        Owner(widgets, widgets[source].id) < widgets.size() ||
-        Owner(widgets, widgets[target].id) < widgets.size() || widget_groups::HasNativeGroup(widgets, widgets[source]) ||
+        widget_groups::HasNativeGroup(widgets, widgets[source]) ||
         widget_groups::HasNativeGroup(widgets, widgets[target])) return false;
     const auto& targetPlacement = widgets[target].barPlacement;
-    const bool dock = IsDockWidgetPosition(targetPlacement.position) && !targetPlacement.shortcut;
+    const bool dock = IsDockWidgetPosition(targetPlacement.position) && (dockTarget || !targetPlacement.shortcut);
+    const auto owned = [&](const DesktopWidget& card) {
+        return dock && card.barPlacement.shortcut ? DockOwner(widgets, card.id) < widgets.size() :
+            Owner(widgets, card.id) < widgets.size();
+    };
+    if (owned(widgets[source]) || owned(widgets[target])) return false;
     if (targetPlacement.ReplacesDesktop() && !targetPlacement.Native() && !dock) return false;
     const size_t member = memberDrag ? memberDrag->MemberIndex(widgets) : widgets.size();
     if (memberDrag && (member >= widgets.size() || memberDrag->OwnerIndex(widgets) != source ||
         widgets[source].childWidgetIds.size() < 2)) return false;
+    if (!dock && memberDrag && IsDockWidgetPosition(widgets[source].barPlacement.position) &&
+        widgets[member].barPlacement.DockReference()) return false;
     const auto destination = Members(widgets[target]);
-    const auto incoming = memberDrag ? std::vector<std::wstring>{widgets[member].id} : Members(widgets[source]);
+    const auto incoming = memberDrag ? std::vector<std::wstring>{widgets[member].id} :
+        dock ? Members(widgets[source]) : ReturningMembers(widgets, widgets[source]);
     if (destination.empty() || incoming.empty()) return false;
     std::set<std::wstring> unique;
     bool hasStorage = false;
@@ -370,7 +446,7 @@ bool CanCombine(const std::vector<DesktopWidget>& widgets, size_t source, size_t
                 if (native && !SupportsStorageRenderer(child->type)) return false;
                 hasStorage = true;
             }
-            if (child->barPlacement.ReplacesDesktop() && id != widgets[source].id && id != widgets[target].id)
+            if (child->barPlacement.ReplacesDesktop() && !child->barPlacement.shortcut && !child->barPlacement.OnStatus() && id != widgets[source].id && id != widgets[target].id)
                 return false;
             if (!dock && checkCachedSizes && !Supports(*child, widgets[target].ViewSpan())) return false;
         }
@@ -378,17 +454,21 @@ bool CanCombine(const std::vector<DesktopWidget>& widgets, size_t source, size_t
 }
 
 bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
-    std::wstring newId, const MemberDrag* memberDrag, std::wstring* resultingOwnerId)
+    std::wstring newId, const MemberDrag* memberDrag, std::wstring* resultingOwnerId, bool dockTarget)
 {
-    if (!CanCombine(widgets, source, target, true, memberDrag)) return false;
+    if (!CanCombine(widgets, source, target, true, memberDrag, dockTarget)) return false;
+    const auto targetPlacement = widgets[target].barPlacement;
+    const bool dock = IsDockWidgetPosition(targetPlacement.position) && (dockTarget || !targetPlacement.shortcut);
     auto destination = Members(widgets[target]);
     const auto incoming = memberDrag
         ? std::vector<std::wstring>{widgets[memberDrag->MemberIndex(widgets)].id}
-        : Members(widgets[source]);
+        : dock ? Members(widgets[source]) : ReturningMembers(widgets, widgets[source]);
     const std::wstring sourceId = widgets[source].id;
     const bool removeSource = widgets[source].type == DesktopWidgetType::LuaStack;
-    const auto targetPlacement = widgets[target].barPlacement;
-    const bool dock = IsDockWidgetPosition(targetPlacement.position) && !targetPlacement.shortcut;
+    const bool sourceDock = IsDockWidgetPosition(widgets[source].barPlacement.position);
+    if (!dock && sourceDock && removeSource && !memberDrag)
+        for (auto& child : widgets)
+            if (child.barPlacement.DockReference() && DockOwner(widgets, child.id) == source) Unmap(child);
     if (widgets[target].type != DesktopWidgetType::LuaStack)
     {
         if (newId.empty() || std::any_of(widgets.begin(), widgets.end(), [&](const auto& w) { return w.id == newId; }))
@@ -417,11 +497,13 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
     for (auto& child : widgets)
         if (std::find(wrapper.childWidgetIds.begin(), wrapper.childWidgetIds.end(), child.id) != wrapper.childWidgetIds.end())
         {
-            child.selected = false;
+            if (!dock || !child.barPlacement.shortcut) child.selected = false;
             if (dock)
-                ClearDockStackMemberPlacement(child);
+                KeepDockMember(child, wrapper.barPlacement);
             else if (child.barPlacement.shortcut)
                 child.barPlacement.nativeShortcut = false;
+            else if (sourceDock && child.barPlacement.dockPrimary)
+                Unmap(child);
             else if (child.barPlacement.ReplacesDesktop())
                 child.barPlacement = {};
         }
@@ -429,6 +511,8 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
     if (resultingOwnerId) *resultingOwnerId = wrapper.id;
     if (memberDrag)
     {
+        if (dock && !sourceDock && widgets[memberDrag->MemberIndex(widgets)].barPlacement.shortcut)
+            return true;
         widgets[source].selected = false;
         std::erase(widgets[source].childWidgetIds, incoming.front());
         Normalize(widgets);
@@ -445,7 +529,7 @@ bool PlaceOnDock(std::vector<DesktopWidget>& widgets, size_t index, WidgetBarPla
     if (!IsSurface(widget.type) || IsStorageMember(widget) || Owner(widgets, widget.id) < widgets.size()) return false;
     if (widget.type == DesktopWidgetType::LuaStack)
     {
-        if (widget.childWidgetIds.size() < 2) return false;
+        if (widget.childWidgetIds.empty()) return false;
         std::vector<DesktopWidget*> members;
         members.reserve(widget.childWidgetIds.size());
         for (const auto& id : widget.childWidgetIds)
@@ -453,12 +537,15 @@ bool PlaceOnDock(std::vector<DesktopWidget>& widgets, size_t index, WidgetBarPla
             const auto child = std::find_if(widgets.begin(), widgets.end(), [&](const auto& candidate) {
                 return candidate.id == id && candidate.type == DesktopWidgetType::LuaScript && !IsStorageMember(candidate);
             });
-            if (child == widgets.end() || child->barPlacement.ReplacesDesktop() ||
-                Owner(widgets, id) != index || std::find(members.begin(), members.end(), &*child) != members.end())
+            const bool inDock = IsDockWidgetPosition(widget.barPlacement.position);
+            if (child == widgets.end() || (child->barPlacement.ReplacesDesktop() && !child->barPlacement.shortcut && !child->barPlacement.OnStatus()) ||
+                (inDock ? DockOwner(widgets, id) : Owner(widgets, id)) != index || std::find(members.begin(), members.end(), &*child) != members.end())
                 return false;
             members.push_back(&*child);
         }
-        for (auto* member : members) ClearDockStackMemberPlacement(*member);
+        for (auto* member : members)
+            if (IsDockWidgetPosition(widget.barPlacement.position)) KeepDockMember(*member, placement);
+            else ClearDockStackMemberPlacement(*member);
     }
     SetDockPlacement(widget, placement);
     return true;
@@ -466,7 +553,7 @@ bool PlaceOnDock(std::vector<DesktopWidget>& widgets, size_t index, WidgetBarPla
 
 void Normalize(std::vector<DesktopWidget>& widgets)
 {
-    std::set<std::wstring> claimed, nativeStorage;
+    std::set<std::wstring> claimed, nativeStorage, mappedDock;
     for (auto& wrapper : widgets)
     {
         if (wrapper.type != DesktopWidgetType::LuaStack) continue;
@@ -483,10 +570,12 @@ void Normalize(std::vector<DesktopWidget>& widgets)
         }
         std::erase_if(wrapper.childWidgetIds, [&](const auto& id) {
             const auto child = std::find_if(widgets.begin(), widgets.end(), [&](const auto& w) {
-                return w.id == id && IsMemberType(w.type) && !w.barPlacement.ReplacesDesktop();
+                return w.id == id && IsMemberType(w.type) &&
+                    (!w.barPlacement.ReplacesDesktop() || (dock && (w.barPlacement.OnStatus() || w.barPlacement.shortcut)));
             });
             if (child == widgets.end() || widget_groups::HasNativeGroup(widgets, *child)) return true;
-            auto& owners = wrapper.barPlacement.Native() && SupportsStorageRenderer(child->type) ? nativeStorage : claimed;
+            auto& owners = dock && (child->barPlacement.shortcut || child->barPlacement.OnStatus())
+                ? mappedDock : wrapper.barPlacement.Native() && SupportsStorageRenderer(child->type) ? nativeStorage : claimed;
             if (owners.contains(id)) return true;
             if (IsStorageMember(*child))
             {
@@ -495,7 +584,7 @@ void Normalize(std::vector<DesktopWidget>& widgets)
                 hasStorage = true;
             }
             owners.insert(id);
-            if (dock) ClearDockStackMemberPlacement(*child);
+            if (dock) KeepDockMember(*child, wrapper.barPlacement);
             return false;
         });
         if (std::find(wrapper.childWidgetIds.begin(), wrapper.childWidgetIds.end(), wrapper.activeCategoryId) == wrapper.childWidgetIds.end())
@@ -510,10 +599,15 @@ void Dissolve(std::vector<DesktopWidget>& widgets)
         const auto& wrapper = widgets[i];
         if (wrapper.type != DesktopWidgetType::LuaStack || wrapper.childWidgetIds.size() > 1) continue;
         const bool dock = IsDockWidgetPosition(wrapper.barPlacement.position);
+        if (dock && !wrapper.childWidgetIds.empty())
+        {
+            const auto child = std::ranges::find(widgets, wrapper.childWidgetIds.front(), &DesktopWidget::id);
+            if (child != widgets.end() && child->barPlacement.OnStatus()) continue;
+        }
         if (!wrapper.childWidgetIds.empty())
             for (auto& child : widgets)
                 if (child.id == wrapper.childWidgetIds.front() && IsMemberType(child.type) &&
-                    (!dock || !child.barPlacement.ReplacesDesktop()))
+                    (!dock || !child.barPlacement.ReplacesDesktop() || child.barPlacement.shortcut))
                 {
                     if (wrapper.barPlacement.Native() && SupportsStorageRenderer(child.type))
                     {
@@ -526,7 +620,10 @@ void Dissolve(std::vector<DesktopWidget>& widgets)
                         break;
                     }
                     if (dock)
+                    {
                         SetDockPlacement(child, wrapper.barPlacement);
+                        if (child.barPlacement.shortcut) break;
+                    }
                     else
                     {
                         if (wrapper.barPlacement.Native())

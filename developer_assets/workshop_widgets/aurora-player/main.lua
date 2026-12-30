@@ -3,6 +3,7 @@ local localPlayback = module.require("modules/local_playback.lua")
 local systemAudio = module.require("modules/system_audio.lua")
 local responsive = module.require("modules/responsive.lua")
 local bar = module.require("modules/bar.lua")
+local panel = module.require("modules/panel_ui.lua")
 
 local mediaCurrent
 local mediaArtwork
@@ -11,6 +12,7 @@ local launcherBinding
 local descriptor
 local RECORD_FRAME = "aurora.record.spin"
 local PROGRESS_TICK = "aurora.timeline.tick"
+local TRACK_SETTLE = "aurora.track.settle"
 local PROGRESS_TICK_MS = 100
 local MEDIA_REFRESH_MS = 100
 
@@ -44,6 +46,7 @@ local function settingEnabled(key, defaultValue)
 end
 
 local settings = {
+    groups = {{id="bar",label=l10n.tr("workshop.aurora_player.bar_display")}},
     fields = {
         {
             key = "launcherReference",
@@ -87,6 +90,7 @@ local settings = {
 }
 
 for _, field in ipairs(bar.fields) do
+    field.group = "bar"
     settings.fields[#settings.fields + 1] = field
 end
 
@@ -131,8 +135,9 @@ local function currentSession(model)
     end
     if model and model.preview then return previewSession(), 0 end
     local snapshot = mediaCurrent and mediaCurrent:value() or nil
-    return player.session(snapshot), tonumber(snapshot and
-        snapshot.timestamp) or 0
+    local raw = snapshot and snapshot.value and snapshot.value.session
+    return player.session(snapshot), tonumber(snapshot and snapshot.timestamp) or 0,
+        (snapshot and snapshot.error == "permissionDenied") or (raw and raw.playbackStatus == "closed")
 end
 
 local function currentLauncher()
@@ -234,6 +239,7 @@ local function setup(context)
         seekBaselinePositionMs = nil,
         seekCommittedAtMs = nil,
         mediaIdentity = nil,
+        presentation = {},
         artworkAfterMs = nil,
         timelineAfterMs = nil,
         reducedMotion = context.accessibility.reducedMotion == true,
@@ -278,8 +284,34 @@ local function syncMediaIdentity(model, session, timestamp)
     clearSeekPreview(model)
     local changedAt = session and math.max(0,
         tonumber(timestamp) or 0) or nil
-    model.artworkAfterMs = model.preview and nil or changedAt
-    model.timelineAfterMs = model.preview and nil or changedAt
+    if not model.preview then
+        model.artworkAfterMs = changedAt
+        model.timelineAfterMs = changedAt
+    end
+end
+
+local function clearPresentation(model)
+    if model.presentation.scheduled then schedule.cancel(TRACK_SETTLE) end
+    model.presentation = {}
+end
+
+local function presentedTrack(model)
+    local live, timestamp, reset = currentSession(model)
+    syncMediaIdentity(model, live, timestamp)
+    if reset or (not live and localPlayback.isLocal(model.localPlayback)) then
+        clearPresentation(model)
+    end
+    local state = model.presentation
+    local session, artwork, timeline, wait = player.present(state, live,
+        currentArtwork(model, live), currentTimeline(model, live), time.monotonic())
+    if wait and not state.scheduled then
+        state.scheduled = schedule.after(TRACK_SETTLE, wait, {whenHidden="pause"}) == true
+    elseif not wait and state.scheduled then
+        schedule.cancel(TRACK_SETTLE)
+        state.scheduled = false
+    end
+    -- Never use a retained session for transport actions or a seek target.
+    return session, artwork, timeline, live and live.controls or {}
 end
 
 local function updateProgressTicker(model, active)
@@ -354,9 +386,7 @@ local function backgroundLayer(context, model)
     end
     if not settingEnabled("cover_background", true) then return end
 
-    local session, timestamp = currentSession(model)
-    syncMediaIdentity(model, session, timestamp)
-    local artwork = currentArtwork(model, session)
+    local _, artwork = presentedTrack(model)
     if not artwork then return end
     draw.imageFit(artwork, 0, 0, width, height,
         "cover", "center", 0.92, "linear")
@@ -579,16 +609,13 @@ end
 
 local function viewTree(context, model)
     model.reducedMotion = context.accessibility.reducedMotion == true
-    local session, timestamp = currentSession(model)
-    syncMediaIdentity(model, session, timestamp)
-    local artwork = currentArtwork(model, session)
-    local artworkBackgroundActive = player.shouldUseArtworkBackground(
+    local session, artwork, timeline, controls = presentedTrack(model)
+    local inPanel = context.surface == "panel" or context.surface == "popover"
+    local artworkBackgroundActive = not inPanel and player.shouldUseArtworkBackground(
         settingEnabled("cover_background", true), artwork ~= nil,
         context.accessibility.highContrast)
     local colors = palette(context, artworkBackgroundActive)
-    local timeline = currentTimeline(model, session)
     local canAct = model.preview or controlAllowed(model)
-    local controls = session and session.controls or {}
     local playing = session and session.playbackStatus == "playing"
     if model.pendingPlayback == "playing" then playing = true end
     if model.pendingPlayback == "paused" then playing = false end
@@ -655,7 +682,7 @@ local function viewTree(context, model)
     end
     local progress = player.progress(timeline, position)
     local duration = player.duration(timeline)
-    local seekEnabled = session ~= nil and hasTimeline and canAct and
+    local seekEnabled = session ~= nil and not model.presentation.deadline and hasTimeline and canAct and
         controls.canSeek == true
 
     local controlHeight = plan.controlHeight
@@ -762,7 +789,7 @@ local function viewTree(context, model)
         (session and 1 or 0) + (progressNode and 1 or 0)
     local detailHeight = titleHeight + artistHeight +
         (showAlbum and albumHeight or 0) +
-        (session and controlHeight or 0) +
+        ((session or localActive) and controlHeight or 0) +
         (progressNode and progressHeight or 0) +
         detailGap * math.max(0, detailCount - 1)
     local detailChildren = {
@@ -808,6 +835,13 @@ local function viewTree(context, model)
             overflowText = "ellipsis",
             style = { foreground = colors.subtle },
         })
+    end
+    if localActive and not session then
+        local row = math.min(ui.metrics().layoutRowHeight, plan.controlHeight)
+        detailChildren[#detailChildren+1] = view.row({key="local.add",width="fill",height=row*1.12,gap=row*0.2,children={
+            panel.choice("local.files",l10n.tr("music.files"),row,"local.files",false,true),
+            panel.choice("local.folder",l10n.tr("music.folder"),row,"local.folder",false,true),
+        }})
     end
     if session then
         detailChildren[#detailChildren + 1] = controlRow
@@ -860,7 +894,7 @@ local function viewTree(context, model)
         {secondaryButton=utilitySize})}
     if localActive then table.insert(utilities,1,controlButton("local.playlist",glyphs.playlist,
         l10n.tr("music.playlist"),true,colors,false,{secondaryButton=utilitySize})) end
-    local showUtilities=model.auxiliarySurface~=nil or model.systemAudio.surface~=nil or localActive and
+    local showUtilities=inPanel or model.auxiliarySurface~=nil or model.systemAudio.surface~=nil or localActive and
         (playing or model.localPlayback.player.status=="loading")
     for _,key in ipairs({"aurora.surface","media.previous","media.toggle","media.next",
         "aurora.progress","local.options","local.playlist","system.audio.open"}) do
@@ -878,7 +912,7 @@ local function viewTree(context, model)
         events = {
             pointerEnter = { id = "media.hover" },
             pointerLeave = { id = "media.hover" },
-            fileDrop = { id = "local.import" },
+            fileDrop = not inPanel and { id = "local.import" } or nil,
             doubleClick = { id = "launcher.open" },
             contextMenu = { id = "media.menu", scope = "component" },
         },
@@ -900,29 +934,39 @@ local function barTitle(model, session)
 end
 
 local function measureBar(context, model)
-    return bar.size(context, barTitle(model, currentSession(model)))
+    local session, artwork = presentedTrack(model)
+    return bar.size(context, barTitle(model, session), artwork ~= nil)
 end
 
 local function barTrack(model)
-    local session, timestamp = currentSession(model)
-    syncMediaIdentity(model, session, timestamp)
+    local session, artwork, _, controls = presentedTrack(model)
     local playing = session and session.playbackStatus == "playing"
     if model.pendingPlayback then playing = model.pendingPlayback == "playing" end
     return {
         title = barTitle(model, session),
         artist = session and (session.artist ~= "" and session.artist or session.sourceName) or "",
-        artwork = currentArtwork(model, session),
-        controls = session and session.controls or {},
+        artwork = artwork,
+        controls = controls,
         playing = playing, permitted = model.preview or controlAllowed(model),
     }
 end
 
 local function renderBar(context, model)
-    bar.render(context, model, barTrack(model), palette(context, false), glyphs)
+    local track = barTrack(model)
+    track.spinSpeed = player.shouldSpinRecord(track.artwork ~= nil,
+        track.playing and "playing" or "paused", context.accessibility.reducedMotion, model.visible, model.preview)
+        and 24 or 0
+    bar.render(context, model, track, palette(context, false), glyphs)
 end
 
-local function renderStatusPanel(context, model)
-    bar.panel(barTrack(model), palette(context, false), glyphs)
+local function playerPage(context, model)
+    local localModel=model.localPlayback
+    if not localModel.panelRoot then return viewTree(context,model) end
+    if localModel.panelKind=="audio" then return systemAudio.view(model.systemAudio,localModel) end
+    if localModel.panelKind=="options" or localModel.panelKind=="playlist" then
+        return localPlayback.panel(context,localModel,currentSession(model),controlAllowed(model))
+    end
+    return viewTree(context, model)
 end
 
 local function seekRelative(model, delta)
@@ -971,7 +1015,25 @@ end
 
 local function event(context, model, value)
     if bar.event(model, value) then return end
+    local localModel=model.localPlayback
+    if value.kind=="action" and value.id=="media.details" then
+        localPlayback.openPage(localModel,"player",true)
+        return
+    elseif value.kind=="action" and value.id=="system.audio.open" and
+        localModel.panelRoot=="player" and value.surface=="panel" then
+        systemAudio.sync(model.systemAudio,true)
+        localPlayback.openPage(localModel,"audio")
+        return
+    elseif value.kind=="action" and value.id=="system.audio.close" and localModel.panelKind=="audio" then
+        systemAudio.sync(model.systemAudio,false)
+        localPlayback.openPage(localModel,"player")
+        return
+    end
     if value.kind=="panel" or value.kind=="popover" then
+        if value.kind=="panel" and value.action=="closed" and localModel.panelKind=="audio" then
+            systemAudio.sync(model.systemAudio,false)
+            model.systemAudio.draft=nil
+        end
         if value.action=="opened" then model.auxiliarySurface=value.kind
         elseif value.action=="closed" and model.auxiliarySurface==value.kind then
             model.auxiliarySurface=nil
@@ -983,6 +1045,7 @@ local function event(context, model, value)
     if localPlayback.event(context,model.localPlayback,value) then
         if previousSource~=model.localPlayback.source then
             model.pendingPlayback=nil
+            clearPresentation(model)
             clearSeekPreview(model)
         end
         if value.kind=="task.complete" and model.seekTaskId==tostring(value.taskId) then
@@ -1037,6 +1100,11 @@ local function event(context, model, value)
         if model.visible then widget.invalidate() end
         return
     end
+    if value.kind == "schedule" and value.id == TRACK_SETTLE then
+        model.presentation.scheduled = false
+        widget.invalidate()
+        return
+    end
     if value.kind == "task.complete" then
         local name, failed = player.finishTask(
             model.tasks, value.taskId, value.ok)
@@ -1056,6 +1124,10 @@ local function event(context, model, value)
         return
     end
     if value.kind ~= "action" then return end
+    if model.presentation.deadline and (value.id == "media.seek.change" or value.id == "media.seek.commit") then
+        clearSeekPreview(model)
+        return
+    end
     if value.id=="media.hover" then widget.invalidate();return end
 
     local session = currentSession(model)
@@ -1291,7 +1363,7 @@ local function dispose(_context,model)
     if model and model.localPlayback then model.localPlayback.player:stop() end
     animation.cancelFrame(RECORD_FRAME)
     schedule.cancel(PROGRESS_TICK)
-    bar.dispose()
+    schedule.cancel(TRACK_SETTLE)
     if mediaCurrent then mediaCurrent:unsubscribe() end
     if mediaArtwork then mediaArtwork:unsubscribe() end
     if audioAnalysis then audioAnalysis:unsubscribe() end
@@ -1322,12 +1394,12 @@ descriptor = {
     view = viewTree,
     statusBar = {
         mode = "both", glyph = bar.statusGlyph, size = measureBar, render = renderBar,
-        panel = renderStatusPanel, panelWidth = 370, panelHeight = 170,
+        panel = playerPage, panelWidth = 400, panelHeight = 276,
     },
     dock = { mode = "both", size = measureBar, render = renderBar },
     panel = function(context,model)
         if model.systemAudio.surface=="panel" then return systemAudio.view(model.systemAudio,model.localPlayback) end
-        return localPlayback.panel(context,model.localPlayback,currentSession(model),controlAllowed(model))
+        return playerPage(context,model)
     end,
     popover = function(_context,model) return systemAudio.view(model.systemAudio,model.localPlayback) end,
     event = event,

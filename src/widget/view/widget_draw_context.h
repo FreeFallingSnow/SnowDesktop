@@ -22,6 +22,20 @@ namespace snowdesktop { class ScrollContentFadeCache; }
 namespace snowdesktop::widget_runtime
 {
 struct WidgetImageSpin;
+
+// A bar records static drawing once and replays the animated cover on top.
+// The bitmap and its round clip belong to the same device as the command list.
+struct BarImageSpin
+{
+    Microsoft::WRL::ComPtr<ID2D1Bitmap1> bitmap;
+    Microsoft::WRL::ComPtr<ID2D1RoundedRectangleGeometry> clip;
+    D2D1_RECT_F destination{};
+    D2D1_RECT_F source{};
+    D2D1_INTERPOLATION_MODE interpolation = D2D1_INTERPOLATION_MODE_LINEAR;
+    float alpha = 1;
+    float speed = 0;
+    float angle = 0;
+};
 struct WidgetSurfacePaint;
 
 // Shared render-thread resources for immediate drawing and the view renderer.
@@ -39,6 +53,7 @@ public:
     int widgetClipDepth = 0;
     std::vector<D2D1_RECT_F> immediateClipRects;
     WidgetImageSpin* desktopImageSpin = nullptr;
+    BarImageSpin* barImageSpin = nullptr;
     WidgetSurfacePaint* desktopSurfacePaint = nullptr;
     WidgetImageSamplingCache imageSamplingCache;
     WidgetTextLayoutCache textLayoutCache;

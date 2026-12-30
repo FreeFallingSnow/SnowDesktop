@@ -351,7 +351,7 @@ bool DesktopApp::CanStackLuaWidgets(size_t source, size_t target,
     };
     const auto incoming = memberDrag
         ? std::vector<std::wstring>{widgets_[memberDrag->MemberIndex(widgets_)].id}
-        : snowdesktop::lua_stack::Members(widgets_[source]);
+        : snowdesktop::lua_stack::ReturningMembers(widgets_, widgets_[source]);
     const auto existing = snowdesktop::lua_stack::Members(destination);
     return std::ranges::all_of(incoming, supportsDestination) &&
         std::ranges::all_of(existing, supportsDestination);
@@ -587,6 +587,11 @@ bool DesktopApp::ReleaseLuaStackMember(const std::wstring& stackId, std::wstring
         POINT point{};
         GetCursorPos(&point);
         return MoveWidgetToNativeDesktop(stackId, point, &release, true);
+    }
+    if (dock && widgets_[member].barPlacement.DockReference())
+    {
+        const auto id = widgets_[member].id;
+        return RemoveBarWidgetPlacement(id, {}, {}, true);
     }
     const GridSpan span = dock ? widgets_[member].gridSpan : widgets_[index].gridSpan;
     const GridCell preferred = widgets_[index].gridCell;

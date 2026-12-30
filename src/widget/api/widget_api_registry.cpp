@@ -109,6 +109,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "data.system.storage.io.disks",
     "draw.advanced",
     "draw.imageFit.roundedClip",
+    "draw.imageFit.barSpin",
     "draw.imageRegion",
     "draw.gradientRect.stops",
     "draw.icon.desktopAppearance",

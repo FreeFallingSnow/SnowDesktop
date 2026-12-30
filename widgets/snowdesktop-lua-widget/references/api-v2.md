@@ -364,10 +364,13 @@ Dock 的末屏和其余屏使用 `storage.monitorKey("dock_cpuReadoutMode", role
   自定义前景通过 `interaction.region` 声明自己的组件菜单请求。
   区域可用 `tooltip` 声明悬停详情。宿主仅在命中该区域时显示详情。
 - `dock={mode?, size?, render}`。默认 `mode="placement"` 将组件移到 Dock。
-  声明 `widget.dock.modeChoice` 后可设 `mode="both"`。从桌面把单个组件拖到 Dock 两端的空位时，
+  声明 `widget.dock.modeChoice` 后可设 `mode="both"`。从桌面把单个组件拖到 Dock 的栏位或堆叠时，
   用户可以选择移动或映射。映射保留桌面卡片，共用同一实例和存储，拖回桌面时只移除映射。
   取消保留原布局，栏内排序和重启保留已选模式。直接添加到 Dock 时只在 Dock 显示。
-  整个堆叠的移动及合并不弹出模式选择。Dock 映射不参与栏内堆叠。
+  同一实例可在 Dock 和状态栏各显示一次。向另一栏拖放时，目标栏支持双模式即可选择映射，
+  保留来源栏和已有桌面卡片。两栏共享脚本和存储，分别测量、排序和处理输入。
+  整个堆叠的移动及合并不弹出模式选择。将 Dock 堆叠放回桌面时，映射项只解除映射，
+  其余成员按原有堆叠规则放回。单独移出当前项时只处理该成员。
   兼容旧宿主时可将该能力列入 `optionalFeatures`，探测后再传入 `"both"`，否则省略 `mode`。
   可选的 `size(context, model)` 返回主轴长度，单位为逻辑像素。
   测量时 `context.logicalSize` 的两个维度均为栏厚，`context.orientation` 给出
@@ -3670,7 +3673,10 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
   feature，`glyph` 为单个 Unicode 字符，`iconFont` 可为 `"fluent"`（默认）、
   `"fluent-regular"` 或 `"fa"`。旧宿主可用 `draw.fluent` 或 `draw.fa` 降级。
 - `draw.image(imageHandle, x, y, width, height, alpha?)`
-- `draw.imageFit(imageHandle, x, y, width, height, fit?, alignment?, alpha?, interpolation?, rotationDegrees?, originX?, originY?, cornerRadius?)`
+- `draw.imageFit(imageHandle, x, y, width, height, fit?, alignment?, alpha?, interpolation?, rotationDegrees?, originX?, originY?, cornerRadius?, barSpinSpeed?)`
+  声明 `draw.imageFit.barSpin` 后，Dock 与状态栏每个绘制表面可为一张圆形前景图片指定每秒顺时针旋转的度数
+  （0–360，0 暂停，省略时按常规图片绘制）。使用正方形、半边长圆角、旋转角 0、中心原点和无额外裁剪。
+  图片在静态内容上方绘制。预览和减少动态效果下静止。旧宿主省略末尾参数即可。
 - `draw.imageRegion(imageHandle, sourceX, sourceY, sourceWidth, sourceHeight, x, y, width, height, alpha?)`
 - `draw.icon(ref, x, y, size?, alpha?, options?)`：要求 `desktop.read`，接受当前实例由
   `app.search`、`desktop.search`、`everything.search` 或 `widget.collectionItems()` 返回且仍有效的不透明引用。

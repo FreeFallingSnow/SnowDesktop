@@ -66,7 +66,9 @@ to provide the desktop `render` or `view` for older hosts.
   `widget.dock.modeChoice`, set `dock.mode="both"` to offer Move or Map when
   dropping a desktop card into a Dock slot. A shortcut shares the desktop
   instance and can be dragged off without moving the card. Direct creation
-  adds only a Dock entry. Stack moves and merges retain their own behavior.
+  adds only a Dock entry. Mapped entries can join Dock stacks. Returning a
+  stack removes its mappings in place and places only its Dock-only members
+  on the desktop. Returning one member leaves the others in the Dock.
   Use `context.orientation` to select the main axis. A horizontal
   Dock has limited height and grows in width. A vertical Dock has limited
   width and grows in height. In `dock.size`, measure in logical pixels and invalidate

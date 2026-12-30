@@ -75,6 +75,7 @@ struct WidgetRecord
     int barOrder = 0;
     int barVisibility = kAllBarMonitorRoles;
     bool barShortcut = false;
+    bool barDockPrimary = false;
     std::string nativeDisplay, nativeGroup;
     int nativeAnchorX = 10000, nativeAnchorY = 0, nativeX = 0, nativeY = 0;
     int nativeFitAxis = 0;

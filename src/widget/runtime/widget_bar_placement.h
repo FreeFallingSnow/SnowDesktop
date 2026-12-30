@@ -41,6 +41,11 @@ struct WidgetBarPlacement
     // card may live in the grid or on the native desktop.
     bool nativeShortcut = false;
     std::string choice;
+    // With both bars present the Lua instance records its status slot. The
+    // Dock frame references it by id, even when that frame has one member.
+    bool dockPrimary = false;
+    bool OnStatus() const noexcept { return OnBar() && !IsDockWidgetPosition(position); }
+    bool DockReference() const noexcept { return shortcut || (OnStatus() && !dockPrimary); }
     bool Native() const noexcept { return position == WidgetBarPosition::NativeDesktop || (shortcut && nativeShortcut); }
     bool OnBar() const noexcept { return position != WidgetBarPosition::Desktop && position != WidgetBarPosition::NativeDesktop; }
     bool ReplacesDesktop() const noexcept { return Native() || (OnBar() && !shortcut); }

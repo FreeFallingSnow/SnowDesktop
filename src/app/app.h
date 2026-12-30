@@ -846,7 +846,7 @@ private:
     bool CanCombineDockWidgets(const std::wstring& sourceId, const std::wstring& targetId,
         const snowdesktop::lua_stack::MemberDrag* memberDrag) const;
     bool CommitDockWidgetStack(const std::wstring& sourceId, const std::wstring& targetId,
-        const snowdesktop::lua_stack::MemberDrag* memberDrag);
+        const snowdesktop::lua_stack::MemberDrag* memberDrag, std::optional<bool> shortcutChoice);
     bool SplitDockWidgetStack(const std::wstring& stackId, const std::wstring& memberId);
     void SyncBarWidgetRuntime();
     void CollectStatusOrderEntries(const DesktopWidget& widget, std::vector<std::wstring>& entries) const;
@@ -890,9 +890,9 @@ private:
         const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr,
         bool dockEligibilityConfirmed = false);
     bool DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& target, POINT screen,
-        const snowdesktop::lua_stack::MemberDrag* memberDrag);
+        const snowdesktop::lua_stack::MemberDrag* memberDrag, bool fromBar = false);
     bool CommitBarWidgetDrop(const std::wstring& id, const snowdesktop::BarWidgetDropTarget& target,
-        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr, std::optional<bool> shortcutChoice = {});
+        const snowdesktop::lua_stack::MemberDrag* memberDrag = nullptr, std::optional<bool> shortcutChoice = {}, bool fromBar = false);
     void CompleteStatusBarLeadingWidgetOrder(std::vector<std::string>& order,
         std::wstring_view except = {}) const;
     void UpdateBarWidgetStatusOrder(std::wstring_view id, const snowdesktop::BarWidgetDropTarget* target,
@@ -906,7 +906,7 @@ private:
     void SetBarWidgetDesktopDropPreview(std::optional<GridCell> cell, std::wstring stackTarget = {},
         bool presentImmediately = false);
     bool RemoveBarWidgetPlacement(const std::wstring& id, std::optional<GridCell> desktopCell,
-        std::optional<POINT> desktopPoint = {});
+        std::optional<POINT> desktopPoint = {}, bool fromDockMember = false);
     void SetBarWidgetDropTarget(std::optional<snowdesktop::BarWidgetDropTarget> target,
         snowdesktop::BarWidgetDropCapabilities guides = {});
     void ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT screen, RECT bounds);

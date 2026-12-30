@@ -1200,6 +1200,7 @@ struct ImageFitOptions
     float originX;
     float originY;
     float cornerRadius;
+    float spinSpeed;
 };
 
 // Return the diagnostic before the Lua entry raises it. This also keeps
@@ -1276,6 +1277,19 @@ __declspec(noinline) const char* TryDrawImageFit(
                 &roundedClip)) || !roundedClip)
             return "cannot create the rounded clip";
     }
+    if (!std::isfinite(options.spinSpeed) || options.spinSpeed < 0 || options.spinSpeed > 360)
+        return "spin speed must be in the range 0..360";
+    if (auto* spin = d2d->barImageSpin; spin && !lua_isnoneornil(state, 14))
+    {
+        if (spin->bitmap || !roundedClip || rotationDegrees != 0 || originX != 0.5f || originY != 0.5f ||
+            std::abs(placement.destination.width - placement.destination.height) > 0.01f ||
+            cornerRadius < placement.destination.width * 0.5f || d2d->widgetClipDepth)
+            return "bar spin requires one circular image with no transform or additional clip";
+        const auto sampled = d2d->imageSamplingCache.Resolve(d2d->ctx, bitmap, destination, source, nearest);
+        *spin = {sampled.bitmap, roundedClip, destination, sampled.source, sampled.interpolation,
+            options.alpha, options.spinSpeed, 0};
+        return nullptr;
+    }
     if (roundedClip)
         d2d->ctx->PushLayer(D2D1::LayerParameters(
             destination, roundedClip.Get(),
@@ -1323,6 +1337,7 @@ int lua_DrawImageFit(lua_State* state)
         .originX = static_cast<float>(luaL_optnumber(state, 11, 0.5)),
         .originY = static_cast<float>(luaL_optnumber(state, 12, 0.5)),
         .cornerRadius = static_cast<float>(luaL_optnumber(state, 13, 0.0)),
+        .spinSpeed = static_cast<float>(luaL_optnumber(state, 14, 0.0)),
     };
     if (const char* error = TryDrawImageFit(state, options))
         return luaL_error(state, "draw.imageFit: %s", error);

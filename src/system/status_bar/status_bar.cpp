@@ -2214,7 +2214,7 @@ struct StatusBar::Impl
             performance::Value("status_bar", "partial_update_pixels", {}, pixels);
             return S_OK;
         }
-        void PaintDockWidgetFrame(std::wstring_view widgetId, RECT localDamage)
+        void PaintWidgetFrame(std::wstring_view widgetId, RECT localDamage, bool dock)
         {
             if (closing || failed || fullscreen || widgetDropPreview || !IsWindowVisible(hwnd) ||
                 !owner.composition || !owner.text) return;
@@ -2233,7 +2233,7 @@ struct StatusBar::Impl
             {
                 const auto item = std::find_if(items.begin(), items.end(), [&](const auto& candidate) {
                     return candidate.widget && candidate.widget->id == widgetId &&
-                        IsDockWidgetPosition(candidate.widget->position);
+                        IsDockWidgetPosition(candidate.widget->position) == dock;
                 });
                 if (item == items.end() || IsRectEmpty(&item->bounds)) return;
                 // The renderer receives the unclipped cell origin. Bounds retain
@@ -2242,7 +2242,7 @@ struct StatusBar::Impl
                 OffsetRect(&localDamage, cell.left, cell.top);
                 RECT damage{};
                 if (!IntersectRect(&damage, &localDamage, &item->bounds)) return;
-                performance::Scope frameScope("status_bar", "dock_widget_frame.paint");
+                performance::Scope frameScope("status_bar", dock ? "dock_widget_frame.paint" : "widget_frame.paint");
                 painting = true;
                 const auto result = PaintSceneUpdates({&damage, 1}, palette, paintedInteraction);
                 painting = false;
@@ -4012,14 +4012,14 @@ void StatusBar::SetGameModeMasks(bool dockWidgets, bool information)
     RefreshWidgets(!informationChanged);
 }
 
-void StatusBar::RefreshDockWidgetFrame(HMONITOR monitor, std::wstring_view widgetId, RECT localDamage)
+void StatusBar::RefreshWidgetFrame(HMONITOR monitor, std::wstring_view widgetId, RECT localDamage, bool dock)
 {
     if (impl_->removingWindows) return;
     for (const auto& [id, window] : impl_->windows)
     {
         (void)id;
-        if (window && window->mergedDockHeight && window->monitor == monitor)
-            window->PaintDockWidgetFrame(widgetId, localDamage);
+        if (window && (!dock || window->mergedDockHeight) && window->monitor == monitor)
+            window->PaintWidgetFrame(widgetId, localDamage, dock);
     }
 }
 

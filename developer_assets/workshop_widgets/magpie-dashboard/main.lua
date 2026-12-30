@@ -1231,10 +1231,10 @@ return widget.define({
     popover = popup,
     panel = detail.bar,
     statusBar = {
-        mode = "placement", size = bar.size, render = bar.render,
+        mode = "both", size = bar.size, render = bar.render,
         panelWidth = 456, panelHeight = 510, panelOptions = panelOptions, panel = detail.bar,
     },
-    dock = { size = bar.size, render = bar.render },
+    dock = { mode = "both", size = bar.size, render = bar.render },
     event = event,
     settings = { fields = fields, groups = groups },
 })

@@ -16,13 +16,14 @@ using snowdesktop::widget_runtime::PushInteractionValue;
 
 namespace
 {
-bool HasRunnableDockMarquee(const LuaWidget& widget)
+bool HasRunnableBarAnimation(const LuaWidget& widget)
 {
-    return widget.barVisible && std::any_of(widget.dockFrames.begin(), widget.dockFrames.end(),
-        [](const auto& item) {
-            const auto& marquee = item.second.marquee;
-            return marquee && !marquee->framePending && HasActiveNativeMarquee(*marquee);
-        });
+    const auto runnable = [](const auto& item) {
+        const auto& surface = item.second.marquee;
+        return surface && !surface->framePending && HasActiveNativeMarquee(*surface);
+    };
+    return widget.barVisible && (std::ranges::any_of(widget.dockFrames, runnable) ||
+        std::ranges::any_of(widget.statusBarFrames, runnable));
 }
 }
 
@@ -77,18 +78,22 @@ void WidgetEngine::OnWidgetTimer(const std::wstring& widgetId, UINT_PTR timerId)
                 widget.desktopMarquee, now);
         if (!reducedMotion && widget.barVisible && invalidateCallback_)
         {
-            std::optional<RECT> localDamage;
-            for (auto& [monitor, bar] : widget.dockFrames)
-            {
-                if (!bar.marquee || bar.marquee->framePending || !AdvanceNativeMarqueeSurface(*bar.marquee, now)) continue;
-                if (auto dirty = NativeMarqueeDirtyRect(*bar.marquee))
+            const auto advanceBar = [&](auto& frames, const char* surface) {
+                std::optional<RECT> localDamage;
+                for (auto& [monitor, bar] : frames)
                 {
-                    OffsetRect(&*dirty, -bar.bounds.left, -bar.bounds.top);
-                    if (!localDamage) localDamage = dirty;
-                    else UnionRect(&*localDamage, &*localDamage, &*dirty);
+                    if (!bar.marquee || bar.marquee->framePending || !AdvanceNativeMarqueeSurface(*bar.marquee, now)) continue;
+                    if (auto dirty = NativeMarqueeDirtyRect(*bar.marquee))
+                    {
+                        OffsetRect(&*dirty, -bar.bounds.left, -bar.bounds.top);
+                        if (!localDamage) localDamage = dirty;
+                        else UnionRect(&*localDamage, &*localDamage, &*dirty);
+                    }
                 }
-            }
-            if (localDamage) invalidateCallback_(activeWidgetId, localDamage, "dock");
+                if (localDamage) invalidateCallback_(activeWidgetId, localDamage, surface);
+            };
+            advanceBar(widget.dockFrames, "dock");
+            advanceBar(widget.statusBarFrames, "statusBar");
         }
         for (auto& [surface, frame] : widget.floating)
         {
@@ -303,7 +308,7 @@ bool WidgetEngine::RuntimeCancelAnimationFrame(
                 widget.panelIndeterminateProgressActive));
     const bool nativeMarqueeActive =
         !HostManagedAnimationsSuppressed() &&
-        (HasRunnableDockMarquee(widget) || (widget.desktopVisible &&
+        (HasRunnableBarAnimation(widget) || (widget.desktopVisible &&
         !widget.desktopMarquee.compositionManaged &&
         HasActiveNativeMarquee(widget.desktopMarquee)));
     if (!widget.animationFrames.HasPending() &&
@@ -384,7 +389,7 @@ bool WidgetEngine::ScheduleAnimationFrame(LuaWidget& widget)
         HasActiveNativeMarquee(widget.desktopMarquee);
     const bool nativeAnimationPending =
         widget.HasFloatingAnimation(motionEnabled) ||
-        (motionEnabled && HasRunnableDockMarquee(widget)) ||
+        (motionEnabled && HasRunnableBarAnimation(widget)) ||
         widget.viewTransitions.HasActive() ||
         (widget.panelActive && widget.panelViewTransitions.HasActive()) ||
         indeterminateProgressActive;
@@ -430,7 +435,8 @@ void WidgetEngine::StopAnimationFrames(LuaWidget& widget)
     widget.panelViewTransitionFramePending = false;
     widget.desktopMarquee.framePending = false;
     widget.desktopMarquee.lastAdvance = {};
-    for (auto& item : widget.dockFrames)
+    for (auto* frames : {&widget.dockFrames, &widget.statusBarFrames})
+      for (auto& item : *frames)
         if (auto& marquee = item.second.marquee)
         {
             marquee->framePending = false;
@@ -501,7 +507,8 @@ void WidgetEngine::ApplyHostAnimationPreferences()
             widget.desktopMarquee.framePending = true;
             if (!enabled)
                 for (auto& marquee : widget.desktopMarquee.marquees) marquee.offset = 0.0f;
-            for (auto& item : widget.dockFrames)
+            for (auto* frames : {&widget.dockFrames, &widget.statusBarFrames})
+              for (auto& item : *frames)
                 if (auto& marquee = item.second.marquee)
                 {
                     marquee->framePending = false;

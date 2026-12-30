@@ -146,7 +146,7 @@ local function settings()
 end
 return widget.define({name=strings().name,useCustomStyle=true,followPersonalizationDefault=false,showTitle=false,
     setup=setup,view=V.view,event=event,settings=settings(),
-    dock=Dock and {size=Dock.size,render=Dock.render} or nil,
+    dock=Dock and {mode="both",size=Dock.size,render=Dock.render} or nil,
     menu=function(context,_model,request)
         local c=strings();local mode=storage.get("lyricMode")=="dynamic" and "dynamic" or "scroll"
         local current="\t"..l10n.tr("menu.status.current")

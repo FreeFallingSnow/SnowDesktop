@@ -1,14 +1,17 @@
 -- Match the built-in Media Controls bar geometry while keeping this package self-contained.
 local M = {statusGlyph = utf8.char(0xE854)}
-local titleStart = "aurora.dock.title.start"
 
 local function option(key, label, item)
     return {key=key, label=label, type="bool", default=true,
-        agentDescription="Shows " .. item .. " in the Dock, status bar and status panel where space permits. The desktop player is unchanged."}
+        agentDescription="Shows " .. item .. " on the Dock and status bar where space permits. The player panel and desktop card are unchanged."}
 end
 
 M.fields = {
-    option("showArtwork", l10n.tr("workshop.aurora_player.show_artwork"), "the record and cover"),
+    {key="showArtwork",label=l10n.tr("workshop.aurora_player.show_artwork"),type="select",default="1",
+        options={"1","available","0"},optionLabels={
+            l10n.tr("workshop.aurora_player.cover_always"),l10n.tr("workshop.aurora_player.cover_available"),
+            l10n.tr("workshop.aurora_player.cover_never")},
+        agentDescription="Controls the record on the Dock and expanded status bar. 1 always shows the record, using a note when artwork is missing. available reserves space only for real artwork. 0 hides the record. The player and desktop card are unchanged."},
     option("showTitle", l10n.tr("workshop.aurora_player.show_title"), "the track title"),
     option("showPrevious", l10n.tr("workshop.aurora_player.show_previous"), "the previous-track button"),
     option("showPlayPause", l10n.tr("workshop.aurora_player.show_play_pause"), "the play/pause button"),
@@ -23,32 +26,41 @@ end
 function M.displayMenu()
     local options = {}
     for _, field in ipairs(M.fields) do
-        options[#options+1] = {id="display."..field.key, label=field.label, checked=displays(field.key)}
+        if field.options then
+            local choices = {}
+            for i, mode in ipairs(field.options) do
+                choices[i] = {id="cover."..mode, label=field.optionLabels[i],
+                    checked=(storage.get(field.key) or field.default)==mode}
+            end
+            options[#options+1] = {label=field.label,children=choices}
+        else
+            options[#options+1] = {id="display."..field.key, label=field.label, checked=displays(field.key)}
+        end
     end
     return {label=l10n.tr("workshop.aurora_player.display"), icon=utf8.char(0xE5F2),
         iconFont="fluent", children=options}
 end
 
 function M.event(model, value)
-    if value.kind == "schedule" and value.id == titleStart then
-        if model.dockTitle then model.dockTitle.ready = true end
-        widget.invalidate()
-        return true
-    elseif value.kind == "visibility" and not value.visible then
+    if value.kind == "visibility" and not value.visible then
         model.dockTitle = nil
     elseif value.kind == "action" then
         for _, field in ipairs(M.fields) do
-            if value.id == "display."..field.key then
+            if field.options then
+                for _, mode in ipairs(field.options) do
+                    if value.id=="cover."..mode then
+                        storage.set(field.key,mode)
+                        widget.invalidate()
+                        return true
+                    end
+                end
+            elseif value.id == "display."..field.key then
                 storage.set(field.key, displays(field.key) and "0" or "1")
                 widget.invalidate()
                 return true
             end
         end
     end
-end
-
-function M.dispose()
-    schedule.cancel(titleStart)
 end
 
 local function barButtons(track, glyphs)
@@ -70,9 +82,9 @@ local function barButtons(track, glyphs)
     return buttons
 end
 
-local function registerBarInteraction(width, height, inlineControls, track)
+local function registerBarInteraction(width, height, track)
     local events = {contextMenu={id="media.menu", scope="component"}}
-    if inlineControls then events.click = {id="media.inline"} end
+    events.click = {id="media.details"}
     if not track.playing then events.doubleClick = {id="launcher.open"} end
     local tip = track.artist ~= "" and track.title .. "\n" .. track.artist or track.title
     interaction.region({
@@ -82,17 +94,20 @@ local function registerBarInteraction(width, height, inlineControls, track)
     })
 end
 
-local function disc(track, x, y, size, colors, glyph)
+local function disc(track, x, y, size, colors, glyph, scale)
     local radius = size * 0.5
-    draw.circle(x, y, radius, colors.groove, 0.75)
-    draw.circle(x, y, radius * 0.94, colors.record, 1)
-    local label = size * 0.76
+    local stroke = math.max(0.7, size * 0.007)
+    draw.circle(x, y, radius, colors.record, 0.98)
+    draw.arc(x, y, radius-stroke/2, 0, 360, stroke, colors.groove, 0.98)
+    draw.arc(x, y, radius*0.84, 0, 360, stroke, colors.groove, 0.56)
+    draw.arc(x, y, radius*0.74, 0, 360, stroke, colors.groove, 0.40)
+    local label = size * 0.64
     if track.artwork then
         draw.imageFit(track.artwork, x-label/2, y-label/2, label, label,
-            "cover", "center", 1, "linear", 0, 0.5, 0.5, label/2)
+            "cover", "center", 1, "linear", 0, 0.5, 0.5, label/2, track.spinSpeed)
     else
         draw.circle(x, y, label/2, colors.cover, 1)
-        draw.glyph(glyph, x, y, label*0.36, 0xFFFFFF, "fa")
+        draw.glyph(glyph, x, y, math.min(size,36*scale)*0.23, 0xFFFFFF, "fa", 0.92)
     end
 end
 
@@ -101,13 +116,11 @@ local function drawButton(id, glyph, label, enabled, x, y, size, colors)
     local primary = id == "media.toggle"
     local hovered = enabled and interaction.isHovered(key)
     local pressed = enabled and interaction.isPressed(key)
-    local alpha = pressed and 0.60 or hovered and 0.80 or 1
-    if primary or hovered then
-        draw.circle(x, y, size*0.49, colors.button, primary and (enabled and alpha or 0.16) or 0.18)
-    end
-    local ink = primary and enabled and colors.buttonText or colors.primary
-    draw.glyph(glyph, x, y, size * (primary and 0.48 or 0.54), ink, "fa",
-        enabled and alpha or 0.38)
+    local alpha = not enabled and 0.46 or pressed and 0.68 or hovered and 0.90 or 1
+    local background = primary and enabled and colors.button or colors.secondaryButton
+    local ink = not enabled and colors.disabled or primary and colors.buttonText or colors.secondaryButtonText
+    draw.circle(x, y, size/2, background, alpha * (primary and 0.96 or 0.78))
+    draw.glyph(glyph, x, y, size*(primary and 0.48 or 0.54), ink, "fa", alpha)
     if not enabled then return end
     interaction.region({
         key = key, cursor = "hand", tooltip = label,
@@ -173,7 +186,7 @@ local function verticalControls(usable, scale, button, gap, count)
     end
     local skipButton = math.min(button * 0.8, (usable - gap) / 2)
     if count == 3 and skipButton >= 16 * scale then
-        return "split", button + gap + skipButton, button, skipButton
+        return "split", 2 * skipButton + gap, skipButton, skipButton
     end
     return "stack", controlsLength(count, button, gap), button
 end
@@ -186,23 +199,14 @@ local function drawDockTitle(context, model, title, x, y, width, height, font, c
         local scroll = model.dockTitle
         if not scroll or scroll.title ~= title then
             model.dockTitleRevision = (model.dockTitleRevision or 0) + 1
-            scroll = {title = title, key = "title." .. model.dockTitleRevision,
-                ready = context.preview}
+            scroll = {title = title, key = "title." .. model.dockTitleRevision}
             model.dockTitle = scroll
-            if not scroll.ready then schedule.after(titleStart, 800) end
         end
-        if scroll.ready then
-            draw.marqueeText({key = scroll.key, text = title, x = x, y = y, width = width,
-                height = height, size = font, color = color, bold = true,
-                inkCentered = true, speed = 24 * scale, gap = 24 * scale})
-        else
-            local ink = {y = "center"}
-            local top = y + height / 2
-            draw.pushClip(x, y, width, height)
-            draw.text(x, top, title, font, color, math.ceil(measured.width + 2 * scale),
-                true, true, nil, nil, nil, ink)
-            draw.popClip()
-        end
+        -- Record the scrolling layer on the first draw, even if no Lua
+        -- timer or desktop redraw will run after this bar becomes visible.
+        draw.marqueeText({key = scroll.key, text = title, x = x, y = y, width = width,
+            height = height, size = font, color = color, bold = true,
+            inkCentered = true, speed = 24 * scale, gap = 24 * scale})
         return
     end
     if model.dockTitle and model.dockTitle.title ~= title then model.dockTitle = nil end
@@ -217,7 +221,7 @@ local function drawHorizontalBarTitle(context, model, title, x, y, width, height
     end
 end
 
-local function mediaBarMetrics(thickness, scale, vertical, title, count, statusBar)
+local function mediaBarMetrics(thickness, scale, vertical, title, count, statusBar, hasArtwork)
     local padding, gap, usable = barInsets(thickness, scale)
     local horizontalDock = not vertical and not statusBar
     local endPadding = horizontalDock and math.min(padding, 3 * scale) or padding
@@ -232,7 +236,8 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
         elseif statusBar then titleWidth = textWidth(title, titleFont, true, 180 * scale, scale)
         else titleWidth = 84 * scale end
     end
-    local cover = displays("showArtwork") and math.min((singleStatusRow and 29 or 36) * scale, contentHeight) or 0
+    local showRecord = displays("showArtwork") and (storage.get("showArtwork") ~= "available" or hasArtwork)
+    local cover = showRecord and math.min((singleStatusRow and 29 or 44) * scale, contentHeight) or 0
     local button = math.min((vertical and 28 or singleStatusRow and 22 or 26) * scale,
         twoRows and math.max(1, usable - titleHeight - gap) or contentHeight)
     local controlLayout, skipButton
@@ -269,7 +274,7 @@ local function compactStatusFont(thickness, scale)
     return math.min(11 * scale, thickness * 0.48)
 end
 
-function M.size(context, trackTitle)
+function M.size(context, trackTitle, hasArtwork)
     local size = context.pixelSize
     local vertical = context.orientation == "vertical"
     local thickness = vertical and size.width or size.height
@@ -284,7 +289,7 @@ function M.size(context, trackTitle)
     local count = (displays("showPrevious") and 1 or 0) +
         (displays("showPlayPause") and 1 or 0) +
         (displays("showNext") and 1 or 0)
-    return mediaBarMetrics(thickness, scale, vertical, title, count, statusBar).length / scale
+    return mediaBarMetrics(thickness, scale, vertical, title, count, statusBar, hasArtwork).length / scale
 end
 
 local function renderMediaBar(context, model, width, height, track, palette, glyphs)
@@ -294,14 +299,14 @@ local function renderMediaBar(context, model, width, height, track, palette, gly
     local buttons = barButtons(track, glyphs)
     local count = #buttons
     local statusBar = context.surface == "statusBar"
-    local metrics = mediaBarMetrics(vertical and width or height, scale, vertical, title, count, statusBar)
+    local metrics = mediaBarMetrics(vertical and width or height, scale, vertical, title, count, statusBar, track.artwork ~= nil)
     local padding, gap, cover, size = metrics.padding, metrics.gap, metrics.cover, metrics.button
     local titleHeight, titleFont = metrics.titleHeight, metrics.titleFont
 
     if not title then model.dockTitle = nil end
     if not title and count == 0 then
         if cover > 0 then
-            disc(track, width/2, height/2, cover, palette, glyphs.music)
+            disc(track, width/2, height/2, cover, palette, glyphs.music, scale)
         else
             draw.glyph(glyphs.music, width / 2, height / 2,
                 math.min(width, height) * 0.45, palette.primary, "fa")
@@ -313,7 +318,7 @@ local function renderMediaBar(context, model, width, height, track, palette, gly
     if cover > 0 then
         local x, y = cursor, (height - cover) / 2
         if vertical then x, y = (width - cover) / 2, cursor end
-        disc(track, x+cover/2, y+cover/2, cover, palette, glyphs.music)
+        disc(track, x+cover/2, y+cover/2, cover, palette, glyphs.music, scale)
         cursor = cursor + cover + metrics.artworkGap
     end
 
@@ -367,52 +372,10 @@ local function renderMediaBar(context, model, width, height, track, palette, gly
         (height - size) / 2, size, gap, false, palette)
 end
 
-function M.panel(track, palette, glyphs)
-    local width, height = layout.width(), layout.height()
-    local buttons = barButtons(track, glyphs)
-    local showTitle = displays("showTitle")
-    local inset = math.min(width * 0.05, height * 0.08)
-    local contentX = inset
-    registerBarInteraction(width, height, false, track)
-    if displays("showArtwork") then
-        local cover = math.min(width * 0.29, height - 2 * inset)
-        local coverX = not showTitle and #buttons == 0 and (width - cover) / 2 or inset
-        disc(track, coverX+cover/2, height/2, cover, palette, glyphs.music)
-        contentX = contentX + cover + inset
-    end
-
-    local availableWidth = math.max(1, width - contentX - inset)
-    local center = contentX + availableWidth / 2
-    local font = math.min(19, height * 0.16)
-    local subtitle = track.artist
-    local lineHeight = font * 1.35
-    local titleBlock = showTitle and (subtitle ~= "" and lineHeight * 2 or lineHeight) or 0
-    local size = #buttons > 0 and math.min(34, height * 0.28, availableWidth / (#buttons * 1.25)) or 0
-    local gap = titleBlock > 0 and size > 0 and inset or 0
-    local y = (height - titleBlock - gap - size) / 2
-    if showTitle then
-        drawCenteredLabel(center, y + lineHeight / 2, track.title, font,
-            palette.primary, availableWidth, true)
-        if subtitle ~= "" then
-            drawCenteredLabel(center, y + lineHeight * 1.5, subtitle, font * 0.76, palette.secondary,
-                availableWidth, false)
-        end
-    end
-    if titleBlock == 0 and size == 0 and contentX == inset then
-        draw.glyph(glyphs.music, width / 2, height / 2,
-            math.min(width, height) * 0.28, palette.primary, "fa")
-    end
-    local controlGap = size * 0.25
-    local controlWidth = controlsLength(#buttons, size, controlGap)
-    drawBarControls(buttons, center - controlWidth / 2, y + titleBlock + gap,
-        size, controlGap, false, palette)
-end
-
 function M.render(context, model, track, palette, glyphs)
     local width, height = layout.width(), layout.height()
     local compact = useCompactStatusBar(context, height)
-    registerBarInteraction(width, height, context.surface == "statusBar" and not compact,
-        track)
+    registerBarInteraction(width, height, track)
     if not compact then
         renderMediaBar(context, model, width, height, track, palette, glyphs)
         return

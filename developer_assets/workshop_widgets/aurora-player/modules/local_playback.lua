@@ -146,6 +146,29 @@ function M.finishDrag(model)
     return true
 end
 
+-- Keep the original title and opener so a panel action resizes that same
+-- window through the host transition, including a quick change back.
+function M.openPage(model, page, start)
+    if start or not model.panelRoot then model.panelRoot=page end
+    model.panelKind=page
+    if page=="player" then model.returnPage=nil end
+    model.drag=nil
+    local row=ui.metrics().layoutRowHeight
+    local fromBar=model.panelRoot=="player"
+    local title=fromBar and l10n.tr("workshop.aurora_player.name") or
+        model.panelRoot=="options" and l10n.tr("music.options") or l10n.tr("music.playlist")
+    local width,height=400,276
+    if page=="options" then
+        width,height=row*12.3+36,row*(fromBar and 14.5 or 13.2)+74
+    elseif page=="playlist" then
+        width,height=row*13.7+36,row*(3.28+math.max(1,math.min(#model.player.tracks,7))*1.25)+74
+    elseif page=="audio" then
+        width,height=row*12+36,row*(model.source=="local" and 15 or 11)+74
+    end
+    widget.openPanel({title=title,width=math.floor(width),height=math.floor(height)})
+    widget.invalidate()
+end
+
 function M.panel(_context,model,systemSession,systemPermission)
     local p=model.player
     if (model.drag and not model.preview) then
@@ -158,6 +181,12 @@ function M.panel(_context,model,systemSession,systemPermission)
     local function command(id,key,enabled) return panel.choice("music."..id,l10n.tr(key),row,"local."..id,false,enabled) end
     local children={}
     if model.panelKind=="options" then
+        if model.panelRoot=="player" then
+            children[#children+1]=view.row({key="options.title",width="fill",height=row,gap=row*0.2,alignItems="center",children={
+                panel.iconButton("options.back",0xF060,l10n.tr("workshop.aurora_player.name"),row,"local.back"),
+                panel.text("options.heading",l10n.tr("music.options"),row,{fontWeight=600}),
+            }})
+        end
         children[#children+1]=label("source.label",l10n.tr("workshop.aurora_player.source"))
         children[#children+1]=view.row({key="source.selector",width="fill",height=row*1.12,gap=row*0.2,children={
             panel.choice("source.system",l10n.tr("workshop.aurora_player.source_system"),row,"local.source.system",model.source=="system"),
@@ -182,6 +211,9 @@ function M.panel(_context,model,systemSession,systemPermission)
                 panel.iconButton("rate.up",0xF067,l10n.tr("music.faster"),row,"local.rate.up",p.playbackRate<rates[#rates]),
             }})}
         children[#children+1]=panel.well("local.preferences.card",row,localSettings)
+        children[#children+1]=view.row({key="options.add",width="fill",height=row*1.12,gap=row*0.2,children={
+            command("files","music.files",true),command("folder","music.folder",true),
+        }})
         children[#children+1]=command("playlist","music.playlist",true)
         else
             for _,child in ipairs(playbackOptions.view(systemSession,systemPermission,row)) do
@@ -191,7 +223,7 @@ function M.panel(_context,model,systemSession,systemPermission)
     else
         local indices,searching=M.filtered(model)
         local count=searching and tostring(#indices).." / "..#p.tracks or tostring(#p.tracks)
-        children[#children+1]=view.row({key="playlist.toolbar",width="fill",height=row*1.12,padding={horizontal=row*0.3},gap=row*0.2,alignItems="center",children={
+        local toolbar={
             panel.text("playlist.subtitle",count.."  "..l10n.tr("music.tracks"),row,{style={foreground=c.secondary}}),
             panel.iconButton("playlist.add.files",0xF067,l10n.tr("music.files"),row*1.1,"local.files",true),
             panel.iconButton("playlist.add.folder",0xF07B,l10n.tr("music.folder"),row*1.1,"local.folder",true),
@@ -199,7 +231,13 @@ function M.panel(_context,model,systemSession,systemPermission)
                 fontSize=row*0.41,padding={horizontal=row*0.4},textAlign="center",enabled=#p.sources>0,
                 style={foreground=c.secondary,background=c.surface,borderWidth=0,cornerRadius=row*0.3},
                 events={click={id="local.clear"}}}),
-        }})
+        }
+        if model.returnPage then
+            local backLabel=model.returnPage=="options" and l10n.tr("music.options") or l10n.tr("workshop.aurora_player.name")
+            table.insert(toolbar,1,panel.iconButton("playlist.back",0xF060,backLabel,row,"local.back"))
+        end
+        children[#children+1]=view.row({key="playlist.toolbar",width="fill",height=row*1.12,
+            padding={horizontal=row*0.3},gap=row*0.2,alignItems="center",children=toolbar})
         do
             local searchChildren={view.searchBox({key="playlist.search",width="fill",height=row,value=model.searchText or "",
                 placeholder=l10n.tr("music.search"),maxBytes=256,fontSize=row*0.43,padding={horizontal=row*0.4},
@@ -283,7 +321,8 @@ function M.event(_context,model,e)
     elseif e.kind=="audio.command" then
         if e.playbackId~=p.playbackId then return false end
         p:command(e)
-    elseif e.kind=="panel" and e.action=="closed" then model.drag=nil
+    elseif e.kind=="panel" and e.action=="closed" then
+        model.drag,model.panelRoot,model.panelKind,model.returnPage=nil,nil,nil,nil
     elseif e.kind=="action" then
         if type(e.id)~="string" or e.id:sub(1,6)~="local." then return false end
         local id=e.id:sub(7)
@@ -298,10 +337,11 @@ function M.event(_context,model,e)
             M.select(model,id=="source.local" and "local" or "system")
             widget.invalidate();return true
         end
-        if id=="options" then
-            model.panelKind=id;model.drag=nil
-            local row=ui.metrics().layoutRowHeight
-            widget.openPanel({title=l10n.tr("music.options"),width=math.floor(row*12.3+36),height=math.floor(row*11.8+74)})
+        if id=="options" or id=="playlist" or id=="back" then
+            local inside=e.surface=="panel" and model.panelRoot~=nil
+            local page=id=="back" and (model.returnPage or "player") or id
+            model.returnPage=inside and id=="playlist" and model.panelKind or nil
+            M.openPage(model,page,not inside)
             return true
         end
         if model.source~="local" and (id:sub(1,5)=="mode." or id:sub(1,5)=="rate.") then return true end
@@ -324,11 +364,6 @@ function M.event(_context,model,e)
             p.volume=math.max(0,math.min(1,e.controlValue))
             if e.source~="pointer" then p:setVolume(p.volume);storage.set("volume",p.volume) end
         elseif id=="volume.commit" then p:setVolume(p.volume);storage.set("volume",p.volume)
-        elseif id=="playlist" or id=="options" then
-            model.panelKind=id;model.drag=nil
-            local row=ui.metrics().layoutRowHeight
-            widget.openPanel({title=l10n.tr("music.playlist"),width=math.floor(row*13.7+36),
-                height=math.floor(row*(3.28+math.max(1,math.min(#p.tracks,7))*1.25)+74)})
         elseif id=="mode.sequential" then p:setMode(false,"none")
         elseif id=="mode.repeat" then p:setMode(false,"list")
         elseif id=="mode.loop" then p:setMode(false,"track")

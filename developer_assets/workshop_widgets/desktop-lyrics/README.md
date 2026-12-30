@@ -14,7 +14,8 @@ SnowDesktop 官方社区歌词组件。默认选用“透明”外观预设，�
 - 为组件允许“读取媒体信息”和“联网”。组件只读取当前 Windows 媒体会话；不提供播放、暂停、切歌、跳转、音量、搜索点播或队列操作。
 - `electron.app.*` 这类应用标识会话，以及歌手字段为浏览器/应用占位名的会话不获取歌词，显示静候旋律的占位语。覆盖 Edge、Chrome、Chromium、Firefox、Brave、Opera/GX、Vivaldi、Arc、Zen、Waterfox、Yandex、Whale、QQ、360、搜狗、夸克、UC、傲游及 DuckDuckGo 的名称和常用进程标识；占位名过滤会忽略空白和不可见格式字符。`Brave`、`Opera`、`Zen` 等可能是艺名的短名称须与浏览器来源一致；按完整值判断，不截取作者名。已识别浏览器的作者是 HTTP(S) URL 或以 `www.` 开头时同样不搜索。浏览器先提供标题、尚无真实歌手时等待元数据，不提前搜索；提供真实歌曲信息后仍可使用。请求完成和手动重新匹配前重读当前媒体，已变成占位会话时取消旧请求链。
 - 只需 SnowDesktop，无需 Folia、Stage API、Folium、令牌、适配模组或额外本地服务。
-- 使用支持清单所列 API v2 features 的宿主；最低声明版本为 1.0.13.0，同版本早期构建仍以 feature 检查为准。
+- 使用支持清单所列 API v2 features 的宿主；最低声明版本为 1.0.22.0，同版本早期构建仍以 feature 检查为准。
+- 把桌面歌词拖到 Dock 时，选择「映射到 Dock」可保留桌面歌词，两处共用同一实例。选择「移动到 Dock」则只在 Dock 显示。
 
 ## 歌词获取
 
@@ -85,7 +86,7 @@ YRC and TTML word-timed lyrics share a generic calibration path when reliable li
 
 The default transparent appearance is a selectable component preset. Settings use the host entry; the context menu switches between scrolling and dynamic lyrics and offers lyric rematching. The icons use verified Fluent Continuous Text, Text Effects and Refresh glyphs. Paused or stopped playback retains available lyrics on a valid timeline, with highlighting frozen at the current position. Without usable lyrics, the widget shows “A quiet pause, awaiting the next melody.” or the relevant status message. “Hide placeholder text when not playing” is off by default; enabling it hides only idle placeholder text and keeps paused lyrics visible. Status messages during active playback remain visible. Font size stays consistent between sentences. Long lyrics split at punctuation or word boundaries and wrap without shrinking; word highlighting continues across rows. Actual block heights, including wrapped translations, determine spacing and visible content. The drawing box includes a rounding margin to preserve the last glyph.
 
-Allow media reading and network access. No Folia installation, adapter mod, token or local service is required. Required features are checked; the declared minimum host version is 1.0.13.0. GPL-3.0-only; see LICENSE.
+Allow media reading and network access. No Folia installation, adapter mod, token or local service is required. Requires SnowDesktop 1.0.22.0 or later with the features declared in the manifest. Drag the card to the Dock and choose Map to keep the desktop lyrics visible, or Move to show them only in the Dock. GPL-3.0-only; see LICENSE.
 
 Application-identifier sessions such as `electron.app.*`, and tracks whose artist is a browser/application placeholder, are excluded before any lyric lookup. Labels and common process identifiers cover Edge, Chrome, Chromium, Firefox, Brave, Opera/GX, Vivaldi, Arc, Zen, Waterfox, Yandex, Whale, QQ, 360, Sogou, Quark, UC, Maxthon and DuckDuckGo. Checks ignore whitespace and invisible format characters. Ambiguous short labels such as Brave, Opera and Zen require the matching browser source. Artist labels are matched as complete values, never truncated. Recognized browser sessions also exclude artists formatted as HTTP(S) URLs or beginning with www. Browser sessions with a title but no real artist wait for metadata before searching; browser sessions with real song metadata remain supported. Task completions and manual rematching refresh the current media first, canceling the old request chain when the session becomes a placeholder.
 

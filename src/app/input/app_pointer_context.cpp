@@ -432,9 +432,9 @@ UINT DesktopApp::ShowRightDragChoices(std::span<const snowdesktop::right_drag_ac
 }
 
 bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& target, POINT screen,
-    const snowdesktop::lua_stack::MemberDrag* memberDrag)
+    const snowdesktop::lua_stack::MemberDrag* memberDrag, bool fromBar)
 {
-    const auto& id = target.draggedId;
+    const auto id = target.draggedId;
     const auto index = FindWidgetIndexById(id);
     if (index >= widgets_.size() || !widgetEngine_) return false;
     snowdesktop::lua_stack::MemberDrag implicit;
@@ -446,9 +446,9 @@ bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& 
     }
     const auto presentation = widgetEngine_->GetBarPresentation(id);
     const bool dock = snowdesktop::IsDockWidgetPosition(target.position);
-    if (!target.stackTarget.empty() || !presentation || !presentation->OffersModeChoice(dock))
+    if (!presentation || !presentation->OffersModeChoice(dock))
     {
-        const bool placed = CommitBarWidgetDrop(id, target, memberDrag);
+        const bool placed = CommitBarWidgetDrop(id, target, memberDrag, {}, fromBar);
         if (!placed && widgetAction_ == WidgetAction::Move) MessageBeep(MB_ICONWARNING);
         return placed;
     }
@@ -470,7 +470,8 @@ bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& 
     }
     const std::vector<snowdesktop::right_drag_actions::Choice> choices{
         {1, DROPEFFECT_MOVE, 0, dock ? L10N_KEY("app.widget.dock_move") : L10N_KEY("app.widget.status_move")},
-        {3, DROPEFFECT_LINK, 0, dock ? L10N_KEY("app.widget.dock_map") : L10N_KEY("app.widget.status_map")},
+        {3, DROPEFFECT_LINK, 0, fromBar ? L10N_KEY("app.dock.create_mapping_action") :
+            dock ? L10N_KEY("app.widget.dock_map") : L10N_KEY("app.widget.status_map")},
     };
     const auto selected = snowdesktop::right_drag_actions::Select(choices,
         ShowRightDragChoices(choices, DesktopWidgetType::LuaScript, screen, false));
@@ -482,10 +483,10 @@ bool DesktopApp::DropDesktopWidgetOnBar(const snowdesktop::BarWidgetDropTarget& 
     const auto& current = widgets_[rebound];
     if (current.packageId != package || current.barPlacement != source ||
         current.gridCell.pageId != cell.pageId || current.gridCell.column != cell.column ||
-        current.gridCell.row != cell.row || (!member && IsGroupedWidget(current))) return false;
+        current.gridCell.row != cell.row || (!fromBar && !member && IsGroupedWidget(current))) return false;
     const auto active = widgetEngine_->GetBarPresentation(id);
     if (!active || !active->OffersModeChoice(dock)) return false;
-    return CommitBarWidgetDrop(id, target, member ? &*member : nullptr, selected->effect == DROPEFFECT_LINK);
+    return CommitBarWidgetDrop(id, target, member ? &*member : nullptr, selected->effect == DROPEFFECT_LINK, fromBar);
 }
 
 bool DesktopApp::RouteNativeStorageRightDrop(size_t index, POINT screen)

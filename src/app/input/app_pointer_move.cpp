@@ -92,10 +92,13 @@ void DesktopApp::ShowBarWidgetDropHint(POINT point)
     else if (barWidgetDesktopDropCell_)
     {
         const auto index = FindWidgetIndexById(barWidgetPointer_.DesktopDraggedId());
-        const bool removeShortcut = !barWidgetPointer_.DesktopMember() && index < widgets_.size() &&
-            widgets_[index].barPlacement.shortcut;
+        const bool removeShortcut = index < widgets_.size() && (barWidgetPointer_.DesktopMember()
+            ? widgets_[index].barPlacement.DockReference()
+            : widgets_[index].barPlacement.shortcut || widgets_[index].barPlacement.dockPrimary ||
+                (widgets_[index].type == DesktopWidgetType::LuaStack &&
+                    snowdesktop::lua_stack::ReturningMembers(widgets_, widgets_[index]).empty()));
         if (removeShortcut)
-            hint = snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position)
+            hint = barWidgetPointer_.DesktopMember() || snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position)
                 ? _LW("core.drag.remove_dock_map") : _LW("core.drag.remove_status_map");
         else hint = _LW("core.drag.move_widget");
     }
