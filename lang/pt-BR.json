@@ -3473,5 +3473,6 @@
   "settings.bars.statusBehavior": "Comportamento da barra de status",
   "settings.desktopStyle.target": "Tela de destino",
   "settings.desktopStyle.savedOptions": "As opções são salvas automaticamente e entram em vigor ao aplicar o layout aqui ou pelo menu de contexto.",
-  "settings.desktopStyle.scoped": "Só mudam o Dock e a barra de status nas telas selecionadas. A barra de tarefas do Windows permanece igual."
+  "settings.desktopStyle.scoped": "Só mudam o Dock e a barra de status nas telas selecionadas. A barra de tarefas do Windows permanece igual.",
+  "core.drag.bar_active_only": "Apenas o widget atual"
 }

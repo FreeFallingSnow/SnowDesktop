@@ -3473,5 +3473,6 @@
   "settings.bars.statusBehavior": "狀態列行為",
   "settings.desktopStyle.target": "目標螢幕",
   "settings.desktopStyle.savedOptions": "選項會自動儲存，從這裡或右鍵選單套用配置時生效。",
-  "settings.desktopStyle.scoped": "只變更所選螢幕的 Dock 和狀態列，Windows 工作列維持不變。"
+  "settings.desktopStyle.scoped": "只變更所選螢幕的 Dock 和狀態列，Windows 工作列維持不變。",
+  "core.drag.bar_active_only": "僅目前的元件"
 }

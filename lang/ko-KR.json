@@ -3473,5 +3473,6 @@
   "settings.bars.statusBehavior": "상태 표시줄 동작",
   "settings.desktopStyle.target": "대상 화면",
   "settings.desktopStyle.savedOptions": "옵션은 자동 저장되며 여기 또는 오른쪽 클릭 메뉴에서 레이아웃을 적용할 때 반영됩니다.",
-  "settings.desktopStyle.scoped": "선택한 화면의 Dock과 상태 표시줄만 변경합니다. Windows 작업 표시줄은 유지합니다."
+  "settings.desktopStyle.scoped": "선택한 화면의 Dock과 상태 표시줄만 변경합니다. Windows 작업 표시줄은 유지합니다.",
+  "core.drag.bar_active_only": "현재 위젯만"
 }

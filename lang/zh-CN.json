@@ -3473,5 +3473,6 @@
   "settings.bars.statusBehavior": "状态栏行为",
   "settings.desktopStyle.target": "目标屏幕",
   "settings.desktopStyle.savedOptions": "选项自动保存，从这里或右键菜单应用布局时生效。",
-  "settings.desktopStyle.scoped": "只更改所选屏幕的 Dock 和状态栏，Windows 任务栏保持不变。"
+  "settings.desktopStyle.scoped": "只更改所选屏幕的 Dock 和状态栏，Windows 任务栏保持不变。",
+  "core.drag.bar_active_only": "仅当前组件"
 }

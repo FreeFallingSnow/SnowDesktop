@@ -3473,5 +3473,6 @@
   "settings.bars.statusBehavior": "ステータスバーの動作",
   "settings.desktopStyle.target": "対象画面",
   "settings.desktopStyle.savedOptions": "選択内容は自動保存され、ここまたは右クリックメニューでレイアウトを適用すると反映されます。",
-  "settings.desktopStyle.scoped": "選択した画面の Dock とステータスバーのみ変更します。Windows タスクバーは変更しません。"
+  "settings.desktopStyle.scoped": "選択した画面の Dock とステータスバーのみ変更します。Windows タスクバーは変更しません。",
+  "core.drag.bar_active_only": "現在のウィジェットのみ"
 }

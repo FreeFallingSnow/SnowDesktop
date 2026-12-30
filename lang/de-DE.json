@@ -3473,5 +3473,6 @@
   "settings.bars.statusBehavior": "Verhalten der Statusleiste",
   "settings.desktopStyle.target": "Zielbildschirm",
   "settings.desktopStyle.savedOptions": "Die Optionen werden automatisch gespeichert und beim Anwenden des Layouts hier oder im Kontextmenü wirksam.",
-  "settings.desktopStyle.scoped": "Nur Dock und Statusleiste auf den gewählten Bildschirmen ändern sich. Die Windows-Taskleiste bleibt unverändert."
+  "settings.desktopStyle.scoped": "Nur Dock und Statusleiste auf den gewählten Bildschirmen ändern sich. Die Windows-Taskleiste bleibt unverändert.",
+  "core.drag.bar_active_only": "Nur das aktuelle Widget"
 }

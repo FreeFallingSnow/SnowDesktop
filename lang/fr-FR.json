@@ -3473,5 +3473,6 @@
   "settings.bars.statusBehavior": "Comportement de la barre d’état",
   "settings.desktopStyle.target": "Écran cible",
   "settings.desktopStyle.savedOptions": "Les options sont enregistrées automatiquement et prennent effet quand vous appliquez la disposition ici ou via le menu contextuel.",
-  "settings.desktopStyle.scoped": "Seuls le Dock et la barre d’état des écrans sélectionnés changent. La barre des tâches Windows reste inchangée."
+  "settings.desktopStyle.scoped": "Seuls le Dock et la barre d’état des écrans sélectionnés changent. La barre des tâches Windows reste inchangée.",
+  "core.drag.bar_active_only": "Widget actuel uniquement"
 }

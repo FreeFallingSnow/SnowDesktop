@@ -3473,5 +3473,6 @@
   "settings.bars.statusBehavior": "Durum çubuğu davranışı",
   "settings.desktopStyle.target": "Hedef ekran",
   "settings.desktopStyle.savedOptions": "Seçenekler otomatik kaydedilir ve düzeni buradan veya sağ tık menüsünden uyguladığınızda geçerli olur.",
-  "settings.desktopStyle.scoped": "Yalnızca seçilen ekranlardaki Dock ve durum çubuğu değişir. Windows görev çubuğu aynı kalır."
+  "settings.desktopStyle.scoped": "Yalnızca seçilen ekranlardaki Dock ve durum çubuğu değişir. Windows görev çubuğu aynı kalır.",
+  "core.drag.bar_active_only": "Yalnızca geçerli pencere öğesi"
 }

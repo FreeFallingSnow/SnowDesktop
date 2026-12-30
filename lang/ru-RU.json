@@ -3473,5 +3473,6 @@
   "settings.bars.statusBehavior": "Поведение строки состояния",
   "settings.desktopStyle.target": "Целевой экран",
   "settings.desktopStyle.savedOptions": "Параметры сохраняются автоматически и вступают в силу при применении макета здесь или в контекстном меню.",
-  "settings.desktopStyle.scoped": "Изменятся только Dock и строка состояния на выбранных экранах. Панель задач Windows не изменится."
+  "settings.desktopStyle.scoped": "Изменятся только Dock и строка состояния на выбранных экранах. Панель задач Windows не изменится.",
+  "core.drag.bar_active_only": "Только текущий виджет"
 }

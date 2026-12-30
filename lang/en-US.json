@@ -3473,5 +3473,6 @@
   "settings.bars.statusBehavior": "Status bar behavior",
   "settings.desktopStyle.target": "Target display",
   "settings.desktopStyle.savedOptions": "Options are saved automatically and take effect when you apply this layout here or from the context menu.",
-  "settings.desktopStyle.scoped": "Only the Dock and status bar on the selected displays change. The Windows taskbar stays unchanged."
+  "settings.desktopStyle.scoped": "Only the Dock and status bar on the selected displays change. The Windows taskbar stays unchanged.",
+  "core.drag.bar_active_only": "Current widget only"
 }

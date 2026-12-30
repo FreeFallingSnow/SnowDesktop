@@ -3473,5 +3473,6 @@
   "settings.bars.statusBehavior": "Zachowanie paska stanu",
   "settings.desktopStyle.target": "Ekran docelowy",
   "settings.desktopStyle.savedOptions": "Opcje są zapisywane automatycznie i działają po zastosowaniu układu tutaj lub z menu kontekstowego.",
-  "settings.desktopStyle.scoped": "Zmienia się tylko Dock i pasek stanu na wybranych ekranach. Pasek zadań Windows pozostaje bez zmian."
+  "settings.desktopStyle.scoped": "Zmienia się tylko Dock i pasek stanu na wybranych ekranach. Pasek zadań Windows pozostaje bez zmian.",
+  "core.drag.bar_active_only": "Tylko bieżący widżet"
 }
