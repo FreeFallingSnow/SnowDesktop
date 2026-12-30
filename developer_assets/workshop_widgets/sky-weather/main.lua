@@ -4,6 +4,7 @@ local cities=module.require("modules/cities.lua")
 local fluent={
     city=utf8.char(0xF4F8), -- location_20_regular
     refresh=utf8.char(0xF13D), -- arrow_clockwise_20_regular
+    close=utf8.char(0xF369), -- dismiss_20_regular
     settings=utf8.char(0xF6A9), -- settings_20_regular
 }
 -- Reserve the fixed controls plus three complete city results in the panel.
@@ -30,13 +31,17 @@ local function skyBackgroundEnabled()
     local value=storage.get("skyBackground")
     return value~="0" and value~=false
 end
+local function themePalette()
+    local light=widget.theme().contentTheme==1
+    return {primary=light and 0x161616 or 0xFFFFFF,secondary=light and 0x565656 or 0xD0D0D0,
+        card=light and 0x161616 or 0xFFFFFF,cardAlpha=light and 0.05 or 0.08,
+        cool=light and 0x2378B6 or 0x76C9FF,warm=light and 0xDE821A or 0xFFBF61}
+end
 local function palette()
     if skyBackgroundEnabled() then
         return {primary=0xFFFFFF,secondary=0xDCEAFF,card=0x7DA8E4,cardAlpha=0.16}
     end
-    local light=widget.theme().contentTheme==1
-    return {primary=light and 0x161616 or 0xFFFFFF,secondary=light and 0x565656 or 0xD0D0D0,
-        card=light and 0x161616 or 0xFFFFFF,cardAlpha=light and 0.05 or 0.08}
+    return themePalette()
 end
 local CENTER_X={x="center"}
 local TOP_Y={y="start"}
@@ -146,17 +151,21 @@ local statusWeatherIcons = {
     unknown = utf8.char(0xED81), -- time_and_weather_20_regular
 }
 local statusThermometer = utf8.char(0xF78F) -- temperature_20_regular
+local function currentTemperature(data, unit)
+    local temperature = weather.temperature(data and data.temp, unit)
+    if data then
+        local suffix = l10n.tr(unit == "f" and "lua_widget.sky_weather.fahrenheit" or "lua_widget.sky_weather.celsius")
+        temperature = temperature:gsub("°$", suffix)
+    end
+    return temperature
+end
 local function statusWeatherMetrics(context, model, thickness)
     local scale = context.dpi.scaleX
     local data = model.weather.weather
     local conditionKey, kind = weather.condition(data and data.code, data and data.night)
     local condition = l10n.tr(conditionKey)
     local unit = storage.get("unit") == "f" and "f" or "c"
-    local temperature = weather.temperature(data and data.temp, unit)
-    if data then
-        local suffix = l10n.tr(unit == "f" and "lua_widget.sky_weather.fahrenheit" or "lua_widget.sky_weather.celsius")
-        temperature = temperature:gsub("°$", suffix)
-    end
+    local temperature = currentTemperature(data, unit)
     local primary, secondary = temperature, nil
     if data and thickness >= 40 * context.dpi.scaleY then
         primary = temperature .. "  " .. condition
@@ -254,12 +263,15 @@ local function background(_context,m)
         draw.path(bolt,{fillColor=0xDAE9FF,alpha=0.4})
     end
 end
-local function region(id,x,y,w,h,label)
+local function region(id,x,y,w,h,label,colors)
     interaction.region({key=id,shape={type="roundedRect",x=x,y=y,width=w,height=h,radius=h*0.22},
         cursor="hand",focusable=true,tooltip=label,accessibility={role="button",label=label},
         events={click={id=id},keyDown={id="keyboard",value=id},contextMenu={id="weather.menu"}}})
-    if interaction.isHovered(id) or interaction.isFocused(id) then draw.rect(x,y,w,h,palette().primary,h*0.22,0.10) end
-    if interaction.isFocused(id) then draw.strokeRect(x,y,w,h,palette().primary,h*0.22,h*0.045,0.8) end
+    if interaction.isHovered(id) or interaction.isFocused(id) then
+        local ink=(colors or palette()).primary
+        draw.rect(x,y,w,h,ink,h*0.22,0.10)
+        if interaction.isFocused(id) then draw.strokeRect(x,y,w,h,ink,h*0.22,h*0.045,0.8) end
+    end
 end
 local function status(m)
     local a=m.weather
@@ -270,6 +282,95 @@ local function status(m)
     if a.error then return l10n.tr("lua_widget.sky_weather.network_error") end
     if a:stale() then return l10n.tr("lua_widget.sky_weather.stale") end
     return ""
+end
+local function percent(value)
+    if not weather.finite(value) or value<0 or value>100 then return "—" end
+    return tostring(weather.round(value)).."%"
+end
+local function renderStatusPanel(context,m)
+    local w,h=layout.contentWidth(),layout.contentHeight()
+    local u=math.min(context.dpi.scaleX,w/332,h/346)
+    local colors=themePalette()
+    local ink,muted=colors.primary,colors.secondary
+    local a=m.weather
+    local data,unit=a.weather,storage.get("unit")=="f" and "f" or "c"
+    local function label(x,y,value,size,color,width,bold,align)
+        text(x,y,value,size*u,color,width,bold,nil,{x=align or "start",y="center"})
+    end
+    local chooseCity=l10n.tr("lua_widget.sky_weather.choose_city")
+    local city=a.city~="" and a.city or chooseCity
+    local button=30*u
+    local refreshX=w-2*button-4*u
+    region("weather.cities",0,0,math.min(refreshX,draw.measureText(city,16*u,0,true).width+36*u),button,chooseCity,colors)
+    draw.glyph(fluent.city,button/2,button/2,18*u,ink,"fluent")
+    label(button,button/2,city,16,ink,refreshX-button-6*u,true)
+    region("refresh",refreshX,0,button,button,l10n.tr("lua_widget.sky_weather.refresh"),colors)
+    draw.glyph(fluent.refresh,refreshX+button/2,button/2,18*u,ink,"fluent")
+    region("weather.close",w-button,0,button,button,l10n.tr("lua_widget.sky_weather.close"),colors)
+    draw.glyph(fluent.close,w-button/2,button/2,18*u,ink,"fluent")
+    local note=status(m)
+    if not data then
+        draw.glyph(statusWeatherIcons.unknown,w/2,h*0.34,48*u,muted,"fluent")
+        draw.text(w/2,h*0.51,note,14*u,ink,w-24*u,false,false,60*u,nil,nil,{x="center",y="center"})
+        local settings=a.error=="permission"
+        local action=settings and l10n.tr("lua_widget.sky_weather.settings") or chooseCity
+        local width=math.min(w-12*u,draw.measureText(action,14*u,0,true).width+32*u)
+        local x,y=(w-width)/2,h*0.68
+        draw.rect(x,y-button/2,width,button,ink,6*u,colors.cardAlpha)
+        region(settings and "settings" or "weather.choose",x,y-button/2,width,button,action,colors)
+        label(w/2,y,action,14,ink,width,true,"center")
+        return
+    end
+
+    local condition,kind=weather.condition(data.code,data.night)
+    local cy=67*u
+    glyph(kind,32*u,cy,52*u)
+    local temperature=currentTemperature(data,unit)
+    local size=36
+    local tw=draw.measureText(temperature,size*u,0,false).width
+    size=size*math.min(1,114*u/tw)
+    label(72*u,cy,temperature,size,ink,118*u)
+    local infoX=math.max(w*0.49,86*u+math.min(tw,114*u))
+    local description=l10n.tr(condition)
+    local descriptionSize=15*math.min(1,(w-infoX-2*u)/draw.measureText(description,15*u,0,true).width)
+    label(infoX,cy-11*u,description,descriptionSize,ink,w-infoX,true)
+    label(infoX,cy+11*u,l10n.tr("lua_widget.sky_weather.feels",weather.temperature(data.feels,unit)),13,muted,w-infoX)
+    local wind=weather.finite(data.wind) and data.wind>=0 and tostring(weather.round(data.wind)).." km/h" or "—"
+    draw.rect(0,102*u,w,34*u,ink,8*u,colors.cardAlpha)
+    label(w*0.25,119*u,l10n.tr("lua_widget.sky_weather.humidity",percent(data.humidity)),13,ink,w/2-8*u,false,"center")
+    label(w*0.75,119*u,l10n.tr("lua_widget.sky_weather.wind",wind),13,ink,w/2-8*u,false,"center")
+    draw.line(w/2,111*u,w/2,127*u,u,ink,0.14)
+
+    label(6*u,156*u,l10n.tr("lua_widget.sky_weather.five_days"),13,ink,w*0.47,true)
+    label(w-6*u,156*u,l10n.tr("lua_widget.sky_weather.precipitation"),12,muted,w*0.49,false,"end")
+    -- Each daily range uses the same temperature scale across the forecast.
+    local low,high=data.days[1].low,data.days[1].high
+    for _,day in ipairs(data.days) do
+        low,high=math.min(low,day.low),math.max(high,day.high)
+    end
+    local cached=a:stale()
+    local row=(h-200*u)/5
+    local track=w*0.25
+    for i,day in ipairs(data.days) do
+        local y=170*u+(i-0.5)*row
+        local _,icon=weather.condition(day.code,false)
+        local dayLabel=cached and day.date:sub(6) or forecastLabel(day,data)
+        label(6*u,y,dayLabel,13,ink,w*0.18,i==1)
+        glyph(icon,w*0.24,y,21*u)
+        label(w*0.405,y,weather.temperature(day.low,unit),13,muted,w*0.12,false,"end")
+        local start=w*0.435
+        local step=(track-5*u)/math.max(1,high-low)
+        draw.rect(start,y-2.5*u,track,5*u,ink,2.5*u,0.12)
+        draw.gradientRect(start+(day.low-low)*step,y-2.5*u,5*u+(day.high-day.low)*step,5*u,
+            colors.cool,colors.warm,"horizontal",2.5*u,1)
+        label(w*0.715,y,weather.temperature(day.high,unit),13,ink,w*0.13,true)
+        label(w-6*u,y,percent(day.pop),13,muted,w*0.13,false,"end")
+    end
+    if cached and not a.loading and a.error~="permission" then note=l10n.tr("lua_widget.sky_weather.stale") end
+    if note=="" then note=l10n.tr("lua_widget.sky_weather.updated",data.localTime:match("T(%d%d:%d%d)") or data.localTime) end
+    draw.line(0,h-26*u,w,h-26*u,u,ink,0.12)
+    label(6*u,h-10*u,l10n.tr("lua_widget.sky_weather.provider"),11,muted,w*0.41)
+    draw.text(w-6*u,h-12*u,note,11*u,muted,w*0.54,false,false,26*u,nil,nil,{x="end",y="center"})
 end
 local function render(_context,m)
     local w,h=layout.contentWidth(),layout.contentHeight();local short=math.min(w,h)
@@ -414,9 +515,10 @@ local function render(_context,m)
     local measure=draw.measureText(note,foot,noteWidth,false)
     text(w-p-math.min(measure.width,noteWidth),h-short*0.077,note,foot,colors.secondary,noteWidth)
 end
-local function panel(_context,m)
+local function panel(context,m)
     -- The host can constrain the requested panel to the monitor work area.
-    local row=math.min(ui.metrics().layoutRowHeight,layout.contentHeight()/cityPanelRows)
+    local inline=context.surface=="popover"
+    local row=math.min(ui.metrics().layoutRowHeight,layout.contentHeight()/(inline and 12 or cityPanelRows))
     local colors={field="surface",border="border",selected="surfaceVariant",accent="info"}
     local function label(key,value,size,height,secondary,bold)
         return view.text({key=key,text=value,width="fill",height=height or row*0.75,fontSize=size,
@@ -489,6 +591,18 @@ local function panel(_context,m)
                 style={foreground=colors.accent,borderWidth=0,cornerRadius=row*0.16},hoverStyle={background=colors.selected}})
             }})
     }
+    if inline then
+        local function navButton(id,icon,font,title)
+            return view.iconButton({key=id,glyph=icon,iconFont=font,glyphInkCentered=true,
+                width=row,height=row,flexShrink=0,fontSize=row*0.54,tooltip=title,
+                accessibility={label=title},action={id=id},style={foreground="textPrimary",
+                    borderWidth=0,cornerRadius=row*0.2},hoverStyle={background=colors.selected}})
+        end
+        children[1]=view.row({key="picker.nav",width="fill",height=row,gap=row*0.3,alignItems="center",children={
+            navButton("weather.back",utf8.char(0xF060),"fa",l10n.tr("lua_widget.sky_weather.back")),
+            label("picker.title",l10n.tr("lua_widget.sky_weather.choose_city"),row*0.52,row,false,true),
+            navButton("weather.close",fluent.close,"fluent",l10n.tr("lua_widget.sky_weather.close"))}})
+    end
     for i,control in ipairs(children) do
         if control.key~="city.scroll" then
             children[i]=view.column({key=control.key..".inset",width="fill",height="auto",flexShrink=0,
@@ -496,6 +610,11 @@ local function panel(_context,m)
         end
     end
     return view.column({key="cities.panel",width="fill",height="fill",padding={vertical=row*0.2},gap=row*0.36,children=children})
+end
+
+local function statusPanel(context,m)
+    if m.pickingCity then return panel(context,m) end
+    renderStatusPanel(context,m)
 end
 
 local function setup(context)
@@ -511,15 +630,15 @@ local function setup(context)
     if context.preview then
         m.weather.city=l10n.tr("lua_widget.sky_weather.dalian")
         m.weather.weather={temp=21,feels=20,code=tonumber(storage.get("previewCode")) or 0,night=storage.get("previewNight")==true or storage.get("previewNight")=="true",localTime="2026-10-02T14:30",
-            days={{date="2026-10-02",high=23,low=11,code=2},{date="2026-10-03",high=22,low=17,code=2},
-                {date="2026-10-04",high=20,low=12,code=61},{date="2026-10-05",high=19,low=15,code=0},{date="2026-10-06",high=23,low=11,code=0}}}
+            humidity=64,wind=12,days={{date="2026-10-02",high=23,low=11,code=2,pop=10},{date="2026-10-03",high=22,low=17,code=2,pop=25},
+                {date="2026-10-04",high=20,low=12,code=61,pop=80},{date="2026-10-05",high=19,low=15,code=0,pop=5},{date="2026-10-06",high=23,low=11,code=0,pop=0}}}
         m.weather.updated=time.now()
         local previewTemperature=tonumber(storage.get("previewTemperature"))
         if weather.finite(previewTemperature) then m.weather.weather.temp=previewTemperature end
         local s=storage.get("previewState")
         if s=="error" then m.weather.weather=nil;m.weather.error="error"
         elseif s=="loading" then m.weather.weather=nil;m.weather.loading=true
-        elseif s=="empty" then m.weather.weather=nil;m.weather.error="choose_city"
+        elseif s=="empty" then m.weather.weather=nil;m.weather.city="";m.weather.error="choose_city"
         elseif s=="permission" then m.weather.weather=nil;m.weather.error="permission"
         elseif s=="stale" then m.weather.error="error" end
     else
@@ -535,13 +654,20 @@ local function search(m)
     m.citySearch:query(m.query)
     m.searchLoading=m.citySearch.loading;m.searchError=m.citySearch.error
 end
+local function leavePicker(m)
+    m.pickingCity=false
+    m.citySearch:cancel()
+    if m.locationTask then task.cancel(m.locationTask);m.locationTask=nil end
+    m.locating=false;m.searchLoading=false;schedule.cancel("city.search")
+end
 local function choose(m,p)
     if not cities.valid(p) then return end
     if m.locationTask then task.cancel(m.locationTask);m.locationTask=nil;m.locating=false end
     storage.set("citySelection",p)
     if not p.device then storage.set("recentCities",cities.recent(storage.get("recentCities"),p)) end
     m.weather:refresh(true)
-    if not p.device then widget.closePanel() end
+    if m.pickingCity then leavePicker(m)
+    elseif not p.device then widget.closePanel() end
 end
 local function event(_context,m,e)
     if e.kind=="task.complete" then
@@ -564,15 +690,17 @@ local function event(_context,m,e)
     elseif e.kind=="schedule" and e.id=="weather.tick" then m.weather:tick()
     elseif e.kind=="visibility" and e.visible and not m.preview then m.weather:tick()
     elseif e.kind=="settings.changed" and not e.preview and not m.preview then m.weather:tick()
-    elseif e.kind=="panel" and e.action=="closed" then
-        m.citySearch:cancel()
-        if m.locationTask then task.cancel(m.locationTask);m.locationTask=nil end
-        m.locating=false;m.searchLoading=false;schedule.cancel("city.search")
+    elseif (e.kind=="panel" or e.kind=="popover") and e.action=="closed" then
+        leavePicker(m)
     elseif e.kind=="action" then
         local id=e.id
         if id=="keyboard" then if e.key~="Enter" and e.key~="Space" then return end;id=e.value end
         if id=="cities" or id=="cities.empty" then
             widget.openPanel({title=l10n.tr("lua_widget.sky_weather.choose_city"),width=440,height=520})
+        elseif id=="weather.cities" or id=="weather.choose" then
+            m.pickingCity=true
+        elseif id=="weather.back" then leavePicker(m)
+        elseif id=="weather.close" then widget.closePopover()
         elseif id=="refresh" and not m.preview then m.weather:refresh(true)
         elseif id=="settings" then widget.openSettings()
         elseif id=="choose" and not m.preview then choose(m,e.value)
@@ -601,7 +729,8 @@ local function dispose(_context,m)
 end
 return widget.define({name=l10n.tr("lua_widget.sky_weather.name"),useCustomStyle=true,followPersonalizationDefault=true,showTitle=false,
     backgroundLayer={render=background,blurRadius=0},render=render,panel=panel,setup=setup,event=event,dispose=dispose,
-    statusBar={mode="shortcut",size=measureStatusWeather,render=renderStatusWeather},
+    statusBar={mode="shortcut",size=measureStatusWeather,render=renderStatusWeather,
+        panel=statusPanel,panelWidth=388,panelHeight=392,panelOptions={showHeader=false}},
     menu=function() return ui.menu({{id="cities",label=l10n.tr("lua_widget.sky_weather.choose_city"),icon=fluent.city,iconFont="fluent"},
         {id="refresh",label=l10n.tr("lua_widget.sky_weather.refresh"),icon=fluent.refresh,iconFont="fluent"},
         {id="settings",label=l10n.tr("lua_widget.sky_weather.settings"),icon=fluent.settings,iconFont="fluent"}}) end,
