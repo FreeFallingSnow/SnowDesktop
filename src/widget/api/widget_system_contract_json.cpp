@@ -2,6 +2,7 @@
 
 #include "widget_contract_json_writer.h"
 #include "widget_api_registry.h"
+#include "widget/packages/widget_resource_history.h"
 
 #include <locale>
 #include <ostream>
@@ -77,6 +78,29 @@ void WriteFunction(std::ostream& output,
     output << '}';
 }
 
+void WriteHistory(std::ostream& output, std::string_view topic)
+{
+    using widget_runtime::WidgetResourceHistory;
+    const auto* history = widget_runtime::FindResourceHistoryContract(topic);
+    if (!history)
+    {
+        output << "null";
+        return;
+    }
+    output << "{\"feature\":\"data.subscription.history\",\"topicFeature\":";
+    WriteNullableString(output, history->topicHistoryFeature);
+    output << ",\"requiresAdapterId\":" << (history->requiresAdapterId ? "true" : "false")
+           << ",\"requiresIncludeDetails\":" << (history->requiresIncludeDetails ? "true" : "false")
+           << ",\"windowMs\":" << WidgetResourceHistory::WindowMs
+           << ",\"bucketMs\":" << WidgetResourceHistory::BucketMs
+           << ",\"maxPoints\":" << WidgetResourceHistory::MaxPoints
+           << ",\"value\":";
+    WriteJsonString(output, history->value);
+    output << ",\"secondary\":";
+    WriteNullableString(output, history->secondary);
+    output << '}';
+}
+
 void WriteDataTopic(std::ostream& output,
     const SystemDataTopicContract& contract)
 {
@@ -93,6 +117,8 @@ void WriteDataTopic(std::ostream& output,
     WriteJsonString(output, contract.optionsType);
     output << ",\"valueType\":";
     WriteJsonString(output, contract.valueType);
+    output << ",\"history\":";
+    WriteHistory(output, contract.name);
     output << '}';
 }
 

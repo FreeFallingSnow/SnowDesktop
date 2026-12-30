@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -18,25 +19,43 @@ struct WidgetResourcePoint
     bool operator==(const WidgetResourcePoint&) const = default;
 };
 
-enum class WidgetResourceHistoryScope { Unsupported, System, Adapter };
-
-inline WidgetResourceHistoryScope ResourceHistoryScope(std::string_view topic)
+// The Lua read path and the authoring CLI resolve the same stream. Channel
+// names include units and follow the order passed to Append by the provider.
+struct WidgetResourceHistoryContract
 {
-    using Scope = WidgetResourceHistoryScope;
-    if (topic == "system.gpu" || topic == "system.gpu.telemetry") return Scope::Adapter;
-    if (topic == "system.cpu" || topic == "system.cpu.telemetry" || topic == "system.memory" ||
-        topic == "system.network.traffic" || topic == "system.storage.io" || topic == "system.storage.volumes" ||
-        topic == "system.power")
-        return Scope::System;
-    return Scope::Unsupported;
+    std::string_view topic;
+    const char* value;
+    const char* secondary = nullptr;
+    bool requiresAdapterId = false;
+    bool requiresIncludeDetails = false;
+    const char* topicHistoryFeature = nullptr;
+};
+
+inline const WidgetResourceHistoryContract* FindResourceHistoryContract(std::string_view topic) noexcept
+{
+    static constexpr WidgetResourceHistoryContract streams[] = {
+        {"system.cpu", "cpuUsagePercent"},
+        {"system.cpu.telemetry", "packagePowerWatts", "temperatureCelsius"},
+        {"system.memory", "physicalMemoryUsedPercent", nullptr, false, false, "data.system.memory.history"},
+        {"system.gpu", "gpuUsagePercent", "dedicatedMemoryUsedPercent", true, true, "data.system.gpu.history"},
+        {"system.gpu.telemetry", "powerWatts", "frequencyMHz", true},
+        {"system.network.traffic", "aggregateDownloadBytesPerSecond", "aggregateUploadBytesPerSecond"},
+        {"system.storage.io", "aggregateReadBytesPerSecond", "aggregateWriteBytesPerSecond"},
+        {"system.storage.volumes", "aggregateUsedCapacityPercent"},
+        {"system.power", "batteryPercent"},
+    };
+    for (const auto& stream : streams)
+        if (stream.topic == topic) return &stream;
+    return nullptr;
 }
 
-// Host-internal history, fed by the existing shared sampling worker. At most
-// one point per second and 61 points per stream; missing values stay missing.
+// Host-internal history, fed by the existing shared sampling worker.
 class WidgetResourceHistory
 {
 public:
     static constexpr std::int64_t WindowMs = 60000;
+    static constexpr std::int64_t BucketMs = 1000;
+    static constexpr std::size_t MaxPoints = WindowMs / BucketMs + 1;
     void Append(std::string_view topic, std::string_view identity, WidgetResourcePoint point)
     {
         if (point.timestampMs <= 0) return;
@@ -44,9 +63,9 @@ public:
             if (*value && (!std::isfinite(**value) || **value < 0)) value->reset();
         auto& stream = streams_[Key(topic, identity)];
         if (!stream.empty() && point.timestampMs < stream.back().timestampMs) stream.clear();
-        if (!stream.empty() && point.timestampMs / 1000 == stream.back().timestampMs / 1000) stream.back() = point;
+        if (!stream.empty() && point.timestampMs / BucketMs == stream.back().timestampMs / BucketMs) stream.back() = point;
         else stream.push_back(point);
-        while (!stream.empty() && (stream.front().timestampMs < point.timestampMs - WindowMs || stream.size() > 61))
+        while (!stream.empty() && (stream.front().timestampMs < point.timestampMs - WindowMs || stream.size() > MaxPoints))
             stream.pop_front();
     }
     std::vector<WidgetResourcePoint> Read(std::string_view topic, std::string_view identity = {}) const

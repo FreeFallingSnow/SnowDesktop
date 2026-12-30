@@ -1,6 +1,6 @@
 # Validation and packaging
 
-Use the bundled executable resolved as
+Use the target installation's executable resolved as
 [`$SnowWidget` in the Skill](../SKILL.md#use-the-bundled-tools). Let `$Widget`
 be the package directory and keep temporary evidence outside that directory.
 Choose checks based on the outcome the user requested.

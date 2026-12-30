@@ -1,51 +1,64 @@
 ---
 name: snowdesktop-lua-widget
-description: Create, edit, and validate SnowDesktop Lua widget packages using the installed host contracts and snowwidget CLI. Use for SnowDesktop packages with widget.json and main.lua.
+description: Create, edit and validate SnowDesktop Lua widget packages with widget.json and main.lua. Use for widget API discovery, previews, and packaging.
 ---
 
 # SnowDesktop Lua Widget
 
-Work in the development component directory the user opened from **Settings → Widgets → Component Development Tools → Open Development Components Folder**. Confirm the target is inside the authorized workspace before writing. Inspect installed packages in place and edit the authorized development copy.
+Work in the authorized development directory opened from SnowDesktop's
+**Settings → Widgets → Component Development Tools**. For explicit maintenance
+of built-in packages or the Skill, work in the authorized checkout. Inspect
+installed packages read-only. Preserve the UUID of an existing widget.
 
-## Read the installed contracts
+## Use the bundled tools
 
-Set `$SkillRoot` to the directory containing this installed file. Use its
-`bin\snowwidget.exe` to query the capabilities and contracts relevant to the task.
+Resolve `$SkillRoot` to the directory of the loaded SKILL.md. For an installed
+Skill use the bound installation. For a checkout or a different trusted build,
+pass its explicit `-HostExecutable` to the resolver. No Skill installation is
+needed. Keep lookup, lint, preview and packaging on that same build.
 
 ```powershell
-$SnowWidget = Join-Path $SkillRoot 'bin\snowwidget.exe'
-& $SnowWidget capabilities
-& $SnowWidget api-contract
-& $SnowWidget view-contract
-& $SnowWidget system-contract
+$tools = & (Join-Path $SkillRoot 'scripts\resolve_tools.ps1')
+$SnowWidget = $tools.SnowWidget
+$HostExe = $tools.HostExe
+$tools
 ```
 
-Use the LuaLS declarations at `library/snowdesktop-v2.lua` for editor signatures.
-Check host support for optional features before using them and declare only
-the resources, features, and permissions the package uses.
+When `HasDocs` is true, use the smallest useful lookup. Skip discovery for a
+known ID. Each row below is an alternative.
 
-## Edit the package
+| Need | PowerShell |
+| --- | --- |
+| Discover kinds and namespaces | `& $SnowWidget docs` |
+| Browse summaries without knowing names | `& $SnowWidget docs --list topic` or `& $SnowWidget docs --list function draw.` |
+| Find candidates by meaning | `& $SnowWidget docs --search power` |
+| Get usage, parameters and constraints together | `& $SnowWidget docs system.gpu.telemetry draw.text` |
+| Inspect a returned type or narrow an ambiguous name | `& $SnowWidget docs type/SnowGpuTelemetryReading node/button` |
 
-- A package has `widget.json` and `main.lua`. For a new widget, run
-  `scripts/init_widget.ps1` from the Skill with a new `-Destination`,
-  `-Slug`, `-Name`, and `-Author`. Replace the starter content. Preserve the
-  UUID when editing an existing widget.
-- Use `schemaVersion` and `apiVersion` 2, a SemVer package version, and a
-  positive `dataVersion`. Use English manifest fallbacks and translate
-  literal `l10n.tr` keys in each declared locale. Keep resource paths inside
-  the package with no absolute paths, traversal, or links to external files.
-- Return one `widget.define` descriptor with one desktop rendering path,
-  either `view` or `render`. Use the supplied surface bounds and host theme
-  values. The host composes the outer material, shape, and border.
-- Load declared resources and modules at entry scope. Keep I/O, resource
-  creation, subscriptions, and storage writes outside render callbacks.
-  Use `state` for transient values and `storage` for persistent changes.
+Use exact names returned by this build. Request `docs --all` only for a
+complete export. Check feature support separately from permission and live
+data availability. An empty search, omitted field or empty preview cannot
+establish that a feature is unsupported.
 
-## Verify the edit
+For older builds or structured processing, filter `capabilities` for features,
+`api-contract` for callable functions, `system-contract` for topics and tasks,
+and `view-contract` for nodes, properties and events. When a fact is absent,
+check the matching implementation or probe the target, then report any
+remaining uncertainty. Never silently switch to a copied tool or another build.
 
-Run `snowwidget lint <package-directory>`. Check permissions when changing
-guarded APIs, run relevant existing Lua tests, and use `preview` for changed
-visual surfaces. Verify interactions in the host when the requested behavior
-depends on input. For a requested installable archive, run `quality` and
-`pack`. Pass the matching `SnowDesktop.exe` with `--host` for preview or
-pack when the CLI cannot locate it.
+## Author and verify
+
+- For a new package use `scripts/init_widget.ps1` with a new `-Destination`,
+  `-Slug`, `-Name`, `-Author` and the selected `-HostExecutable $HostExe`.
+  Check the target's supported versions and `& $SnowWidget locales --host $HostExe`.
+  Translate literal keys for the declared locales.
+- Keep resources inside the package. Load resources and modules during setup.
+  Keep I/O, subscriptions and persistence out of rendering. Use the surface
+  bounds and palette for each callback. Let the host compose the outer material.
+- Declare only the features and permissions in use. Probe optional dependencies.
+  Publish a supporting host before requiring new features in Workshop packages.
+- Run `& $SnowWidget lint $Widget` on the edited package. For changed visuals
+  use `preview` and inspect the result. Verify interactive behavior in the host.
+  Use `& $SnowWidget --help` for current command options.
+- Use `quality` and `pack` for a requested archive. Pass `--host $HostExe`
+  when previewing or packaging for a specific installation.

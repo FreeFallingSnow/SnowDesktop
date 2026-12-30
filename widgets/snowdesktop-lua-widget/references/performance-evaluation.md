@@ -6,17 +6,14 @@ match the question; do not add tracing to every visual preview.
 
 ## Check the callable contract
 
-Resolve `$SnowWidget` using the [bundled tool setup](../SKILL.md#use-the-bundled-tools).
-
-Run the bundled CLI:
+Check profiling support on the [target build](../SKILL.md#use-the-bundled-tools).
 
 ```powershell
-& $SnowWidget capabilities
+(& $SnowWidget capabilities | ConvertFrom-Json).performanceProfile
 ```
 
-Require `performanceProfile.schemaVersion == 1`. Keep Lua `apiVersion` at 2.
-The capability and the actual returned performance result establish support;
-a matching application version alone does not. If needed, append
+Use the advertised workloads and limits. Verify the actual result contains
+the requested measurements. If needed, append
 `--host $HostExe` with the full path to the matching host. An older host that returns only
 ordinary preview results must fail performance evaluation, rather than produce
 a success claim.

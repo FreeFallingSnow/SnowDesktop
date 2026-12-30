@@ -6,10 +6,10 @@ desktop host.
 
 ## Establish the exact contract
 
-1. Record the SnowDesktop version and run `snowwidget capabilities` with the
-   CLI bundled beside this Skill.
-2. Export only the relevant live contract with `snowwidget api-contract`,
-   `snowwidget view-contract` or `snowwidget system-contract`.
+1. Resolve the [target installation](../SKILL.md#use-the-bundled-tools). Record
+   its path and version. Read `docs <name>` for the item in question.
+2. Check the relevant field on the matching contract when a lookup is
+   inconclusive. Compare the exact build, including same-version rebuilds.
 3. Confirm the package's `schemaVersion`, `apiVersion`, feature probe,
    permission declaration and authorization state. A reserved manifest word or
    a mention in prose does not expose an API.
@@ -45,33 +45,17 @@ hide an API failure.
 
 ## Shared resource history
 
-Use the existing `data.subscription.history` capability and call
-`handle:history()` on a permitted subscription. The host returns up to 61
-sampled points from the last 60 seconds. Consumers of the same topic share the
-samples while at least one subscription keeps it active.
+Query the exact topic with `& $SnowWidget docs topic/<name>`. Read its
+history method, adapter selection, channel meanings and permission before
+choosing a data source. To compare topics programmatically, filter
+`system-contract` on `dataTopics[].history`. An explicit null rules out
+shared history for that topic. A missing field on an older CLI leaves it
+unknown. Check the matching runtime or a permitted subscription before
+proposing an API change.
 
-| Topic | `value` | `secondary` |
-| --- | --- | --- |
-| `system.cpu` | CPU usage in percent | |
-| `system.memory` | Physical memory used in percent | |
-| `system.gpu` | GPU usage in percent | Dedicated memory used in percent |
-| `system.cpu.telemetry` | CPU package power in watts | CPU temperature in °C |
-| `system.gpu.telemetry` | GPU power in watts | GPU frequency in MHz |
-| `system.network.traffic` | Download bytes per second | Upload bytes per second |
-| `system.storage.io` | Read bytes per second | Write bytes per second |
-| `system.storage.volumes` | Used capacity across the available volumes in percent | |
-| `system.power` | Battery charge in percent | |
-
-Pass `{ adapterId = id }` to GPU history. A `system.gpu` subscription also
-needs `includeDetails = true`. Match the selected source when drawing a chart:
-the network and storage rate histories are aggregate samples. Use
-`time.monotonic() - point.ageMs` for the horizontal position. Missing values
-leave gaps in the curve.
-
-Older API v2 builds may return `historyUnavailable` for a newer topic or omit
-the VRAM channel. A package can keep its own history in those cases. An empty
-array is valid when the shared sampler has no cached points, including during
-preview.
+Distinguish an error from a cold cache or preview. Leave gaps for unavailable
+samples. Keep the clock consistent by subtracting sample age from the current
+monotonic time.
 
 ## Ask the user to report a confirmed problem
 
@@ -81,7 +65,7 @@ implementation mismatch, explicitly tell the user and point them to
 packet containing:
 
 - SnowDesktop version, installation channel and Windows version;
-- `snowwidget capabilities` output and the relevant contract entry;
+- the relevant documentation and contract fields;
 - a minimal widget package or minimal Lua snippet;
 - exact reproduction steps and whether preview, desktop runtime or both fail;
 - expected behavior, actual behavior and stable error codes or log excerpts;

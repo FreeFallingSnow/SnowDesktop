@@ -5,6 +5,7 @@
 #include "widget/data/widget_gpu_lua.h"
 #include "widget/api/widget_calendar_query_options.h"
 #include "widget/api/widget_api_registry.h"
+#include "widget/packages/widget_resource_history.h"
 #include "widget/runtime/widget_lua_binding_context.h"
 #include "widget/runtime/widget_engine.h"
 
@@ -943,7 +944,7 @@ static int lua_DataSubscriptionHistory(lua_State* state)
     lua_Integer index = 0;
     for (const auto& point : points)
     {
-        if (point.timestampMs > now || point.timestampMs < now - 60000) continue;
+        if (point.timestampMs > now || point.timestampMs < now - WidgetResourceHistory::WindowMs) continue;
         lua_createtable(state, 0, 4);
         lua_pushinteger(state, static_cast<lua_Integer>(point.timestampMs));
         lua_setfield(state, -2, "timestamp");

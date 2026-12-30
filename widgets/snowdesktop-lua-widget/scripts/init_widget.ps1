@@ -34,13 +34,9 @@ $entryPath = Join-Path $destinationFull 'main.lua'
 $ownsDestination = $false
 
 function Get-TargetHostLocales {
-    $tool = Join-Path $skillRoot 'bin\snowwidget.exe'
-    if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { return }
-    $arguments = @('locales')
-    if ($HostExecutable) { $arguments += @('--host', $HostExecutable) }
-
     try {
-        $response = & $tool @arguments 2>$null
+        $tools = & (Join-Path $PSScriptRoot 'resolve_tools.ps1') -HostExecutable $HostExecutable
+        $response = & $tools.SnowWidget locales --host $tools.HostExe 2>$null
         if ($LASTEXITCODE -ne 0) { return }
         $catalog = $response | ConvertFrom-Json
         if ($catalog.ok) { $catalog.locales }

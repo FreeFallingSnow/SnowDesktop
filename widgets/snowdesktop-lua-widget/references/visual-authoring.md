@@ -185,7 +185,7 @@ host appearance with `followPersonalization=1`; include both `glass-light` and
 `acrylic-light` so the two different default foregrounds remain visible. Only
 force `__contentTheme=0` and `1` with `followPersonalization=0` when the
 component exposes an independent foreground selector. Resolve `$SnowWidget`
-using the [bundled tool setup](../SKILL.md#use-the-bundled-tools).
+using the [target installation](../SKILL.md#use-the-bundled-tools).
 
 ```powershell
 & $SnowWidget preview $Widget $LightForegroundPng `

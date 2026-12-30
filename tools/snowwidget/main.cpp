@@ -11,6 +11,7 @@
 #include "widget/api/widget_system_contract_json.h"
 #include "widget/api/widget_view_contract_json.h"
 #include "gpu_diagnostics.h"
+#include "docs.h"
 #include "common/json_value.h"
 #include "common/l10n.h"
 #include "diagnostics/performance_capture.h"
@@ -39,6 +40,7 @@ void PrintUsage()
         << "  snowwidget --help\n"
         << "  snowwidget --version\n"
         << "  snowwidget capabilities\n"
+        << "  snowwidget docs [--list [kind [prefix]] | --search words... | name... | --all [kind] | --check]\n"
         << "  snowwidget locales [--host SnowDesktop.exe]\n"
         << "  snowwidget api-contract\n"
         << "  snowwidget system-contract\n"
@@ -777,11 +779,17 @@ int wmain(int argc, wchar_t** argv)
                "\"settings\":[\"listMode\",\"scrollContainerMode\","
                "\"dateHeaders\",\"showFileCategories\","
                "\"showSearchBox\"]},\"commands\":["
-               "\"locales\",\"api-contract\",\"system-contract\",\"view-contract\",\"inspect\","
+               "\"docs\",\"locales\",\"api-contract\",\"system-contract\",\"view-contract\",\"inspect\","
                "\"lint\",\"quality\",\"test\",\"profile\",\"preview\",\"permissions\","
                "\"preview-native\",\"gpu-diagnostics\",\"validate\",\"pack\",\"verify-install\",\"publish-local\"]}"
             << '\n';
         return 0;
+    }
+    if (argc >= 2 && std::wstring_view(argv[1]) == L"docs")
+    {
+        std::vector<std::string> arguments;
+        for (int i = 2; i < argc; ++i) arguments.push_back(WideToUtf8(argv[i]));
+        return snowdesktop::authoring::RunDocs(arguments);
     }
     if (argc >= 2 && std::wstring_view(argv[1]) == L"locales")
     {

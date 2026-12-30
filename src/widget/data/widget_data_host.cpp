@@ -13,6 +13,7 @@
 #include "widget/tasks/widget_filesystem_watch_service.h"
 #include "widget/api/widget_calendar_query_options.h"
 #include "widget/api/widget_api_registry.h"
+#include "widget/packages/widget_resource_history.h"
 #include "widget/data/widget_clipboard_observer.h"
 #include "widget/data/widget_resource_lua.h"
 #include "widget/data/widget_data_snapshot.h"
@@ -750,17 +751,16 @@ WidgetEngine::RuntimeGetDataHistory(std::uint64_t subscriptionId, std::string& e
     if (!binding) { error = "unsubscribed"; return {}; }
     if (previewOnly_ || binding->options.preview) return {};
     if (!binding->options.permissionGranted) { error = "permissionDenied"; return {}; }
-    using snowdesktop::widget_runtime::WidgetResourceHistoryScope;
-    const auto scope = snowdesktop::widget_runtime::ResourceHistoryScope(binding->topic);
-    if (scope == WidgetResourceHistoryScope::Unsupported)
+    const auto* history = snowdesktop::widget_runtime::FindResourceHistoryContract(binding->topic);
+    if (!history)
     {
         error = "historyUnavailable";
         return {};
     }
     if (!widgetSystemDataProvider_) { error = "providerUnavailable"; return {}; }
-    if (scope == WidgetResourceHistoryScope::Adapter)
+    if (history->requiresAdapterId)
     {
-        if (binding->topic == "system.gpu" && !includeGpuDetails) { error = "detailsRequired"; return {}; }
+        if (history->requiresIncludeDetails && !includeGpuDetails) { error = "detailsRequired"; return {}; }
         if (adapterId.empty()) { error = "adapterRequired"; return {}; }
         const auto snapshot = widgetSystemDataProvider_->Gpu(true);
         if (snapshot)

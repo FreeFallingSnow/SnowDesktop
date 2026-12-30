@@ -7,8 +7,13 @@ file(READ "${SNOWDESKTOP_WIDGET_SKILL_MANIFEST}"
 string(JSON SNOWDESKTOP_WIDGET_SKILL_REVISION GET
     "${SNOWDESKTOP_WIDGET_SKILL_MANIFEST_JSON}" revision)
 
+set(widget_declarations "${CMAKE_SOURCE_DIR}/widgets/snowdesktop-lua-widget/library/snowdesktop-v2.lua")
+set_source_files_properties(tools/snowwidget/docs.rc PROPERTIES
+    OBJECT_DEPENDS "${widget_declarations}")
 add_executable(snowwidget
     tools/snowwidget/main.cpp
+    tools/snowwidget/docs.cpp
+    tools/snowwidget/docs.rc
     tools/snowwidget/gpu_diagnostics.cpp
     src/widget/data/widget_gpu_sampler.cpp
     src/widget/authoring/widget_author_lint.cpp
@@ -28,7 +33,8 @@ add_executable(snowwidget
     src/widget/api/widget_view_contract_json.cpp)
 target_compile_features(snowwidget PRIVATE cxx_std_20)
 snowdesktop_add_executable_version_resource(snowwidget "SnowDesktop widget authoring tool")
-target_include_directories(snowwidget PRIVATE src)
+target_include_directories(snowwidget PRIVATE src
+    "${CMAKE_SOURCE_DIR}/widgets/snowdesktop-lua-widget/library")
 target_link_libraries(snowwidget PRIVATE
     SnowDesktopApplicationVersion SnowDesktopLua SnowDesktopPerfetto bcrypt ole32 pdh dxgi)
 target_compile_definitions(snowwidget PRIVATE

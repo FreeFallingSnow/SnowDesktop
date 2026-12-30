@@ -1,4 +1,27 @@
-# snowwidget GPU diagnostics
+# snowwidget
+
+## Built-in widget documentation
+
+Run the executable beside the target SnowDesktop.exe. The offline `docs`
+command reads the compiled registries and embedded Lua declarations. It does
+not start SnowDesktop or load user data. Use `docs` for the namespace index,
+`docs --list function draw.` for summaries, `docs --search gpu power` to
+intersect literal terms and `docs name [name ...]` for selected details.
+Use the displayed `kind/name` to disambiguate. `docs --all [kind]` is a bulk
+export. No match returns 1. Invalid command syntax returns 2.
+
+Maintain short descriptions and call guidance in
+[`widget_author_docs.inc`](../../src/widget/authoring/widget_author_docs.inc).
+Register operations in the owning runtime catalog. Keep values, limits and
+permissions there. `docs --check` reports coverage gaps and orphaned entries.
+Review behavior separately when changing an existing API's meaning.
+
+For programs, the JSON exports remain available. In `system-contract`,
+`dataTopics[].history` describes the subscription's channels, options and
+window. An explicit null means unsupported. Absence in an older tool means
+unknown. Verify runtime grants and sample availability separately.
+
+## GPU diagnostics
 
 `gpu-diagnostics` captures Windows GPU counters using the same `WidgetGpuSampler`
 implementation as SnowDesktop. It runs as a separate, temporary sampler, so its

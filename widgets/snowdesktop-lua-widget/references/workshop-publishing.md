@@ -38,7 +38,7 @@ filtering and choose the tags that describe the component.
 
 ## Plan a package publication
 
-Resolve `$SteamBridge` from the [loaded Skill](../SKILL.md#use-the-bundled-tools)
+Resolve `$SteamBridge` from the [target installation](../SKILL.md#use-the-bundled-tools)
 and keep the executable beside its bundled `steam_api64.dll`.
 
 ```powershell
