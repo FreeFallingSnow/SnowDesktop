@@ -3474,5 +3474,7 @@
   "app.run.other_version_migration": "Verilerinizi taşımak için geçişten sonra {0} yolunu açıp yukarıdaki geçerli sürüm klasörünü seçin. Hedef veriler önce yedeklenir, ardından değiştirilir. Klasörler birleştirilmez ve kaynak veriler değişmez.",
   "app.widget.dock_map": "Dock’a kısayol ekle (masaüstü bileşenini koru)",
   "app.widget.dock_move": "Dock’a taşı",
-  "settings.desktopStyle.applyAll": "Tüm ekranlara uygula"
+  "settings.desktopStyle.applyAll": "Tüm ekranlara uygula",
+  "settings.agentOperations.inputBorder": "Otomatik giriş sırasında çerçeve göster",
+  "settings.agentOperations.inputBorder.description": "Bir ajan fareyi veya klavyeyi kullanırken her ekranın kenarında ince bir çerçeve gösterir."
 }

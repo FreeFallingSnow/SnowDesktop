@@ -3474,5 +3474,7 @@
   "app.run.other_version_migration": "Aby zachować dane, po przełączeniu otwórz {0} i wybierz podany wyżej folder bieżącej wersji. Import tworzy kopię zapasową danych docelowych, a następnie je zastępuje. Nie łączy folderów ani nie zmienia źródła.",
   "app.widget.dock_map": "Dodaj skrót do Docka (zachowaj widżet na pulpicie)",
   "app.widget.dock_move": "Przenieś do Docka",
-  "settings.desktopStyle.applyAll": "Zastosuj na wszystkich monitorach"
+  "settings.desktopStyle.applyAll": "Zastosuj na wszystkich monitorach",
+  "settings.agentOperations.inputBorder": "Pokazuj ramkę podczas automatycznego wprowadzania danych",
+  "settings.agentOperations.inputBorder.description": "Gdy agent steruje myszą lub klawiaturą, wokół każdego ekranu pojawia się cienka ramka."
 }

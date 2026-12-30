@@ -3474,5 +3474,7 @@
   "app.run.other_version_migration": "データを引き継ぐには、切り替え後に「{0}」を開き、上記の現在のバージョンのフォルダーを選択します。移行先のデータはバックアップ後に置き換えられます。データは統合されず、移行元に変更はありません。",
   "app.widget.dock_map": "Dock にショートカットを追加（デスクトップに残す）",
   "app.widget.dock_move": "Dock に移動",
-  "settings.desktopStyle.applyAll": "すべての画面に適用"
+  "settings.desktopStyle.applyAll": "すべての画面に適用",
+  "settings.agentOperations.inputBorder": "自動入力中に枠線を表示",
+  "settings.agentOperations.inputBorder.description": "Agent がマウスやキーボードを操作している間、各画面の端に細い枠線を表示します。"
 }

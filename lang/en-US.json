@@ -3474,5 +3474,7 @@
   "app.run.other_version_migration": "To bring your data with you, switch versions, open {0} and select the current version’s folder above. Import backs up the destination and replaces its data. It leaves the source untouched and does not merge folders.",
   "app.widget.dock_map": "Add shortcut to Dock (keep desktop widget)",
   "app.widget.dock_move": "Move to Dock",
-  "settings.desktopStyle.applyAll": "Apply to all monitors"
+  "settings.desktopStyle.applyAll": "Apply to all monitors",
+  "settings.agentOperations.inputBorder": "Show a border during automated input",
+  "settings.agentOperations.inputBorder.description": "Show a thin border around each screen while an agent controls the mouse or keyboard."
 }

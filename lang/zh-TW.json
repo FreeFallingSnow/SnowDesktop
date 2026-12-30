@@ -3474,5 +3474,7 @@
   "app.run.other_version_migration": "若要沿用目前的資料，請在切換後開啟「{0}」，選取上方的目前版本資料夾。移轉時會先備份，再取代目標資料，不會合併或變更來源資料。",
   "app.widget.dock_map": "映射到 Dock（保留桌面元件）",
   "app.widget.dock_move": "移到 Dock",
-  "settings.desktopStyle.applyAll": "套用至所有螢幕"
+  "settings.desktopStyle.applyAll": "套用至所有螢幕",
+  "settings.agentOperations.inputBorder": "顯示自動化輸入邊框",
+  "settings.agentOperations.inputBorder.description": "Agent 操作滑鼠或鍵盤時，在每個螢幕邊緣顯示細框。"
 }

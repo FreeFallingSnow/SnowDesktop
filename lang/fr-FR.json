@@ -3474,5 +3474,7 @@
   "app.run.other_version_migration": "Pour conserver vos données, ouvrez {0} après le changement et choisissez le dossier de la version actuelle indiqué ci-dessus. L’importation sauvegarde puis remplace les données de destination sans fusionner les dossiers ni modifier la source.",
   "app.widget.dock_map": "Créer un raccourci dans le Dock (garder le widget sur le bureau)",
   "app.widget.dock_move": "Déplacer vers le Dock",
-  "settings.desktopStyle.applyAll": "Appliquer à tous les écrans"
+  "settings.desktopStyle.applyAll": "Appliquer à tous les écrans",
+  "settings.agentOperations.inputBorder": "Afficher une bordure pendant la saisie automatisée",
+  "settings.agentOperations.inputBorder.description": "Une fine bordure entoure chaque écran lorsqu’un agent utilise la souris ou le clavier."
 }

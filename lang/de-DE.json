@@ -3474,5 +3474,7 @@
   "app.run.other_version_migration": "Öffnen Sie nach dem Wechsel {0} und wählen Sie den oben angegebenen Ordner der aktuellen Version. Der Import sichert und ersetzt die Zieldaten. Die Quelle bleibt unverändert. Die Ordner werden nicht zusammengeführt.",
   "app.widget.dock_map": "Im Dock verknüpfen (Desktop-Widget behalten)",
   "app.widget.dock_move": "Ins Dock verschieben",
-  "settings.desktopStyle.applyAll": "Auf alle Bildschirme anwenden"
+  "settings.desktopStyle.applyAll": "Auf alle Bildschirme anwenden",
+  "settings.agentOperations.inputBorder": "Rahmen bei automatisierter Eingabe anzeigen",
+  "settings.agentOperations.inputBorder.description": "Zeigt auf jedem Bildschirm einen schmalen Rahmen an, während ein Agent die Maus oder die Tastatur steuert."
 }

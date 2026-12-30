@@ -3474,5 +3474,7 @@
   "app.run.other_version_migration": "Para continuar usando seus dados, após a troca abra {0} e selecione a pasta da versão atual indicada acima. A importação faz um backup dos dados de destino antes de substituí-los, sem mesclar as pastas nem alterar a origem.",
   "app.widget.dock_map": "Criar atalho no Dock (manter widget na área de trabalho)",
   "app.widget.dock_move": "Mover para o Dock",
-  "settings.desktopStyle.applyAll": "Aplicar a todas as telas"
+  "settings.desktopStyle.applyAll": "Aplicar a todas as telas",
+  "settings.agentOperations.inputBorder": "Mostrar borda durante a entrada automatizada",
+  "settings.agentOperations.inputBorder.description": "Exibe uma borda fina ao redor de cada tela enquanto um agente controla o mouse ou o teclado."
 }
