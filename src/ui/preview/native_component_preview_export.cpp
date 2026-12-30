@@ -330,8 +330,8 @@ DesktopApp::ExportNativeComponentPreviews(
     if (request.component == "choice-dialog")
     {
         result.stage = "choice-dialog.render";
-        const auto render = [&](const std::string& name, choice_dialog::Request dialog) {
-            auto image = choice_dialog::Preview(appearance, std::move(dialog), request.dpi);
+        const auto render = [&](const std::string& name, choice_dialog::Request dialog, bool expand = false) {
+            auto image = choice_dialog::Preview(appearance, std::move(dialog), request.dpi, expand);
             const auto path = request.outputDirectory / ("choice-dialog-" + name + ".png");
             if (image.pixels.empty()) { result.error = "cannot render choice dialog"; return false; }
             if (!preview_png::Save(path, image.width, image.height, image.pixels, result.error)) return false;
@@ -346,7 +346,11 @@ DesktopApp::ExportNativeComponentPreviews(
         requested.version = L"1.0.21.0";
         requested.packaged = true;
         requested.dataDirectory = LR"(C:\Users\Example\AppData\Local\Packages\SnowDesktop\LocalState\data)";
+        auto shared = requested;
+        shared.dataDirectory = running.dataDirectory;
         if (!render("version-switch", single_instance::VersionConflictPrompt(running, requested)) ||
+            !render("version-switch-details", single_instance::VersionConflictPrompt(running, requested), true) ||
+            !render("version-switch-shared", single_instance::VersionConflictPrompt(running, shared)) ||
             !render("remove", {_LW("app.widget.removal.title"), _LFW("app.widget.removal.content", L"SnowDesktop"),
                 {{IDYES, _LW("app.settings.delete")}, cancel}, choice_dialog::Tone::Destructive}) ||
             !render("display", {_LW("settings.bar.monitorOverrides.otherPrompt"),

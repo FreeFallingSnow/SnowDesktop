@@ -20,8 +20,13 @@ struct Action
     std::wstring label;
 };
 
+struct Details
+{
+    std::wstring label;
+    std::wstring text;
+};
+
 // Everything needed after entering a nested message loop is owned by the request.
-// The first action is the main action. Keyboard focus is independent of emphasis.
 struct Request
 {
     std::wstring title;
@@ -33,6 +38,10 @@ struct Request
     std::wstring caption = L"SnowDesktop";
     std::function<void(HWND)> opened;
     std::vector<std::wstring> options;
+    // Emphasis follows keyboard focus by default, but an explicit primary
+    // action need not be the safe initial Enter action.
+    std::optional<int> primaryId;
+    std::optional<Details> details;
 };
 
 // A snapshot describes the current thread's live dialog. Previews and consent
@@ -61,5 +70,5 @@ bool Confirm(HWND owner, const PersonalizationSettings& appearance,
     Tone tone = Tone::Normal, std::optional<POINT> anchor = {});
 
 component_preview::Bitmap Preview(const PersonalizationSettings& appearance,
-    Request request, unsigned dpi);
+    Request request, unsigned dpi, bool expandDetails = false);
 }

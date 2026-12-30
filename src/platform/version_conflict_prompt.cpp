@@ -28,35 +28,26 @@ choice_dialog::Request VersionConflictPrompt(
     const InstanceInfo& running, const InstanceInfo& requested)
 {
     const bool sharedData = DataDirectoriesMatch(running.dataDirectory, requested.dataDirectory);
-    std::wstring content = _LFW(
-        "app.run.other_version_details",
-        running.version,
-        DeploymentSuffix(running),
-        DisplayDataDirectory(running.dataDirectory),
-        requested.version,
-        DeploymentSuffix(requested),
-        DisplayDataDirectory(requested.dataDirectory));
-    content += L"\n\n";
-    content += sharedData
-        ? _LW("app.run.other_version_shared_data")
-        : _LW("app.run.other_version_separate_data");
-
-    const std::wstring instruction = _LFW(
-        "app.run.other_version_instruction",
-        running.version,
-        DeploymentSuffix(running));
-    const std::wstring switchButton = _LFW(
-        "app.run.other_version_switch",
-        requested.version,
-        DeploymentSuffix(requested));
-    const std::wstring keepButton = _LFW(
-        "app.run.other_version_keep",
-        running.version,
-        DeploymentSuffix(running));
-    choice_dialog::Request prompt{instruction, std::move(content),
-        {{IDYES, switchButton}, {IDNO, keepButton}, {IDCANCEL, _LW("settings.dialog.cancel")}},
-        choice_dialog::Tone::CommandLinks, IDNO};
+    choice_dialog::Request prompt{
+        _LFW("app.run.other_version_instruction", requested.version, DeploymentSuffix(requested)),
+        sharedData ? _LFW("app.run.other_version_shared_data", running.version, DeploymentSuffix(running))
+                   : _LFW("app.run.other_version_separate_data", running.version, DeploymentSuffix(running)),
+        {{IDYES, _LW("app.run.other_version_switch")}, {IDNO, _LW("app.run.other_version_keep")},
+            {IDCANCEL, _LW("settings.dialog.cancel")}},
+        choice_dialog::Tone::Normal, IDNO};
     prompt.caption = _LW("app.run.other_version_title");
+    prompt.primaryId = IDYES;
+
+    std::wstring details = _LFW("app.run.other_version_details",
+        running.version, DeploymentSuffix(running), DisplayDataDirectory(running.dataDirectory),
+        requested.version, DeploymentSuffix(requested), DisplayDataDirectory(requested.dataDirectory));
+    if (!sharedData)
+    {
+        const auto route = std::wstring(_LW("app.menu.settings")) + L" → " +
+            _LW("settings.nav.backupData") + L" → " + _LW("app.settings.migrate_all_data");
+        details += L"\n\n" + _LFW("app.run.other_version_migration", route);
+    }
+    prompt.details = choice_dialog::Details{_LW("settings.backup.directory"), std::move(details)};
     return prompt;
 }
 

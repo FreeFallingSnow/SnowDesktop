@@ -51,6 +51,8 @@ struct Dialog
     unsigned dpi;
     POINT anchor{};
     HWND window = nullptr, title = nullptr, body = nullptr, list = nullptr, hot = nullptr;
+    HWND detailsToggle = nullptr, detailsText = nullptr;
+    bool expanded = false;
     HFONT heading = nullptr, font = nullptr, strong = nullptr, caption = nullptr, symbol = nullptr;
     HBRUSH background = nullptr;
     native_form::Palette colors{};
@@ -154,16 +156,23 @@ struct Dialog
         return DefSubclassProc(button, message, wp, lp);
     }
 
-    void SetBody(bool includeTitle)
+    static void SetParagraph(HWND edit, const std::wstring& value)
     {
         std::wstring text;
-        if (includeTitle) text = request.title + L"\r\n\r\n";
-        for (const auto ch : request.content)
+        for (const auto ch : value)
         {
             if (ch == L'\n' && !text.empty() && text.back() != L'\r') text += L'\r';
             text += ch;
         }
-        if (!SetWindowTextW(body, text.c_str())) throw std::runtime_error("dialog content");
+        if (!SetWindowTextW(edit, text.c_str())) throw std::runtime_error("dialog content");
+    }
+
+    HWND AddButton(int id, const std::wstring& label)
+    {
+        const auto button = Child(L"BUTTON", id, label, WS_TABSTOP | BS_OWNERDRAW);
+        if (!SetWindowSubclass(button, ButtonProc, 1, reinterpret_cast<DWORD_PTR>(this)))
+            throw std::runtime_error("dialog button");
+        return button;
     }
 
     void Build()
@@ -172,7 +181,17 @@ struct Dialog
         SetWindowTextW(window, request.caption.c_str());
         title = Child(L"STATIC", 200, request.title, SS_NOPREFIX);
         if (request.options.empty())
-            body = Child(L"EDIT", 201, L"", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL);
+        {
+            constexpr DWORD style = ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL;
+            body = Child(L"EDIT", 201, L"", style);
+            if (request.details)
+            {
+                detailsToggle = AddButton(203, request.details->label);
+                detailsText = Child(L"EDIT", 204, L"", style);
+                SetParagraph(detailsText, request.details->text);
+                ShowWindow(detailsText, SW_HIDE);
+            }
+        }
         else
         {
             list = Child(L"LISTBOX", 202, L"", LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP);
@@ -180,12 +199,7 @@ struct Dialog
                 if (SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(option.c_str())) < 0)
                     throw std::runtime_error("dialog item");
         }
-        for (const auto& action : request.actions)
-        {
-            const auto button = Child(L"BUTTON", action.id, action.label, WS_TABSTOP | BS_OWNERDRAW);
-            if (!SetWindowSubclass(button, ButtonProc, 1, reinterpret_cast<DWORD_PTR>(this)))
-                throw std::runtime_error("dialog button");
-        }
+        for (const auto& action : request.actions) AddButton(action.id, action.label);
         if (list) EnableWindow(GetDlgItem(window, IDOK), FALSE);
         SendMessageW(window, DM_SETDEFID, request.defaultId, 0);
     }
@@ -274,6 +288,23 @@ struct Dialog
         return y + Px(10);
     }
 
+    // Let EDIT wrap URLs, CJK and long filenames using its own metrics.
+    int PlaceParagraph(HWND edit, int left, int top, int inner, int available) const
+    {
+        ShowScrollBar(edit, SB_VERT, FALSE);
+        SendMessageW(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
+        MoveWindow(edit, left, top, inner, available, FALSE);
+        const int lines = static_cast<int>(SendMessageW(edit, EM_GETLINECOUNT, 0, 0));
+        const int desired = lines * Measure(L"Ag", font, inner) + Px(4);
+        const int extent = (std::min)(available, desired);
+        auto style = GetWindowLongPtrW(edit, GWL_STYLE);
+        const bool tabStop = desired > available || edit == detailsText;
+        SetWindowLongPtrW(edit, GWL_STYLE, tabStop ? style | WS_TABSTOP : style & ~WS_TABSTOP);
+        MoveWindow(edit, left, top, inner, extent, FALSE);
+        ShowScrollBar(edit, SB_VERT, desired > available);
+        return extent;
+    }
+
     void Place(const RECT* suggested = nullptr)
     {
         if (placing) return;
@@ -305,7 +336,7 @@ struct Dialog
             const bool overflow = Measure(headingText, heading, inner) > Px(56) ||
                 Measure(request.title, heading, inner, true) > 2 * inner;
             if (overflow) headingText = request.caption;
-            SetBody(overflow);
+            SetParagraph(body, overflow ? request.title + L"\n\n" + request.content : request.content);
         }
         SetWindowTextW(title, headingText.c_str());
         const int titleHeight = (std::max)(Px(28), Measure(headingText, heading, inner) + Px(2));
@@ -339,17 +370,30 @@ struct Dialog
         int extent = 0;
         if (body)
         {
-            // Let EDIT wrap URLs, CJK and long filenames using its own metrics.
-            ShowScrollBar(body, SB_VERT, FALSE);
-            SendMessageW(body, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
-            MoveWindow(body, inset, top, inner, available, FALSE);
-            const int lines = static_cast<int>(SendMessageW(body, EM_GETLINECOUNT, 0, 0));
-            const int desired = lines * Measure(L"Ag", font, inner) + Px(4);
-            extent = (std::min)(available, desired);
-            auto style = GetWindowLongPtrW(body, GWL_STYLE);
-            SetWindowLongPtrW(body, GWL_STYLE, desired > available ? style | WS_TABSTOP : style & ~WS_TABSTOP);
-            MoveWindow(body, inset, top, inner, extent, FALSE);
-            ShowScrollBar(body, SB_VERT, desired > available);
+            const int toggleHeight = detailsToggle ? Px(32) : 0;
+            const int extra = detailsToggle ? gap + toggleHeight : 0;
+            const int textRoom = available - extra;
+            if (textRoom < Px(24)) throw std::runtime_error("insufficient text space");
+            // A tiny work area may fit only one scrollable paragraph.
+            const bool separateDetails = expanded && textRoom >= Px(64);
+            if (expanded && !separateDetails)
+            {
+                const auto summary = native_form::detail::Text(body);
+                SetParagraph(body, summary + L"\n\n" + request.details->text);
+            }
+            extent = PlaceParagraph(body, inset, top, inner, separateDetails ? textRoom / 2 : textRoom);
+            if (detailsToggle)
+            {
+                const int toggleWidth = (std::min)(inner, Measure(request.details->label, font, inner, true) + Px(28));
+                MoveWindow(detailsToggle, inset, top + extent + gap, toggleWidth, toggleHeight, FALSE);
+                extent += extra;
+                if (separateDetails)
+                {
+                    extent += gap;
+                    extent += PlaceParagraph(detailsText, inset, top + extent, inner, available - extent);
+                }
+                ShowWindow(detailsText, separateDetails ? SW_SHOWNOACTIVATE : SW_HIDE);
+            }
         }
         else
         {
@@ -405,7 +449,7 @@ struct Dialog
         const bool enabled = !(item.itemState & ODS_DISABLED);
         const int id = static_cast<int>(item.CtlID);
         const bool link = links && id != IDCANCEL;
-        const bool primary = enabled && !links && id == request.defaultId;
+        const bool primary = enabled && !links && id == request.primaryId.value_or(request.defaultId);
         const bool destructive = request.tone == Tone::Destructive && id == request.actions.front().id;
         const bool focused = (item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT);
         auto fill = primary ? colors.accent : colors.field;
@@ -416,6 +460,26 @@ struct Dialog
         const auto dc = item.hDC;
         const int saved = SaveDC(dc);
         const auto& bounds = item.rcItem;
+        if (item.hwndItem == detailsToggle)
+        {
+            const auto ink = colors.highContrast ? colors.foreground : colors.accent;
+            const bool hover = hot == detailsToggle || (item.itemState & ODS_SELECTED);
+            Fill(dc, bounds, hover && !colors.highContrast ? Blend(colors.background, ink, 7) : colors.background);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, ink);
+            SelectObject(dc, font);
+            auto area = bounds;
+            area.right -= Px(22);
+            DrawTextW(dc, request.details->label.c_str(), -1, &area,
+                DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            area = bounds;
+            area.left = area.right - Px(22);
+            SelectObject(dc, symbol);
+            DrawTextW(dc, expanded ? L"\uE70E" : L"\uE70D", 1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            if (focused) DrawFocusRect(dc, &bounds);
+            RestoreDC(dc, saved);
+            return;
+        }
         Fill(dc, bounds, link ? colors.background : footer);
         const auto stroke = focused || primary ? colors.accent :
             link && !colors.highContrast ? Blend(colors.background, colors.foreground, 10) : colors.border;
@@ -509,7 +573,8 @@ struct Dialog
             case WM_CTLCOLORLISTBOX:
             {
                 const auto dc = reinterpret_cast<HDC>(wp);
-                SetTextColor(dc, self->colors.foreground);
+                SetTextColor(dc, reinterpret_cast<HWND>(lp) == self->detailsText ?
+                    self->colors.secondary : self->colors.foreground);
                 SetBkColor(dc, self->colors.background);
                 return reinterpret_cast<INT_PTR>(self->background);
             }
@@ -537,6 +602,15 @@ struct Dialog
             case WM_COMMAND:
             {
                 const int id = LOWORD(wp);
+                if (self->detailsToggle && reinterpret_cast<HWND>(lp) == self->detailsToggle &&
+                    HIWORD(wp) == BN_CLICKED)
+                {
+                    RECT position{};
+                    GetWindowRect(hwnd, &position);
+                    self->expanded = !self->expanded;
+                    self->Place(&position);
+                    return TRUE;
+                }
                 if (self->list && reinterpret_cast<HWND>(lp) == self->list)
                 {
                     if (HIWORD(wp) == LBN_SELCHANGE)
@@ -622,7 +696,8 @@ bool Confirm(HWND owner, const PersonalizationSettings& appearance, std::wstring
         {{IDYES, std::move(accept)}, {IDCANCEL, std::move(cancel)}}, tone, IDCANCEL, anchor}) == IDYES;
 }
 
-component_preview::Bitmap Preview(const PersonalizationSettings& appearance, Request request, unsigned dpi)
+component_preview::Bitmap Preview(const PersonalizationSettings& appearance, Request request,
+    unsigned dpi, bool expandDetails)
 {
     if (!dpi || request.actions.empty()) return {};
     Dialog state(appearance, request, dpi);
@@ -630,6 +705,13 @@ component_preview::Bitmap Preview(const PersonalizationSettings& appearance, Req
     const auto window = CreateDialogIndirectParamW(GetModuleHandleW(nullptr),
         &form.dialog, nullptr, Dialog::Procedure, reinterpret_cast<LPARAM>(&state));
     if (!window || !state.window) return {};
+    if (expandDetails)
+    {
+        if (!state.detailsToggle) return {};
+        SendMessageW(window, WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(state.detailsToggle), BN_CLICKED),
+            reinterpret_cast<LPARAM>(state.detailsToggle));
+        if (!state.window || !state.expanded) return {};
+    }
     component_preview::Bitmap image{state.width, state.height};
     image.pixels.resize(static_cast<std::size_t>(image.width) * image.height);
     BITMAPINFO info{};
@@ -647,6 +729,7 @@ component_preview::Bitmap Preview(const PersonalizationSettings& appearance, Req
         state.Paint(dc);
         for (auto child = GetWindow(window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT))
         {
+            if (!(GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE)) continue;
             RECT rect{};
             GetWindowRect(child, &rect);
             MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&rect), 2);
