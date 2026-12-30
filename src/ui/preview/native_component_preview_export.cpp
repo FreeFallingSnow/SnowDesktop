@@ -1,3 +1,4 @@
+#include "ui/render/choice_dialog.h"
 #include "native_component_preview_export.h"
 #include "ui/preview/component_preview.h"
 #include "data/data_paths.h"
@@ -150,7 +151,7 @@ bool ResolveAppearance(std::string_view name,
 
 bool IsSupportedComponent(std::string_view component)
 {
-    return component == "collection" ||
+    return component == "choice-dialog" || component == "collection" ||
         component == "collection-group" ||
         component == "file-group" ||
         component == "file-categories" ||
@@ -324,6 +325,38 @@ DesktopApp::ExportNativeComponentPreviews(
         return result;
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if (request.component == "choice-dialog")
+    {
+        result.stage = "choice-dialog.render";
+        const auto render = [&](const std::string& name, choice_dialog::Request dialog) {
+            auto image = choice_dialog::Preview(appearance, std::move(dialog), request.dpi);
+            const auto path = request.outputDirectory / ("choice-dialog-" + name + ".png");
+            if (image.pixels.empty()) { result.error = "cannot render choice dialog"; return false; }
+            if (!preview_png::Save(path, image.width, image.height, image.pixels, result.error)) return false;
+            result.outputs.push_back({request.component, name, path, false, false, false, false, false, false,
+                static_cast<int>(std::lround(appearance.cornerRadius * request.dpi / 96.f)), image.width, image.height});
+            return true;
+        };
+        const choice_dialog::Action cancel{IDCANCEL, _LW("settings.dialog.cancel")};
+        if (!render("remove", {_LW("app.widget.removal.title"), _LFW("app.widget.removal.content", L"SnowDesktop"),
+                {{IDYES, _LW("app.settings.delete")}, cancel}, choice_dialog::Tone::Destructive}) ||
+            !render("display", {_LW("settings.bar.monitorOverrides.otherPrompt"),
+                std::wstring(_LW("settings.desktopStyle.island.title")) + L"\n" +
+                    _LFW("settings.bar.monitorOverrides.otherCount", L"2"),
+                {{IDYES, _LW("settings.bar.monitorOverrides.applyOther")},
+                    {IDNO, _LW("settings.bar.monitorOverrides.applyShared")}, cancel}}) ||
+            !render("permission", {_LFW("app.widget_permission.instruction", L"SnowDesktop"),
+                std::wstring(_LW("app.widget_permission.source_builtin")) + L"\n\n" +
+                    _LW("app.widget_permission.permissions_required_heading") + L"\n  \u2022 " +
+                    _LW("app.settings.widgets_permission_system_network_read") + L"\n\n" +
+                    _LW("app.widget_permission.runtime_notice"),
+                {{100, _LW("app.widget_permission.allow")}, {102, _LW("app.widget_permission.allow_required")},
+                    {101, _LW("app.widget_permission.deny")}, cancel}, choice_dialog::Tone::Permission, 101}))
+            return result;
+        result.stage = "complete";
+        result.ok = true;
+        return result;
+    }
     if (!uiAnimationScheduler_.Initialize())
     {
         result.stage = "graphics.animation";

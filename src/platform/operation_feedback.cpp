@@ -1,3 +1,4 @@
+#include "ui/render/choice_dialog.h"
 #include "operation_feedback.h"
 #include "operation_recovery_dialog.h"
 #include <commctrl.h>
@@ -39,6 +40,17 @@ std::unique_ptr<UiAnimationScheduler::MessagePumpScope> BeginDialogPresentation(
     return pump;
 }
 
+// Win32 promotes a child owner to its top-level ancestor. Only let a
+// process-local top-level window participate in disabling and re-enabling.
+HWND ModalOwner(HWND owner)
+{
+    DWORD process = 0;
+    if (!owner || !GetWindowThreadProcessId(owner, &process) || process != GetCurrentProcessId() ||
+        GetAncestor(owner, GA_ROOT) != owner || GetParent(owner) == HWND_MESSAGE ||
+        (GetWindowLongPtrW(owner, GWL_STYLE) & WS_CHILD)) return nullptr;
+    return owner;
+}
+
 std::wstring Describe(const Failure& failure)
 {
     std::wstring message = Locale::Instance().TrW(failure.messageKey.c_str());
@@ -72,7 +84,10 @@ HRESULT ShowTaskDialog(const TASKDIALOGCONFIG* dialog, int* selected,
     int* radioButton, BOOL* verificationChecked)
 {
     const auto presentation = BeginDialogPresentation();
-    return TaskDialogIndirect(dialog, selected, radioButton, verificationChecked);
+    if (!dialog || dialog->cbSize != sizeof(TASKDIALOGCONFIG)) return E_INVALIDARG;
+    auto local = *dialog;
+    local.hwndParent = ModalOwner(local.hwndParent);
+    return TaskDialogIndirect(&local, selected, radioButton, verificationChecked);
 }
 
 int ShowMessageBox(HWND owner, const wchar_t* text, const wchar_t* caption,
@@ -87,20 +102,20 @@ int ShowMessageBox(HWND owner, const wchar_t* text, const wchar_t* caption,
         return IDOK;
     }
     const auto presentation = BeginDialogPresentation();
-    return MessageBoxW(owner, text, caption, type);
+    return MessageBoxW(ModalOwner(owner), text, caption, type);
 }
 
 HRESULT ShowModalWindow(IModalWindow* dialog, HWND owner)
 {
     const auto presentation = BeginDialogPresentation();
-    return dialog ? dialog->Show(owner) : E_POINTER;
+    return dialog ? dialog->Show(ModalOwner(owner)) : E_POINTER;
 }
 
 INT_PTR ShowDialog(HINSTANCE instance, const DLGTEMPLATE* dialog, HWND owner,
     DLGPROC procedure, LPARAM parameter)
 {
     const auto presentation = BeginDialogPresentation();
-    return DialogBoxIndirectParamW(instance, dialog, owner, procedure, parameter);
+    return DialogBoxIndirectParamW(instance, dialog, ModalOwner(owner), procedure, parameter);
 }
 
 static void ShowImpl(const Failure& failure, bool log)
@@ -139,7 +154,8 @@ void Show(const Failure& failure)
     ShowImpl(failure, true);
 }
 
-RecoveryChoice ChooseRecovery(HWND owner, const Failure& failure, const wchar_t* continueLabel)
+RecoveryChoice ChooseRecovery(HWND owner, const PersonalizationSettings& appearance,
+    const Failure& failure, const wchar_t* continueLabel)
 {
     // A modal loop can dispatch another save request. Keep a single decision
     // dialog; the outer save will serialize the latest model after the choice.
@@ -149,25 +165,12 @@ RecoveryChoice ChooseRecovery(HWND owner, const Failure& failure, const wchar_t*
     struct Reset { bool& value; ~Reset() { value = false; } } reset{choosing};
     const auto message = Describe(failure);
     WriteDiagnosticLogEntry(message.c_str(), DiagnosticLogLevel::Warning);
-    const TASKDIALOG_BUTTON buttons[] = {
-        { IDRETRY, _LW("app.operation.retry") },
-        { IDCONTINUE, continueLabel },
-        { IDCANCEL, _LW("settings.dialog.cancel") }
-    };
-    TASKDIALOGCONFIG dialog{sizeof(dialog)};
-    dialog.hwndParent = owner && IsWindow(owner) ? owner : nullptr;
-    dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
-    dialog.pszWindowTitle = L"SnowDesktop";
-    dialog.pszMainIcon = TD_WARNING_ICON;
-    dialog.pszContent = message.c_str();
-    dialog.cButtons = static_cast<UINT>(std::size(buttons));
-    dialog.pButtons = buttons;
-    dialog.nDefaultButton = IDRETRY;
-    int selected = IDCANCEL;
-    if (FAILED(ShowTaskDialog(&dialog, &selected, nullptr, nullptr)))
-        selected = ShowMessageBox(dialog.hwndParent, message.c_str(), L"SnowDesktop",
-            MB_CANCELTRYCONTINUE | MB_ICONWARNING | MB_SETFOREGROUND);
-    if (selected == IDRETRY || selected == IDTRYAGAIN) return RecoveryChoice::Retry;
+    const int selected = choice_dialog::Show(owner, appearance, {
+        L"SnowDesktop", message,
+        {{IDRETRY, _LW("app.operation.retry")}, {IDCONTINUE, continueLabel},
+            {IDCANCEL, _LW("settings.dialog.cancel")}},
+        choice_dialog::Tone::Warning, IDRETRY});
+    if (selected == IDRETRY) return RecoveryChoice::Retry;
     return selected == IDCONTINUE ? RecoveryChoice::Continue : RecoveryChoice::Cancel;
 }
 

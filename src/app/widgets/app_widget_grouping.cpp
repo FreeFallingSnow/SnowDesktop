@@ -339,7 +339,7 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
     case ApplyKind::FileGroup: buildNativeStorage(DesktopWidgetType::FileGroup); break;
     case ApplyKind::FileCategories: buildNativeStorage(DesktopWidgetType::FileCategories); break;
     case ApplyKind::FolderMapping:
-        if (!snowdesktop::storage_folder_picker::ConfigureMapping(widget, hwnd_)) return {};
+        if (!snowdesktop::storage_folder_picker::ConfigureMapping(widget, ShellDialogOwnerHwnd())) return {};
         break;
     case ApplyKind::LuaScript:
         if (settings.packageId.empty()) return {};

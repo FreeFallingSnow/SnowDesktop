@@ -1,0 +1,48 @@
+#pragma once
+
+#include <windows.h>
+#include <cstddef>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+struct PersonalizationSettings;
+namespace snowdesktop::component_preview { struct Bitmap; }
+
+namespace snowdesktop::choice_dialog
+{
+enum class Tone { Normal, Destructive, Warning, Permission };
+
+struct Action
+{
+    int id;
+    std::wstring label;
+};
+
+// Everything needed after entering a nested message loop is owned by the request.
+// The first action is the main action. Keyboard focus is independent of emphasis.
+struct Request
+{
+    std::wstring title;
+    std::wstring content;
+    std::vector<Action> actions;
+    Tone tone = Tone::Normal;
+    int defaultId = IDCANCEL;
+    std::optional<POINT> anchor;
+    std::wstring caption = L"SnowDesktop";
+    std::function<void(HWND)> opened;
+    std::vector<std::wstring> options;
+};
+
+// Closing, interrupted presentation and creation failure all return IDCANCEL.
+// A list requires an explicit selection before IDOK can be returned.
+int Show(HWND owner, const PersonalizationSettings& appearance, Request request,
+    std::size_t* selected = nullptr);
+bool Confirm(HWND owner, const PersonalizationSettings& appearance,
+    std::wstring title, std::wstring content, std::wstring accept, std::wstring cancel,
+    Tone tone = Tone::Normal, std::optional<POINT> anchor = {});
+
+component_preview::Bitmap Preview(const PersonalizationSettings& appearance,
+    Request request, unsigned dpi);
+}

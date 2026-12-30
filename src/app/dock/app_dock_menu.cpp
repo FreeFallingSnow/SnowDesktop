@@ -1,3 +1,4 @@
+#include "ui/render/choice_dialog.h"
 #include "ui/input/private_pointer.h"
 #include "app/app.h"
 #include "app/menus/bar_monitor_visibility_menu.h"
@@ -79,53 +80,6 @@ bool DockSettingsContainsCommand(HMENU menu, UINT command)
     return false;
 }
 
-int ChooseBarMenuAction(HWND owner, const wchar_t* title, const wchar_t* message,
-    const wchar_t* accept, const wchar_t* cancel, const wchar_t* shared = nullptr)
-{
-    std::vector<TASKDIALOG_BUTTON> buttons{{IDYES, accept}};
-    if (shared) buttons.push_back({IDNO, shared});
-    buttons.push_back({IDCANCEL, cancel});
-    POINT anchor{};
-    snowdesktop::private_pointer::CursorPosition(&anchor);
-    TASKDIALOGCONFIG dialog{};
-    dialog.cbSize = sizeof(dialog);
-    dialog.hwndParent = owner;
-    dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
-    dialog.pszWindowTitle = L"SnowDesktop";
-    dialog.pszMainInstruction = title;
-    dialog.pszContent = message;
-    dialog.cButtons = static_cast<UINT>(std::size(buttons));
-    dialog.pButtons = buttons.data();
-    dialog.nDefaultButton = IDCANCEL;
-    dialog.lpCallbackData = reinterpret_cast<LONG_PTR>(&anchor);
-    dialog.pfCallback = +[](HWND window, UINT notification, WPARAM, LPARAM, LONG_PTR data) -> HRESULT {
-        if (notification == TDN_CREATED)
-        {
-            const auto point = *reinterpret_cast<const POINT*>(data);
-            MONITORINFO monitor{sizeof(monitor)};
-            RECT bounds{};
-            UINT flags = SWP_NOSIZE | SWP_SHOWWINDOW;
-            int x = 0, y = 0;
-            if (GetMonitorInfoW(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &monitor) && GetWindowRect(window, &bounds))
-            {
-                x = monitor.rcWork.left + (monitor.rcWork.right - monitor.rcWork.left - bounds.right + bounds.left) / 2;
-                y = monitor.rcWork.top + (monitor.rcWork.bottom - monitor.rcWork.top - bounds.bottom + bounds.top) / 2;
-            }
-            else flags |= SWP_NOMOVE;
-            SetWindowPos(window, HWND_TOPMOST, x, y, 0, 0, flags);
-            snowdesktop::private_pointer::SetInputForeground(window);
-        }
-        return S_OK;
-    };
-    int selected = IDCANCEL;
-    return SUCCEEDED(snowdesktop::operation_feedback::ShowTaskDialog(&dialog, &selected, nullptr, nullptr)) ? selected : IDCANCEL;
-}
-
-bool ConfirmBarMenuAction(HWND owner, const wchar_t* title, const wchar_t* message,
-    const wchar_t* accept, const wchar_t* cancel)
-{
-    return ChooseBarMenuAction(owner, title, message, accept, cancel) == IDYES;
-}
 }
 
 bool snowdesktop::BarMonitorVisibilityMenu::Toggle(
@@ -188,12 +142,13 @@ DesktopApp::BarMonitorEditTarget DesktopApp::ConfirmBarMonitorOverride(HMONITOR 
         });
         const std::wstring message = last ? std::wstring(setting) :
             std::wstring(setting) + L"\n" + _LFW("settings.bar.monitorOverrides.otherCount", std::to_wstring(count));
-        selected = ChooseBarMenuAction(hwnd_,
+        snowdesktop::choice_dialog::Request prompt{
             _LW(last ? "settings.bar.monitorOverrides.lastPrompt" : "settings.bar.monitorOverrides.otherPrompt"),
-            message.c_str(),
-            _LW(last ? "settings.bar.monitorOverrides.applyLast" : "settings.bar.monitorOverrides.applyOther"),
-            _LW("settings.dialog.cancel"),
-            allowShared ? (sharedLabel ? sharedLabel : _LW("settings.bar.monitorOverrides.applyShared")) : nullptr);
+            message, {{IDYES, _LW(last ? "settings.bar.monitorOverrides.applyLast" : "settings.bar.monitorOverrides.applyOther")}}};
+        if (allowShared)
+            prompt.actions.push_back({IDNO, sharedLabel ? sharedLabel : _LW("settings.bar.monitorOverrides.applyShared")});
+        prompt.actions.push_back({IDCANCEL, _LW("settings.dialog.cancel")});
+        selected = snowdesktop::choice_dialog::Show(ShellDialogOwnerHwnd(), collectionPopupAppearance_, std::move(prompt));
     }
     if (BarRoleForMonitor(monitor) != role) return Target::Cancel;
     if (selected == IDNO && allowShared) return Target::Shared;
@@ -872,9 +827,7 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
         if (!settingsController_) return;
         const auto index = command - kDesktopStyleFirst;
         const std::wstring preset = kDesktopStyles[index];
-        // The status-bar interaction window can disappear when the layout is
-        // switched. Keep dialogs owned by the stable desktop host instead.
-        const HWND dialogOwner = hwnd_;
+        const HWND dialogOwner = ShellDialogOwnerHwnd();
         snowdesktop::SettingsHostActions::Request request;
         request.action = snowdesktop::SettingsHostActions::Action::ApplyDesktopStylePreset;
         request.value = preset;
@@ -893,7 +846,8 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
                 if (target == BarMonitorEditTarget::Cancel) return;
                 if (target == BarMonitorEditTarget::Independent) request.desktopStyleMonitorRole = clickedRole;
             }
-            else if (!ConfirmBarMenuAction(dialogOwner, _LW("settings.desktopStyle.applyLayout"), _LW(kDesktopStyleLabels[index]),
+            else if (!snowdesktop::choice_dialog::Confirm(dialogOwner, collectionPopupAppearance_,
+                    _LW("settings.desktopStyle.applyLayout"), _LW(kDesktopStyleLabels[index]),
                 shared, _LW("settings.dialog.cancel"))) return;
         }
         const auto role = snowdesktop::DesktopStyleMonitorTarget(settings->values.general, settings->values.dock,
@@ -901,7 +855,8 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
         if (preset == L"native" && snowdesktop::DesktopStyleDockVisible(settings->values.general,
             settings->values.dock, role, request.desktopStyleMonitorCount))
         {
-            if (!ConfirmBarMenuAction(dialogOwner, _LW("settings.dock.disableConfirm.title"),
+            if (!snowdesktop::choice_dialog::Confirm(dialogOwner, collectionPopupAppearance_,
+                    _LW("settings.dock.disableConfirm.title"),
                 _LW("settings.dock.disableConfirm.description"), _LW("settings.desktopStyle.applyLayout"),
                 _LW("settings.dialog.cancel"))) return;
             request.boolValue = true;
@@ -916,7 +871,8 @@ void DesktopApp::ExecuteDockContextMenuCommand(UINT command, HWND owner, HMONITO
             request.desktopStyleMonitorRole) && recommended != applied->values.dock)
         {
             const auto description = std::wstring(_LW("settings.desktopStyle.animationPrompt.description")) + L"\n\n" + _LW(kDesktopStyleAnimations[index]);
-            if (ConfirmBarMenuAction(dialogOwner, _LW("settings.desktopStyle.animationPrompt.title"), description.c_str(),
+            if (snowdesktop::choice_dialog::Confirm(dialogOwner, collectionPopupAppearance_,
+                    _LW("settings.desktopStyle.animationPrompt.title"), description.c_str(),
                 _LW("settings.desktopStyle.applyAnimations"), _LW("settings.desktopStyle.animationPrompt.keep")))
             {
                 request.action = snowdesktop::SettingsHostActions::Action::ApplyDesktopStyleAnimations;

@@ -1,3 +1,4 @@
+#include "ui/render/choice_dialog.h"
 #include "app/app.h"
 
 #include "common/l10n.h"
@@ -36,26 +37,16 @@ void DesktopApp::ConfigureSteamWidgetMultiplayer(const std::filesystem::path& br
                 auto& label = labels.emplace_back(Utf8ToWide(name));
                 std::replace_if(label.begin(), label.end(), [](wchar_t ch) { return ch < L' '; }, L' ');
             }
-            std::vector<TASKDIALOG_BUTTON> buttons;
-            for (std::size_t index = 0; index < labels.size(); ++index)
-                buttons.push_back({100 + static_cast<int>(index), labels[index].c_str()});
-            TASKDIALOGCONFIG dialog{};
-            dialog.cbSize = sizeof(dialog);
             const HWND settings = settingsWindow_ ? settingsWindow_->Window() : nullptr;
-            dialog.hwndParent = settings ? settings : controlHwnd_;
-            dialog.pszWindowTitle = L"Steam";
-            dialog.pszMainInstruction = _LW("app.steam.widget_invite_instruction");
-            dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_NO_DEFAULT_RADIO_BUTTON;
-            dialog.dwCommonButtons = TDCBF_OK_BUTTON | TDCBF_CANCEL_BUTTON;
-            dialog.cRadioButtons = static_cast<UINT>(buttons.size());
-            dialog.pRadioButtons = buttons.data();
-            dialog.nDefaultButton = IDCANCEL;
-            int button = 0, selected = 0;
-            if (FAILED(snowdesktop::operation_feedback::ShowTaskDialog(
-                    &dialog, &button, &selected, nullptr)) || button != IDOK || selected < 100)
-                return std::nullopt;
-            const auto index = static_cast<std::size_t>(selected - 100);
-            return index < labels.size() ? std::optional<std::size_t>(index) : std::nullopt;
+            snowdesktop::choice_dialog::Request prompt{
+                _LW("app.steam.widget_invite_instruction"), {},
+                {{IDOK, _LW("settings.dialog.confirm")}, {IDCANCEL, _LW("settings.dialog.cancel")}}};
+            prompt.options = std::move(labels);
+            std::size_t selected = 0;
+            if (snowdesktop::choice_dialog::Show(settings ? settings : ShellDialogOwnerHwnd(),
+                    collectionPopupAppearance_, std::move(prompt), &selected) != IDOK ||
+                selected >= friends.size()) return std::nullopt;
+            return selected;
         },
         [this] { if (settingsWindow_) settingsWindow_->RefreshGeneralRuntimeState(); });
 }

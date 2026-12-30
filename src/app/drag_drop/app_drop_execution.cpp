@@ -1,3 +1,4 @@
+#include "ui/render/choice_dialog.h"
 #include "desktop/desktop_content_directory.h"
 #include "app/app.h"
 #include "app/layout/interactive_layout_save.h"
@@ -119,7 +120,7 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
             staged->push_back(BuildNativeStorageWidget(type));
         for (auto& model : *staged)
             if (model.type == DesktopWidgetType::FolderMapping &&
-                !snowdesktop::storage_folder_picker::ConfigureMapping(model, hwnd_)) return false;
+                !snowdesktop::storage_folder_picker::ConfigureMapping(model, ShellDialogOwnerHwnd())) return false;
         if (!rendererIsCurrent() || renderer::Owner(widgets_, rendererId) < widgets_.size()) return false;
 
         const auto& live = widgets_[FindWidgetIndexById(rendererId)];
@@ -235,37 +236,15 @@ bool DesktopApp::ExecuteDropPipeline(const DragSourceList& sourceList,
             }, ToUpperInvariant);
     };
     services.confirmConversion = [this](bool programs) {
-        const TASKDIALOG_BUTTON buttons[] = {
-            {IDYES, _LW("widget.group.convert_continue")}, {IDCANCEL, _LW("app.settings.cancel")}};
-        TASKDIALOGCONFIG dialog{};
-        dialog.cbSize = sizeof(dialog);
-        dialog.hwndParent = controlHwnd_ ? controlHwnd_ : hwnd_;
-        dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
-        dialog.pszWindowTitle = L"SnowDesktop";
-        dialog.pszMainInstruction = _LW("widget.group.convert_title");
-        dialog.pszContent = programs ? _LW("widget.group.convert_programs_message") :
-            _LW("widget.group.convert_files_message");
-        dialog.pButtons = buttons;
-        dialog.cButtons = static_cast<UINT>(std::size(buttons));
-        dialog.nDefaultButton = IDCANCEL;
-        int selected = IDCANCEL;
-        return SUCCEEDED(snowdesktop::operation_feedback::ShowTaskDialog(&dialog, &selected, nullptr, nullptr)) && selected == IDYES;
+        return snowdesktop::choice_dialog::Confirm(ShellDialogOwnerHwnd(), collectionPopupAppearance_,
+            _LW("widget.group.convert_title"), programs ? _LW("widget.group.convert_programs_message") :
+                _LW("widget.group.convert_files_message"),
+            _LW("widget.group.convert_continue"), _LW("app.settings.cancel"));
     };
     services.confirmPrograms = [this] {
-        const TASKDIALOG_BUTTON buttons[] = {
-            {IDYES, _LW("app.settings.widgets_enable")}, {IDCANCEL, _LW("app.settings.cancel")}};
-        TASKDIALOGCONFIG dialog{};
-        dialog.cbSize = sizeof(dialog);
-        dialog.hwndParent = controlHwnd_ ? controlHwnd_ : hwnd_;
-        dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
-        dialog.pszWindowTitle = L"SnowDesktop";
-        dialog.pszMainInstruction = _LW("app.settings.collect_programs_confirm_title");
-        dialog.pszContent = _LW("app.settings.collect_programs_confirm_message");
-        dialog.pButtons = buttons;
-        dialog.cButtons = static_cast<UINT>(std::size(buttons));
-        dialog.nDefaultButton = IDCANCEL;
-        int selected = IDCANCEL;
-        return SUCCEEDED(snowdesktop::operation_feedback::ShowTaskDialog(&dialog, &selected, nullptr, nullptr)) && selected == IDYES;
+        return snowdesktop::choice_dialog::Confirm(ShellDialogOwnerHwnd(), collectionPopupAppearance_,
+            _LW("app.settings.collect_programs_confirm_title"), _LW("app.settings.collect_programs_confirm_message"),
+            _LW("app.settings.widgets_enable"), _LW("app.settings.cancel"));
     };
     services.exiting = [this] { return exitRequested_; };
     services.createConvertedView = [this](DesktopWidget* widget) {

@@ -1,3 +1,4 @@
+#include "ui/render/choice_dialog.h"
 #include "app/app.h"
 
 #include "common/constants.h"
@@ -51,6 +52,8 @@ struct WidgetConsentDialogPresentation
     std::wstring allowAllLabel;
     std::wstring allowRequiredLabel;
     std::wstring denyLabel;
+    std::wstring cancelLabel;
+    PersonalizationSettings appearance;
     bool showRequiredOnly = false;
 };
 
@@ -62,6 +65,7 @@ WidgetConsentDialogPresentation BuildWidgetConsentDialogPresentation(
 {
     WidgetConsentDialogPresentation presentation;
     presentation.title = _LW("app.widget_permission.title");
+    presentation.cancelLabel = _LW("settings.dialog.cancel");
     presentation.instruction = _LFW(
         "app.widget_permission.instruction", displayName);
     presentation.allowAllLabel = _LW("app.widget_permission.allow");
@@ -118,97 +122,25 @@ WidgetConsentChoice ShowWidgetConsentDialog(
     HWND resultWindow, std::uint64_t sessionId,
     POINT anchorScreenPoint)
 {
-    struct CallbackContext
-    {
-        HWND resultWindow = nullptr;
-        std::uint64_t sessionId = 0;
-        POINT anchorScreenPoint{};
-    } callbackContext{ resultWindow, sessionId, anchorScreenPoint };
-    const auto callback = +[](HWND dialogWindow, UINT notification,
-        WPARAM, LPARAM, LONG_PTR rawContext) -> HRESULT {
-        if (notification != TDN_CREATED) return S_OK;
-        const auto* context = reinterpret_cast<const CallbackContext*>(
-            rawContext);
-        if (context && context->resultWindow)
-        {
-            PostMessageW(context->resultWindow,
-                kWidgetConsentOpenedMessage,
-                static_cast<WPARAM>(context->sessionId),
-                reinterpret_cast<LPARAM>(dialogWindow));
-        }
-
-        // The consent dialog intentionally has no owner so its modal loop
-        // cannot disable the desktop UI thread. An ownerless dialog otherwise
-        // defaults to the primary monitor and SetForegroundWindow may be
-        // rejected for this worker thread. Place it on the monitor where the
-        // user clicked and retain topmost until the user closes it.
-        int x = 0;
-        int y = 0;
-        UINT positionFlags = SWP_NOSIZE | SWP_SHOWWINDOW;
-        RECT dialogRect{};
-        MONITORINFO monitorInfo{ sizeof(monitorInfo) };
-        const HMONITOR monitor = MonitorFromPoint(
-            context ? context->anchorScreenPoint : POINT{},
-            MONITOR_DEFAULTTONEAREST);
-        if (GetWindowRect(dialogWindow, &dialogRect) && monitor &&
-            GetMonitorInfoW(monitor, &monitorInfo))
-        {
-            const auto position = snowdesktop::widget_runtime::
-                CenterConsentDialogInWorkArea(
-                    monitorInfo.rcWork.left, monitorInfo.rcWork.top,
-                    monitorInfo.rcWork.right, monitorInfo.rcWork.bottom,
-                    dialogRect.right - dialogRect.left,
-                    dialogRect.bottom - dialogRect.top);
-            x = position.x;
-            y = position.y;
-        }
-        else
-        {
-            positionFlags |= SWP_NOMOVE;
-        }
-        ShowWindow(dialogWindow, SW_SHOWNORMAL);
-        SetWindowPos(dialogWindow, HWND_TOPMOST, x, y, 0, 0,
-            positionFlags);
-        snowdesktop::private_pointer::SetInputForeground(dialogWindow);
-        return S_OK;
-    };
-    std::vector<TASKDIALOG_BUTTON> buttons;
-    buttons.push_back({ 100, presentation.allowAllLabel.c_str() });
+    // Snapshot text and appearance on the UI thread. The worker has no
+    // owner and must never block the desktop thread while awaiting consent.
+    snowdesktop::choice_dialog::Request prompt{presentation.instruction, presentation.content,
+        {{100, presentation.allowAllLabel}}, snowdesktop::choice_dialog::Tone::Permission,
+        101, anchorScreenPoint};
+    prompt.caption = presentation.title;
     if (presentation.showRequiredOnly)
-        buttons.push_back({ 102,
-            presentation.allowRequiredLabel.c_str() });
-    buttons.push_back({ 101, presentation.denyLabel.c_str() });
-    TASKDIALOGCONFIG dialog{};
-    dialog.cbSize = sizeof(dialog);
-    dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION |
-        TDF_SIZE_TO_CONTENT | TDF_USE_COMMAND_LINKS;
-    dialog.dwCommonButtons = TDCBF_CANCEL_BUTTON;
-    dialog.pszWindowTitle = presentation.title.c_str();
-    dialog.pszMainIcon = TD_SHIELD_ICON;
-    dialog.pszMainInstruction = presentation.instruction.c_str();
-    dialog.pszContent = presentation.content.c_str();
-    dialog.cButtons = static_cast<UINT>(buttons.size());
-    dialog.pButtons = buttons.data();
-    dialog.nDefaultButton = 101;
-    dialog.pfCallback = callback;
-    dialog.lpCallbackData = reinterpret_cast<LONG_PTR>(
-        &callbackContext);
-
-    int selected = IDCANCEL;
-    if (SUCCEEDED(snowdesktop::operation_feedback::ShowTaskDialog(
-            &dialog, &selected, nullptr, nullptr)))
-    {
-        if (selected == 100) return WidgetConsentChoice::AllowAll;
-        if (selected == 102) return WidgetConsentChoice::AllowRequired;
-        if (selected == 101) return WidgetConsentChoice::Deny;
-        return WidgetConsentChoice::Cancel;
-    }
-    const int fallback = snowdesktop::operation_feedback::ShowMessageBox(nullptr,
-        presentation.content.c_str(), presentation.instruction.c_str(),
-        MB_ICONWARNING | MB_YESNOCANCEL |
-            MB_DEFBUTTON2);
-    if (fallback == IDYES) return WidgetConsentChoice::AllowAll;
-    if (fallback == IDNO) return WidgetConsentChoice::Deny;
+        prompt.actions.push_back({102, presentation.allowRequiredLabel});
+    prompt.actions.push_back({101, presentation.denyLabel});
+    prompt.actions.push_back({IDCANCEL, presentation.cancelLabel});
+    prompt.opened = [resultWindow, sessionId](HWND dialog) {
+        if (resultWindow)
+            PostMessageW(resultWindow, kWidgetConsentOpenedMessage,
+                static_cast<WPARAM>(sessionId), reinterpret_cast<LPARAM>(dialog));
+    };
+    const int selected = snowdesktop::choice_dialog::Show(nullptr, presentation.appearance, std::move(prompt));
+    if (selected == 100) return WidgetConsentChoice::AllowAll;
+    if (selected == 102) return WidgetConsentChoice::AllowRequired;
+    if (selected == 101) return WidgetConsentChoice::Deny;
     return WidgetConsentChoice::Cancel;
 }
 
@@ -419,6 +351,7 @@ void DesktopApp::BeginLuaWidgetConsent(POINT screenPoint,
         package->source, package->manifest.permissions,
         package->manifest.optionalPermissions,
         package->manifest.networkDomains, GetTickCount64(), nullptr, std::move(createOnGrant) };
+    presentation.appearance = collectionPopupAppearance_;
     StartWidgetConsentDialog(
         hwnd_, sessionId, std::move(presentation), screenPoint);
 }

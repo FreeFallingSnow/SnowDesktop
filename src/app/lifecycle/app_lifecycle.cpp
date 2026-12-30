@@ -1044,9 +1044,9 @@ void DesktopApp::UpdateHostInputImePosition()
 
 HWND DesktopApp::ShellDialogOwnerHwnd() const
 {
-    if (controlHwnd_ && IsWindow(controlHwnd_))
-        return controlHwnd_;
-    return hwnd_;
+    // hwnd_ is a child of Explorer. A modal loop can disable its root and
+    // leave the desktop disabled if the application exits during the prompt.
+    return controlHwnd_ && IsWindow(controlHwnd_) ? controlHwnd_ : nullptr;
 }
 
 bool DesktopApp::CreateDesktopOverlayWindow()

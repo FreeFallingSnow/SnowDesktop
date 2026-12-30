@@ -1,3 +1,4 @@
+#include "ui/render/choice_dialog.h"
 #include "ui/input/private_pointer.h"
 #include "ui/menu/keyboard_context_menu.h"
 #include "ui/input/touch_input.h"
@@ -42,54 +43,14 @@ constexpr UINT kDockRestoreIcon = 43771;
 constexpr UINT kRestoreMappedTabName = 43772;
 constexpr wchar_t kRestoreDefaultNameIcon[] = L"\uF19A"; // Arrow undo, Fluent regular.
 constexpr UINT kDockBeautifyIcon = 43786, kDockInheritIcon = 43787;
-bool ShowWidgetRemovalConfirmation(HWND owner, POINT anchor,
-    const std::wstring& widgetTitle)
+
+bool ShowWidgetRemovalConfirmation(HWND owner, const PersonalizationSettings& appearance,
+    POINT anchor, const std::wstring& widgetTitle)
 {
-    const auto content = _LFW("app.widget.removal.content", widgetTitle);
-    const TASKDIALOG_BUTTON buttons[] = {
-        { IDYES, _LW("app.settings.delete") },
-        { IDCANCEL, _LW("app.settings.cancel") },
-    };
-    TASKDIALOGCONFIG dialog{};
-    dialog.cbSize = sizeof(dialog);
-    dialog.hwndParent = owner;
-    dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
-    dialog.pszWindowTitle = L"SnowDesktop";
-    dialog.pszMainIcon = TD_WARNING_ICON;
-    dialog.pszMainInstruction = _LW("app.widget.removal.title");
-    dialog.pszContent = content.c_str();
-    dialog.cButtons = static_cast<UINT>(std::size(buttons));
-    dialog.pButtons = buttons;
-    dialog.nDefaultButton = IDCANCEL;
-    dialog.lpCallbackData = reinterpret_cast<LONG_PTR>(&anchor);
-    dialog.pfCallback = +[](HWND window, UINT notification,
-        WPARAM, LPARAM, LONG_PTR data) -> HRESULT {
-        if (notification != TDN_CREATED) return S_OK;
-        const auto point = *reinterpret_cast<const POINT*>(data);
-        RECT rect{};
-        MONITORINFO monitor{ sizeof(monitor) };
-        UINT flags = SWP_NOSIZE | SWP_SHOWWINDOW;
-        int x = 0;
-        int y = 0;
-        if (GetWindowRect(window, &rect) && GetMonitorInfoW(
-                MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST), &monitor))
-        {
-            const auto position = snowdesktop::widget_runtime::
-                CenterConsentDialogInWorkArea(monitor.rcWork.left,
-                    monitor.rcWork.top, monitor.rcWork.right,
-                    monitor.rcWork.bottom, rect.right - rect.left,
-                    rect.bottom - rect.top);
-            x = position.x;
-            y = position.y;
-        }
-        else flags |= SWP_NOMOVE;
-        SetWindowPos(window, HWND_TOPMOST, x, y, 0, 0, flags);
-        snowdesktop::private_pointer::SetInputForeground(window);
-        return S_OK;
-    };
-    int selected = IDCANCEL;
-    return SUCCEEDED(snowdesktop::operation_feedback::ShowTaskDialog(&dialog, &selected, nullptr, nullptr)) &&
-        selected == IDYES;
+    return snowdesktop::choice_dialog::Confirm(owner, appearance,
+        _LW("app.widget.removal.title"), _LFW("app.widget.removal.content", widgetTitle),
+        _LW("app.settings.delete"), _LW("app.settings.cancel"),
+        snowdesktop::choice_dialog::Tone::Destructive, anchor);
 }
 }
 
@@ -109,7 +70,7 @@ bool DesktopApp::RemoveLuaStackMember(const std::wstring& stackId, POINT screenP
     }
     const bool confirmation = !widgetEngine_ || widgetEngine_->RequiresRemovalConfirmation(id, widgets_[index].packageId);
     const auto approved = snowdesktop::widget_runtime::ConfirmWidgetRemoval(widgets_, index, confirmation,
-        [&](const std::wstring& title) { return ShowWidgetRemovalConfirmation(hwnd_, screenPoint, title); });
+        [&](const std::wstring& title) { return ShowWidgetRemovalConfirmation(ShellDialogOwnerHwnd(), collectionPopupAppearance_, screenPoint, title); });
     if (!approved) return false;
     const size_t currentOwner = FindWidgetIndexById(stackId);
     if (currentOwner >= widgets_.size() || snowdesktop::lua_stack::Active(widgets_, currentOwner) != *approved)
@@ -594,7 +555,7 @@ void DesktopApp::DeleteWidgetFromContextMenu(const std::wstring& widgetId,
     const auto removalIndex = snowdesktop::widget_runtime::ConfirmWidgetRemoval(
         widgets_, widgetIndex, requiresConfirmation,
         [&](const std::wstring& title) {
-            return ShowWidgetRemovalConfirmation(hwnd_, screenPoint, title);
+            return ShowWidgetRemovalConfirmation(ShellDialogOwnerHwnd(), collectionPopupAppearance_, screenPoint, title);
         });
     if (!removalIndex || !matches(*removalIndex)) return;
     // widgets_ 的下标会在删除后整体移动，不能让关闭动画继续引用

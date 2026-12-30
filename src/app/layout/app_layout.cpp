@@ -1070,7 +1070,7 @@ bool DesktopApp::ConfirmLayoutSaveForExit()
         if (detail.empty()) return false;
 
         using namespace snowdesktop::operation_feedback;
-        const auto choice = ChooseRecovery(ShellDialogOwnerHwnd(),
+        const auto choice = ChooseRecovery(ShellDialogOwnerHwnd(), collectionPopupAppearance_,
             {"app.operation.layoutUnsaved", std::move(detail), 0, true},
             _LW("app.operation.continueWithoutSaving"));
         if (choice != RecoveryChoice::Retry) return choice == RecoveryChoice::Continue;
@@ -1186,7 +1186,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
                 }
                 using snowdesktop::operation_feedback::RecoveryChoice;
                 const auto choice = snowdesktop::operation_feedback::ChooseRecovery(
-                    hwnd_,
+                    ShellDialogOwnerHwnd(), collectionPopupAppearance_,
                     {"app.operation.upgradeBackupFailed", Utf8ToWide(backup.error), 0, true},
                     _LW("app.operation.saveAnyway"));
                 if (choice == RecoveryChoice::Retry) continue;

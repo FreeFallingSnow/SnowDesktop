@@ -1,3 +1,4 @@
+#include "ui/render/choice_dialog.h"
 #include "app/app.h"
 #include "app/widgets/native_widget_layer.h"
 #include "ui/input/private_pointer.h"
@@ -506,8 +507,10 @@ void DesktopApp::ShowTrayMenu(POINT screenPoint)
         break;
     case kTrayClearNativeDesktopLayout:
         if (canClearNativeLayout() &&
-            snowdesktop::operation_feedback::ShowMessageBox(menuOwner, _LW("app.interact.clear_native_layout_confirm"),
-                L"SnowDesktop", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES &&
+            snowdesktop::choice_dialog::Confirm(ShellDialogOwnerHwnd(), collectionPopupAppearance_,
+                _LW("app.interact.clear_native_layout"), _LW("app.interact.clear_native_layout_confirm"),
+                _LW("app.interact.clear_native_layout"), _LW("settings.dialog.cancel"),
+                snowdesktop::choice_dialog::Tone::Destructive) &&
             canClearNativeLayout() && !RestartExplorerWithRecovery(true))
             snowdesktop::operation_feedback::ShowMessageBox(menuOwner,
                 _LW("app.interact.clear_native_layout_failed"), L"SnowDesktop", MB_OK | MB_ICONWARNING);

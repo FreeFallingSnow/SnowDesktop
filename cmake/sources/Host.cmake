@@ -508,6 +508,8 @@ set(SNOWDESKTOP_SOURCES
     src/winui/status_bar_page_presenter.cpp
     src/winui/desktop_style_page_presenter.cpp
     src/winui/desktop_style_page_presenter.h
+    src/ui/render/choice_dialog.cpp
+    src/ui/render/choice_dialog.h
     src/ui/render/native_ui_scene.cpp
     src/ui/render/native_ui_scene.h
     src/system/panel/system_panel.cpp

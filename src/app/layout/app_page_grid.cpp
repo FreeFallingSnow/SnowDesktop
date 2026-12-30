@@ -1,3 +1,4 @@
+#include "ui/render/choice_dialog.h"
 #include "app/app.h"
 #include "app/navigation/quick_navigation_state.h"
 #include "layout/page_management_rules.h"
@@ -433,39 +434,13 @@ void DesktopApp::ConfirmPageRemoval(const std::wstring& pageId, POINT point)
         const auto message = _LFW("settings.pages.deleteConfirm.message",
             GetPageDisplayName(static_cast<int>(page - snapshot.pages.begin())),
             std::to_wstring(impact.itemCount), std::to_wstring(impact.widgetCount));
-        const TASKDIALOG_BUTTON buttons[] = {
-            {IDYES, _LW("settings.pages.delete")}, {IDCANCEL, _LW("app.settings.cancel")}};
-        TASKDIALOGCONFIG dialog{};
-        dialog.cbSize = sizeof(dialog);
-        dialog.hwndParent = controlHwnd_ ? controlHwnd_ : hwnd_;
-        dialog.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
-        dialog.pszWindowTitle = L"SnowDesktop";
-        dialog.pszMainInstruction = _LW("settings.pages.deleteConfirm.title");
-        dialog.pszContent = message.c_str();
-        dialog.pszMainIcon = TD_WARNING_ICON;
-        dialog.pButtons = buttons;
-        dialog.cButtons = static_cast<UINT>(std::size(buttons));
-        dialog.nDefaultButton = IDCANCEL;
-        dialog.lpCallbackData = reinterpret_cast<LONG_PTR>(&point);
-        dialog.pfCallback = +[](HWND window, UINT notification, WPARAM, LPARAM, LONG_PTR data) -> HRESULT {
-            if (notification != TDN_CREATED) return S_OK;
-            const auto anchor = *reinterpret_cast<const POINT*>(data);
-            MONITORINFO monitor{sizeof(monitor)};
-            RECT bounds{};
-            if (GetWindowRect(window, &bounds) && GetMonitorInfoW(
-                    MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST), &monitor))
-                SetWindowPos(window, nullptr,
-                    monitor.rcWork.left + (monitor.rcWork.right - monitor.rcWork.left - (bounds.right - bounds.left)) / 2,
-                    monitor.rcWork.top + (monitor.rcWork.bottom - monitor.rcWork.top - (bounds.bottom - bounds.top)) / 2,
-                    0, 0, SWP_NOSIZE | SWP_NOZORDER);
-            return S_OK;
-        };
-        int selected = IDCANCEL;
-        if (FAILED(snowdesktop::operation_feedback::ShowTaskDialog(&dialog, &selected, nullptr, nullptr)) || selected != IDYES) return;
+        if (!snowdesktop::choice_dialog::Confirm(ShellDialogOwnerHwnd(), collectionPopupAppearance_,
+                _LW("settings.pages.deleteConfirm.title"), message, _LW("settings.pages.delete"),
+                _LW("app.settings.cancel"), snowdesktop::choice_dialog::Tone::Destructive, point)) return;
     }
     const auto result = RemovePage(snapshot.revision, pageId);
     if (!result.Succeeded())
-        snowdesktop::operation_feedback::ShowMessageBox(controlHwnd_ ? controlHwnd_ : hwnd_,
+        snowdesktop::operation_feedback::ShowMessageBox(ShellDialogOwnerHwnd(),
             result.status == snowdesktop::PageLayoutOperationStatus::Stale
                 ? _LW("settings.pages.status.stale")
                 : (result.message.empty() ? _LW("settings.pages.status.failed") : result.message.c_str()),

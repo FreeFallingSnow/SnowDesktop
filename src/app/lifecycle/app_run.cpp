@@ -1876,13 +1876,13 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         });
         widgetEngine_->SetFilePickerCallback(
             [this](const LuaWidgetFilePickerRequest& request) {
-                return ShowLuaWidgetFilePicker(hwnd_, request);
+                return ShowLuaWidgetFilePicker(ShellDialogOwnerHwnd(), request);
             });
         widgetEngine_->SetSystemControlPromptCallback([this](auto& request, const auto& identity, auto valid) {
             const auto state=std::make_shared<snowdesktop::SystemControlPromptState>();
             state->valid=[this,valid=std::move(valid)] { return !exitRequested_ && valid(); };
             const auto wifi=systemDataProvider_?systemDataProvider_->Controls()->Current("network.wifi"):std::nullopt;
-            const bool accepted=snowdesktop::ConfirmSystemControl(controlHwnd_?controlHwnd_:hwnd_,request,state,collectionPopupAppearance_,identity,wifi?&*wifi:nullptr);
+            const bool accepted=snowdesktop::ConfirmSystemControl(ShellDialogOwnerHwnd(),request,state,collectionPopupAppearance_,identity,wifi?&*wifi:nullptr);
             return snowdesktop::system_control::Result{accepted,state->error,0};
         });
         widgetEngine_->SetLogicalSlotPickerCallback(

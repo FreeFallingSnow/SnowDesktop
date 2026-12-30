@@ -410,7 +410,7 @@ void DesktopApp::ShowQuickNavigationFavoritePicker(bool pickFolders)
 {
     const HWND owner =
         quickNavigation_->hwnd && IsWindow(quickNavigation_->hwnd)
-        ? quickNavigation_->hwnd : hwnd_;
+        ? quickNavigation_->hwnd : ShellDialogOwnerHwnd();
     if (!owner || !IsWindow(owner))
         return;
 
