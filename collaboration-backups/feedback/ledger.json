@@ -1575,6 +1575,20 @@
       "rev": 6,
       "action": "repeat",
       "utc": "2026-12-30T16:40:18.008258+00:00"
+    },
+    {
+      "title": "无关操作和短时事务仍会打断编辑等待",
+      "area": "任务与等待",
+      "priority": "P1",
+      "status": "open",
+      "summary": "批次 fada3a89c30d433ea4efc71163f0a664 就绪后 commit 返回 A cooperating Git transaction is running. Retry; shared index was not changed. 同命令重试成功 43a74e115。",
+      "next": "对 commit 的 Git 事务占用考虑和 claim 同类的前台等待，获取时复核原修订。",
+      "source": "observed",
+      "task": "task-d40e45a6964d4850869ef462742be3aa",
+      "id": "CF-011",
+      "rev": 18,
+      "action": "repeat",
+      "utc": "2026-12-30T16:56:57.830934+00:00"
     }
   ]
 }
