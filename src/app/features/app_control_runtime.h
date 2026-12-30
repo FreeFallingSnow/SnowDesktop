@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/input/desktop_passthrough_indicator.h"
 #include "ui/input/private_pointer.h"
 #include "ui/render/demo_cursor.h"
 #include "ui/preview/screen_capture.h"
@@ -26,6 +27,7 @@ struct Runtime
     std::chrono::steady_clock::time_point privatePointerStarted{};
     HWND privatePointerTimerHost = nullptr;
     UINT_PTR privatePointerTimer = 0;
+    DesktopPassthroughIndicator privateInputEdges;
     demo_cursor::Overlay cursor;
     screen_capture::Service capture;
     settings_automation::Service settings;
@@ -34,10 +36,18 @@ struct Runtime
     std::unique_ptr<winui::IWidgetsPageBackend> controlPackages;
     demo::ExportService demo;
     ~Runtime() { Stop(); }
+    void HidePrivateInputVisuals() noexcept
+    {
+        if (privatePointerTimerHost && privatePointerTimer) KillTimer(privatePointerTimerHost, privatePointerTimer);
+        privatePointerTimer = 0;
+        privatePointerTimerHost = nullptr;
+        cursor.Hide();
+        privateInputEdges.Hide();
+    }
     void RevokeAccess()
     {
         privatePointer.End();
-        cursor.Hide();
+        HidePrivateInputVisuals();
         capture.Cancel();
         demo.Cancel();
     }
@@ -46,9 +56,8 @@ struct Runtime
     {
         if (controlPackages) controlPackages->Close();
         controlPackages.reset(); settingsOwnerTasks.reset();
-        if (privatePointerTimerHost && privatePointerTimer) KillTimer(privatePointerTimerHost, privatePointerTimer);
-        privatePointerTimer = 0; privatePointerTimerHost = nullptr;
-        privatePointer.SetObserver({}); privatePointer.End(); cursor.Hide(); capture.Stop(); settings.Stop(); demo.Stop();
+        privatePointer.SetObserver({}); privatePointer.End(); HidePrivateInputVisuals();
+        capture.Stop(); settings.Stop(); demo.Stop();
     }
 };
 }

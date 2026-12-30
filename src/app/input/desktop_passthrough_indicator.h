@@ -22,7 +22,7 @@ inline std::array<RECT, 4> EdgeBounds(const RECT& monitor, UINT dpi)
     const int height = monitor.bottom - monitor.top;
     if (width <= 0 || height <= 0)
         return {};
-    const int band = std::min({std::max(1, MulDiv(4, dpi ? dpi : 96, 96)),
+    const int band = std::min({std::max(1, MulDiv(2, dpi ? dpi : 96, 96)),
         width / 2, height / 2});
     return {{
         {monitor.left, monitor.top, monitor.right, monitor.top + band},
@@ -33,8 +33,8 @@ inline std::array<RECT, 4> EdgeBounds(const RECT& monitor, UINT dpi)
 }
 }
 
-// Host-private escape surface. It owns no full-screen input window, never
-// activates, and posts dismissal only after a complete click on an edge.
+// Shared monitor edges. Passthrough mode accepts a complete click to exit.
+// The private input indicator is visual only, including over other apps.
 class DesktopPassthroughIndicator final
 {
 public:
@@ -45,6 +45,7 @@ public:
 
     bool Show(HINSTANCE instance, HWND owner, UINT dismissMessage,
         std::wstring hint, IDCompositionDesktopDevice* composition, IDWriteFactory* text);
+    bool ShowForPrivateInput(HINSTANCE instance);
     void Hide();
     bool OwnsWindow(HWND window) const;
 

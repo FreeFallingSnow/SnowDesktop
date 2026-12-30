@@ -11,7 +11,10 @@ Capability `privatePointer:1` provides a software input device owned by the
 application UI thread. It never moves the OS cursor, injects `SendInput`, or takes
 system capture/focus. Normal physical operation keeps its existing Win32 path
 when there is no private session. During a session, SnowDesktop native hosts
-ignore physical pointer/keyboard input; other applications receive it normally.
+ignore physical pointer/keyboard input. Other applications receive it normally.
+A thin, click-through highlight marks every display while private input is
+active, including single-monitor sessions. `showCursor:false` hides the cursor
+and trail only. End the session promptly to release input and clear the edges.
 
 - `input.begin {monitorId,x?,y?,showCursor?,crossMonitor?}` starts a fresh session on
   one entry from `capture.monitors`. Coordinates are physical screen pixels, including

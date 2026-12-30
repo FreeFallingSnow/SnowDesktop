@@ -158,6 +158,8 @@ bool DesktopApp::BeginDockRunningDrag(POINT point)
     dragGroupOriginY_ = bounds.top;
     mouseDownHit_ = nullptr;
     ClearDockPressedState();
+    DismissPopupsForDrag();
+    if (dockRunningDrag_ != state || !dragSession_.IsActive()) return false;
     InvalidateDockContainers();
     UpdateFloatingDockWindowBounds(false);
     DismissDockWindowPreviewUntilLeave();

@@ -36,6 +36,11 @@ BOOL CALLBACK CollectMonitorEdges(HMONITOR monitor, HDC, LPRECT, LPARAM data)
 }
 }
 
+bool DesktopPassthroughIndicator::ShowForPrivateInput(HINSTANCE instance)
+{
+    return Show(instance, nullptr, 0, {}, nullptr, nullptr);
+}
+
 bool DesktopPassthroughIndicator::Show(HINSTANCE instance, HWND owner,
     UINT dismissMessage, std::wstring hint, IDCompositionDesktopDevice* composition, IDWriteFactory* text)
 {
@@ -60,9 +65,13 @@ bool DesktopPassthroughIndicator::Show(HINSTANCE instance, HWND owner,
     composition_ = composition;
     text_ = text;
 
+    const bool passive = dismissMessage == 0;
+    DWORD style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    if (passive) style |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    edges_.reserve(bounds.edges.size());
     for (const RECT& rect : bounds.edges)
     {
-        HWND edge = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        HWND edge = CreateWindowExW(style,
             kEdgeClass, hint_.c_str(), WS_POPUP,
             rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
             owner, nullptr, instance, this);
@@ -72,6 +81,12 @@ bool DesktopPassthroughIndicator::Show(HINSTANCE instance, HWND owner,
             return false;
         }
         edges_.push_back(edge);
+        // Layered + transparent passes hits through even across UI threads.
+        if (passive && !SetLayeredWindowAttributes(edge, 0, 255, LWA_ALPHA))
+        {
+            Hide();
+            return false;
+        }
     }
     // Create the complete escape surface before making any part visible.
     for (HWND edge : edges_)
@@ -106,6 +121,11 @@ LRESULT CALLBACK DesktopPassthroughIndicator::WindowProc(HWND window,
         self = static_cast<DesktopPassthroughIndicator*>(
             reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
         SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    }
+    if (self && !self->dismissMessage_)
+    {
+        if (message == WM_NCHITTEST) return HTTRANSPARENT;
+        if (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) return 0;
     }
     switch (message)
     {

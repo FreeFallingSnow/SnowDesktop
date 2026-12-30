@@ -121,14 +121,12 @@ HWND DesktopApp::PrivatePointerWindowAt(POINT point) const
 void DesktopApp::PresentPrivatePointer()
 {
     const auto& state = applicationControlRuntime_->privatePointer.Current();
-    if (!state.enabled || state.closing || !applicationControlRuntime_->privatePointerShowCursor)
+    if (!state.enabled || state.closing)
     {
-        auto& runtime = *applicationControlRuntime_;
-        if (runtime.privatePointerTimerHost && runtime.privatePointerTimer)
-            KillTimer(runtime.privatePointerTimerHost, runtime.privatePointerTimer);
-        runtime.privatePointerTimer = 0; runtime.privatePointerTimerHost = nullptr;
-        runtime.cursor.Hide(); return;
+        applicationControlRuntime_->HidePrivateInputVisuals();
+        return;
     }
+    if (!applicationControlRuntime_->privatePointerShowCursor) return;
     snowdesktop::demo_cursor::Pose pose;
     pose.x = static_cast<float>(state.point.x); pose.y = static_cast<float>(state.point.y);
     pose.pressed = state.buttons != 0;
@@ -212,7 +210,15 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
         runtime.privatePointerShowCursor = Flag(params, "showCursor", true);
         runtime.privatePointerMonitor = monitorId; runtime.privatePointerSessionId = SessionId();
         runtime.privatePointerVisualError.clear(); runtime.privatePointerStarted = std::chrono::steady_clock::now();
-        device.SetObserver([this](const auto&) { PresentPrivatePointer(); });
+        device.SetObserver([this](const auto&) {
+            try { PresentPrivatePointer(); }
+            catch (...)
+            {
+                // The device detaches a failing observer before ending input.
+                applicationControlRuntime_->HidePrivateInputVisuals();
+                throw;
+            }
+        });
         std::string error;
         if (!device.Begin(bounds, initial, [this](POINT point) { return PrivatePointerWindowAt(point); },
             [this](HWND window) { return OwnsPrivatePointerWindow(window); }, error,
@@ -225,35 +231,38 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
                 return snowdesktop::text_input::MapPrivatePointerPoint(window, screen, client);
             }))
         { device.SetObserver({}); throw Error(error.empty() ? "input_unavailable" : error, "Private pointer session could not start"); }
-        runtime.privatePointerScreens.clear();
-        if (crossMonitor) runtime.privatePointerScreens = monitors;
-        if (runtime.privatePointerShowCursor)
+        try
         {
-            runtime.privatePointerTimerHost = hwnd_;
-            runtime.privatePointerTimer = SetTimer(hwnd_, PrivatePointerCursorTimer, 16,
-                [](HWND window, UINT, UINT_PTR timer, DWORD) {
-                    auto* app = reinterpret_cast<DesktopApp*>(GetWindowLongPtrW(window, GWLP_USERDATA));
-                    if (!app || !app->applicationControlRuntime_) { KillTimer(window, timer); return; }
-                    try { app->PresentPrivatePointer(); }
-                    catch (...)
-                    {
-                        app->applicationControlRuntime_->privatePointer.End();
-                        app->applicationControlRuntime_->cursor.Hide();
-                        KillTimer(window, timer);
-                    }
-                });
-            if (!runtime.privatePointerTimer)
-            { device.End(); throw Error("input_unavailable", "Private pointer presentation timer could not start"); }
+            // Input isolation applies to all native hosts, including displays
+            // outside a single-monitor session. Create the edges only once.
+            if (!runtime.privateInputEdges.ShowForPrivateInput(instance_))
+                throw Error("input_unavailable", "Private input screen edges could not be displayed");
+            runtime.privatePointerScreens.clear();
+            if (crossMonitor) runtime.privatePointerScreens = monitors;
+            if (runtime.privatePointerShowCursor)
+            {
+                runtime.privatePointerTimerHost = hwnd_;
+                runtime.privatePointerTimer = SetTimer(hwnd_, PrivatePointerCursorTimer, 16,
+                    [](HWND window, UINT, UINT_PTR timer, DWORD) {
+                        auto* app = reinterpret_cast<DesktopApp*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+                        if (!app || !app->applicationControlRuntime_) { KillTimer(window, timer); return; }
+                        try { app->PresentPrivatePointer(); }
+                        catch (...) { app->applicationControlRuntime_->privatePointer.End(); }
+                    });
+                if (!runtime.privatePointerTimer)
+                    throw Error("input_unavailable", "Private pointer presentation timer could not start");
+                PresentPrivatePointer();
+            }
+            return PrivatePointerState(false);
         }
-        PresentPrivatePointer();
-        return PrivatePointerState(false);
+        catch (...) { device.End(); throw; }
     }
     if (method == "input.end")
     {
         Fields(params, {"sessionId"});
         if (Text(params, "sessionId") != runtime.privatePointerSessionId || runtime.privatePointerSessionId.empty())
             throw Error("input_session_not_found", "This private input session is no longer current");
-        device.End(); runtime.cursor.Hide();
+        device.End();
         return PrivatePointerState(false);
     }
     if (method == "ui.openTrayMenu" || method == "ui.openCalendar" || method == "ui.dismissCalendar")
@@ -277,7 +286,7 @@ snowdesktop::control::Value DesktopApp::HandlePrivatePointer(std::string_view me
         });
     if (changed)
     {
-        device.End(); runtime.cursor.Hide();
+        device.End();
         throw Error("display_changed", "The private pointer monitor changed; begin a new session");
     }
     if (method == "ui.openCalendar" || method == "ui.dismissCalendar")

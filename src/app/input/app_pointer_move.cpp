@@ -927,10 +927,11 @@ void DesktopApp::OnMouseMoveAt(
             auto* listSource =
                 dynamic_cast<ListContainer*>(source);
             const auto* popupWidget = GetOpenPopupWidget();
+            const bool fromPopup = mouseDownHit_ == popupMouseDownItem_.get() && popupWidget;
             // Collection::SingleColumn describes its inline layout. A popup
             // row must use the popup's view even in large-folder mode.
             const bool sourceUsesList =
-                mouseDownHit_ == popupMouseDownItem_.get() && popupWidget
+                fromPopup
                     ? UsesCollectionPopupList(*popupWidget)
                     : listSource && listSource->SingleColumn();
             const bool listIconDrag =
@@ -973,9 +974,10 @@ void DesktopApp::OnMouseMoveAt(
             marqueeActive_ = false;
             marqueeWidgetIndex_ = static_cast<size_t>(-1);
             marqueeDockFolderPopup_ = false;
-            // One-cell desktop widgets and Dock collection entries use the
-            // item drag path, including mixed desktop selections.
-            if (dragSession_.SourceList().hasWidgets)
+            // Classify the press, not the current pointer or the payload.
+            // A member dragged out of a popup still belongs to that popup.
+            if (!fromPopup && (dockItem || source == GetDesktopGrid() ||
+                dragSession_.SourceList().hasWidgets))
             {
                 DismissPopupsForDrag();
                 if (!dragSession_.IsActive()) return;

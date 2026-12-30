@@ -448,7 +448,7 @@ void DesktopApp::DismissPopupsForDrag(bool keepTray)
         CloseQuickNavigation(false);
     HideDockWindowPreview();
     if (!luaWidgetPanelRequest_.widgetId.empty() && !luaWidgetPanelRequest_.modal)
-        CloseLuaWidgetPanel({}, keepTray ? "tray-drag" : "widget-drag");
+        CloseLuaWidgetPanel({}, keepTray ? "tray-drag" : "drag");
     if (IsCollectionPopupHostedByFloatingWindow())
     {
         pendingCollectionPopupOpen_.reset();
