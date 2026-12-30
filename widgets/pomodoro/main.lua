@@ -5,9 +5,21 @@ local DEFAULT_WORK_COLOR = 0xFF6347
 local DEFAULT_BREAK_COLOR = 0x4ECDC4
 local PANEL_WIDTH = 380
 local PANEL_HEIGHT = 280
+local DIAL_DIAMETER = 150
+
+-- Both bar entry points use the dial's own margins. Keep the host's
+-- outside-click and Escape dismissal when the title bar is hidden.
+local function panelOptions(options)
+    options.showHeader = false
+    options.padding = 0
+    options.dismissOnOutside = true
+    options.dismissOnEscape = true
+    return options
+end
 
 local fluent = {
     speaker = utf8.char(0xEB42), -- speaker_2_20_regular
+    muted = utf8.char(0xEB4A), -- speaker_mute_20_regular
     play = utf8.char(0xF605),
     pause = utf8.char(0xF5A1),
     stop = utf8.char(0xF72A),
@@ -56,6 +68,11 @@ local settings = {
 local function soundEnabled()
     local value = storage.get("soundEnabled")
     return value == true or value == 1 or value == "1" or value == "true"
+end
+
+local function soundLabel(enabled, separator)
+    return l10n.tr("lua_widget.pomodoro.sound") .. separator ..
+        (enabled and l10n.tr("menu.status.on") or l10n.tr("menu.status.off"))
 end
 
 local function playSound()
@@ -107,27 +124,6 @@ local function loadStyle()
                 descriptor.gradientEndA
         end
     end
-end
-
-local function getPalette()
-    local theme = widget.theme()
-    local darkForeground = theme and theme.contentTheme == 1
-    if darkForeground then
-        return {
-            text = "textPrimary",
-            muted = "textSecondary",
-            track = 0xDCE3EC,
-            statusSurface = 0xEEF2F6,
-            button = 0xE3E9F1,
-        }
-    end
-    return {
-        text = "textPrimary",
-        muted = "textSecondary",
-        track = 0x2A3648,
-        statusSurface = 0x222D3D,
-        button = 0x273449,
-    }
 end
 
 local function nowSeconds()
@@ -472,10 +468,145 @@ local function renderBar(context)
     end
 end
 
+local function secondaryAction(state)
+    if state == "idle" then
+        return "pomodoro.reset", l10n.tr("lua_widget.pomodoro.reset_count"), fluent.reset
+    elseif state == "paused" then
+        return "pomodoro.stop", l10n.tr("lua_widget.pomodoro.stop"), fluent.stop
+    end
+    return "pomodoro.skip", l10n.tr("lua_widget.pomodoro.skip"), fluent.next
+end
+
+local function timerActions(state, unit, vertical)
+    local span = DIAL_DIAMETER * unit
+    local primarySize, secondarySize = 52 * unit, 42 * unit
+    local gap = (span - primarySize - 2 * secondarySize) / 2
+    local darkInk = widget.theme().contentTheme == 1
+    local function button(primary, id, title, glyph)
+        local size = primary and primarySize or secondarySize
+        return view.iconButton({
+            key = id, width = size, height = size,
+            glyph = glyph, iconFont = "fluent", glyphInkCentered = true,
+            fontSize = size / 2,
+            action = { id = id }, tooltip = title,
+            events = {
+                contextMenu = { id = "pomodoro.menu", scope = "component" },
+            },
+            accessibility = { role = "button", label = title },
+            style = {
+                cornerRadius = size / 2,
+                background = primary and "textPrimary" or nil,
+                foreground = primary and (darkInk and 0xFFFFFF or 0x182033) or "textPrimary",
+            },
+            hoverStyle = { opacity = 0.84 },
+            pressedStyle = { opacity = 0.66 },
+        })
+    end
+
+    local enabled = soundEnabled()
+    local layoutActions = vertical and view.column or view.row
+    return layoutActions({
+        key = "pomodoro.actions",
+        width = vertical and primarySize or span,
+        height = vertical and span or primarySize,
+        alignItems = "center", justifyContent = "center", gap = gap,
+        children = {
+            button(false, "pomodoro.sound", soundLabel(enabled, " · "),
+                enabled and fluent.speaker or fluent.muted),
+            button(true, primaryAction(state)),
+            button(false, secondaryAction(state)),
+        },
+    })
+end
+
+local function roundMarkers(timer, unit, height)
+    local dots = {}
+    for i = 1, timer.interval do
+        local current = timer.working and i == timer.completed + 1
+        dots[i] = view.box({
+            key = "pomodoro.round." .. i,
+            width = (current and 14 or 5) * unit, height = 5 * unit,
+            style = {
+                background = current and timer.accent or "textPrimary",
+                cornerRadius = 2.5 * unit,
+                opacity = (current or i <= timer.completed) and 1 or 0.25,
+            },
+        })
+    end
+    return view.row({
+        key = "pomodoro.rounds", width = 116 * unit, height = height * unit,
+        alignItems = "center", justifyContent = "center", gap = 5 * unit,
+        tooltip = timer.label, children = dots,
+    })
+end
+
+local function timerReadout(timer, unit, linear)
+    local function textLine(key, text, size, height, width, weight, color)
+        return view.text({
+            key = key, text = text, width = width * unit, height = height * unit,
+            fontSize = size * unit, fontWeight = weight,
+            textInkAligned = true, verticalAlign = "center", textAlign = "center",
+            textWrap = "noWrap", style = { foreground = color },
+        })
+    end
+
+    local longTime = #timer.time > 5
+    local fontSize = linear and (longTime and 41 or 50) or (longTime and 32 or 39)
+    local status = textLine("pomodoro.state", timer.status, 12,
+        20, 112, 500, "textSecondary")
+    local time = textLine("pomodoro.time", timer.time, fontSize, linear and 56 or 50,
+        linear and 144 or 134, 600, "textPrimary")
+    local rounds = roundMarkers(timer, unit, linear and 14 or 18)
+    local size = (linear and 144 or DIAL_DIAMETER) * unit
+    local thickness = (linear and 4 or 11) * unit
+    local meter = linear and view.progressBar or view.progressRing
+    local progressNode = meter({
+        key = "pomodoro.elapsed", width = size, height = linear and thickness or size,
+        thickness = thickness, value = timer.progress,
+        trackOpacity = 0.16, fillOpacity = 1,
+        style = {
+            background = "textPrimary", foreground = timer.accent,
+            cornerRadius = thickness / 2,
+        },
+        accessibility = { role = "progressbar", label = timer.label },
+    })
+    if linear then
+        return view.column({
+            key = "pomodoro.linear", width = size, height = 112 * unit,
+            alignItems = "center", justifyContent = "center", gap = 6 * unit,
+            children = { status, time, progressNode, rounds },
+        })
+    end
+
+    -- The ring starts at twelve o'clock. Round both ends and leave a
+    -- single starting dot when the timer has not yet advanced.
+    local function cap(key, fraction)
+        local angle = 2 * math.pi * fraction
+        local radius = (size - thickness) / 2
+        return view.shape({
+            key = key, shape = "circle", width = thickness, height = thickness,
+            offset = { x = radius * (1 + math.sin(angle)), y = radius * (1 - math.cos(angle)) },
+            style = { background = timer.accent },
+        })
+    end
+    return view.stack({
+        key = "pomodoro.dial", width = size, height = size,
+        children = {
+            progressNode,
+            cap("pomodoro.startPoint", 0),
+            cap("pomodoro.endPoint", timer.progress),
+            view.column({
+                key = "pomodoro.readout", width = size, height = size, gap = 2 * unit,
+                alignItems = "center", justifyContent = "center",
+                children = { status, time, rounds },
+            }),
+        },
+    })
+end
+
 local function buildView(context)
     loadStyle()
     local config = loadConfig()
-    local palette = getPalette()
     local width = context.layoutSize.width
     local height = context.layoutSize.height
     local state = getState()
@@ -494,20 +625,6 @@ local function buildView(context)
         completedInSet = config.longBreakInterval
     end
 
-    local inPanel = context.surface == "panel" or context.surface == "popover"
-    local panelInkAligned = inPanel or nil
-    local vertical = inPanel or height > width * 1.05
-    local short = math.min(width, height)
-    local padding = short * 0.06
-    local availableWidth = width - padding * 2
-    local infoGap = short * 0.035
-    local majorGap = short * 0.07
-    local buttonGap = short * 0.03
-    local statusHeight = short * 0.14
-    local timeFont = short * (inPanel and 0.24 or 0.20)
-    local progressHeight = short * 0.025
-    local buttonHeight = short * (inPanel and 0.20 or 0.22)
-
     local subline = ""
     if activePhase == "work" then
         subline = l10n.tr("lua_widget.pomodoro.round_current",
@@ -516,171 +633,18 @@ local function buildView(context)
         subline = l10n.tr("lua_widget.pomodoro.round_completed",
             completedInSet, config.longBreakInterval)
     end
-    local label = stateLabel(state) .. subline
-    local timeText = formatTime(remaining)
-    local actionFont
-
-    local function actionButton(id, buttonLabel, height,
-        background, foreground, primary)
-        return view.button({
-            key = id,
-            label = buttonLabel,
-            width = "fill",
-            height = height,
-            fontSize = actionFont,
-            bold = primary,
-            textAlign = "center",
-            verticalAlign = inPanel and "center" or nil,
-            textInkAligned = panelInkAligned,
-            textWrap = inPanel and "wrap" or nil,
-            maxLines = inPanel and 2 or nil,
-            action = { id = id },
-            events = {
-                contextMenu = { id = "pomodoro.menu", scope = "component" },
-            },
-            accessibility = {
-                role = "button",
-                label = buttonLabel,
-            },
-            style = {
-                background = background,
-                foreground = foreground,
-                cornerRadius = height * 0.32,
-            },
-            hoverStyle = { opacity = 0.88 },
-            pressedStyle = { opacity = 0.74 },
-        })
-    end
-
-    local primaryId, primaryLabel = primaryAction(state)
-    local secondaryAction
-    if state == "idle" then
-        secondaryAction = { "pomodoro.reset",
-            l10n.tr("lua_widget.pomodoro.reset_count") }
-    elseif state == "paused" then
-        secondaryAction = { "pomodoro.stop",
-            l10n.tr("lua_widget.pomodoro.stop") }
-    else
-        secondaryAction = { "pomodoro.skip",
-            l10n.tr("lua_widget.pomodoro.skip") }
-    end
-
-    local timeGlyphs = math.max(1, #timeText)
-    local timeWidthFactor = timeGlyphs * 0.55 +
-        math.max(0, timeGlyphs - 1) * 0.018
-    local infoWidth
-    local actionWidth
-    if vertical then
-        infoWidth = availableWidth * 0.90
-        actionWidth = availableWidth * 0.88
-    else
-        local sharedWidth = availableWidth - majorGap
-        local maximumTimeWidth = sharedWidth * 0.70
-        timeFont = math.min(timeFont, maximumTimeWidth / timeWidthFactor)
-        local requiredTimeWidth = timeFont * timeWidthFactor
-        infoWidth = math.max(sharedWidth * 0.56, requiredTimeWidth)
-        actionWidth = sharedWidth - infoWidth
-    end
-    local timeLetterSpacing = timeFont * 0.018
-    local requiredTimeWidth = math.max(timeFont,
-        timeGlyphs * timeFont * 0.55 +
-            math.max(0, timeGlyphs - 1) * timeLetterSpacing)
-    infoWidth = math.max(infoWidth, requiredTimeWidth)
-    local timeHeight = timeFont * 1.18
-    local statusFont = math.min(short * 0.055, infoWidth * 0.075)
-    local buttonWidth = inPanel and (actionWidth - buttonGap) / 2 or actionWidth
-    actionFont = math.min(short * 0.065, buttonWidth * 0.15)
-    local progressWidth = infoWidth * 0.76
-
-    local status = view.badge({
-        key = "pomodoro.state",
-        text = label,
-        width = "auto",
-        height = statusHeight,
-        padding = { horizontal = statusHeight * 0.42 },
-        fontSize = statusFont,
-        bold = true,
-        textAlign = "center",
-        verticalAlign = inPanel and "center" or nil,
-        textInkAligned = panelInkAligned,
-        style = {
-            background = palette.statusSurface,
-            foreground = accent,
-            cornerRadius = statusHeight / 2,
-        },
-    })
-    local timer = view.text({
-        key = "pomodoro.time",
-        text = timeText,
-        width = "auto",
-        minWidth = requiredTimeWidth,
-        height = timeHeight,
-        flexShrink = 0,
-        fontSize = timeFont,
-        bold = true,
-        textAlign = "center",
-        verticalAlign = inPanel and "center" or nil,
-        textInkAligned = panelInkAligned,
-        textWrap = "noWrap",
-        overflowText = "clip",
-        letterSpacing = timeLetterSpacing,
-        style = { foreground = palette.text },
-    })
-    local progressBar = view.progressBar({
-        key = "pomodoro.progress",
-        width = progressWidth,
-        height = progressHeight,
-        thickness = progressHeight,
-        value = progress(config, remaining),
-        trackOpacity = 1,
-        fillOpacity = 1,
-        style = {
-            background = palette.track,
-            foreground = accent,
-            cornerRadius = progressHeight / 2,
-        },
-        accessibility = {
-            role = "progressbar",
-            label = label,
-        },
-    })
-
-    local overviewHeight = statusHeight + timeHeight + progressHeight + infoGap * 2
-    local overview = view.column({
-        key = "pomodoro.overview",
-        width = infoWidth,
-        minWidth = infoWidth,
-        height = overviewHeight,
-        flexShrink = 0,
-        gap = infoGap,
-        alignItems = "center",
-        justifyContent = "center",
-        children = { status, timer, progressBar },
-    })
-    local actionLayout = inPanel and view.row or view.column
-    local actions = actionLayout({
-        key = "pomodoro.actions",
-        width = actionWidth,
-        height = inPanel and buttonHeight or buttonHeight * 2 + buttonGap,
-        gap = buttonGap,
-        alignItems = "stretch",
-        justifyContent = "center",
-        children = {
-            actionButton(primaryId, primaryLabel, buttonHeight,
-                accent, palette.text, true),
-            actionButton(secondaryAction[1], secondaryAction[2], buttonHeight,
-                palette.button, palette.muted, false),
-        },
-    })
-
-    -- The popup header already moves the content area below the frame center.
-    -- Leave a little extra room below the controls to center the countdown.
+    local status = stateLabel(state)
+    local timer = {
+        status = status, label = status .. subline,
+        time = formatTime(remaining), progress = progress(config, remaining),
+        accent = accent, interval = config.longBreakInterval,
+        working = activePhase == "work",
+        completed = activePhase == "work" and sessionsInSet or completedInSet,
+    }
     local content = {
         key = "pomodoro.surface",
         width = "fill",
         height = "fill",
-        padding = inPanel and { horizontal = padding, top = padding, bottom = padding + infoGap } or padding,
-        gap = majorGap,
         alignItems = "center",
         justifyContent = "center",
         events = {
@@ -691,9 +655,33 @@ local function buildView(context)
             role = "group",
             label = l10n.tr("lua_widget.pomodoro.name"),
         },
-        children = { overview, actions },
     }
-    return vertical and view.column(content) or view.row(content)
+    local panel = context.surface == "panel" or context.surface == "popover"
+    local side = width > height * 1.05
+    local linear = not panel and width >= height * 1.55
+    local vertical = side and width < height * 2.4
+    local unit, actionUnit
+    if linear then
+        unit = math.min(width / (vertical and 222 or 354), height / 128)
+        -- Align the buttons to the visible label and round markers.
+        actionUnit = vertical and unit * 102 / DIAL_DIAMETER or unit
+    else
+        -- Both layouts use the same diameter for the dial and the
+        -- full button span, including the two gaps.
+        unit = side and math.min(width / 254, height / 194)
+            or math.min(width / 188, height / 246)
+        if panel then
+            -- Leave breathing room on all sides of the headerless popup.
+            unit = math.min(unit, width / 304, height / 228)
+        end
+        actionUnit = unit
+    end
+    content.gap = (side and 18 or 12) * unit
+    content.children = {
+        timerReadout(timer, unit, linear),
+        timerActions(state, actionUnit, vertical),
+    }
+    return side and view.row(content) or view.column(content)
 end
 
 local function event(_context, model, value)
@@ -720,11 +708,11 @@ local function event(_context, model, value)
     end
     if value.kind ~= "action" then return end
     if value.id == "pomodoro.openPanel" then
-        widget.openPanel({
+        widget.openPanel(panelOptions({
             title = l10n.tr("lua_widget.pomodoro.name"),
             width = PANEL_WIDTH,
             height = PANEL_HEIGHT,
-        })
+        }))
     elseif value.id == "pomodoro.sound" then
         if not soundEnabled() and
             not widget.hasPermission("audio.playback") then
@@ -791,8 +779,7 @@ local function menu(_context, _model, request)
     }
     items[#items + 1] = {
         id = "pomodoro.sound",
-        label = l10n.tr("lua_widget.pomodoro.sound") .. "\t" ..
-            (soundEnabled() and l10n.tr("menu.status.on") or l10n.tr("menu.status.off")),
+        label = soundLabel(soundEnabled(), "\t"),
         icon = fluent.speaker, iconFont = "fluent",
         keepOpen = true,
     }
@@ -841,6 +828,7 @@ descriptor = {
         panel = buildView,
         panelWidth = PANEL_WIDTH,
         panelHeight = PANEL_HEIGHT,
+        panelOptions = panelOptions({}),
     },
     dock = { size = barSize, render = renderBar },
     event = event,
