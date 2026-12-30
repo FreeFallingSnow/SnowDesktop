@@ -8,6 +8,8 @@
 #include <cstring>
 #include <stdexcept>
 #include <utility>
+#include <winrt/Windows.UI.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 
 namespace snowdesktop::choice_dialog
 {
@@ -42,11 +44,12 @@ struct Dialog
     unsigned dpi;
     POINT anchor{};
     HWND window = nullptr, title = nullptr, body = nullptr, list = nullptr, hot = nullptr;
-    HFONT heading = nullptr, font = nullptr, symbol = nullptr;
+    HFONT heading = nullptr, font = nullptr, strong = nullptr, caption = nullptr, symbol = nullptr;
     HBRUSH background = nullptr;
     native_form::Palette colors{};
-    COLORREF accent = 0, footer = 0;
-    RECT badge{};
+    COLORREF critical = 0, footer = 0, separator = 0;
+    int titleBottom = 0;
+    bool links = false;
     int width = 0, height = 0, divider = 0;
     int result = IDCANCEL;
     std::size_t selected = 0;
@@ -59,6 +62,8 @@ struct Dialog
         if (heading) DeleteObject(heading);
         if (font) DeleteObject(font);
         if (symbol) DeleteObject(symbol);
+        if (strong) DeleteObject(strong);
+        if (caption) DeleteObject(caption);
     }
 
     int Px(int dip) const { return native_form::Scale(dip, dpi); }
@@ -67,15 +72,30 @@ struct Dialog
     {
         colors = native_form::ResolvePalette(appearance);
         const bool dark = appearance.contentTheme == 0;
-        accent = colors.accent;
         footer = colors.background;
+        separator = colors.border;
+        critical = colors.foreground;
         if (!colors.highContrast)
         {
-            // A muted action strip separates the decision from its explanation.
-            footer = Blend(colors.background, dark ? RGB(255,255,255) : RGB(0,0,0), 4);
-            accent = dark ? RGB(112,198,255) : RGB(0,97,180);
-            if (request.tone == Tone::Destructive) accent = dark ? RGB(255,150,150) : RGB(183,36,50);
-            if (request.tone == Tone::Warning) accent = dark ? RGB(255,200,100) : RGB(145,84,0);
+            // ContentDialog uses the base surface for actions, and a lighter
+            // layer for the content. Keep the system accent for the default.
+            footer = dark ? RGB(32,32,32) : RGB(243,243,243);
+            colors.background = dark ? RGB(43,43,43) : RGB(255,255,255);
+            colors.foreground = dark ? RGB(255,255,255) : RGB(27,27,27);
+            colors.secondary = dark ? RGB(207,207,207) : RGB(96,96,96);
+            colors.field = dark ? RGB(46,46,46) : RGB(252,252,252);
+            colors.border = dark ? RGB(65,65,65) : RGB(218,218,218);
+            separator = dark ? RGB(28,28,28) : RGB(229,229,229);
+            critical = dark ? RGB(255,153,164) : RGB(196,43,28);
+            colors.accent = dark ? RGB(96,205,255) : RGB(0,103,192);
+            colors.accentText = dark ? RGB(0,0,0) : RGB(255,255,255);
+            try
+            {
+                using namespace winrt::Windows::UI::ViewManagement;
+                const auto color = UISettings{}.GetColorValue(dark ? UIColorType::AccentLight2 : UIColorType::AccentDark1);
+                colors.accent = RGB(color.R, color.G, color.B);
+            }
+            catch (const winrt::hresult_error&) {} // Also usable before WinRT is initialized.
         }
         if (background) DeleteObject(background);
         background = CreateSolidBrush(colors.background);
@@ -117,21 +137,25 @@ struct Dialog
         return DefSubclassProc(button, message, wp, lp);
     }
 
+    void SetBody(bool includeTitle)
+    {
+        std::wstring text;
+        if (includeTitle) text = request.title + L"\r\n\r\n";
+        for (const auto ch : request.content)
+        {
+            if (ch == L'\n' && !text.empty() && text.back() != L'\r') text += L'\r';
+            text += ch;
+        }
+        if (!SetWindowTextW(body, text.c_str())) throw std::runtime_error("dialog content");
+    }
+
     void Build()
     {
         Palette();
         SetWindowTextW(window, request.caption.c_str());
         title = Child(L"STATIC", 200, request.title, SS_NOPREFIX);
         if (request.options.empty())
-        {
-            std::wstring text;
-            for (const auto ch : request.content)
-            {
-                if (ch == L'\n' && !text.empty() && text.back() != L'\r') text += L'\r';
-                text += ch;
-            }
-            body = Child(L"EDIT", 201, text, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL);
-        }
+            body = Child(L"EDIT", 201, L"", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL);
         else
         {
             list = Child(L"LISTBOX", 202, L"", LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP);
@@ -164,9 +188,14 @@ struct Dialog
         if (heading) DeleteObject(heading);
         if (font) DeleteObject(font);
         if (symbol) DeleteObject(symbol);
+        if (strong) DeleteObject(strong);
+        if (caption) DeleteObject(caption);
         font = next;
         heading = nextHeading;
-        symbol = CreateFontW(-Px(19), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+        strong = native_form::CreateFormFont(dpi, 14, FW_SEMIBOLD);
+        caption = native_form::CreateFormFont(dpi, 12);
+        if (!strong || !caption) throw std::runtime_error("dialog command font");
+        symbol = CreateFontW(-Px(12), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe MDL2 Assets");
     }
 
@@ -181,6 +210,51 @@ struct Dialog
         SelectObject(dc, previous);
         ReleaseDC(window, dc);
         return singleLine ? bounds.right : bounds.bottom;
+    }
+
+    std::wstring WrapTitle(int available) const
+    {
+        // STATIC may split Latin words in the middle on a CJK desktop.
+        std::wstring text = request.title;
+        std::size_t start = 0, previous = 0;
+        for (auto end = text.find(L' '); end != std::wstring::npos; end = text.find(L' ', end + 1))
+        {
+            if (previous > start && Measure(text.substr(start, end - start), heading, available, true) > available)
+            {
+                text[previous] = L'\n';
+                start = previous + 1;
+            }
+            previous = end;
+        }
+        if (previous > start && Measure(text.substr(start), heading, available, true) > available)
+            text[previous] = L'\n';
+        return text;
+    }
+
+    // Both measurement and painting use the same wrapping width and fonts.
+    int CommandText(const std::wstring& label, int available, HDC dc = nullptr) const
+    {
+        const int left = Px(16);
+        int y = Px(10);
+        const auto line = [&](const std::wstring& text, HFONT face, COLORREF color) {
+            const int h = Measure(text, face, available);
+            if (dc)
+            {
+                RECT r{left, y, left + available, y + h};
+                SetTextColor(dc, color);
+                SelectObject(dc, face);
+                DrawTextW(dc, text.c_str(), -1, &r, DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL);
+            }
+            y += h;
+        };
+        const auto split = label.find(L'\n');
+        line(label.substr(0, split), strong, colors.foreground);
+        if (split != std::wstring::npos)
+        {
+            y += Px(2);
+            line(label.substr(split + 1), caption, colors.secondary);
+        }
+        return y + Px(10);
     }
 
     void Place(const RECT* suggested = nullptr)
@@ -199,34 +273,53 @@ struct Dialog
         Fonts();
         const auto work = preview ? RECT{0, 0, Px(1280), Px(800)} : monitor.rcWork;
         const int workWidth = work.right - work.left, workHeight = work.bottom - work.top;
-        const int inset = Px(24), gap = Px(8);
         const int count = static_cast<int>(request.actions.size());
-        const int maxHeight = (std::min)(Px(680), workHeight - Px(24));
-        width = (std::min)(Px(count > 2 ? 492 : 432), workWidth - Px(24));
+        const int maxHeight = (std::min)(Px(756), workHeight - Px(24));
+        const bool compact = maxHeight < Px(480);
+        const int inset = Px(compact ? 16 : 24), gap = Px(8);
+        width = (std::min)(Px(count > 2 ? 520 : 408), workWidth - Px(24));
         const int inner = width - inset * 2;
+        if (inner < Px(100)) throw std::runtime_error("insufficient dialog width");
+        auto headingText = WrapTitle(inner);
+        // A component name is unbounded. Keep the full identity available in
+        // the scrollable text if its heading outgrows the two-line title area.
+        if (body)
+        {
+            const bool overflow = Measure(headingText, heading, inner) > Px(56) ||
+                Measure(request.title, heading, inner, true) > 2 * inner;
+            if (overflow) headingText = request.caption;
+            SetBody(overflow);
+        }
+        SetWindowTextW(title, headingText.c_str());
+        const int titleHeight = (std::max)(Px(28), Measure(headingText, heading, inner) + Px(2));
+        MoveWindow(title, inset, inset, inner, titleHeight, FALSE);
+        titleBottom = inset + titleHeight;
+        const int top = titleBottom + Px(12);
+
+        // Permission decisions are command links in the content area. Only
+        // cancellation belongs in the action strip. All other dialogs use
+        // equal-width actions, stacked only when translations require it.
+        links = request.tone == Tone::Permission && request.actions.back().id == IDCANCEL;
         const int buttonWidth = (inner - (count - 1) * gap) / count;
-        const bool stacked = std::ranges::any_of(request.actions, [&](const Action& action) {
+        const bool stacked = links || std::ranges::any_of(request.actions, [&](const Action& action) {
             return action.label.find(L'\n') != std::wstring::npos ||
-                Measure(action.label, font, inner, true) + Px(28) > buttonWidth;
+                Measure(action.label, font, inner, true) + Px(24) > buttonWidth;
         });
         const int actionWidth = stacked ? inner : buttonWidth;
-        const int titleWidth = inner - Px(48);
-        const int titleHeight = (std::min)(Px(84), Measure(request.title, heading, titleWidth) + Px(2));
-        const int rowHeight = (std::max)(Px(36), titleHeight);
-        badge = {inset, inset + (rowHeight - Px(36)) / 2, inset + Px(36), inset + (rowHeight + Px(36)) / 2};
-        MoveWindow(title, inset + Px(48), inset + (rowHeight - titleHeight) / 2,
-            titleWidth, titleHeight, FALSE);
-        const int top = inset + rowHeight + Px(14);
         std::vector<int> heights;
-        int strip = Px(32);
+        int strip = 2 * inset, choices = 0;
         for (const auto& action : request.actions)
         {
-            const int h = (std::max)(Px(38), Measure(action.label, font, actionWidth - Px(24)) + Px(16));
+            const bool link = links && action.id != IDCANCEL;
+            const int h = link ? CommandText(action.label, actionWidth - Px(52)) :
+                (std::max)(Px(32), Measure(action.label, font, actionWidth - Px(20)) + Px(10));
             heights.push_back(h);
-            if (stacked) strip += h + gap;
+            if (link) choices += h + Px(4);
+            else if (stacked) strip += h + gap;
         }
         strip += stacked ? -gap : heights.front();
-        const int available = maxHeight - top - Px(24) - strip;
+        if (links) choices += Px(12);
+        const int available = maxHeight - top - inset - strip - choices;
         if (available < Px(28)) throw std::runtime_error("insufficient dialog space");
         int extent = 0;
         if (body)
@@ -249,15 +342,16 @@ struct Dialog
             extent = (std::min)(available, (std::min)(10, static_cast<int>(request.options.size())) * row + Px(6));
             MoveWindow(list, inset, top, inner, extent, FALSE);
         }
-        divider = top + extent + Px(22);
+        divider = top + extent + choices + inset;
         height = divider + strip;
-        int y = divider + Px(16);
+        int y = links ? top + extent + Px(16) : divider + inset;
         for (int i = 0; i < count; ++i)
         {
             const int x = inset + (stacked ? 0 : i * (buttonWidth + gap));
+            if (links && request.actions[i].id == IDCANCEL) y = divider + inset;
             MoveWindow(GetDlgItem(window, request.actions[i].id), x, y,
                 !stacked && i == count - 1 ? width - inset - x : actionWidth, heights[i], FALSE);
-            if (stacked) y += heights[i] + gap;
+            if (stacked) y += heights[i] + (links ? Px(4) : gap);
         }
         const int x = suggested ? std::clamp<int>(suggested->left, work.left, work.right - width)
                                 : work.left + (workWidth - width) / 2;
@@ -265,7 +359,7 @@ struct Dialog
                       : work.top + (workHeight - height) / 2;
         SetWindowPos(window, preview ? nullptr : HWND_TOPMOST, x, y, width, height,
             SWP_NOACTIVATE | (preview ? SWP_NOZORDER : 0));
-        const int radius = native_form::detail::Radius(appearance.cornerRadius, dpi);
+        const int radius = native_form::detail::Radius((std::min)(appearance.cornerRadius, 8.f), dpi);
         const auto region = radius ? CreateRoundRectRgn(0, 0, width + 1, height + 1, 2 * radius, 2 * radius) : nullptr;
         if (!SetWindowRgn(window, region, TRUE) && region) DeleteObject(region);
         RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
@@ -277,24 +371,15 @@ struct Dialog
         using namespace native_form::detail;
         const int saved = SaveDC(dc);
         const int line = (std::max)(1, Px(1));
-        const int radius = Radius(appearance.cornerRadius, dpi);
+        const int radius = Radius((std::min)(appearance.cornerRadius, 8.f), dpi);
         const RECT bounds{0, 0, width, height};
         FillRect(dc, &bounds, background);
         Fill(dc, {0, divider, width, height}, footer);
-        Fill(dc, {0, divider, width, divider + line}, colors.border);
+        Fill(dc, {0, divider, width, divider + line}, separator);
         const auto border = CreatePen(PS_SOLID, line, colors.border);
         SelectObject(dc, border);
         SelectObject(dc, GetStockObject(NULL_BRUSH));
         RoundRect(dc, 0, 0, width, height, radius * 2, radius * 2);
-        const auto tint = colors.highContrast ? colors.background : Blend(colors.background, accent, 13);
-        Rounded(dc, badge, tint, colors.highContrast ? accent : tint, Px(10));
-        auto icon = badge;
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, accent);
-        SelectObject(dc, symbol);
-        const auto glyph = request.tone == Tone::Destructive ? L"\uE74D" :
-            request.tone == Tone::Permission ? L"\uEA18" : request.tone == Tone::Warning ? L"\uE7BA" : L"\uE946";
-        DrawTextW(dc, glyph, -1, &icon, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         RestoreDC(dc, saved);
         if (border) DeleteObject(border);
     }
@@ -303,31 +388,50 @@ struct Dialog
     {
         using namespace native_form::detail;
         const bool enabled = !(item.itemState & ODS_DISABLED);
-        const bool primary = enabled && (request.tone == Tone::Permission ?
-            static_cast<int>(item.CtlID) == request.defaultId :
-            static_cast<int>(item.CtlID) == request.actions.front().id);
+        const int id = static_cast<int>(item.CtlID);
+        const bool link = links && id != IDCANCEL;
+        const bool primary = enabled && !links && id == request.defaultId;
+        const bool destructive = request.tone == Tone::Destructive && id == request.actions.front().id;
         const bool focused = (item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT);
-        const auto ink = primary && request.tone == Tone::Destructive && !colors.highContrast ?
-            RGB(183,36,50) : colors.accent;
-        auto fill = primary ? ink : colors.field;
-        const auto text = !enabled ? colors.secondary : primary ? colors.accentText : colors.foreground;
+        auto fill = primary ? colors.accent : colors.field;
+        const auto text = !enabled ? colors.secondary : primary ? colors.accentText :
+            destructive ? critical : colors.foreground;
         if (enabled && !colors.highContrast)
-            fill = Blend(fill, text, item.itemState & ODS_SELECTED ? 15 : hot == item.hwndItem ? 7 : 0);
+            fill = Blend(fill, text, item.itemState & ODS_SELECTED ? 10 : hot == item.hwndItem ? 5 : 0);
         const auto dc = item.hDC;
         const int saved = SaveDC(dc);
-        Fill(dc, item.rcItem, footer);
-        Rounded(dc, item.rcItem, fill, primary ? ink : focused ? colors.accent : colors.border,
-            Px(7), (std::max)(1, Px(1)));
-        SelectObject(dc, font);
+        const auto& bounds = item.rcItem;
+        Fill(dc, bounds, link ? colors.background : footer);
+        const auto stroke = focused || primary ? colors.accent :
+            link && !colors.highContrast ? Blend(colors.background, colors.foreground, 10) : colors.border;
+        Rounded(dc, bounds, fill, stroke, Px(link ? 6 : 4), (std::max)(1, Px(1)));
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, text);
         const auto label = Text(item.hwndItem);
-        auto area = item.rcItem;
-        InflateRect(&area, -Px(12), 0);
-        RECT measured = area;
-        DrawTextW(dc, label.c_str(), -1, &measured, DT_CALCRECT | DT_NOPREFIX | DT_WORDBREAK);
-        area.top += (area.bottom - measured.bottom) / 2;
-        DrawTextW(dc, label.c_str(), -1, &area, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+        auto area = bounds;
+        if (link)
+        {
+            if ((item.itemState & ODS_FOCUS) && !colors.highContrast)
+            {
+                const int middle = bounds.bottom / 2;
+                Rounded(dc, {Px(1), middle - Px(8), Px(4), middle + Px(8)},
+                    colors.accent, colors.accent, Px(2));
+            }
+            CommandText(label, bounds.right - Px(52), dc);
+            area.left = area.right - Px(36);
+            SetTextColor(dc, hot == item.hwndItem ? colors.accent : colors.secondary);
+            SelectObject(dc, symbol);
+            DrawTextW(dc, L"\uE76C", -1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
+        else
+        {
+            SelectObject(dc, font);
+            SetTextColor(dc, text);
+            InflateRect(&area, -Px(10), 0);
+            RECT measured = area;
+            DrawTextW(dc, label.c_str(), -1, &measured, DT_CALCRECT | DT_NOPREFIX | DT_WORDBREAK);
+            area.top += (area.bottom - measured.bottom) / 2;
+            DrawTextW(dc, label.c_str(), -1, &area, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+        }
         if (focused)
         {
             auto focus = item.rcItem;
@@ -388,8 +492,7 @@ struct Dialog
             case WM_CTLCOLORLISTBOX:
             {
                 const auto dc = reinterpret_cast<HDC>(wp);
-                SetTextColor(dc, reinterpret_cast<HWND>(lp) == self->body ?
-                    self->colors.secondary : self->colors.foreground);
+                SetTextColor(dc, self->colors.foreground);
                 SetBkColor(dc, self->colors.background);
                 return reinterpret_cast<INT_PTR>(self->background);
             }
@@ -409,7 +512,7 @@ struct Dialog
             {
                 POINT point{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
                 ScreenToClient(hwnd, &point);
-                if (point.y > self->badge.bottom + self->Px(6)) return FALSE;
+                if (point.y > self->titleBottom + self->Px(6)) return FALSE;
                 SetWindowLongPtrW(hwnd, DWLP_MSGRESULT, HTCAPTION);
                 return TRUE;
             }

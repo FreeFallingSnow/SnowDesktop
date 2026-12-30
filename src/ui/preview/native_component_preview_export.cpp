@@ -334,7 +334,7 @@ DesktopApp::ExportNativeComponentPreviews(
             if (image.pixels.empty()) { result.error = "cannot render choice dialog"; return false; }
             if (!preview_png::Save(path, image.width, image.height, image.pixels, result.error)) return false;
             result.outputs.push_back({request.component, name, path, false, false, false, false, false, false,
-                static_cast<int>(std::lround(appearance.cornerRadius * request.dpi / 96.f)), image.width, image.height});
+                static_cast<int>(std::lround((std::min)(appearance.cornerRadius, 8.f) * request.dpi / 96.f)), image.width, image.height});
             return true;
         };
         const choice_dialog::Action cancel{IDCANCEL, _LW("settings.dialog.cancel")};
@@ -348,7 +348,9 @@ DesktopApp::ExportNativeComponentPreviews(
             !render("permission", {_LFW("app.widget_permission.instruction", L"SnowDesktop"),
                 std::wstring(_LW("app.widget_permission.source_builtin")) + L"\n\n" +
                     _LW("app.widget_permission.permissions_required_heading") + L"\n  \u2022 " +
-                    _LW("app.settings.widgets_permission_system_network_read") + L"\n\n" +
+                    _LW("app.settings.widgets_permission_media_read") + L"\n\n" +
+                    _LW("app.widget_permission.permissions_optional_heading") + L"\n  \u2022 " +
+                    _LW("app.settings.widgets_permission_media_action") + L"\n\n" +
                     _LW("app.widget_permission.runtime_notice"),
                 {{100, _LW("app.widget_permission.allow")}, {102, _LW("app.widget_permission.allow_required")},
                     {101, _LW("app.widget_permission.deny")}, cancel}, choice_dialog::Tone::Permission, 101}))
