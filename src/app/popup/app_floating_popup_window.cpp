@@ -1390,13 +1390,19 @@ void DesktopApp::UpdateCollectionPopupBackdrop(bool submit)
     else popupFanBackdropCount_ = 0;
     if (collectionPanel)
     {
-        RECT panel = GetCollectionPopupRect(*popup);
-        if (const auto* motion = GetCollectionPopupResizeTransition()) panel = motion->Panel(panel);
+        const RECT layout = GetCollectionPopupRect(*popup);
+        const auto* motion = GetCollectionPopupResizeTransition();
+        const RECT panel = motion ? motion->Panel(layout) : layout;
         const auto key = reinterpret_cast<std::uintptr_t>(&popupAnimation_);
         const bool iconsOnly = !collectionPopupGlassTheme_;
         const float radius = 18.0f * GetCollectionPopupLayoutMetrics(*popup).scale;
         const bool prepared = collectionPopupBackdropCompositor_.AddPanel(
             panel, radius, iconsOnly ? 0.f : collectionPopupBlurRadius_, key);
+        // Keep the glass input and its native fence on the same envelope as
+        // the foreground surface. The visible panel and hit region still move.
+        if (prepared)
+            collectionPopupBackdropCompositor_.SetPanelAnimationFence(
+                key, motion ? motion->ReservedPanel(layout) : RECT{});
         if (!UsesCollectionPopupList(*popup))
         {
             // The silhouette and body have the same local coordinates and the
@@ -1591,6 +1597,7 @@ void DesktopApp::UpdateFloatingPopupWindowBounds(
 
     if (!wasVisible || boundsChanged || regionChanged || viewportChanged)
     {
+        snowdesktop::performance::Scope applyRegion("popup", "hit_region");
         HRGN windowRegion = CreateRectRgn(0, 0, 0, 0);
         bool regionReady = windowRegion != nullptr;
         auto appendRegion = [&](RECT rect, float radius) {

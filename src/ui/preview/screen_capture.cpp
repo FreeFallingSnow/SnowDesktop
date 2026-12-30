@@ -20,9 +20,9 @@
 #include <fstream>
 #include <functional>
 #include <mutex>
-#include <optional>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 namespace snowdesktop::screen_capture
 {
@@ -278,7 +278,7 @@ void RecordFrames(State& state, const std::atomic<bool>& cancelled, const std::f
     std::ofstream mapping(state.frameMapPath, std::ios::binary | std::ios::trunc);
     if (!mapping || !(mapping << "frame,outputTime100ns,sourceSequence,sourceTime100ns,sourceRelative100ns,writeStartedElapsed100ns,repeated\n"))
         throw std::runtime_error("capture_frame_map_failed");
-    std::optional<Pixels> pending;
+    Pixels pending;
     std::uint64_t lastUsed = 0, usedSources = 0;
     auto lastPublished = QpcTime(), lastValidated = lastPublished;
     const auto duration = static_cast<std::int64_t>(state.durationMs) * 10000;
@@ -289,24 +289,25 @@ void RecordFrames(State& state, const std::atomic<bool>& cancelled, const std::f
         if (now - lastValidated >= 2000000)
         { reader.Validate(); lastValidated = now; }
         if (state.elapsed100ns > duration + 50000000LL) throw std::runtime_error("capture_encoder_too_slow");
-        Pixels fresh;
-        if (reader.Latest(fresh))
+        const auto target = video_writer::FrameTime(state.frames, state.fps);
+        // Preserve the newest eligible image as soon as it arrives. Readback
+        // and encoding can straddle a deadline. A future image must neither
+        // replace the eligible one nor be back-dated into the current slot.
+        if (!pending.sequence && reader.Latest(pending))
         {
-            if (fresh.time100ns < state.lastFrameTime100ns) throw std::runtime_error("capture_nonmonotonic_time");
-            state.lastFrameTime100ns = fresh.time100ns;
-            pending = std::move(fresh);
+            if (pending.time100ns < state.lastFrameTime100ns) throw std::runtime_error("capture_nonmonotonic_time");
+            state.lastFrameTime100ns = pending.time100ns;
+        }
+        if (pending.sequence && pending.time100ns - origin <= target)
+        {
+            std::swap(held, pending);
+            pending.sequence = 0; // Retain the previous pixel allocation for the next readback.
         }
         state.capturedFrames = reader.CapturedFrames();
-        const auto target = video_writer::FrameTime(state.frames, state.fps);
         if (state.frames < expected && state.elapsed100ns >= target)
         {
             if (state.elapsed100ns - target > 5000000LL)
                 throw std::runtime_error("capture_encoder_too_slow");
-            // Never back-date a newly captured image into an earlier output
-            // slot. If encoding/readback missed a deadline, repeat the last
-            // eligible image and make that loss visible in the frame map.
-            if (pending && pending->time100ns - origin <= target)
-            { held = std::move(*pending); pending.reset(); }
             const bool repeated = held.sequence == lastUsed;
             writer.Write(held.data);
             if (!(mapping << state.frames << ',' << target << ',' << held.sequence << ',' << held.time100ns << ','

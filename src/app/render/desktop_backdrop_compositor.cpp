@@ -1552,6 +1552,7 @@ struct DesktopBackdropCompositor::Impl
         // The helper HWND is a synchronous visibility fence for the separate
         // Windows Composition tree. Ordinary collections fence each panel;
         // staged Dock collections fence the allocation and guide exclusion.
+        snowdesktop::performance::Scope applyRegion("render", "backdrop.set_window_region");
         if (!SetWindowRgn(backdropWindow, panelRegion, FALSE))
         {
             DeleteObject(panelRegion);
@@ -5347,19 +5348,22 @@ void DesktopBackdropCompositor::SetPanelAnimationFence(
     const auto panel = impl_->FindPanel({}, ownerKey);
     if (panel == impl_->panels.end()) return;
 
-    // Reserve the whole roll envelope for both native coverage and sampling.
-    // The displayed height can change without moving the edge of the filter input.
+    // Widget rolls keep their top and sides fixed. A resizing popup can
+    // move on all four edges inside a single reserved sampling rectangle.
     const RECT& visible = panel->regionFrame;
     const RECT previous = panel->animationFence.value_or(RECT{});
-    if (!IsRectEmpty(&frame) && frame.left == visible.left &&
-        frame.top == visible.top && frame.right == visible.right &&
-        frame.bottom >= visible.bottom)
+    const bool contains = frame.left <= visible.left && frame.top <= visible.top &&
+        frame.right >= visible.right && frame.bottom >= visible.bottom;
+    const bool roll = frame.left == visible.left && frame.top == visible.top && frame.right == visible.right;
+    if (!IsRectEmpty(&frame) && contains && (roll || impl_->popupMode))
         panel->animationFence = frame;
     else
         panel->animationFence.reset();
     const RECT current = panel->animationFence.value_or(RECT{});
     if (!EqualRect(&previous, &current))
     {
+        snowdesktop::performance::Value("render", "backdrop.fence_pixels", {},
+            static_cast<double>(current.right - current.left) * (current.bottom - current.top), ownerKey);
         if (!panel->iconRegionsApplied)
             panel->SetBaseSampleBounds(impl_->submittedPopupDisplayClip, impl_->popupSampling);
         // Regional brushes are prepared with their matching masks by the
