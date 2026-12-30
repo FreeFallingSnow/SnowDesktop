@@ -95,13 +95,19 @@ local function registerBarInteraction(width, height, track)
 end
 
 local function disc(track, x, y, size, colors, glyph, scale)
-    local radius = size * 0.5
-    local stroke = math.max(0.7, size * 0.007)
-    draw.circle(x, y, radius, colors.record, 0.98)
-    draw.arc(x, y, radius-stroke/2, 0, 360, stroke, colors.groove, 0.98)
-    draw.arc(x, y, radius*0.84, 0, 360, stroke, colors.groove, 0.56)
-    draw.arc(x, y, radius*0.74, 0, 360, stroke, colors.groove, 0.40)
-    local label = size * 0.64
+    -- Align both axes to physical pixels. Concentric fills avoid the end caps
+    -- of a thin open 360-degree stroke, especially at fractional DPI scales.
+    x, y = math.floor(x+0.5), math.floor(y+0.5)
+    local radius = math.max(1, math.floor(size*0.5+0.5))
+    local stroke = math.min(1, radius*0.07)
+    local function ring(r, opacity)
+        draw.circle(x, y, r, colors.groove, opacity)
+        draw.circle(x, y, r-stroke, colors.record, 1)
+    end
+    ring(radius, 0.78)
+    ring(math.floor(radius*0.84+0.5), 0.39)
+    ring(math.floor(radius*0.74+0.5), 0.27)
+    local label = 2*math.max(1, math.floor(radius*0.64+0.5))
     if track.artwork then
         draw.imageFit(track.artwork, x-label/2, y-label/2, label, label,
             "cover", "center", 1, "linear", 0, 0.5, 0.5, label/2, track.spinSpeed)

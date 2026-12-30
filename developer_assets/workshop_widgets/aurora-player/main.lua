@@ -3,6 +3,7 @@ local localPlayback = module.require("modules/local_playback.lua")
 local systemAudio = module.require("modules/system_audio.lua")
 local responsive = module.require("modules/responsive.lua")
 local bar = module.require("modules/bar.lua")
+local barPlayer = module.require("modules/bar_player.lua")
 local panel = module.require("modules/panel_ui.lua")
 
 local mediaCurrent
@@ -607,31 +608,7 @@ local function visualizerNode(model, colors, plan)
     })
 end
 
-local function viewTree(context, model)
-    model.reducedMotion = context.accessibility.reducedMotion == true
-    local session, artwork, timeline, controls = presentedTrack(model)
-    local inPanel = context.surface == "panel" or context.surface == "popover"
-    local artworkBackgroundActive = not inPanel and player.shouldUseArtworkBackground(
-        settingEnabled("cover_background", true), artwork ~= nil,
-        context.accessibility.highContrast)
-    local colors = palette(context, artworkBackgroundActive)
-    local canAct = model.preview or controlAllowed(model)
-    local playing = session and session.playbackStatus == "playing"
-    if model.pendingPlayback == "playing" then playing = true end
-    if model.pendingPlayback == "paused" then playing = false end
-    local spinRecord = player.shouldSpinRecord(artwork ~= nil,
-        playing and "playing" or "paused", model.reducedMotion,
-        model.visible, model.preview)
-    local nativeSpin = not model.preview
-    local luaSpin = spinRecord and not nativeSpin
-    if luaSpin and not model.recordFramePending then
-        local accepted = animation.requestFrame(RECORD_FRAME)
-        model.recordFramePending = accepted == true
-    elseif not luaSpin and model.recordFramePending then
-        animation.cancelFrame(RECORD_FRAME)
-        model.recordFramePending = false
-    end
-
+local function metadata(model, session)
     local localActive = localPlayback.isLocal(model.localPlayback)
     local notice = localActive and localPlayback.notice(model.localPlayback) or nil
     local title = session and session.title ~= "" and session.title or
@@ -643,16 +620,10 @@ local function viewTree(context, model)
         artist = launcher and launcher.title or l10n.tr("workshop.aurora_player.configure_launcher")
     end
     local album = session and session.album or ""
-    local width = layout.width()
-    local height = layout.height()
-    if model.planWidth ~= width or model.planHeight ~= height then
-        model.plan = responsive.plan(width, height)
-        model.planWidth, model.planHeight = width, height
-    end
-    local plan = model.plan
-    local padding = plan.padding
-    local contentGap = plan.contentGap
-    local availableHeight = height - padding * 2
+    return localActive, title, artist, album
+end
+
+local function progressState(model, session, timeline, controls, playing, canAct)
     if not session or model.seekSessionId ~= session.id then
         clearSeekPreview(model)
     end
@@ -684,6 +655,76 @@ local function viewTree(context, model)
     local duration = player.duration(timeline)
     local seekEnabled = session ~= nil and not model.presentation.deadline and hasTimeline and canAct and
         controls.canSeek == true
+    return hasTimeline, progress, position, duration, seekEnabled
+end
+
+local function seekSlider(height, progress, position, duration, seekEnabled, colors)
+    return view.slider({
+        key = "aurora.progress",
+        localRefresh = true,
+        value = progress,
+        min = 0,
+        max = 1,
+        step = 0.001,
+        width = "fill",
+        height = height,
+        enabled = seekEnabled,
+        capturePointer = true,
+        events = {
+            pointerEnter = { id = "media.hover" },
+            pointerLeave = { id = "media.hover" },
+            change = { id = "media.seek.change" },
+            pointerUp = { id = "media.seek.commit" },
+        },
+        accessibility = {
+            label = l10n.tr(
+                "workshop.aurora_player.progress"),
+            value = player.formatTime(position) .. " / " ..
+                player.formatTime(duration),
+        },
+        style = { foreground = colors.primary },
+        disabledStyle = { opacity = 0.40 },
+    })
+end
+
+local function viewTree(context, model)
+    model.reducedMotion = context.accessibility.reducedMotion == true
+    local session, artwork, timeline, controls = presentedTrack(model)
+    local inPanel = context.surface == "panel" or context.surface == "popover"
+    local artworkBackgroundActive = not inPanel and player.shouldUseArtworkBackground(
+        settingEnabled("cover_background", true), artwork ~= nil,
+        context.accessibility.highContrast)
+    local colors = palette(context, artworkBackgroundActive)
+    local canAct = model.preview or controlAllowed(model)
+    local playing = session and session.playbackStatus == "playing"
+    if model.pendingPlayback == "playing" then playing = true end
+    if model.pendingPlayback == "paused" then playing = false end
+    local spinRecord = player.shouldSpinRecord(artwork ~= nil,
+        playing and "playing" or "paused", model.reducedMotion,
+        model.visible, model.preview)
+    local nativeSpin = not model.preview
+    local luaSpin = spinRecord and not nativeSpin
+    if luaSpin and not model.recordFramePending then
+        local accepted = animation.requestFrame(RECORD_FRAME)
+        model.recordFramePending = accepted == true
+    elseif not luaSpin and model.recordFramePending then
+        animation.cancelFrame(RECORD_FRAME)
+        model.recordFramePending = false
+    end
+
+    local localActive, title, artist, album = metadata(model, session)
+    local width = layout.width()
+    local height = layout.height()
+    if model.planWidth ~= width or model.planHeight ~= height then
+        model.plan = responsive.plan(width, height)
+        model.planWidth, model.planHeight = width, height
+    end
+    local plan = model.plan
+    local padding = plan.padding
+    local contentGap = plan.contentGap
+    local availableHeight = height - padding * 2
+    local hasTimeline, progress, position, duration, seekEnabled =
+        progressState(model, session, timeline, controls, playing, canAct)
 
     local controlHeight = plan.controlHeight
     local controlRow = view.row({
@@ -718,32 +759,7 @@ local function viewTree(context, model)
         height = progressHeight,
         gap = 0,
         children = {
-            view.slider({
-                key = "aurora.progress",
-                localRefresh = true,
-                value = progress,
-                min = 0,
-                max = 1,
-                step = 0.001,
-                width = "fill",
-                height = plan.sliderHeight,
-                enabled = seekEnabled,
-                capturePointer = true,
-                events = {
-                    pointerEnter = { id = "media.hover" },
-                    pointerLeave = { id = "media.hover" },
-                    change = { id = "media.seek.change" },
-                    pointerUp = { id = "media.seek.commit" },
-                },
-                accessibility = {
-                    label = l10n.tr(
-                        "workshop.aurora_player.progress"),
-                    value = player.formatTime(position) .. " / " ..
-                        player.formatTime(duration),
-                },
-                style = { foreground = colors.primary },
-                disabledStyle = { opacity = 0.40 },
-            }),
+            seekSlider(plan.sliderHeight, progress, position, duration, seekEnabled, colors),
             view.row({
                 key = "aurora.progress.times",
                 width = "fill",
@@ -961,12 +977,25 @@ end
 
 local function playerPage(context, model)
     local localModel=model.localPlayback
-    if not localModel.panelRoot then return viewTree(context,model) end
     if localModel.panelKind=="audio" then return systemAudio.view(model.systemAudio,localModel) end
-    if localModel.panelKind=="options" or localModel.panelKind=="playlist" then
+    if localModel.panelRoot and (localModel.panelKind=="options" or localModel.panelKind=="playlist") then
         return localPlayback.panel(context,localModel,currentSession(model),controlAllowed(model))
     end
-    return viewTree(context, model)
+    local session, artwork, timeline, controls = presentedTrack(model)
+    local localActive, title, artist, album = metadata(model, session)
+    local playing = (model.pendingPlayback or (session and session.playbackStatus)) == "playing"
+    local canAct = model.preview or controlAllowed(model)
+    local hasTimeline, progress, position, duration, seekEnabled =
+        progressState(model, session, timeline, controls, playing, canAct)
+    local colors = palette(context, false)
+    return barPlayer.render({
+        session=session, artwork=artwork, title=title, artist=artist or "", album=album,
+        localActive=localActive, localEmpty=localActive and not session, playing=playing,
+        controls=controls, permitted=canAct, volumeTip=systemAudio.tooltip(model.systemAudio),
+        elapsed=player.formatTime(position), duration=player.formatTime(duration),
+    }, glyphs, colors, hasTimeline and function(height)
+        return seekSlider(height, progress, position, duration, seekEnabled, colors)
+    end)
 end
 
 local function seekRelative(model, delta)
@@ -1016,7 +1045,10 @@ end
 local function event(context, model, value)
     if bar.event(model, value) then return end
     local localModel=model.localPlayback
-    if value.kind=="action" and value.id=="media.details" then
+    if value.kind=="action" and value.id=="player.close" then
+        widget.closePanel()
+        return
+    elseif value.kind=="action" and value.id=="media.details" then
         localPlayback.openPage(localModel,"player",true)
         return
     elseif value.kind=="action" and value.id=="system.audio.open" and
@@ -1394,7 +1426,8 @@ descriptor = {
     view = viewTree,
     statusBar = {
         mode = "both", glyph = bar.statusGlyph, size = measureBar, render = renderBar,
-        panel = playerPage, panelWidth = 400, panelHeight = 276,
+        panel = playerPage, panelWidth = barPlayer.width, panelHeight = barPlayer.height,
+        panelOptions = {showHeader=false, padding=0},
     },
     dock = { mode = "both", size = measureBar, render = renderBar },
     panel = function(context,model)

@@ -1,5 +1,6 @@
 local player = module.require("modules/local_queue.lua")
 local panel=module.require("modules/panel_ui.lua")
+local barPlayer=module.require("modules/bar_player.lua")
 local playbackOptions=module.require("modules/playback_options.lua")
 local M = {}
 -- Fluent System Icons Regular, matching the host's embedded font.
@@ -157,15 +158,26 @@ function M.openPage(model, page, start)
     local fromBar=model.panelRoot=="player"
     local title=fromBar and l10n.tr("workshop.aurora_player.name") or
         model.panelRoot=="options" and l10n.tr("music.options") or l10n.tr("music.playlist")
-    local width,height=400,276
-    if page=="options" then
-        width,height=row*12.3+36,row*(fromBar and 14.5 or 13.2)+74
+    local width,height=barPlayer.width,barPlayer.height
+    if fromBar then
+        -- Anchored panel dimensions are logical pixels, including transitions
+        -- triggered inside the panel where row metrics are already DPI scaled.
+        if page=="options" then
+            height=model.source=="local" and 392 or 284
+        elseif page=="playlist" then
+            height=118+35*math.max(1,math.min(#model.player.tracks,7))
+        elseif page=="audio" then
+            height=model.source=="local" and 404 or 310
+        end
+    elseif page=="options" then
+        width,height=row*12.3+36,row*13.2+74
     elseif page=="playlist" then
         width,height=row*13.7+36,row*(3.28+math.max(1,math.min(#model.player.tracks,7))*1.25)+74
     elseif page=="audio" then
         width,height=row*12+36,row*(model.source=="local" and 15 or 11)+74
     end
-    widget.openPanel({title=title,width=math.floor(width),height=math.floor(height)})
+    widget.openPanel({title=title,width=math.floor(width),height=math.floor(height),
+        showHeader=not fromBar,padding=fromBar and (page=="player" and 0 or 12) or nil})
     widget.invalidate()
 end
 
@@ -334,8 +346,10 @@ function M.event(_context,model,e)
             return true
         end
         if id=="source.system" or id=="source.local" then
-            M.select(model,id=="source.local" and "local" or "system")
-            widget.invalidate();return true
+            local changed=M.select(model,id=="source.local" and "local" or "system")
+            if changed and model.panelRoot=="player" then M.openPage(model,"options")
+            else widget.invalidate() end
+            return true
         end
         if id=="options" or id=="playlist" or id=="back" then
             local inside=e.surface=="panel" and model.panelRoot~=nil
