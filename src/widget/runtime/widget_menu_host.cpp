@@ -167,7 +167,7 @@ std::vector<LuaWidgetMenuItem> WidgetEngine::GetContextMenu(
         WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
         const WidgetBarSurfaceContext bar = barFrame
             ? WidgetBarSurfaceContext{barMonitor, barFrame->dpi, barFrame->vertical,
-                &barFrame->regions, barFrame->contentTheme}
+                &barFrame->regions, barFrame->contentTheme, barFrame->merged}
             : WidgetBarSurfaceContext{};
         WidgetSurfaceScope surfaceScope(d2dState_,
             normalizedSurface.c_str(), false, {}, barFrame ? &bar : nullptr);
@@ -495,7 +495,7 @@ bool WidgetEngine::InvokeMenu(const std::wstring& widgetId,
     WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
     const WidgetBarSurfaceContext bar = barFrame
         ? WidgetBarSurfaceContext{menuItem.barMonitor, barFrame->dpi, barFrame->vertical,
-            &barFrame->regions, barFrame->contentTheme, popupAnchor}
+            &barFrame->regions, barFrame->contentTheme, barFrame->merged, popupAnchor}
         : WidgetBarSurfaceContext{};
     WidgetSurfaceScope surfaceScope(d2dState_, menuItem.surface.c_str(), false, {},
         barFrame ? &bar : nullptr);

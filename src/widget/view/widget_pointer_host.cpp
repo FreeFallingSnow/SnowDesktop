@@ -129,6 +129,7 @@ bool WidgetEngine::DismissExpandedSelects(const std::wstring& keepWidgetId,
             barContext.monitor = select.monitor;
             barContext.dpi = barFrame.dpi;
             barContext.vertical = barFrame.vertical;
+            barContext.merged = barFrame.merged;
             barContext.regions = &barFrame.regions;
             barContext.contentTheme = barFrame.contentTheme;
             WidgetSurfaceScope surfaceScope(d2dState_,

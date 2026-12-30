@@ -174,6 +174,7 @@ struct LuaWidget : LuaWidgetPanelState
         int thickness = 0;
         bool vertical = false;
         int length = 0;
+        bool merged = false;
     };
     struct BarView
     {
@@ -188,6 +189,7 @@ struct LuaWidget : LuaWidgetPanelState
         RECT bounds{};
         UINT dpi = USER_DEFAULT_SCREEN_DPI;
         bool vertical = false;
+        bool merged = false;
         snowdesktop::widget_runtime::WidgetInteractionRegions regions;
         int contentTheme = -1;
         std::optional<NativeMarqueeSurface> marquee;

@@ -839,6 +839,11 @@ static int LuaWidgetContextWithDeferredError(lua_State* caller)
             {
                 lua_pushstring(L, d2d->barSurface->vertical ? "vertical" : "horizontal");
                 lua_setfield(L, -2, "orientation");
+                if (std::string_view(surface) == "statusBar")
+                {
+                    lua_pushboolean(L, d2d->barSurface->merged);
+                    lua_setfield(L, -2, "merged");
+                }
             }
             return 1;
         }, &arguments, 1, error);
@@ -2218,19 +2223,19 @@ void PushBarCallbackContext(lua_State* state)
 }
 
 int WidgetEngine::MeasureWidgetStatusBar(const std::wstring& widgetId, HMONITOR monitor,
-    UINT dpi, int thicknessPx)
+    UINT dpi, int thicknessPx, bool merged)
 {
-    return MeasureWidgetBar(widgetId, monitor, dpi, thicknessPx, false, false);
+    return MeasureWidgetBar(widgetId, monitor, dpi, thicknessPx, false, false, merged);
 }
 
 int WidgetEngine::MeasureWidgetDock(const std::wstring& widgetId, HMONITOR monitor,
     UINT dpi, int thicknessPx, bool vertical)
 {
-    return MeasureWidgetBar(widgetId, monitor, dpi, thicknessPx, vertical, true);
+    return MeasureWidgetBar(widgetId, monitor, dpi, thicknessPx, vertical, true, false);
 }
 
 int WidgetEngine::MeasureWidgetBar(const std::wstring& widgetId, HMONITOR monitor,
-    UINT dpi, int thicknessPx, bool vertical, bool dock)
+    UINT dpi, int thicknessPx, bool vertical, bool dock, bool merged)
 {
     const int index = FindWidget(widgetId);
     if (index < 0 || thicknessPx <= 0 || !d2dState_)
@@ -2249,10 +2254,11 @@ int WidgetEngine::MeasureWidgetBar(const std::wstring& widgetId, HMONITOR monito
     auto& measured = measurements[monitor];
     const auto revision = dock ? presentation.dockRevision : presentation.statusRevision;
     if (!widget.preview && measured.revision == revision && measured.dpi == effectiveDpi &&
-        measured.thickness == thicknessPx && measured.vertical == vertical && measured.length > 0)
+        measured.thickness == thicknessPx && measured.vertical == vertical &&
+        measured.merged == merged && measured.length > 0)
         return measured.length;
     const auto remember = [&](int length) {
-        measured = {revision, effectiveDpi, thicknessPx, vertical, length};
+        measured = {revision, effectiveDpi, thicknessPx, vertical, length, merged};
         return length;
     };
     auto* state = widget.state;
@@ -2260,7 +2266,7 @@ int WidgetEngine::MeasureWidgetBar(const std::wstring& widgetId, HMONITOR monito
     snowdesktop::lua_runtime::StackGuard stackGuard(state);
     WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
     const char* surface = dock ? "dock" : "statusBar";
-    const WidgetBarSurfaceContext bar{monitor, effectiveDpi, vertical};
+    const WidgetBarSurfaceContext bar{monitor, effectiveDpi, vertical, nullptr, -1, merged};
     WidgetSurfaceScope surfaceScope(d2dState_, surface, false, {}, &bar);
     d2dState_->ctx = nullptr;
     SetWidgetRectContext(d2dState_, {0, 0, thicknessPx, thicknessPx});
@@ -2293,13 +2299,13 @@ bool WidgetEngine::RenderWidgetDock(const std::wstring& widgetId,
     bool vertical, int contentTheme)
 {
     snowdesktop::performance::Scope scope("widget.bar", "dock", widgetId);
-    return RenderWidgetBar(widgetId, context, bounds, monitor, dpi, vertical, contentTheme, true);
+    return RenderWidgetBar(widgetId, context, bounds, monitor, dpi, vertical, contentTheme, true, false);
 }
 
 bool WidgetEngine::RenderWidgetStatusBar(const std::wstring& widgetId,
-    ID2D1DeviceContext* context, RECT bounds, HMONITOR monitor, UINT dpi, int contentTheme)
+    ID2D1DeviceContext* context, RECT bounds, HMONITOR monitor, UINT dpi, int contentTheme, bool merged)
 {
-    if (RenderWidgetBar(widgetId, context, bounds, monitor, dpi, false, contentTheme, false))
+    if (RenderWidgetBar(widgetId, context, bounds, monitor, dpi, false, contentTheme, false, merged))
         return true;
     const int index = FindWidget(widgetId);
     if (index < 0 || !context || !d2dState_ || IsRectEmpty(&bounds)) return false;
@@ -2345,7 +2351,7 @@ bool WidgetEngine::RenderWidgetStatusBar(const std::wstring& widgetId,
 
 bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
     ID2D1DeviceContext* context, RECT bounds, HMONITOR monitor, UINT dpi,
-    bool vertical, int contentTheme, bool dock)
+    bool vertical, int contentTheme, bool dock, bool merged)
 {
     const int index = FindWidget(widgetId);
     if (index < 0 || !context || IsRectEmpty(&bounds) || !d2dState_)
@@ -2365,7 +2371,7 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
     auto& frames = dock ? widget.dockFrames : widget.statusBarFrames;
     auto& frame = frames[monitor];
     const WidgetBarSurfaceContext bar{monitor, effectiveDpi, vertical,
-        &frame.regions, contentTheme};
+        &frame.regions, contentTheme, merged};
     WidgetSurfaceScope surfaceScope(d2dState_, surface, false, {}, &bar);
     d2dState_->ctx = context;
     BeginImageFrame(d2dState_);
@@ -2373,7 +2379,8 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
     WidgetPanelContentClip contentClip(context, bounds);
     std::string error;
     const bool barSpin = WidgetDeclaresFeature(widget, "draw.imageFit.barSpin");
-    const bool recordBar = barSpin || (dock && WidgetDeclaresFeature(widget, "draw.marqueeText.dock"));
+    const bool recordBar = barSpin || WidgetDeclaresFeature(widget,
+        dock ? "draw.marqueeText.dock" : "draw.marqueeText.statusBar");
     const bool dockView = dock && WidgetDeclaresFeature(widget, "view.surface.dock");
     const bool staticMotion = widget.preview || !widgetTimerRequestCallback_ || HostManagedAnimationsSuppressed();
     const auto revision = dock ? widget.barPresentation.dockRevision : widget.barPresentation.statusRevision;
@@ -2385,9 +2392,11 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
         if (!marquee.requiresLuaRender && marquee.staticCommands &&
             marquee.commandDevice.Get() == d2dState_->bitmapDevice.Get() &&
             frame.contentRevision == revision && EqualRect(&frame.bounds, &bounds) &&
-            frame.dpi == effectiveDpi && frame.vertical == vertical && frame.contentTheme == contentTheme)
+            frame.dpi == effectiveDpi && frame.vertical == vertical &&
+            frame.merged == merged && frame.contentTheme == contentTheme)
         {
-            snowdesktop::performance::Scope replay("widget.bar", dock ? "dock.marquee.replay" : "statusBar.image.replay", widgetId);
+            snowdesktop::performance::Scope replay("widget.bar", dock ? "dock.marquee.replay" :
+                marquee.marquees.empty() ? "statusBar.image.replay" : "statusBar.marquee.replay", widgetId);
             marquee.framePending = false;
             DrawNativeMarqueeSurface(d2dState_, marquee, staticMotion);
             if (frame.view)
@@ -2468,7 +2477,7 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
         {
             frame.marquee.reset();
             frame.regions.AbortFrame();
-            RuntimeRecordError(widgetId, "dock.render(): could not record drawing commands");
+            RuntimeRecordError(widgetId, std::string(surface) + ".render(): could not record drawing commands");
             return false;
         }
         CommitNativeMarqueeCapture(d2dState_, *frame.marquee, capture.TakeCommands());
@@ -2486,6 +2495,7 @@ bool WidgetEngine::RenderWidgetBar(const std::wstring& widgetId,
     frame.bounds = bounds;
     frame.dpi = effectiveDpi;
     frame.vertical = vertical;
+    frame.merged = merged;
     frame.contentTheme = contentTheme;
     (void)frame.regions.CommitFrame();
     if (frame.view)

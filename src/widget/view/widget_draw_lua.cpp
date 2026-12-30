@@ -605,7 +605,9 @@ static DrawMarqueeError TryDrawMarqueeText(
     if (wideText.empty()) return DrawMarqueeError::Layout;
     const WidgetTextLayoutCache::Options options{
         .width = 100'000.0f, .height = std::max(height, size * 1.5f)};
-    const auto surface = CurrentWidgetSurface(d2d) == "dock" ? "dock.marquee" : "desktop.marquee";
+    const auto target = CurrentWidgetSurface(d2d);
+    const auto surface = target == "dock" ? "dock.marquee" :
+        target == "statusBar" ? "statusBar.marquee" : "desktop.marquee";
     auto layout = d2d->textLayoutCache.Resolve(d2d->currentWidgetId, surface, key,
         format, options, wideText, {}, [&]() {
             ComPtr<IDWriteTextLayout> created;

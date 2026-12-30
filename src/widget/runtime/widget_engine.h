@@ -583,9 +583,9 @@ public:
     bool OpenStatusBarWidgetPanel(const std::wstring& widgetId, const LuaWidgetBarPopupAnchor& anchor,
         HMONITOR monitor, UINT dpi, bool keyboard);
     int MeasureWidgetStatusBar(const std::wstring& widgetId, HMONITOR monitor,
-        UINT dpi, int thicknessPx);
+        UINT dpi, int thicknessPx, bool merged = false);
     bool RenderWidgetStatusBar(const std::wstring& widgetId, ID2D1DeviceContext* context,
-        RECT bounds, HMONITOR monitor, UINT dpi, int contentTheme = -1);
+        RECT bounds, HMONITOR monitor, UINT dpi, int contentTheme = -1, bool merged = false);
     int MeasureWidgetDock(const std::wstring& widgetId, HMONITOR monitor,
         UINT dpi, int thicknessPx, bool vertical);
     bool RenderWidgetDock(const std::wstring& widgetId, ID2D1DeviceContext* context,
@@ -1462,9 +1462,9 @@ public:
 
 private:
     int MeasureWidgetBar(const std::wstring& widgetId, HMONITOR monitor, UINT dpi,
-        int thicknessPx, bool vertical, bool dock);
+        int thicknessPx, bool vertical, bool dock, bool merged);
     bool RenderWidgetBar(const std::wstring& widgetId, ID2D1DeviceContext* context,
-        RECT bounds, HMONITOR monitor, UINT dpi, bool vertical, int contentTheme, bool dock);
+        RECT bounds, HMONITOR monitor, UINT dpi, bool vertical, int contentTheme, bool dock, bool merged);
     void ReconcileHostViewKeyboardFocus(LuaWidget& widget, std::string_view surface);
     void RevealHostViewKeyboardFocus(LuaWidget& widget, std::string_view surface);
     friend class snowdesktop::widget_runtime::WidgetEngineSettingsBackend;

@@ -402,7 +402,7 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
         }
         const bool systemReadout = data->statusContent && UseStatusReadout(*widgetEngine_, *widget);
         const int length = systemReadout ? 1 :
-            data->statusContent ? widgetEngine_->MeasureWidgetStatusBar(widget->id, monitor, dpi, height) : 0;
+            data->statusContent ? widgetEngine_->MeasureWidgetStatusBar(widget->id, monitor, dpi, height, merged) : 0;
         if (data->statusContent && length <= 0) continue;
         const auto position = data->statusContent ? snowdesktop::WidgetBarPosition::StatusMixed :
             widget->barPlacement.position == snowdesktop::WidgetBarPosition::StatusMixed ?
@@ -416,10 +416,10 @@ std::vector<snowdesktop::StatusBarWidgetItem> DesktopApp::GetStatusBarWidgetItem
                 item.systemReadoutMode = static_cast<int>(snowdesktop::bar_readouts::Mode(
                     *widgetEngine_, widget->id, *metric->readout, BarRoleForMonitor(monitor), false));
         }
-        item.render = [this, id = widget->id, monitor, dpi](ID2D1DeviceContext* context, RECT bounds) {
+        item.render = [this, id = widget->id, monitor, dpi, merged](ID2D1DeviceContext* context, RECT bounds) {
             if (widgetEngine_ && statusBar_)
                 widgetEngine_->RenderWidgetStatusBar(id, context, bounds, monitor, dpi,
-                    statusBar_->AppearanceForMonitor(monitor).contentTheme);
+                    statusBar_->AppearanceForMonitor(monitor).contentTheme, merged);
         };
         result.push_back(std::move(item));
     }
@@ -661,7 +661,7 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
                         generalSettings_.statusBar, snowdesktop::bar_readouts::Presentation(*widgetEngine_, renderId, *choice, BarRoleForMonitor(monitor), dock), dpi, height);
                 return dock
                     ? MeasureDockWidgetLength(dockWidget, monitor, height, dpi, false)
-                    : widgetEngine_->MeasureWidgetStatusBar(renderId, monitor, dpi, height);
+                    : widgetEngine_->MeasureWidgetStatusBar(renderId, monitor, dpi, height, statusBar_->MergesDock(monitor));
             }))
             return resolveStack(std::move(*target));
     if (!allowed.dock) return {};

@@ -995,8 +995,9 @@ local function playerPage(context, model)
         session=session, artwork=artwork, title=title, artist=artist or "", album=album,
         localActive=localActive, localEmpty=localActive and not session, playing=playing,
         controls=controls, permitted=canAct, volumeTip=systemAudio.tooltip(model.systemAudio),
-        elapsed=player.formatTime(position), duration=player.formatTime(duration),
-    }, glyphs, colors, hasTimeline and function(height)
+        elapsed=hasTimeline and player.formatTime(position) or "--:--",
+        duration=hasTimeline and player.formatTime(duration) or "--:--",
+    }, glyphs, colors, function(height)
         return seekSlider(height, progress, position, duration, seekEnabled, colors)
     end)
 end

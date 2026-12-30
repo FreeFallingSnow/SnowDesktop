@@ -651,7 +651,7 @@ local function drawDockTitle(context, model, title, x, y, width, height, font, c
 end
 
 local function drawHorizontalBarTitle(context, model, title, x, y, width, height, font, color)
-    if context.surface == "dock" then
+    if context.surface == "dock" or context.merged then
         drawDockTitle(context, model, title, x, y, width, height, font, color)
     else
         drawCenteredLabel(x + width / 2, y + height / 2, title, font, color, width, true)
@@ -682,6 +682,12 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
         controlLayout, controlLength, button, skipButton = verticalControls(usable, scale, button, gap, count)
     end
     local artworkGap = (vertical or horizontalDock) and gap or (2 * gap + scale)
+    if twoRows and horizontalDock then
+        artworkGap = math.min(gap, 3 * scale)
+        if count == 3 then
+            titleWidth = math.min(titleWidth, math.max(68 * scale, controlLength))
+        end
+    end
     local detailsGap = title and count > 0 and gap or 0
     if singleStatusRow and cover > 0 and detailsGap > 0 then
         -- Divide the existing space equally without changing the group's width.
@@ -706,7 +712,7 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
 end
 
 local function useCompactStatusBar(context, thickness)
-    if context.surface ~= "statusBar" then return false end
+    if context.surface ~= "statusBar" or context.merged then return false end
     local scale = context.dpi.scaleX
     local _, _, usable = barInsets(thickness, scale)
     return usable < 24 * scale
@@ -721,7 +727,7 @@ local function measureBar(context, _model)
     local vertical = context.orientation == "vertical"
     local thickness = vertical and size.width or size.height
     local scale = context.dpi.scaleX
-    local statusBar = context.surface == "statusBar"
+    local statusBar = context.surface == "statusBar" and not context.merged
     local title = displays("showTitle") and (statusBar and mediaTitle(currentSession()) or "") or nil
     if useCompactStatusBar(context, thickness) then
         if not title then return 28 end
@@ -741,7 +747,7 @@ local function renderMediaBar(context, model, width, height, session)
     local title = displays("showTitle") and mediaTitle(session) or nil
     local buttons = barButtons(model, session)
     local count = #buttons
-    local statusBar = context.surface == "statusBar"
+    local statusBar = context.surface == "statusBar" and not context.merged
     local metrics = mediaBarMetrics(vertical and width or height, scale, vertical, title, count, statusBar)
     local padding, gap, cover, size = metrics.padding, metrics.gap, metrics.cover, metrics.button
     local titleHeight, titleFont = metrics.titleHeight, metrics.titleFont

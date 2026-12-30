@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Media Controls",
   "nameKey": "lua_widget.media_control.name",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "description": "Displays and controls the current Windows media session.",
   "descriptionKey": "lua_widget.media_control.description",
   "locales": {
@@ -326,6 +326,8 @@
     "draw.imageFit.roundedClip",
     "draw.clip.edgeFade",
     "draw.marqueeText.dock",
+    "draw.marqueeText.statusBar",
+    "widget.statusBar.merged",
     "schedule.basic",
     "draw.text.inkAlignment",
     "interaction.contextMenu.submenu",

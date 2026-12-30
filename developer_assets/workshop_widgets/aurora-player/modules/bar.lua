@@ -99,14 +99,15 @@ local function disc(track, x, y, size, colors, glyph, scale)
     -- of a thin open 360-degree stroke, especially at fractional DPI scales.
     x, y = math.floor(x+0.5), math.floor(y+0.5)
     local radius = math.max(1, math.floor(size*0.5+0.5))
-    local stroke = math.min(1, radius*0.07)
+    -- The two inner grooves need a dark separator even on a thin status bar.
+    local stroke = math.min(1.6, 1.2*scale, radius*0.065)
     local function ring(r, opacity)
         draw.circle(x, y, r, colors.groove, opacity)
         draw.circle(x, y, r-stroke, colors.record, 1)
     end
-    ring(radius, 0.78)
-    ring(math.floor(radius*0.84+0.5), 0.39)
-    ring(math.floor(radius*0.74+0.5), 0.27)
+    ring(radius, 0.94)
+    ring(radius*0.85, 0.58)
+    ring(radius*0.74, 0.46)
     local label = 2*math.max(1, math.floor(radius*0.64+0.5))
     if track.artwork then
         draw.imageFit(track.artwork, x-label/2, y-label/2, label, label,
@@ -220,7 +221,7 @@ local function drawDockTitle(context, model, title, x, y, width, height, font, c
 end
 
 local function drawHorizontalBarTitle(context, model, title, x, y, width, height, font, color)
-    if context.surface == "dock" then
+    if context.surface == "dock" or context.merged then
         drawDockTitle(context, model, title, x, y, width, height, font, color)
     else
         drawCenteredLabel(x + width / 2, y + height / 2, title, font, color, width, true)
@@ -252,6 +253,12 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
         controlLayout, controlLength, button, skipButton = verticalControls(usable, scale, button, gap, count)
     end
     local artworkGap = (vertical or horizontalDock) and gap or (2 * gap + scale)
+    if twoRows and horizontalDock then
+        artworkGap = math.min(gap, 3 * scale)
+        if count == 3 then
+            titleWidth = math.min(titleWidth, math.max(68 * scale, controlLength))
+        end
+    end
     local detailsGap = title and count > 0 and gap or 0
     if singleStatusRow and cover > 0 and detailsGap > 0 then
         -- Divide the existing space equally without changing the group's width.
@@ -276,7 +283,7 @@ local function mediaBarMetrics(thickness, scale, vertical, title, count, statusB
 end
 
 local function useCompactStatusBar(context, thickness)
-    if context.surface ~= "statusBar" then return false end
+    if context.surface ~= "statusBar" or context.merged then return false end
     local scale = context.dpi.scaleX
     local _, _, usable = barInsets(thickness, scale)
     return usable < 24 * scale
@@ -291,7 +298,7 @@ function M.size(context, trackTitle, hasArtwork)
     local vertical = context.orientation == "vertical"
     local thickness = vertical and size.width or size.height
     local scale = context.dpi.scaleX
-    local statusBar = context.surface == "statusBar"
+    local statusBar = context.surface == "statusBar" and not context.merged
     local title = displays("showTitle") and (statusBar and trackTitle or "") or nil
     if useCompactStatusBar(context, thickness) then
         if not title then return 28 end
@@ -310,7 +317,7 @@ local function renderMediaBar(context, model, width, height, track, palette, gly
     local title = displays("showTitle") and track.title or nil
     local buttons = barButtons(track, glyphs)
     local count = #buttons
-    local statusBar = context.surface == "statusBar"
+    local statusBar = context.surface == "statusBar" and not context.merged
     local metrics = mediaBarMetrics(vertical and width or height, scale, vertical, title, count, statusBar, track.artwork ~= nil)
     local padding, gap, cover, size = metrics.padding, metrics.gap, metrics.cover, metrics.button
     local titleHeight, titleFont = metrics.titleHeight, metrics.titleFont

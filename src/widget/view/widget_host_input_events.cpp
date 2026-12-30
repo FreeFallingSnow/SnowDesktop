@@ -553,7 +553,7 @@ void WidgetEngine::UpdateBarInteractionHover(HWND source, std::wstring_view widg
         const char* surface = target.dock ? "dock" : "statusBar";
         WidgetExecutionContextGuard contextGuard(d2dState_, widget.widgetId);
         const WidgetBarSurfaceContext bar{target.monitor, frame.dpi, frame.vertical,
-            &frame.regions, frame.contentTheme};
+            &frame.regions, frame.contentTheme, frame.merged};
         WidgetSurfaceScope surfaceScope(d2dState_, surface, false, {}, &bar);
         SetWidgetRectContext(d2dState_, frame.bounds);
         DispatchInteractionTransition(widget, transition,

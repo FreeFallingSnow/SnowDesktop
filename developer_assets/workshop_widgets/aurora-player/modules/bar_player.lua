@@ -55,7 +55,7 @@ function M.render(track, glyphs, colors, slider)
             button("player.close",utf8.char(0xF00D),l10n.tr("shared.close"),px(26),px(12),colors.subtle,true),
         }})
     local children={header}
-    if slider then
+    if not track.localEmpty then
         local function timestamp(key,value,align)
             return view.text({key=key,text=value,localRefresh=true,width=px(#value>5 and 54 or 34),
                 height="fill",fontSize=px(11),textAlign=align,style={foreground=colors.secondary}})
@@ -65,7 +65,7 @@ function M.render(track, glyphs, colors, slider)
                 timestamp("player.elapsed",track.elapsed,"start"),slider(px(24)),
                 timestamp("player.duration",track.duration,"end"),
             }})
-    elseif track.localEmpty then
+    else
         children[#children+1]=view.row({key="player.import",width="fill",height=px(32),gap=px(8),
             children={panel.choice("local.files",l10n.tr("music.files"),px(28),"local.files",false,true),
                 panel.choice("local.folder",l10n.tr("music.folder"),px(28),"local.folder",false,true)}})
@@ -86,19 +86,20 @@ function M.render(track, glyphs, colors, slider)
             px(primary and 18 or 16),primary and colors.buttonText or colors.primary,
             track.permitted and allowed==true,primary and colors.button or nil)
     end
-    local center={}
-    if track.session then
-        center={
-            transport("media.previous",glyphs.previous,l10n.tr("workshop.aurora_player.previous"),track.controls.canPrevious),
-            transport("media.toggle",track.playing and glyphs.pause or glyphs.play,
-                l10n.tr(track.playing and "workshop.aurora_player.pause" or "workshop.aurora_player.play"),
-                track.controls.canPlayPause,true),
-            transport("media.next",glyphs.next,l10n.tr("workshop.aurora_player.next"),track.controls.canNext),
-        }
-    elseif not track.localEmpty then
-        center[1]=button("launcher.open",glyphs.play,l10n.tr("workshop.aurora_player.play"),
+    local toggle
+    if not track.session and not track.localEmpty then
+        toggle=button("launcher.open",glyphs.play,l10n.tr("workshop.aurora_player.play"),
             px(44),px(18),colors.buttonText,true,colors.button)
+    else
+        toggle=transport("media.toggle",track.playing and glyphs.pause or glyphs.play,
+            l10n.tr(track.playing and "workshop.aurora_player.pause" or "workshop.aurora_player.play"),
+            track.controls.canPlayPause,true)
     end
+    local center={
+        transport("media.previous",glyphs.previous,l10n.tr("workshop.aurora_player.previous"),track.controls.canPrevious),
+        toggle,
+        transport("media.next",glyphs.next,l10n.tr("workshop.aurora_player.next"),track.controls.canNext),
+    }
     children[#children+1]=view.row({key="player.controls",width="fill",height=px(44),alignItems="center",children={
         wing("player.left",left,"start"),
         view.row({key="player.transport",width=px(148),height="fill",gap=px(14),

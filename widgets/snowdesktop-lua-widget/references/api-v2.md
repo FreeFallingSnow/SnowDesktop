@@ -340,6 +340,9 @@ Dock 的末屏和其余屏使用 `storage.monitorKey("dock_cpuReadoutMode", role
   后，条目可与监控项混合排序，`glyph` 可作为自定义绘制失败时的回退。`render` 绘制前景内容，宿主
   绘制背景材质，并在分配的矩形内裁切前景。
   前景 `context.surface` 为 `"statusBar"`，可用 `layout.width()` 和 `layout.height()` 获取实际尺寸。
+  支持 `widget.statusBar.merged` 时，`context.merged` 表示当前显示器的状态栏是否与 Dock 融合。
+  在 `size` 与 `render` 中用同一条件选择布局。融合时仍使用状态栏的输入、菜单、弹窗及动画缓存，
+  Dock 区域的组件仍走 `dock` 回调。旧宿主没有此字段，兼容包可按独立状态栏处理。
   自定义前景可用 `size(context, model)` 返回逻辑像素宽度，测量上下文的两个维度均为状态栏厚度，默认宽度为 28。
   纯图标采用与原生状态栏按钮相同的尺寸。`icon(context, model)` 可在这个按钮槽内绘制前景，仍须声明 `glyph`。
   支持此回调的宿主使用自定义图形，旧宿主和绘制失败时使用 `glyph`。需要自定义宽度时使用 `render` 与 `size`。
@@ -3689,10 +3692,12 @@ HTTPS URL；`http:`、`file:`、自定义 scheme、localhost、局域网和 IP �
 
 `draw.marqueeText` 用于持续横向滚动的单行溢出文字，对应 feature
 `draw.marqueeText`。组件必须在 `requiredFeatures` 或 `optionalFeatures` 中声明该
-feature。桌面在 `render()` 中调用；Dock 声明并探测 `draw.marqueeText.dock` 后，在 `dock.render()` 中调用。`key` 必须在一次 render 中
+feature。桌面在 `render()` 中调用。Dock 和状态栏分别使用 `draw.marqueeText.dock` 和
+`draw.marqueeText.statusBar`，在对应的 `dock.render()` 或 `statusBar.render()` 中调用。
+在融合栏的状态栏区域也需要声明状态栏能力。兼容包探测不到相应能力时可绘制静态文字。`key` 必须在一次 render 中
 唯一且稳定；同一 key 在数据刷新或重新布局后会尽量保留滚动相位。`width/height` 定义
 裁剪视口，文字在视口内纵向居中；文字宽度不超过视口时返回 `false` 并静态绘制，否则
-返回 `true`。Dock 中超出视口的文字在被截断的一侧渐隐，滚动到首尾时完整可见的一侧保持不透明。
+返回 `true`。Dock 和状态栏中超出视口的文字在被截断的一侧渐隐，滚动到首尾时完整可见的一侧保持不透明。
 `speed` 的基础值默认每秒 24 个逻辑像素，宿主动画速度倍率按前述规则调整实际
 呈现速度，不改写组件命令；`gap` 默认 24。一次 render 最多提交
 32 项，文字最多 4096 个 UTF-8 字节。

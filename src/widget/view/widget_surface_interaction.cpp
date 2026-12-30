@@ -1601,7 +1601,7 @@ bool WidgetEngine::InvokeWidgetBarAction(const std::wstring& widgetId, HMONITOR 
     }
     WidgetExecutionContextGuard contextGuard(d2dState_, widgetId);
     const WidgetBarSurfaceContext bar{monitor, frame.dpi, frame.vertical,
-        &frame.regions, frame.contentTheme, &popupAnchor, targetKey, keyboard};
+        &frame.regions, frame.contentTheme, frame.merged, &popupAnchor, targetKey, keyboard};
     const char* surface = dock ? "dock" : "statusBar";
     WidgetSurfaceScope surfaceScope(d2dState_, surface, false, {}, &bar);
     SetWidgetRectContext(d2dState_, frame.bounds);
@@ -1793,16 +1793,18 @@ bool WidgetEngine::RuntimeSubmitNativeMarquee(
     LuaWidget::NativeMarqueeSurface* recording = nullptr;
     if (target == "desktop" && WidgetDeclaresNativeMarquee(widget))
         recording = &widget.desktopMarquee;
-    else if (target == "dock" && d2dState_->barSurface &&
-        WidgetDeclaresFeature(widget, "draw.marqueeText.dock"))
+    else if (d2dState_->barSurface &&
+        ((target == "dock" && WidgetDeclaresFeature(widget, "draw.marqueeText.dock")) ||
+         (target == "statusBar" && WidgetDeclaresFeature(widget, "draw.marqueeText.statusBar"))))
     {
-        const auto it = widget.dockFrames.find(d2dState_->barSurface->monitor);
-        if (it != widget.dockFrames.end() && it->second.marquee)
+        auto& frames = target == "dock" ? widget.dockFrames : widget.statusBarFrames;
+        const auto it = frames.find(d2dState_->barSurface->monitor);
+        if (it != frames.end() && it->second.marquee)
             recording = &*it->second.marquee;
     }
     if (!recording)
     {
-        error = "declare draw.marqueeText for desktop render or draw.marqueeText.dock for dock.render";
+        error = "declare draw.marqueeText for desktop, draw.marqueeText.dock for Dock or draw.marqueeText.statusBar for status bar";
         return false;
     }
     auto& surface = *recording;

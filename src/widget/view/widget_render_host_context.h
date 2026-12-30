@@ -32,6 +32,7 @@ struct WidgetBarSurfaceContext
     bool vertical = false;
     snowdesktop::widget_runtime::WidgetInteractionRegions* regions = nullptr;
     int contentTheme = -1;
+    bool merged = false;
     const LuaWidgetBarPopupAnchor* popupAnchor = nullptr;
     std::string_view popupOpenerKey{};
     bool keyboardPopup = false;

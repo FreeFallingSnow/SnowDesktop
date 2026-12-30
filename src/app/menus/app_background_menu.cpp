@@ -1213,11 +1213,11 @@ DesktopApp::RenderWidgetMenuPreview(
                 }
                 widgetItem.length = readout ? 1 : dockPreview
                     ? previewEngine->MeasureWidgetDock(data->id, barMonitor, previewDpi, thickness, false)
-                    : previewEngine->MeasureWidgetStatusBar(data->id, barMonitor, previewDpi, thickness);
+                    : previewEngine->MeasureWidgetStatusBar(data->id, barMonitor, previewDpi, thickness, merged);
                 widgetItem.render = [&](ID2D1DeviceContext* target, RECT frame) {
                     drewContent = dockPreview
                         ? previewEngine->RenderWidgetDock(data->id, target, frame, barMonitor, previewDpi, false, contentTheme)
-                        : previewEngine->RenderWidgetStatusBar(data->id, target, frame, barMonitor, previewDpi, contentTheme);
+                        : previewEngine->RenderWidgetStatusBar(data->id, target, frame, barMonitor, previewDpi, contentTheme, merged);
                 };
             }
             else if (presentation) widgetItem.glyph = presentation->statusGlyph;
