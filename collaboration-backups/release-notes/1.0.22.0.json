@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 365,
+  "revision": 373,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1225,13 +1225,57 @@
     },
     "82b71872ee36ee0c87676d9edc9ad6cb33f230a5": {
       "subject": "fix(widget): 移除社区音乐控制的栏上悬浮提示 / Remove bar tooltips from community Music Controls"
+    },
+    "cf87367fe2a27078f143ee5c187686c5c844f1a5": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r365 / Back up release notes v1.0.22.0 r365",
+      "ledgerBackup": true
+    },
+    "3f5144ae21f7e270a954c1567e720bd47023956f": {
+      "subject": "fix(dock): 快速打断跨屏还原时保留所点 Dock 的收起位置 / Preserve the clicked Dock target when interrupting a cross-monitor restore",
+      "task": "task-700054cc471146289701191be45f3179",
+      "batch": "27e3d06506e1422fa53b6a99bf3bb56c",
+      "edit": 0,
+      "taskName": "修复分离窗体的 Dock 前台判定和最小化、还原、Win+D 动画"
+    },
+    "9e07cd8da5a1331c32c3cf80c7f7a79c7b6a069c": {
+      "subject": "verify(dock): 验证副屏窗体的主屏连点和显示桌面 / Verify primary Dock rapid clicks and Show Desktop for a secondary-monitor form",
+      "task": "task-700054cc471146289701191be45f3179",
+      "batch": "27e3d06506e1422fa53b6a99bf3bb56c",
+      "edit": 0,
+      "taskName": "修复分离窗体的 Dock 前台判定和最小化、还原、Win+D 动画",
+      "acceptance": "03149882c7f64972a1d0a1e11a9f2d5c"
+    },
+    "2b7d6acdcc23acf409031a00d827083707a4c850": {
+      "subject": "try(widget): 等待系统媒体确认播放切换（组件验证通过，待实机验证） / Wait for playback confirmation (widget checks passed, runtime validation pending)"
+    },
+    "c01cef434b597fe61c29b36991c94d952ad4046d": {
+      "subject": "fix(widget): 修复社区音乐播放切换时的进度闪回 / Prevent progress jumps when toggling community music playback"
+    },
+    "685cd07759c7e95dcdea1e4cc652997d2776fcda": {
+      "subject": "chore(backup): 备份协作反馈 CF-011 r20 / Back up feedback CF-011 r20",
+      "ledgerBackup": true
+    },
+    "5e46aa14ed1049d77b2a14e291cc6ae8c055614c": {
+      "subject": "chore(backup): 备份协作反馈 CF-055 r14 / Back up feedback CF-055 r14",
+      "ledgerBackup": true
+    },
+    "469d758113f0bc78dff943f702a4e22b35630634": {
+      "subject": "chore(backup): 备份协作反馈 CF-058 r7 / Back up feedback CF-058 r7",
+      "ledgerBackup": true
+    },
+    "a998768c7a8dc80dc96f4294dc0cfd8465888116": {
+      "subject": "feat(widget): 增加组件形态与添加入口查询，完善设计和发布指导 / Add placement and entry point guides and improve widget design and publishing guidance",
+      "task": "widget-design-review",
+      "batch": "53ee2192c7194cc1b2efc0f7e51552ae",
+      "edit": 0,
+      "taskName": "结合组件历史与实际迭代评审开发 Skill 的设计经验"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "82b71872ee36ee0c87676d9edc9ad6cb33f230a5",
+      "target": "a998768c7a8dc80dc96f4294dc0cfd8465888116",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1433,7 +1477,16 @@
         "ea341ab4076c0c455f657491f1b0bb381bbf8b7b",
         "6d99cbfa53a06719213e4f0188c0a97285577854",
         "9d8469a21e17bdd8cdcf1707b6b9456e0bdc1fb2",
-        "82b71872ee36ee0c87676d9edc9ad6cb33f230a5"
+        "82b71872ee36ee0c87676d9edc9ad6cb33f230a5",
+        "cf87367fe2a27078f143ee5c187686c5c844f1a5",
+        "3f5144ae21f7e270a954c1567e720bd47023956f",
+        "9e07cd8da5a1331c32c3cf80c7f7a79c7b6a069c",
+        "2b7d6acdcc23acf409031a00d827083707a4c850",
+        "c01cef434b597fe61c29b36991c94d952ad4046d",
+        "685cd07759c7e95dcdea1e4cc652997d2776fcda",
+        "5e46aa14ed1049d77b2a14e291cc6ae8c055614c",
+        "469d758113f0bc78dff943f702a4e22b35630634",
+        "a998768c7a8dc80dc96f4294dc0cfd8465888116"
       ],
       "prior": []
     }
@@ -7505,6 +7558,73 @@
         "action": "edit",
         "utc": "2026-12-31T07:03:24.170088+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [
+          "aurora-bar-no-tooltip",
+          "music-bar-player-panel",
+          "widget-review-fixes"
+        ],
+        "commits": [
+          "22d68f088cbcfba3cfc713fc749732b1d9875693",
+          "bce5859d98aa61849126457ab5f2f655100fc6ed",
+          "82b71872ee36ee0c87676d9edc9ad6cb33f230a5"
+        ],
+        "at": "82b71872ee36ee0c87676d9edc9ad6cb33f230a5",
+        "changeAt": "82b71872ee36ee0c87676d9edc9ad6cb33f230a5",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "音乐控制 1.2.8 独立社区包移除栏上悬浮提示，未更改宿主。",
+        "evidence": "checked",
+        "proof": "质量检查及 53 项用例、13 语言契约通过。五组悬浮对照以及实际横向 Dock 封面悬停通过。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T07:52:17.533782+00:00",
+        "rev": 3
+      },
+      {
+        "tasks": [
+          "aurora-bar-no-tooltip",
+          "aurora-toggle-rebound",
+          "music-bar-player-panel",
+          "widget-review-fixes"
+        ],
+        "commits": [
+          "22d68f088cbcfba3cfc713fc749732b1d9875693",
+          "bce5859d98aa61849126457ab5f2f655100fc6ed",
+          "82b71872ee36ee0c87676d9edc9ad6cb33f230a5",
+          "2b7d6acdcc23acf409031a00d827083707a4c850",
+          "c01cef434b597fe61c29b36991c94d952ad4046d"
+        ],
+        "at": "c01cef434b597fe61c29b36991c94d952ad4046d",
+        "changeAt": "c01cef434b597fe61c29b36991c94d952ad4046d",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "社区音乐 1.2.10 独立包调整播放切换后的图标确认与进度，未修改随应用分发的宿主。",
+        "evidence": "checked",
+        "proof": "1.2.10 质量检查、53 个组件用例、16 个临时时序用例及 13 语言契约通过。实际用 Dock 暂停恢复，同一桌面实例 29 个样本无按钮反跳和时间倒退。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T08:03:13.867630+00:00",
+        "rev": 4
       }
     ],
     "private-input-edges": [
@@ -8264,6 +8384,41 @@
         "utc": "2026-12-31T07:29:23.030874+00:00",
         "rev": 1
       }
+    ],
+    "dock-owned-window-animation": [
+      {
+        "tasks": [],
+        "commits": [
+          "dcc9f25ced26d9e19106208d823b0d1689393742",
+          "d96da3fa1be71d53f3b640acafcec4c6a226274a",
+          "9d8469a21e17bdd8cdcf1707b6b9456e0bdc1fb2",
+          "3f5144ae21f7e270a954c1567e720bd47023956f",
+          "9e07cd8da5a1331c32c3cf80c7f7a79c7b6a069c"
+        ],
+        "at": "9e07cd8da5a1331c32c3cf80c7f7a79c7b6a069c",
+        "changeAt": "9e07cd8da5a1331c32c3cf80c7f7a79c7b6a069c",
+        "state": "include",
+        "kind": "fix",
+        "affectedBases": [
+          "d1c1133a8a20e95b7b7547d05298fa1084b1c722"
+        ],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed incorrect Dock foreground indicators and missing minimize and restore animations in some apps.",
+        "enDetail": "Apps that display their main form separately from their taskbar window now animate the visible form when minimizing, restoring from the Dock or pressing Win+D. Rapid clicks across displays return the window to the Dock icon you clicked.",
+        "title": "修复部分应用的 Dock 前台状态和最小化、还原动画异常。",
+        "detail": "窗口界面与任务栏按钮分属不同窗口时，点击最小化、从 Dock 还原和按 Win+D 都能使用实际窗体播放动画。跨屏快速连点 Dock 时，窗口会收回点击的图标。",
+        "reason": "1.0.21.0 基线从任务窗口直接读取矩形和图像，前台只比对根窗口。原生回调也会重算收起目标。真实无面积任务窗口、多个隐藏窗体及跨屏快速点击对照已验证，后续反馈已归入同一项。",
+        "evidence": "user",
+        "proof": "运行 0ff077a62b964d298f7f69ee61d0199d，用户实测主屏 Dock 连点与 Win+D 正常，验收 03149882c7f64972a1d0a1e11a9f2d5c。另有应用收起还原录屏和隐藏同属窗体、双屏快速切换对照。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T07:57:24.403402+00:00",
+        "rev": 1
+      }
     ]
   },
   "checks": {
@@ -8298,10 +8453,18 @@
       "edit": 0,
       "status": "passed",
       "utc": "2026-12-30T10:20:18.9590474Z"
+    },
+    "03149882c7f64972a1d0a1e11a9f2d5c": {
+      "id": "03149882c7f64972a1d0a1e11a9f2d5c",
+      "task": "task-700054cc471146289701191be45f3179",
+      "batch": "27e3d06506e1422fa53b6a99bf3bb56c",
+      "edit": 0,
+      "status": "passed",
+      "utc": "2026-12-31T07:56:50.0579865Z"
     }
   },
   "publications": [],
-  "updated": "2026-12-31T07:52:13.982013+00:00",
+  "updated": "2026-12-31T08:30:37.272765+00:00",
   "steam": {
     "builds": [
       {
