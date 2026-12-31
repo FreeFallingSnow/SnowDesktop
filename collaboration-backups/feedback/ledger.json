@@ -1727,6 +1727,21 @@
       "rev": 4,
       "action": "update",
       "utc": "2026-12-31T07:02:31.955832+00:00"
+    },
+    {
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "open",
+      "title": "更新日志详情超长提示未指出具体字段与长度",
+      "summary": "任务 widget-review-fixes 在批次 7dacb7a07e2c46d3bebbe1e7e304a04a 的提交 bce5859d9 后，notes edit system-dashboard --rev 15 返回 Invalid, sensitive or overlong text。已核实 scripts/build_notes.py 对详情限长 600，原英文 572 字符加新句超过限制。",
+      "next": "区分长度错误并报告参数名、上限和实长，不回显内容。本任务压缩详情后继续。",
+      "impact": "需重读条目和校验源码才能判断是哪种输入错误。",
+      "source": "observed",
+      "task": "widget-review-fixes",
+      "id": "CF-067",
+      "rev": 1,
+      "action": "add",
+      "utc": "2026-12-31T07:03:01.079681+00:00"
     }
   ]
 }
