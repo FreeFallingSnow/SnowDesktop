@@ -1646,6 +1646,21 @@
       "rev": 1,
       "action": "add",
       "utc": "2026-12-31T03:34:20.413585+00:00"
+    },
+    {
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "open",
+      "title": "增量构建的分发 Skill 保留源树已移动或删除的文件",
+      "summary": "2aa85a6c176e4f8796fa057cde1dddb0 Run 3205cac67c6846989940baa9538edcf3 通过并激活。候选 source 只有 references/design/layout-patterns.md，候选 output 与 .build/Release 同时保留旧 references/layout-patterns.md 和已删除 editions/basic/SKILL.md。cmake/targets/Host.cmake 使用 copy_directory。",
+      "next": "本任务限制 Skill 分发文件来源并复查旧输出。后续核对增量资源交付如何在保留用户数据前提下按构建清单处理过期产物。",
+      "impact": "按安装规则隔离组装时发现旧范例被混入基础版，需修正后再验证一次。",
+      "source": "observed",
+      "task": "basic-skill-publishing",
+      "id": "CF-065",
+      "rev": 1,
+      "action": "add",
+      "utc": "2026-12-31T06:23:53.212739+00:00"
     }
   ]
 }
