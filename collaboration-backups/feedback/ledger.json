@@ -1904,6 +1904,24 @@
       "rev": 3,
       "action": "close",
       "utc": "2026-12-31T07:33:05.225766+00:00"
+    },
+    {
+      "title": "临时验证和已有测试不能同时申报",
+      "area": "验收与诊断",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "允许 public 计划同时登记选定测试和临时验证，保留临时验证的独立待验状态。",
+      "next": "",
+      "task": "task-2585a4ea060647458dbca2ec21f56dde",
+      "source": "observed",
+      "batch": "bceba3f394b943d190014cec537f6046",
+      "commit": "a644c15436f9054913c84fa8f0334aa584793be5",
+      "proof": "临时仓库通过 plan -Scope public -Suites selected -Tests localization_contract -TemporaryVerification 登记，既有测试保留，临时观察未标成通过，未执行宿主测试。",
+      "check": "下次公共变更需要两者时核对冻结计划及分别产生的证据。",
+      "id": "CF-015",
+      "rev": 8,
+      "action": "close",
+      "utc": "2026-12-31T07:33:07.003740+00:00"
     }
   ]
 }
