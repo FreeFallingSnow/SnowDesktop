@@ -2448,7 +2448,7 @@ function data.subscribe(topic, options) end
 ---@class SnowCalendarSeriesCreateArguments: SnowCalendarSeriesArguments
 ---@field calendarId? string Selected writable Feishu or Lark calendar.
 ---@field bindLocal? boolean Keep the local series linked to the cloud events. Requires calendar.feishu.binding.
----@field sourceId? string Existing local series without occurrence exceptions. Requires bindLocal and sourceRevision.
+---@field sourceId? string Existing unbound local series. Weekly and monthly uploads include edited and canceled occurrences. Requires bindLocal and sourceRevision.
 ---@field sourceRevision? integer Revision of the existing local series.
 
 ---@class SnowCalendarSeriesUpdateArguments: SnowCalendarSeriesArguments
@@ -2456,7 +2456,7 @@ function data.subscribe(topic, options) end
 ---@field expectedRevision integer Current series revision.
 
 ---@class SnowCalendarSeriesRemoveArguments
----@field id string Host-issued series ID.
+---@field id string Host-issued series ID. Removes the whole series, including known linked occurrence edits.
 ---@field expectedRevision integer Current series revision.
 
 ---@class SnowCalendarSeriesValue

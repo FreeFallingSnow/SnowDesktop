@@ -891,7 +891,14 @@ FeishuResult CalendarService::StartFeishuLocalMutation(FeishuCommand command)
                 }
             }
             else
+            {
+                // Feishu can retain edited occurrences after the master is deleted.
+                // Delete linked overrides first so a partial failure leaves the master for retry.
+                if (removing)
+                    for (const auto& target : binding.occurrenceIds)
+                        command.boundTargets.push_back(target.second);
                 for (const auto& target : binding.eventIds) command.boundTargets.push_back(target.second);
+            }
         }
         else if (original->seriesId.empty())
             command.boundTargets.push_back(binding.eventIds.begin()->second);

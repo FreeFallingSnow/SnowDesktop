@@ -936,7 +936,8 @@ void MutateBound(Client& client, Data& data, const FeishuCommand& command, const
         }
         if (deleting)
             std::erase_if(data.view.events, [&](const auto& item) {
-                return item.calendarId == calendar.id && item.id == id;
+                return item.calendarId == calendar.id &&
+                    (item.id == id || (command.wholeSeries && IsFeishuInstanceOf(id, item.id)));
             });
         else RememberEvent(data, *response, calendar);
     }
