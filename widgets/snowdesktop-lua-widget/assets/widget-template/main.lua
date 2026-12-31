@@ -4,6 +4,8 @@ local function buildView()
         text = storage.get("message") or l10n.tr("lua_widget.template.preview_message"),
         width = "fill",
         height = "fill",
+        padding = 8,
+        textAlign = "center",
         textWrap = "wrap",
         overflowText = "ellipsis",
         verticalAlign = "center",
