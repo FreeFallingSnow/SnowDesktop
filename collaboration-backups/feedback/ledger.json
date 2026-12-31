@@ -2163,6 +2163,21 @@
       "rev": 1,
       "action": "add",
       "utc": "2026-12-31T08:33:14.910635+00:00"
+    },
+    {
+      "title": "更新日志缺译时不能直接定位条目，待核对为零仍需逐项查找",
+      "area": "看板与适配器",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "更新中文详情并仅提供对应英文详情时，编辑回执已准确指出 enTitle 被清空，及时补回。",
+      "next": "",
+      "proof": "1.0.22.0 widget-preview-grid 修订 3 的 clearedTranslations 列出 enTitle，notes list --full 确认空字段。修订 4 同时传入两项英文后未再清空，该条已无缺译。其他条目不在本次范围。",
+      "source": "observed",
+      "task": "widget-preview-review-hints",
+      "id": "CF-060",
+      "rev": 3,
+      "action": "update",
+      "utc": "2026-12-31T09:37:10.604647+00:00"
     }
   ]
 }
