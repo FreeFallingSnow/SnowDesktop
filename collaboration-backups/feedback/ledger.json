@@ -1709,6 +1709,24 @@
       "rev": 1,
       "action": "add",
       "utc": "2026-12-31T07:02:07.212017+00:00"
+    },
+    {
+      "title": "不同批次重复编译已知失败的共享源码",
+      "area": "编译与复用",
+      "priority": "P2",
+      "status": "open",
+      "summary": "补核 r3 的同一次现场。12 月 29 日 740885f 和 07cd0b1 的产品日志均报 settings_ipc_backends.cpp(342,71) C2446，后者早于前批失败约 7 分钟捕获。两批分别续修后，6534a6a00b834cfd8990b0f675af4242 和 8cf8533f6cd4441fb36f32fd76c5ed59 的源码及构建上下文摘要相同，后者唯一的 localization_contract 已包含在前者的 13 项中。",
+      "next": "排队时核对失败依赖并提示共同续修。对已冻结的相同输入评估等待前批结果及复用条件，先查两个分发文件差异和运行依赖，再决定可复用范围，保留原批次归属。",
+      "task": "build-session-timing-1231",
+      "source": "observed",
+      "batch": "8cf8533f6cd4441fb36f32fd76c5ed59",
+      "run": "8d9c213e82d64897ae0d51622ac1b8af",
+      "proof": "前一续修 Run 05ef5bbfcf934c78b046fa9187aed91f，后一续修在前者完成前捕获，取得同一目录时保留 3340 文件、复制 0 个。两份产品日志都执行 CMake 配置和构建，后者未见主程序 C++ 编译单元列表。两次均激活，主程序哈希相同。548 个分发文件中 WindowHelper 和组件开发工具内 SteamBridge 两个文件摘要不同。两批本地化检查实跑通过，bindingDigest 相同，runtimeInputs 为 unclosed，reuseAllowed 为 false。",
+      "impact": "同一错误触发两批失败，修复后又执行两轮产品构建、激活和重叠测试。未认定全量重编或可直接跳过。",
+      "id": "CF-033",
+      "rev": 4,
+      "action": "update",
+      "utc": "2026-12-31T07:02:31.955832+00:00"
     }
   ]
 }
