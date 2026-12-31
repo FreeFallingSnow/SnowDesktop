@@ -531,7 +531,9 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
             widgetEngine_->DeleteWidgetInstance(createdId);
             return {};
         }
-        if (!dock && presentation->KeepsDesktopByDefault() && !generalSettings_.softwareDesktopEnabled && !customDesktopVisible_)
+        // Add Widget creates a bar-only instance unless the target requires a desktop card.
+        const bool shortcut = !dock && presentation->statusMode == WidgetBarPresentation::StatusMode::Shortcut;
+        if (shortcut && !generalSettings_.softwareDesktopEnabled && !customDesktopVisible_)
         {
             if (!placeNativeCard())
             {
@@ -540,7 +542,7 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
             }
             widgets_.push_back(std::move(widget));
         }
-        else if (!dock && presentation->KeepsDesktopByDefault())
+        else if (shortcut)
         {
             AddWidgetToGrid(std::move(widget), span);
         }
@@ -566,7 +568,7 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
         }
         snowdesktop::BarWidgetDropTarget target{settings.barPosition, widgets_.size(), {}};
         target.choice = settings.barChoice;
-        if (CommitBarWidgetDrop(createdId, target))
+        if (CommitBarWidgetDrop(createdId, target, nullptr, shortcut))
             return createdId;
         if (std::erase_if(widgets_, [&](const auto& entry) { return entry.id == createdId; }))
         {

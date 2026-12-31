@@ -682,7 +682,7 @@
 {"feature widget.bar.compactPanel", "Allow a compact panel to open from a bar.", "Use compact panel content for secondary actions on a bar. Size it from the panel context and check overflow at small widths."},
 {"feature widget.invalidate.dockRect", "Redraw only a damaged Dock rectangle.", "Pass widget.invalidate the affected Dock bounds. Include the previous and new extents when an element moves."},
 {"feature widget.statusBar.optionalPanel", "Make the status bar panel optional.", "Omit the panel callback for a readout-only status bar item. Ensure essential actions do not depend on opening a missing panel."},
-{"feature widget.statusBar.modeChoice", "Offer moving or mapping to the status bar.", "Distinguish moving an instance from mapping an additional presentation. Preserve the user's choice across refreshes."},
+{"feature widget.statusBar.modeChoice", "Offer Move or Map when a widget is dragged to the status bar.", "Set statusBar.mode to 'both' to let users choose when dropping an existing card. Add Widget creates a status bar item without a desktop card for 'both' and 'placement'. Only 'shortcut' requires a desktop card. Preserve the user's choice across refreshes."},
 {"feature widget.statusBar.merged", "Adapt to a merged status bar layout.", "Compute the readout layout from the assigned segment. Leave neighboring entries and their input regions untouched."},
 {"feature widget.dock.modeChoice", "Offer moving or mapping to the Dock.", "Respect the chosen move or mapping mode. Derive Dock layout independently even when the desktop shares its model."},
 {"feature widget.menuItemVisibility", "Choose which widget menu items to expose.", "Hide inapplicable menu actions based on current state. Recheck the same conditions at dispatch time."},
