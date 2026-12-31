@@ -3430,7 +3430,6 @@
   "app.widget.mod_global": "全局设置",
   "app.widget.mod_local": "当前位置设置",
   "app.widget.mod_group": "扩展设置",
-  "app.widget.bar_info": "显示内容",
   "app.widget.manage_bar": "管理显示项目",
   "app.settings.widgets_unmaintained": "已停止维护",
   "app.overlay.readouts_migrated": "原有状态栏读数已转为系统状态组件，可右键管理显示项目。",

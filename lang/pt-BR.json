@@ -3430,7 +3430,6 @@
   "app.widget.mod_global": "Configurações globais",
   "app.widget.mod_local": "Configurações deste local",
   "app.widget.mod_group": "Configurações das extensões",
-  "app.widget.bar_info": "Mostrar na barra",
   "app.widget.manage_bar": "Gerenciar itens exibidos",
   "app.settings.widgets_unmaintained": "Manutenção encerrada",
   "app.overlay.readouts_migrated": "As leituras da barra de status agora são widgets de status do sistema. Clique com o botão direito para escolher o que exibir.",

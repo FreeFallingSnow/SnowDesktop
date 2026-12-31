@@ -3430,7 +3430,6 @@
   "app.widget.mod_global": "全体設定",
   "app.widget.mod_local": "この位置の設定",
   "app.widget.mod_group": "拡張機能の設定",
-  "app.widget.bar_info": "バーに表示する項目",
   "app.widget.manage_bar": "表示項目の管理",
   "app.settings.widgets_unmaintained": "メンテナンス終了",
   "app.overlay.readouts_migrated": "ステータスバーの数値をシステム状態ウィジェットに移行しました。右クリックで表示項目を管理できます。",

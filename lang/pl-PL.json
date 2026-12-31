@@ -3430,7 +3430,6 @@
   "app.widget.mod_global": "Ustawienia globalne",
   "app.widget.mod_local": "Ustawienia tej lokalizacji",
   "app.widget.mod_group": "Ustawienia rozszerzeń",
-  "app.widget.bar_info": "Pokaż na pasku",
   "app.widget.manage_bar": "Zarządzaj wyświetlanymi elementami",
   "app.settings.widgets_unmaintained": "Koniec wsparcia",
   "app.overlay.readouts_migrated": "Odczyty na pasku stanu są teraz widżetami stanu systemu. Kliknij prawym przyciskiem myszy, aby wybrać wyświetlane dane.",

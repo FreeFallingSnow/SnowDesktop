@@ -3430,7 +3430,6 @@
   "app.widget.mod_global": "Paramètres globaux",
   "app.widget.mod_local": "Paramètres de cet emplacement",
   "app.widget.mod_group": "Paramètres des extensions",
-  "app.widget.bar_info": "Afficher dans la barre",
   "app.widget.manage_bar": "Gérer les éléments affichés",
   "app.settings.widgets_unmaintained": "Maintenance arrêtée",
   "app.overlay.readouts_migrated": "Les relevés de la barre d’état sont devenus des widgets d’état du système. Faites un clic droit pour choisir les éléments à afficher.",
