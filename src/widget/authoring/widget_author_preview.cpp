@@ -42,6 +42,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <ostream>
 #include <sstream>
 #include <string_view>
 #include <system_error>
@@ -620,6 +621,56 @@ PreviewRenderResult RenderComparison(PreviewRenderRequest request)
     }
     return primary;
 }
+
+void WritePreviewReview(std::ostream& output, const PreviewRenderResult& result)
+{
+    if (!result.ok || result.performance) return;
+
+    // Desktop and bar variants include the primary PNG. Other surfaces only report output.
+    const auto& images = result.variants;
+    const auto count = images.empty() ? 1u : images.size();
+    std::ostringstream guidance;
+    if (count > 1)
+    {
+        guidance << "Open each of the " << count << " images in variants[].output at native size (";
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            if (index) guidance << ", ";
+            const auto& image = images[index];
+            if (image.ratio)
+                guidance << image.ratio->width << ':' << image.ratio->height;
+            else if (image.surface == "status-bar")
+                guidance << (image.merged ? "merged" : "standalone");
+            else
+                guidance << image.surface;
+        }
+        guidance << "). ";
+        if (result.surface == "desktop")
+            guidance << "Compare text wrapping, spacing and clipping across grid ratios.";
+        else
+            guidance << "Compare label visibility, control spacing and clipping in each bar layout.";
+    }
+    else
+    {
+        guidance << "Open the PNG from output at native size. ";
+        if (result.tooltip)
+            guidance << "Check tooltip placement and readability near the hovered control.";
+        else if (result.canvasSize)
+            guidance << "Check the crop, margins and readability at the exported size.";
+        else if (result.contentOnly)
+            guidance << "Check the isolated content for clipping and alignment.";
+        else if (result.panelLayout)
+        {
+            if (result.panelLayout->showHeader) guidance << "Check the header and close button. ";
+            guidance << "Check the first and last controls against panelLayout. "
+                "Verify dynamic panel options in the live host.";
+        }
+        else
+            guidance << "Check text, control spacing and clipping in this layout.";
+    }
+    output << ",\"review\":{\"imageCount\":" << count
+        << ",\"guidance\":" << JsonString(guidance.str()) << '}';
+}
 } // namespace
 
 std::string PreviewRenderResult::ToJson() const
@@ -629,8 +680,9 @@ std::string PreviewRenderResult::ToJson() const
         << ",\"stage\":" << JsonString(stage)
         << ",\"error\":" << JsonString(error)
         << ",\"output\":"
-        << JsonString(WideToUtf8(outputPng.wstring()))
-        << ",\"width\":" << width
+        << JsonString(WideToUtf8(outputPng.wstring()));
+    WritePreviewReview(output, *this);
+    output << ",\"width\":" << width
         << ",\"height\":" << height
         << ",\"componentWidth\":" << componentWidth
         << ",\"componentHeight\":" << componentHeight

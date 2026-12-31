@@ -768,7 +768,7 @@ int wmain(int argc, wchar_t** argv)
                "\"performanceProfile\":{\"schemaVersion\":1,\"backend\":\"perfetto\",\"processRole\":\"widget-preview\",\"maxSeconds\":60,\"workloads\":[\"idle\",\"redraw\"],\"moduleFiltering\":true,\"inputSampling\":true,\"modules\":[\"resource\",\"lua\",\"task\",\"frame\",\"input\",\"dock\",\"popup\",\"layout\",\"render\",\"icon\",\"cache\"]},"
                "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\",\"floating\",\"panel\",\"dialog\",\"popover\"],\"floatingId\":true,\"cornerRadius\":true,\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"panelDimensions\":true,\"timeMs\":true,"
                "\"cellRatio\":true,\"defaultCellRatios\":[\"92:116\",\"3:5\",\"1:1\"],\"paddingDip\":16,\"barFrame\":true,\"mergedStatusBar\":true,"
-               "\"single\":true,\"surfaceAliases\":{\"dock\":\"dock-horizontal\"},\"barVariants\":true,\"panelLayout\":true},"
+               "\"single\":true,\"surfaceAliases\":{\"dock\":\"dock-horizontal\"},\"barVariants\":true,\"panelLayout\":true,\"review\":true},"
                "\"nativePreview\":{\"resultVersion\":2,"
                "\"contentOnly\":true,"
                "\"settings\":[\"listMode\",\"scrollContainerMode\","
