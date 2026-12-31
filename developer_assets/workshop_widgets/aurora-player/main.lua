@@ -14,6 +14,8 @@ local descriptor
 local RECORD_FRAME = "aurora.record.spin"
 local PROGRESS_TICK = "aurora.timeline.tick"
 local TRACK_SETTLE = "aurora.track.settle"
+local PLAYBACK_SETTLE = "aurora.playback.settle"
+local PLAYBACK_SETTLE_MS = 1200
 local PROGRESS_TICK_MS = 100
 local MEDIA_REFRESH_MS = 100
 
@@ -299,10 +301,47 @@ local function clearPresentation(model)
     model.presentation = {}
 end
 
+local function clearPendingPlayback(model)
+    if not model.pendingPlayback then return end
+    model.pendingPlayback = nil
+    schedule.cancel(PLAYBACK_SETTLE)
+end
+
+-- A successful toggle only means the player accepted the request. The
+-- media.current subscription may still be displaying the pre-click sample.
+local function isPlaying(model, live, timestamp, retained)
+    if not live and not retained then
+        clearPendingPlayback(model)
+        model.presentation.playbackStatus = nil
+        return false
+    end
+    local status = live and live.playbackStatus
+    -- Artwork may hold an older session. Retain the latest real transport
+    -- sample separately so a data gap cannot undo an already confirmed pause.
+    if status and status ~= "loading" then
+        model.presentation.playbackStatus = status
+    end
+    local pending = model.pendingPlayback
+    if pending then
+        local confirmed = status == pending.target and
+            (not pending.staleSample or timestamp ~= pending.staleSample)
+        if confirmed or (live and live.id ~= pending.sessionId) or
+            status == "ended" or status == "error" or
+            (status == "stopped" and not pending.startedStopped) or
+            time.monotonic() >= pending.deadline then
+            clearPendingPlayback(model)
+        else
+            return pending.target == "playing"
+        end
+    end
+    return model.presentation.playbackStatus == "playing"
+end
+
 local function presentedTrack(model)
     local live, timestamp, reset = currentSession(model)
     syncMediaIdentity(model, live, timestamp)
     if reset or (not live and localPlayback.isLocal(model.localPlayback)) then
+        clearPendingPlayback(model)
         clearPresentation(model)
     end
     local state = model.presentation
@@ -315,7 +354,8 @@ local function presentedTrack(model)
         state.scheduled = false
     end
     -- Never use a retained session for transport actions or a seek target.
-    return session, artwork, timeline, live and live.controls or {}
+    return session, artwork, timeline, live and live.controls or {},
+        isPlaying(model, live, timestamp, session)
 end
 
 local function updateProgressTicker(model, active)
@@ -400,7 +440,7 @@ local function backgroundLayer(context, model)
         0x11152A, 0x050713, "vertical", 0, 0.36)
 end
 
-local function startTask(model, name, arguments, pendingPlayback)
+local function startTask(model, name, arguments)
     if localPlayback.isLocal(model.localPlayback) and name:sub(1,6)=="media." then
         return localPlayback.control(model.localPlayback,name,arguments)
     end
@@ -413,7 +453,6 @@ local function startTask(model, name, arguments, pendingPlayback)
         return false
     end
     model.tasks[tostring(taskId)] = name
-    if pendingPlayback then model.pendingPlayback = pendingPlayback end
     return taskId
 end
 
@@ -692,16 +731,13 @@ end
 
 local function viewTree(context, model)
     model.reducedMotion = context.accessibility.reducedMotion == true
-    local session, artwork, timeline, controls = presentedTrack(model)
+    local session, artwork, timeline, controls, playing = presentedTrack(model)
     local inPanel = context.surface == "panel" or context.surface == "popover"
     local artworkBackgroundActive = not inPanel and player.shouldUseArtworkBackground(
         settingEnabled("cover_background", true), artwork ~= nil,
         context.accessibility.highContrast)
     local colors = palette(context, artworkBackgroundActive)
     local canAct = model.preview or controlAllowed(model)
-    local playing = session and session.playbackStatus == "playing"
-    if model.pendingPlayback == "playing" then playing = true end
-    if model.pendingPlayback == "paused" then playing = false end
     local spinRecord = player.shouldSpinRecord(artwork ~= nil,
         playing and "playing" or "paused", model.reducedMotion,
         model.visible, model.preview)
@@ -958,9 +994,7 @@ local function measureBar(context, model)
 end
 
 local function barTrack(model)
-    local session, artwork, _, controls = presentedTrack(model)
-    local playing = session and session.playbackStatus == "playing"
-    if model.pendingPlayback then playing = model.pendingPlayback == "playing" end
+    local session, artwork, _, controls, playing = presentedTrack(model)
     return {
         title = barTitle(model, session),
         artist = session and (session.artist ~= "" and session.artist or session.sourceName) or "",
@@ -984,9 +1018,8 @@ local function playerPage(context, model)
     if localModel.panelRoot and (localModel.panelKind=="options" or localModel.panelKind=="playlist") then
         return localPlayback.panel(context,localModel,currentSession(model),controlAllowed(model))
     end
-    local session, artwork, timeline, controls = presentedTrack(model)
+    local session, artwork, timeline, controls, playing = presentedTrack(model)
     local localActive, title, artist, album = metadata(model, session)
-    local playing = (model.pendingPlayback or (session and session.playbackStatus)) == "playing"
     local canAct = model.preview or controlAllowed(model)
     local hasTimeline, progress, position, duration, seekEnabled =
         progressState(model, session, timeline, controls, playing, canAct)
@@ -1003,14 +1036,12 @@ local function playerPage(context, model)
 end
 
 local function seekRelative(model, delta)
-    local session = currentSession(model)
+    local session, timestamp = currentSession(model)
     if not player.canControl(session,
         controlAllowed(model), "canSeek") then return end
     local timeline = currentTimeline(model, session)
     if not player.hasTimeline(timeline) then return end
-    local playing = session.playbackStatus == "playing"
-    if model.pendingPlayback == "playing" then playing = true end
-    if model.pendingPlayback == "paused" then playing = false end
+    local playing = isPlaying(model, session, timestamp)
     local position = player.relativeSeekPosition(
         timeline, delta, playing, time.now())
     startTask(model, "media.seek", {
@@ -1080,7 +1111,7 @@ local function event(context, model, value)
     local previousSource=model.localPlayback.source
     if localPlayback.event(context,model.localPlayback,value) then
         if previousSource~=model.localPlayback.source then
-            model.pendingPlayback=nil
+            clearPendingPlayback(model)
             clearPresentation(model)
             clearSeekPreview(model)
         end
@@ -1122,12 +1153,6 @@ local function event(context, model, value)
     end
     if value.kind == "frame" and value.id == RECORD_FRAME then
         model.recordFramePending = false
-        local session, timestamp = currentSession(model)
-        syncMediaIdentity(model, session, timestamp)
-        local artwork = currentArtwork(model, session)
-        local playing = session and session.playbackStatus == "playing"
-        if model.pendingPlayback == "playing" then playing = true end
-        if model.pendingPlayback == "paused" then playing = false end
         widget.invalidate()
         return
     end
@@ -1141,10 +1166,17 @@ local function event(context, model, value)
         widget.invalidate()
         return
     end
+    if value.kind == "schedule" and value.id == PLAYBACK_SETTLE then
+        if model.pendingPlayback then widget.invalidate() end
+        return
+    end
     if value.kind == "task.complete" then
         local name, failed = player.finishTask(
             model.tasks, value.taskId, value.ok)
-        if name and name ~= "app.launch" then model.pendingPlayback = nil end
+        if failed and model.pendingPlayback and model.pendingPlayback.taskId == tostring(value.taskId) then
+            clearPendingPlayback(model)
+            widget.invalidate()
+        end
         if name == "media.seek" then
             local currentSeek = model.seekTaskId == tostring(value.taskId)
             if currentSeek then
@@ -1166,7 +1198,7 @@ local function event(context, model, value)
     end
     if value.id=="media.hover" then widget.invalidate();return end
 
-    local session = currentSession(model)
+    local session, timestamp = currentSession(model)
     local modeAction=value.id:match("^media%.rate%.") or value.id:match("^media%.shuffle%.") or
         value.id:match("^media%.repeat%.")
     if modeAction and (model.menuSessionId~=(session and session.id) or
@@ -1182,9 +1214,20 @@ local function event(context, model, value)
     elseif value.id == "media.toggle" then
         if not player.canControl(session,
             controlAllowed(model), "canPlayPause") then return end
-        local playing = session.playbackStatus == "playing"
-        startTask(model, "media.toggle", { sessionId = session.id },
-            playing and "paused" or "playing")
+        local target = isPlaying(model, session, timestamp) and "paused" or "playing"
+        local taskId = startTask(model, "media.toggle", { sessionId = session.id })
+        if taskId and not localPlayback.isLocal(model.localPlayback) then
+            clearPendingPlayback(model)
+            model.pendingPlayback = {
+                taskId = tostring(taskId), sessionId = session.id, target = target,
+                -- A second click can target the very sample that is still on screen.
+                staleSample = session.playbackStatus == target and timestamp or nil,
+                startedStopped = session.playbackStatus == "stopped",
+                deadline = time.monotonic() + PLAYBACK_SETTLE_MS,
+            }
+            schedule.after(PLAYBACK_SETTLE, PLAYBACK_SETTLE_MS, {whenHidden="pause"})
+            widget.invalidate()
+        end
     elseif value.id == "media.stop" then
         startSessionTask(model, "media.stop", "canStop")
     elseif value.id == "media.back10" then
@@ -1400,6 +1443,7 @@ local function dispose(_context,model)
     animation.cancelFrame(RECORD_FRAME)
     schedule.cancel(PROGRESS_TICK)
     schedule.cancel(TRACK_SETTLE)
+    schedule.cancel(PLAYBACK_SETTLE)
     if mediaCurrent then mediaCurrent:unsubscribe() end
     if mediaArtwork then mediaArtwork:unsubscribe() end
     if audioAnalysis then audioAnalysis:unsubscribe() end
