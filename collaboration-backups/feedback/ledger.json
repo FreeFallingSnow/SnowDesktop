@@ -2148,6 +2148,21 @@
       "rev": 7,
       "action": "update",
       "utc": "2026-12-31T08:26:21.347832+00:00"
+    },
+    {
+      "area": "看板与适配器",
+      "priority": "P2",
+      "status": "open",
+      "title": "按任务核对公告内容时不能筛选完整条目",
+      "summary": "批次 53ee2192c7194cc1b2efc0f7e51552ae 提交 06892308a 后运行 notes list --task widget-preview-audit --full，返回 Notes: --full cannot be combined with a filter。单用 --task 可见标题，详情和公告预览须另取整版。",
+      "next": "评估按任务或条目返回完整内容和在草稿中的可见性，保留渠道范围。",
+      "impact": "只核对一个条目的中英文、来源和预览也需要再读全版并在客户端筛选。",
+      "source": "observed",
+      "task": "widget-preview-audit",
+      "id": "CF-068",
+      "rev": 1,
+      "action": "add",
+      "utc": "2026-12-31T08:33:14.910635+00:00"
     }
   ]
 }
