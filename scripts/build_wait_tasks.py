@@ -177,6 +177,16 @@ def read_participant_result(repo, directory, module, ticket):
     return result
 
 
+def admission_closed(batch):
+    window = batch.get('admission')
+    if batch.get('membershipSealed') or not window:
+        return bool(batch.get('membershipSealed'))
+    now = dt.datetime.now(dt.timezone.utc)
+    return (window['remaining'] <= 0 or any(
+        now >= dt.datetime.fromisoformat(re.sub(r'\.(\d+)', lambda m: '.' + m[1][:6].ljust(6, '0'), value).replace('Z', '+00:00'))
+        for value in (window['untilUtc'], window.get('graceUntilUtc')) if value))
+
+
 def condition(ticket, state, result):
     current = observed_batch(ticket, state)
     expected = ticket.get('batchId')
@@ -195,7 +205,9 @@ def condition(ticket, state, result):
         if len(own) != 1 or own[0].get('editRevision', 0) != ticket['editRevision']:
             return 'attention', 'Registration/revision changed; resume with the latest begin receipt.'
         if current['phase'] == 'editing' and not any(x['state']=='editing' for x in current['participants']) and current.get('planStatus') == 'blocked':
-            return 'attention', 'Frozen plan needs attention: ' + str(current.get('planError', 'inspect status'))[:2000]
+            return 'attention', 'Frozen plan needs attention: ' + str(current.get('planError', 'inspect status'))[:2000] + (
+                f". After repair resume scripts/build.bat ready-and-wait {ticket['participant']} "
+                f"-Batch {expected} -Revision {ticket['editRevision']}. Plain wait only observes.")
         active = [x for x in current['participants'] if x['state'] == 'finished']
         if any((x.get('check') or {}).get('status') in ('failed', 'invalidated', 'interrupted') for x in active):
             return 'attention', 'A registered check needs a repair/decision; no repeated check was started.'
@@ -214,11 +226,11 @@ def condition(ticket, state, result):
             return None, 'Current batch is frozen.'
         if result and current.get('id') == expected:
             return 'attention', 'Retirement requires explicit recovery.'
+        if admission_closed(current) and not any(
+                entry['id'] == ticket['participant'] and entry['state'] != 'withdrawn'
+                for entry in current['participants']):
+            return None, 'Admission closed; not joined. Waiting for source capture or retirement.'
         if ticket['condition'] == 'files':
-            if current.get('membershipSealed') and not any(
-                    entry['id'] == ticket['participant'] and entry['state'] != 'withdrawn'
-                    for entry in current['participants']):
-                return None, 'The editing cohort is sealed; waiting for the next window.'
             for entry in current['participants']:
                 if entry['state'] != 'editing' or entry['id'] == ticket['participant']:
                     continue

@@ -158,10 +158,11 @@ def sync(book, args, observation=None):
                                            status=item["status"], utc=item["completedUtc"])
 
 
-def clean(text, limit=500, public=False):
+def clean(text, limit=500, public=False, field="text"):
     text = text.strip()
-    check(len(text) <= limit and all(c.isprintable() or c == "\u3000" for c in text)
-          and not SECRET.search(text), "Invalid, sensitive or overlong text")
+    check(len(text) <= limit, "{} length {} exceeds limit {}".format(field, len(text), limit))
+    check(all(c.isprintable() or c == "\u3000" for c in text)
+          and not SECRET.search(text), "Invalid or sensitive " + field)
     if public:
         check(not PUBLIC_INTERNAL.search(text), "Remove internal identifiers from public copy")
     return text
@@ -232,11 +233,13 @@ def edit(book, args):
         row["channels"] = sorted(set(args.channels.split(",")))
         check(set(row["channels"]) <= {"steam", "github"}, "Unknown channel")
     row.setdefault("channels", ["github", "steam"])
+    prior_en = {k: row.get(k) for k in ("enTitle", "enDetail")}
     if any(x is not None for x in (args.title, args.detail)):
         row.update(enTitle="", enDetail="")
     for key in ("title", "detail", "enTitle", "enDetail"):
         value = getattr(args, key)
-        row[key] = clean(value, 600 if key.lower().endswith("detail") else 180, True) if value is not None else row.get(key, "")
+        row[key] = clean(value, 600 if key.lower().endswith("detail") else 180, True,
+                         "--" + re.sub(r"([A-Z])", r"-\1", key).lower()) if value is not None else row.get(key, "")
     if row["state"] != "ignore":
         check(row["title"] and row["kind"] in KINDS, "A public change needs a title and kind")
     row["reason"] = clean(args.reason or "")
@@ -254,7 +257,28 @@ def edit(book, args):
                       for s in (book["sources"][sha] for sha in refs)}
         row["reviewedFailures"] = [f["id"] for f in book["checks"].values()
                                    if f["status"] == "failed" and (f["task"], f["batch"], f["edit"]) in identities]
+    args.cleared = [key for key, old in prior_en.items() if old and not row[key]]
     append(book, args.id, row, "edit" if args.rev else "add")
+
+
+def review_baseline(book, args):
+    latest = revision(book, args.id, args.rev)
+    check(latest and latest["kind"] == "fix" and latest["state"] != "merged", "Expected an existing fix")
+    check(1 <= args.source_rev <= args.rev, "Unknown source revision")
+    original = book["entries"][args.id][args.source_rev - 1]
+    anchor = original.get("changeAt", original["at"])
+    check(original["kind"] == "fix" and anchor == latest.get("changeAt", latest["at"]),
+          "Later behaviour cannot supply an earlier baseline review")
+    base = resolve(args.affected_base)
+    reason = clean(args.reason, field="--reason")
+    check(reason and base != anchor, "Specify the affected baseline and review basis")
+    scopes = list(book["ranges"].values()) + list(book.get("steam", {}).get("windows", {}).values())
+    check(any(scope.get("base") == base for scope in scopes), "Expected a recorded range baseline")
+    reviews = book.setdefault("baselineReviews", [])
+    check(not any(r["id"] == args.id and r["rev"] == args.source_rev and r["base"] == base
+                  for r in reviews), "Baseline review already recorded")
+    reviews.append(dict(id=args.id, rev=args.source_rev, changeAt=anchor, base=base,
+                        reason=reason, reviewedAtRev=args.rev, utc=utc()))
 
 
 def merge(book, args):
@@ -312,6 +336,12 @@ def parser():
     change.add_argument("--evidence", choices=EVIDENCE)
     change.add_argument("--proof")
     change.add_argument("--rank", type=int)
+    baseline = commands.add_parser("baseline", help="Record an earlier baseline for an exact fix revision")
+    baseline.add_argument("id")
+    baseline.add_argument("--rev", type=int, required=True)
+    baseline.add_argument("--source-rev", type=int, required=True)
+    baseline.add_argument("--affected-base", required=True)
+    baseline.add_argument("--reason", required=True)
     combine = commands.add_parser("merge")
     combine.add_argument("id")
     combine.add_argument("--rev", required=True, type=int)
@@ -345,6 +375,8 @@ def parser():
 
 def output(view, args):
     if args.action == "export":
+        if args.format == "github" and view["missingTranslations"]:
+            raise ValueError("Missing translations: " + json.dumps(view["missingTranslations"]))
         check(view["drafts"][args.format], "No eligible entries or incomplete English translation")
         print(view["drafts"][args.format])
         print("Review draft only. Unassigned commits: {}. Check channel scope and evidence.".format(
@@ -366,6 +398,8 @@ def output(view, args):
     if not args.pending:
         result["entries"] = [{k: r[k] for k in ("id", "rev", "kind", "section", "title", "state", "visible", "omission",
                                                 "evidence", "conflict", "tasks")} for r in rows]
+        included = {x["id"] for x in rows}
+        result["missingTranslations"] = [r for r in view["missingTranslations"] if r["id"] in included]
         result["steam"] = view["steam"]
     print(json.dumps(result, ensure_ascii=False))
 
@@ -417,6 +451,8 @@ def main():
             sync(book, args, observation)
         elif action == "edit":
             edit(book, args)
+        elif action == "baseline":
+            review_baseline(book, args)
         elif action == "merge":
             merge(book, args)
         elif action == "range":
@@ -456,6 +492,7 @@ def main():
                                   commits=len(view["commits"]), pending=view["pending"],
                                   steam=steam_summary(book) if action == "sync" else None,
                                   backup=saved if action == "sync" else None,
+                                  clearedTranslations=getattr(args, "cleared", []),
                                   entries=len(view["rows"]), entryRevision=len(book["entries"].get(
                                       getattr(args, "id", None), [])))))
 

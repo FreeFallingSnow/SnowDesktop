@@ -645,14 +645,21 @@ if($Mode -eq 'plan'){
         $cache=Join-Path $output 'CMakeCache.txt'
         $inventoryPath=Join-Path $output 'CTestTestfile.cmake'
         $product=Get-Field $run 'productBuild'
+        $sharedRun=Get-Field $product 'sharedFromRun'
+        $expectedRun=if($sharedRun){$sharedRun}else{$candidateContext.runId}
+        $expectedPlan=if($sharedRun){Get-Field $product 'sharedPlanHash'}else{$request.planHash}
+        # The runner validated the overlapping product while holding this
+        # slot. Recheck both plan identities and the actual CMake outputs.
         $prepared=$receipt -and $product -and $product.exitCode -eq 0 -and $request.batch -eq $PlanBatch -and
-            $receipt.runId -eq $candidateContext.runId -and $receipt.planHash -eq $request.planHash -and
-            (Get-FileDigest (Join-Path $initialPlanRoot ($PlanBatch+'.plan.json'))) -eq $receipt.planHash -and
+            $run.id -eq $candidateContext.runId -and $run.nonce -eq $request.nonce -and
+            $expectedRun -match '^[a-f0-9]{32}$' -and $expectedPlan -match '^[a-f0-9]{64}$' -and
+            $receipt.runId -eq $expectedRun -and $receipt.planHash -eq $expectedPlan -and
+            (Get-FileDigest (Join-Path $initialPlanRoot ($PlanBatch+'.plan.json'))) -eq $request.planHash -and
             [IO.File]::Exists($cache) -and [IO.File]::Exists($inventoryPath) -and
             (Get-FileDigest $cache) -eq $receipt.cache -and (Get-FileDigest $inventoryPath) -eq $receipt.inventory
     }
 }
-if($prepared){Write-Host "=== Reusing this Run's test-enabled product configuration ==="}
+if($prepared){Write-Host "=== Reusing test-enabled product configuration from Run $expectedRun ==="}
 else{
     Write-Host "=== Configuring tests ==="
     Invoke-Checked -FilePath "cmake" -Arguments @("--preset", "tests")

@@ -97,7 +97,7 @@ function render(snapshot,batch){
 function appendRecordedChecks(target,snapshot,batch){
  if(batch)appendTestEvidence(target,batch.evidence,batch.id);
  const records=batch?.acceptances||snapshot.acceptances||[];
- if(records.length){const list=element("details");retainFold(list,JSON.stringify(["acceptances",batch?.id||"all"]));list.append(element("summary","人工验收 · "+records.length));for(const item of records){const row=element("details");retainFold(row,JSON.stringify(["acceptance",item.id]));row.append(element("summary",item.criterion+" · "+(item.status==="reported"?"反馈"+label(item.reportedOutcome)+"（仅记录）":label(item.status))));detail(row,"任务 / 需求修订",item.task+" / "+item.requirementsRevision);detail(row,"开始 / 结束",time(item.startedUtc)+" / "+(item.completedUtc?time(item.completedUtc):"进行中"));detail(row,"验收区间",item.durationStatus==="monotonic"?preciseTime(item.elapsedSeconds):item.status==="running"?"进行中":"未记录（跨重启或时钟不可用）");if(item.batchOutcome==="failed")detail(row,"共同批次","其他检查未通过，本条只记录成员观察");if(item.runtimeEvidence==="retired-manifest")detail(row,"版本依据","运行文件已回收，仅核对了归档清单，实测版本待确认");detail(row,"结果来源",item.reporter==="user"?"用户反馈":item.reporter==="agent"?"智能体观察":"待反馈");for(const artifact of item.artifacts||[])detail(row,"运行文件 · "+artifact.file,artifact.sha256);if(item.reference)detail(row,"证据引用",item.reference);if(item.notes)detail(row,"观察",item.notes);detail(row,"候选输入",item.sourceDigest);list.append(row);}target.append(list);}
+ if(records.length){const list=element("details");retainFold(list,JSON.stringify(["acceptances",batch?.id||"all"]));list.append(element("summary","人工验收 · "+records.length));for(const item of records){const row=element("details");retainFold(row,JSON.stringify(["acceptance",item.id]));row.append(element("summary",item.criterion+" · "+(item.status==="reported"?"反馈"+label(item.reportedOutcome)+"（仅记录）":label(item.status))));detail(row,"任务 / 需求修订",item.task+" / "+item.requirementsRevision);detail(row,"开始 / 结束",time(item.startedUtc)+" / "+(item.completedUtc?time(item.completedUtc):"进行中"));detail(row,"验收区间",item.durationStatus==="monotonic"?preciseTime(item.elapsedSeconds):item.status==="running"?"进行中":"未记录（跨重启或时钟不可用）");if(item.desktopInput?.processId)detail(row,item.status==="running"?"桌面输入占用":"桌面输入",({daily:"日常",debug:"调试",isolated:"隔离"}[item.desktopInput.profile]||"未知")+" · PID "+item.desktopInput.processId+" · 会话 "+item.desktopInput.session);if(item.batchOutcome==="failed")detail(row,"共同批次","其他检查未通过，本条只记录成员观察");if(item.runtimeEvidence==="retired-manifest")detail(row,"版本依据","运行文件已回收，仅核对了归档清单，实测版本待确认");detail(row,"结果来源",item.reporter==="user"?"用户反馈":item.reporter==="agent"?"智能体观察":"待反馈");for(const artifact of item.artifacts||[])detail(row,"运行文件 · "+artifact.file,artifact.sha256);if(item.reference)detail(row,"证据引用",item.reference);if(item.notes)detail(row,"观察",item.notes);detail(row,"候选输入",item.sourceDigest);list.append(row);}target.append(list);}
 }
 function appendTestEvidence(target,evidence,scope){
  const items=evidence?.tests||[],list=element("details");list.dataset.testEvidence=scope;
@@ -185,7 +185,11 @@ function batchDescription(batch){
  if(batch.planError)return batch.planError;
  if(batch.phase==="editing"){
   const editing=batch.tasks.filter(x=>x.state==="editing").length,checking=batch.tasks.filter(x=>x.display==="checking").length;
-  return editing?"等待 "+editing+" 项任务结束编辑"+(checking?"，"+checking+" 项检查待完成":"")+"。":checking?"等待 "+checking+" 项检查完成":"已就绪，等待执行";
+  const windowInfo=batch.admission;
+  const cutoff=windowInfo?.untilUtc && Math.min(Date.parse(windowInfo.untilUtc),windowInfo.graceUntilUtc?Date.parse(windowInfo.graceUntilUtc):Infinity);
+  const closed=batch.membershipSealed || (cutoff && (!windowInfo.remaining || Date.now()>=cutoff));
+  const admission=closed?"本批已停止接纳新任务，后续申请等下一批。":cutoff?"最晚 "+time(cutoff)+" 停止接纳，还可加入 "+windowInfo.remaining+" 次。":"";
+  return admission+(editing?"等待 "+editing+" 项任务结束编辑"+(checking?"，"+checking+" 项检查待完成":"")+"。":checking?"等待 "+checking+" 项检查完成":"已就绪，等待执行");
  }
  if(batch.phase==="interrupted")return "执行者已退出，待恢复";
  return batch.buildStartedUtc?"执行开始于 "+time(batch.buildStartedUtc)+"。":"等待执行";
@@ -586,7 +590,7 @@ function renderWorkDetail(group,snapshot,batch){
  }));
  if(!timeline.length)$("workTimeline").append(element("p","暂无活动记录","empty"));
  const delivery=[];
- for(const run of group.runs)if(run.artifact){const card=element("article",null,"delivery-record"),artifact=run.artifact;card.append(element("h2",artifact.productRuntime?"产品运行文件":"测试产物"),element("p",time(run.completedUtc||run.createdUtc)));detail(card,"文件数",artifact.files);detail(card,"位置",artifact.runtime);detail(card,"保存状态",artifact.publicationComplete===true?"已完成":"未确认");detail(card,"此轮切换",activationLabel(run.activation,artifact.productRuntime));if(run.activation?.completedUtc)detail(card,"切换时间",time(run.activation.completedUtc));if(run.activation?.error)card.append(element("p",run.activation.error,"bad"));detail(card,"本轮结果",workLabel(run.status));delivery.push(card);}
+ for(const run of group.runs)if(run.artifact){const card=element("article",null,"delivery-record"),artifact=run.artifact;card.append(element("h2",artifact.productRuntime?"产品运行文件":"测试产物"),element("p",time(run.completedUtc||run.createdUtc)));if(run.sharedFromRun)detail(card,"共同编译来源",run.sharedFromRun);detail(card,"文件数",artifact.files);detail(card,"位置",artifact.runtime);detail(card,"保存状态",artifact.publicationComplete===true?"已完成":"未确认");detail(card,"此轮切换",activationLabel(run.activation,artifact.productRuntime));if(run.activation?.completedUtc)detail(card,"切换时间",time(run.activation.completedUtc));if(run.activation?.error)card.append(element("p",run.activation.error,"bad"));detail(card,"本轮结果",workLabel(run.status));delivery.push(card);}
  if(!delivery.length)delivery.push(element("p","暂无产物","empty"));$("deliveryRecords").replaceChildren(...delivery);
  setWorkTab(workView.tab,false);
 }

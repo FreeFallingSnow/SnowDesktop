@@ -21,13 +21,27 @@ function Get-PreviousProductFailure([string]$Root,$Request,$Prepared,$Identity) 
     foreach($path in @(Get-ChildItem -LiteralPath $dir -Filter '*.candidate-binding.json' -File|Sort-Object LastWriteTimeUtc -Descending|Select-Object -First 12)){
         $binding=Read-EntryJson $path.FullName
         if($binding.snapshot -ne $previous -or $binding.runId -notmatch '^[a-f0-9]{32}$' -or
-            $binding.batchId -eq $Request.batch -or $binding.sourceDigest -ne $Identity.digest){continue}
+            $binding.batchId -eq $Request.batch -or $binding.batchId -notmatch '^[a-f0-9]{32}$'){continue}
         $prior=Read-EntryJson (Join-Path $dir ($binding.runId+'.json'))
         $product=Get-Field $prior 'productBuild'
         if($product -and $null -ne $product.exitCode -and $product.exitCode -ne 0 -and
-            $prior.id -eq $binding.runId -and $prior.inputStart.digest -eq $Identity.digest){
-            return [pscustomobject]@{runId=$prior.id;batchId=$binding.batchId;logPath=$product.logPath;sourceDigest=$Identity.digest;
-                advice='Previous product build failed with identical captured sources and context. Review its log and coordinate repair. No checks were waived.'}
+            $prior.id -eq $binding.runId -and $prior.nonce -eq $binding.nonce -and $prior.inputStart.digest -eq $binding.sourceDigest){
+            $same=$binding.sourceDigest -eq $Identity.digest
+            $advice='Identical captured sources and context.'
+            if(-not $same){
+                $log=Join-Path $Root ('.build/collaboration/'+$binding.batchId+'.log.product.log')
+                if($product.logPath -ne $log -or -not [IO.File]::Exists($log)){return}
+                $files=(Read-CandidateManifest $Root $previous).manifest.files
+                $prefix=$Prepared.source.TrimEnd('\','/')+'\'
+                $line=[IO.File]::ReadLines($log)|Where-Object {$_ -match '\(\d+(,\d+)?\)\s*:\s*(fatal )?error C\d+'}|Select-Object -First 1
+                if(-not $line -or $line.Trim() -notmatch ('^'+[regex]::Escape($prefix)+'(.+?)\(\d+(,\d+)?\)\s*:\s*(?:fatal )?error (C\d+)')){return}
+                $relative=$Matches[1].Replace('\','/');$diagnostic=$Matches[3]
+                $source=@($files|Where-Object {$_.path -eq $relative -and $_.state -eq 'present'})
+                if($source.Count -ne 1 -or (Get-FileDigest (Resolve-CandidatePath $Prepared.source $relative)) -ne $source[0].sha256){return}
+                $advice="Same reported file $relative ($diagnostic), other inputs differ. Check shared dependencies."
+            }
+            return [pscustomobject]@{runId=$prior.id;batchId=$binding.batchId;logPath=$product.logPath;sourceDigest=$binding.sourceDigest;
+                identical=$same;advice="Previous product build failed in $($binding.batchId). $advice Coordinate repair before another submission. No checks were waived."}
         }
     }
 }
@@ -42,6 +56,21 @@ function New-CandidateBatchCapture([string]$Root,$Request,$Record,[scriptblock]$
     $binding=[pscustomobject]@{schemaVersion=1;repositoryRoot=$Root;batchId=$Request.batch;runId=$Request.id;nonce=$Request.nonce;
         planHash=$Request.planHash;snapshot=$snapshot.id;manifestDigest=$snapshot.manifestDigest;sourceDigest=$snapshot.sourceDigest;
         originalInputDigest=$before.digest;communityTree=$tree;createdUtc=[DateTime]::UtcNow.ToString('o')}
+    # Subscribe while a product is still in flight. Only this immutable
+    # binding can authorize sharing. A historical digest match cannot.
+    $live=Read-EntryJson (Join-Path $Root '.build/collaboration/state.json')
+    foreach($peer in @(Get-Field $live 'activeCandidates' @())){
+        $other=Get-Field $peer 'candidateBinding'
+        if(-not $other -or $other.sourceDigest -ne $binding.sourceDigest -or
+            $other.originalInputDigest -ne $before.digest -or -not $peer.testingPlan.buildRequired -or
+            $other.runId -notmatch '^[a-f0-9]{32}$' -or (Get-Field $other 'joinProduct')){continue}
+        $producer=Read-EntryJson (Join-Path $Root ('.build/collaboration/runs/'+$other.runId+'.json'))
+        if($producer -and $producer.id -eq $other.runId -and $producer.nonce -eq $other.nonce -and
+            $producer.status -in 'queued','running' -and -not (Get-Field $producer 'productBuild')){
+            Set-Field $binding 'joinProduct' ([pscustomobject]@{runId=$other.runId;batchId=$other.batchId;snapshot=$other.snapshot;requestedUtc=[DateTime]::UtcNow.ToString('o')})
+            break
+        }
+    }
     $path=Join-Path $Root ('.build/collaboration/runs/'+$Request.id+'.candidate-binding.json')
     Write-CandidateJson $binding $path -Immutable
     [IO.File]::WriteAllText($path+'.sha256',(Get-FileDigest $path),[Text.UTF8Encoding]::new($false))
@@ -69,6 +98,56 @@ function Get-CandidateBatchExecutionRequest([string]$Root,$Request) {
     Set-Field $execution 'candidateSlot' 'batches'
     return $execution
 }
+function Get-JoinedProduct($Root,$Binding,$Context,$Record,$Plan) {
+    $join=Get-Field $Binding 'joinProduct'
+    if(-not $join -or $Plan.mode -eq 'full' -or $join.runId -notmatch '^[a-f0-9]{32}$' -or
+        $join.batchId -notmatch '^[a-f0-9]{32}$' -or $join.runId -eq $Context.runId){return}
+    # The producer must be the immediately preceding materialization in
+    # this checkout. Never borrow another slot or copy an archived binary.
+    $prepared=$Record.materialization
+    if($prepared.previousSnapshot -ne $join.snapshot -or $prepared.copied -or $prepared.removed -or
+        $prepared.configurationResetWritten -or $prepared.compilerContextChanged){return}
+    $dir=Join-Path $Root '.build/collaboration'
+    $request=Read-EntryJson (Join-Path $dir ('runs/'+$join.runId+'.request.json'))
+    if(-not $request -or $request.id -ne $join.runId -or $request.batch -ne $join.batchId -or $request.repositoryRoot -ne $Root){return}
+    $prior=Read-CandidateBatchBinding $Root $request
+    # The producer retires its batch just after releasing the output lease.
+    # Wait only for publication, never for a producer still queued behind us.
+    $publication=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        $run=Read-EntryJson (Join-Path $dir ('runs/'+$join.runId+'.json'))
+        $saved=Read-EntryJson (Join-Path $dir ($join.batchId+'.json'))
+        if(-not $run -or $run.status -ne 'running' -or -not (Get-Field $run 'productBuild') -or $publication.Elapsed.TotalSeconds -ge 8){break}
+        Start-Sleep -Milliseconds 200
+    }while($true)
+    if(-not $run -or -not $saved -or $run.id -ne $join.runId -or $run.nonce -ne $prior.nonce -or
+        $run.repositoryRoot -ne $Root -or $saved.repositoryRoot -ne $Root -or $saved.runId -ne $run.id -or
+        $saved.batchId -ne $join.batchId -or $saved.inputCheck -ne 'stable' -or
+        $prior.snapshot -ne $join.snapshot -or $prior.sourceDigest -ne $Binding.sourceDigest -or
+        $prior.originalInputDigest -ne $Binding.originalInputDigest -or $saved.candidateBinding.manifestDigest -ne $prior.manifestDigest -or
+        $run.inputStart.digest -ne $Binding.sourceDigest -or $run.inputEnd.digest -ne $Binding.sourceDigest -or
+        $Record.inputStart.digest -ne $Binding.sourceDigest -or $run.candidateExecution.output -ne $Context.output -or
+        $run.candidateExecution.source -ne $Context.source -or $run.candidateExecution.configuration -ne 'Release' -or
+        -not $run.productBuild -or (Get-Field $run.productBuild 'sharedFromRun') -or
+        (ConvertTo-UtcTimestamp $join.requestedUtc) -gt (ConvertTo-UtcTimestamp $run.productBuild.completedUtc)){return}
+    if($run.status -ne 'passed' -or $saved.outcome -ne 'passed' -or $saved.testingPlan.mode -ne $Plan.mode -or
+        -not $saved.testingPlan.buildRequired -or $run.productBuild.exitCode -ne 0 -or
+        $saved.productBuild.exitCode -ne 0 -or $saved.artifact.manifestDigest -ne $run.artifact.manifestDigest -or
+        $run.activation.status -notin 'installed','activated','already-current'){return}
+    $artifact=Read-CandidateArtifact $Root $run.id $run.artifact.manifestDigest -ManifestOnly
+    $manifest=$artifact.manifest
+    if(-not $manifest.productRuntime -or $manifest.candidate -ne $prior.snapshot -or
+        $manifest.sourceDigest -ne $Binding.sourceDigest -or $manifest.sourceManifestDigest -ne $prior.manifestDigest){return}
+    $selection=Get-CandidateRuntimeFiles $Context 'release'
+    if($selection.files.Count -ne $manifest.files.Count){return}
+    $expected=@{}
+    foreach($item in $manifest.files){$expected[$item.path]=$item.sha256}
+    foreach($path in $selection.files){
+        if(-not $expected.ContainsKey($path) -or (Get-FileDigest (Resolve-CandidatePath $selection.root $path)) -ne $expected[$path]){return}
+    }
+    return [pscustomobject]@{runId=$run.id;batchId=$prior.batchId;completedUtc=$run.productBuild.completedUtc;
+        expected=$expected;artifactDigest=$artifact.digest;planHash=$prior.planHash}
+}
 function Invoke-CandidateBatchPipeline([string]$Root,$Request,$Context,$Record) {
     $binding=Read-CandidateBatchBinding $Root $Request
     $planPath=Join-Path $Root ('.build/collaboration/'+$Request.batch+'.plan.json')
@@ -89,9 +168,27 @@ function Invoke-CandidateBatchPipeline([string]$Root,$Request,$Context,$Record) 
         if($plan.buildRequired){$code=Invoke-EntryPreflight $Context.source $false $false 'Release' $log}
         if($code -eq 0 -and $plan.buildRequired){
             $productLog=$log+'.product.log'
-            $code=[SnowDesktop.Build.Job]::RunLeasedCommand($Context.source,$productLog,'call scripts\build.bat')
+            $shared=$null
+            if(Get-Field $binding 'joinProduct'){
+                try{
+                    . (Join-Path $PSScriptRoot 'build_candidate_artifacts.ps1')
+                    $shared=Get-JoinedProduct $Root $binding $Context $Record $plan
+                }catch{[Console]::Error.WriteLine('Shared product unavailable; performing planned build: '+$_.Exception.Message)}
+            }
+            if($shared){
+                [IO.File]::WriteAllText($productLog,"Product built by overlapping Run $($shared.runId). Verified current slot payload. This Run retains its own tests and activation receipt.")
+            }else{
+                $code=[SnowDesktop.Build.Job]::RunLeasedCommand($Context.source,$productLog,'call scripts\build.bat')
+            }
             if($Record){
                 Set-Field $Record 'productBuild' ([pscustomobject]@{exitCode=$code;completedUtc=[DateTime]::UtcNow.ToString('o');logPath=$productLog})
+                if($shared){
+                    Set-Field $Record.productBuild 'sharedFromRun' $shared.runId
+                    Set-Field $Record.productBuild 'sharedFromBatch' $shared.batchId
+                    Set-Field $Record.productBuild 'sharedPlanHash' $shared.planHash
+                    Set-Field $Record.productBuild 'sourceArtifactDigest' $shared.artifactDigest
+                    Set-Field $Record.productBuild 'completedUtc' $shared.completedUtc
+                }
                 Set-Field $Record.productBuild 'resources' (Read-EntryJson (Join-Path $Root ('.build/collaboration/runs/'+$Request.id+'.resources.json')))
                 Write-RunRecord $Record
             }
@@ -101,6 +198,13 @@ function Invoke-CandidateBatchPipeline([string]$Root,$Request,$Context,$Record) 
                 . (Join-Path $PSScriptRoot 'build_activate.ps1')
                 $published=Publish-CandidateRuntime $Context 'release' {
                     if(Run-CancellationRequested $Request){throw [OperationCanceledException]::new('Product publication cancelled.')}
+                }
+                if($shared){
+                    $copy=Read-CandidateArtifact $Root $Context.runId $published.manifestDigest -ManifestOnly
+                    if($copy.manifest.files.Count -ne $shared.expected.Count -or
+                        @($copy.manifest.files | Where-Object {$shared.expected[$_.path] -ne $_.sha256}).Count){
+                        throw 'Shared product changed during publication. No activation performed.'
+                    }
                 }
                 Set-Field $Record 'artifact' $published
                 # Persist a usable build before activation or any later test.
@@ -133,6 +237,9 @@ function Save-CandidateBatchPending([string]$Root,$Request,$Record,$Context) {
         inputStart=$Record.inputStart;inputEnd=$Record.inputEnd;inputCheck=$inputCheck;pipelineExitCode=$Record.exitCode;
         originalInputStart=$batch.inputStart;candidateBinding=(Get-Field $batch 'candidateBinding');artifact=(Get-Field $Record 'artifact');
         productBuild=(Get-Field $Record 'productBuild');activation=(Get-Field $Record 'activation')}
+    if(Get-Field $result.productBuild 'sharedFromRun'){
+        $result.commands=@(('Verified shared product from '+$result.productBuild.sharedFromRun),'Captured scripts/build_batch_tests.ps1 in the private candidate output')
+    }
     if($Context){
         Set-Field $result 'candidateExecution' $Context
         $coveragePath=Join-Path $Context.output ('collaboration/'+$Request.batch+'.coverage.json')

@@ -104,6 +104,43 @@ function New-VisibleTask($Ledger,[string]$PreviousId,[string]$Name) {
     Set-Field $task 'generation' ($generation+1)
     return $task
 }
+# Admission is decided under state.lock. The first ready member owns both
+# limits. Reopening, withdrawing and adding members never extends either.
+function Start-BatchAdmission($Batch) {
+    if((Get-Field $Batch 'protocolVersion' 1) -lt 4 -or (Get-Field $Batch 'membershipSealed' $false) -or (Get-Field $Batch 'admission')){return}
+    $now=[DateTime]::UtcNow
+    Set-Field $Batch 'admission' ([pscustomobject]@{
+        firstReadyUtc=$now.ToString('o'); untilUtc=$now.AddMinutes(5).ToString('o')
+        remaining=3; graceUntilUtc=$null
+    })
+}
+function Test-BatchSealed($Batch) {
+    if($Batch.phase -ne 'editing' -or (Get-Field $Batch 'membershipSealed' $false)){return $true}
+    $window=Get-Field $Batch 'admission'
+    if(-not $window){return $false}
+    $now=[DateTime]::UtcNow
+    return ($window.remaining -le 0 -or $now -ge (ConvertTo-UtcTimestamp $window.untilUtc) -or
+        ($window.graceUntilUtc -and $now -ge (ConvertTo-UtcTimestamp $window.graceUntilUtc)))
+}
+function Get-JoinIntent($State,$Batch,[string]$Directory) {
+    if(-not (Get-Field $Batch 'admission') -or (Test-BatchSealed $Batch)){return}
+    $live=@{}
+    $pending=Join-Path $Directory 'joining'
+    if([IO.Directory]::Exists($pending)){
+        foreach($file in [IO.Directory]::EnumerateFiles($pending,'*.joining')){
+            if([IO.Path]::GetFileName($file) -match '^([a-z0-9._-]+)\.[0-9a-f]{32}\.joining$'){$live[$Matches[1]]=$true}
+        }
+    }
+    $ids=@($Batch.participants | ForEach-Object id)
+    foreach($task in (Get-TaskLedger $State).tasks){
+        if(-not $task.PSObject.Properties['joinUntilUtc'] -and -not $live.ContainsKey($task.id)){continue}
+        $until=Get-Field $task 'joinUntilUtc'
+        if(-not $live.ContainsKey($task.id) -and (-not $until -or (ConvertTo-UtcTimestamp $until) -le [DateTime]::UtcNow)){continue}
+        if($task.id -notin $ids -and $task.phase -in 'investigating','editing','waiting' -and
+            (Get-Field $task 'hostParticipation' 'host') -eq 'host' -and -not (Get-Field $task 'closedUtc')){return $task.id}
+    }
+}
+
 function Get-CompactBatch($Batch,[string]$Participant) {
     if(-not $Batch){return $null}
     $members=@($Batch.participants)
@@ -117,6 +154,7 @@ function Get-CompactBatch($Batch,[string]$Participant) {
             independentResult=(Get-Field $entry 'independentResult')}
     }
     return [pscustomobject]@{id=$Batch.id;phase=$Batch.phase;runId=(Get-Field $Batch 'runId');participant=$member;
+        membershipSealed=(Test-BatchSealed $Batch);admission=(Get-Field $Batch 'admission')
         participantCount=$members.Count;participants=@($members|Select-Object -First 32|ForEach-Object {[pscustomobject]@{id=$_.id;state=$_.state;editRevision=(Get-EditRevision $_);independentResult=(Get-Field $_ 'independentResult')}});
         participantsTruncated=($members.Count -gt 32)}
 }
@@ -161,7 +199,7 @@ function Get-CompactBatchResult($Result,[string]$ResultPath) {
     $referencesCount=@(Get-Field $coverage 'references' @()).Count
     return [pscustomobject]@{schemaVersion=1;detail='compact';batchId=$Result.batchId;runId=(Get-Field $Result 'runId');
         outcome=$Result.outcome;exitCode=$Result.exitCode;error=$errorText;resultPath=$ResultPath;logPath=$logPath;
-        productBuild=$(if($product){[pscustomobject]@{exitCode=$product.exitCode;logPath=(Get-Field $product 'logPath')}});
+        productBuild=$(if($product){[pscustomobject]@{exitCode=$product.exitCode;logPath=(Get-Field $product 'logPath');sharedFromRun=(Get-Field $product 'sharedFromRun')}});
         activation=$(if($activation){[pscustomobject]@{status=(Get-Field $activation 'status');error=(Get-Field $activation 'error')}});
         inputCheck=(Get-Field $Result 'inputCheck');recovery=(Get-Field $Result 'recovery');
         selectedCount=$selectedCount;completedCount=$completed.Count;
@@ -388,12 +426,12 @@ function New-TaskPlan($Entry, [string]$Scope, [string]$Suites, [string]$Tests, [
     foreach ($path in $paths) {
         if ($path -eq '.' -or [IO.Path]::IsPathRooted($path) -or $path -match '(^|[\\/])\.\.([\\/]|$)|[:*?"<>|]' -or $path -match '^(\.git|\.build|\.codex-probes)([\\/]|$)') { throw 'Inputs must be literal repository-relative paths, outside generated/state directories.' }
     }
-    $temporaryOnly=$Scope -eq 'module' -and -not [string]::IsNullOrWhiteSpace($TemporaryVerification)
+    $temporaryOnly=$Scope -in 'module','public' -and -not [string]::IsNullOrWhiteSpace($TemporaryVerification)
     if($TemporaryVerification -and -not $temporaryOnly){
-        throw 'TemporaryVerification describes a separate observation for a module plan. Select existing tests normally or use -Suites none.'
+        throw 'TemporaryVerification describes a separate observation for a module or public plan. Select existing tests normally or use -Suites none.'
     }
     if ($suiteList -contains 'none' -and ($suiteList.Count -ne 1 -or $names.Count -gt 0 -or ($Scope -notin 'docs','component','tool' -and -not $temporaryOnly))) {
-        throw 'No CTest suite is allowed for docs/component/tool, or for module with explicit -TemporaryVerification, and cannot be mixed with test names.'
+        throw 'No CTest suite is allowed for docs/component/tool, or for module/public with explicit -TemporaryVerification, and cannot be mixed with test names.'
     }
     if (($suiteList -contains 'selected') -and $names.Count -eq 0) { throw 'Selected tests must not be empty.' }
     if ([string]::IsNullOrWhiteSpace($Reason) -or $paths.Count -eq 0) { throw 'A plan requires Inputs and a reason/dependency mapping (or exemption basis); full also requires the concrete need for whole-product coverage.' }
@@ -529,7 +567,7 @@ function New-FrozenPlan($Current) {
         if ($plan.editRevision -ne (Get-EditRevision $entry)) { throw "Plan is stale for $($entry.id); reopen/update plan before ready." }
         if ($plan.source -eq 'task-declared' -and $plan.inputIdentity -and (Get-TaskIdentity $plan).digest -ne $plan.inputIdentity.digest) { throw "Declared inputs changed after ready for $($entry.id); reopen and update plan." }
         $check=Get-Field $entry 'check'
-        if($check -and $check.status -eq 'passed' -and (Get-TaskIdentity $plan).digest -ne $check.inputEnd.digest){throw "Check evidence is stale for $($entry.id); repeat check or reopen before edits."}
+        if($check -and $check.status -eq 'passed' -and (Get-TaskIdentity $plan).digest -ne $check.inputEnd.digest){throw "Check evidence is stale for $($entry.id); run scripts/build.bat check $($entry.id) -Batch $($Current.id) -Revision $(Get-EditRevision $entry) then resume ready-and-wait, or reopen before edits."}
         # Old plans may carry a scope-derived requiredFull flag. Only an
         # explicit full suite can select whole-product coverage now.
         $plan.requiredFull = $plan.suites -contains 'full'

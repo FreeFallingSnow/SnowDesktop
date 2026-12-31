@@ -109,6 +109,13 @@ def project(book, channel, segment=None):
         if not history:
             continue
         row = history[-1].copy()
+        # Only baseline applicability may be reviewed retrospectively.
+        # Never import wording, evidence or later commits into this interval.
+        for review in book.get("baselineReviews", []):
+            if (review["id"] == name and review["rev"] == row["rev"] and review["base"] == scope["base"]
+                    and review["changeAt"] == row.get("changeAt", row["at"]) and row["kind"] == "fix"):
+                row["affectedBases"] = sorted(set(row.get("affectedBases", [])) | {scope["base"]})
+                row["baselineReview"] = review
         # Only overrides are stored. The change kind still governs fix evidence.
         row.setdefault("section", row["kind"])
         refs = [sha for sha in row["commits"] if sha in active]
@@ -139,7 +146,13 @@ def project(book, channel, segment=None):
     order = list(SECTIONS) + ["internal"]
     rows.sort(key=lambda r: (order.index(r["section"]), r["rank"], r["id"]))
     commits = [dict(sources[sha], entries=covered.get(sha, [])) for sha in sequence]
-    return dict(version=book["version"], revision=book["revision"], channel=channel,
+    missing = []
+    for row in rows:
+        fields = [field for field in ("enTitle", "enDetail")
+                  if not row[field] and (field == "enTitle" or row["detail"])]
+        if row["visible"] and fields:
+            missing.append(dict(id=row["id"], rev=row["rev"], fields=fields))
+    return dict(missingTranslations=missing, version=book["version"], revision=book["revision"], channel=channel,
                 segment=segment, steam=steam_summary(book),
                 base=scope["base"], mappedBase=scope.get("mappedBase", scope["base"]),
                 target=scope["target"], label=scope.get("label", ""),

@@ -327,72 +327,106 @@ def run(args):
         reconcile_resource_write(root, folder)
         state, batch, entry = editor(root, args)
         whitelist = strict_json((root/'scripts/shared_resources.json').read_text(encoding='utf-8-sig'))['languageFiles']
-        if args.command == 'prepare':
-            if args.file not in whitelist:
-                raise ValueError('Only the explicit shared language file list is exempt')
-            structural_guard(batch,args.participant,args.file,whitelist)
-            keys = list(dict.fromkeys(args.keys.split(',')))
-            if not keys or len(keys) > 200 or any(not key or len(key) > 256 for key in keys):
-                raise ValueError('Declare 1..200 literal language keys')
-            path = safe_file(root, args.file)
-            raw, _, current = source(path)
-            request = secrets.token_hex(16)
-            expected = {key:key_value(current,key) for key in keys}
-            expires = (dt.datetime.now(dt.timezone.utc)+dt.timedelta(seconds=args.timeout)).isoformat()
-            record = {'schemaVersion':1,'requestId':request,'participant':args.participant,'batchId':args.batch,'editRevision':args.revision,'file':args.file,'expected':expected,'expiresUtc':expires,'status':'prepared','preparedHash':hashlib.sha256(raw).hexdigest()}
-            atomic(folder/(request+'.resource.json'), record)
-            requests = folder/'requests'
-            requests.mkdir(exist_ok=True)
-            patch = requests/(request+'.json')
-            atomic(patch, {key:current.get(key, '') for key in keys})
-            return {**record,'patchFile':str(patch),'next':'Edit only the requested values in patchFile, then resource apply with this requestId. No file ownership transfer is needed.'}
-        if not HEX.fullmatch(args.request or ''):
-            raise ValueError('Request ID required')
-        record_path = folder/(args.request+'.resource.json')
-        record = strict_json(record_path.read_text(encoding='utf-8-sig'))
-        if any(record[key] != value for key, value in [('participant',args.participant),('batchId',args.batch),('editRevision',args.revision)]):
-            raise ValueError('Request belongs to a different editor/batch/revision')
-        if dt.datetime.now(dt.timezone.utc) >= dt.datetime.fromisoformat(record['expiresUtc']):
-            raise ValueError('Resource token expired; prepare again from current values')
-        if record['file'] not in whitelist:
-            raise ValueError('Resource no longer belongs to the explicit shared list')
-        path = safe_file(root, record['file'])
-        structural_guard(batch,args.participant,record['file'],whitelist)
-        if record['status'] == 'applied':
+        if args.command == 'prepare' and args.all_languages:
+            if args.file:
+                raise ValueError('Select --all-languages or --file')
+            requests = [single(args, root, folder, state, batch, whitelist, file) for file in whitelist]
+            return dict(requests={row['file']: row['requestId'] for row in requests},
+                        patches={row['file']: row['patchFile'] for row in requests},
+                        requestIds=','.join(row['requestId'] for row in requests))
+        if args.all_languages:
+            raise ValueError('--all-languages is a prepare option')
+        if args.command == 'apply' and ',' in args.request:
+            ids = args.request.split(',')
+            if len(ids) > len(whitelist) or len(set(ids)) != len(ids):
+                raise ValueError('Use one distinct request per language')
+            # Validate all expected values, keys and ownership before writing
+            # any file. Each durable child intent can resume after an I/O error.
+            files = set()
+            for key in ids:
+                row = single(args, root, folder, state, batch, whitelist, request=key, preview=True)
+                if row['file'] in files:
+                    raise ValueError('Use one request per language')
+                files.add(row['file'])
+            rows = [single(args, root, folder, state, batch, whitelist, request=key) for key in ids]
+            return dict(status='applied', files=[row['file'] for row in rows], requestIds=args.request)
+        return single(args, root, folder, state, batch, whitelist, args.file, args.request)
+
+
+def single(args, root, folder, state, batch, whitelist, file='', request='', preview=False):
+    if args.command == 'prepare':
+        if file not in whitelist:
+            raise ValueError('Only the explicit shared language file list is exempt')
+        structural_guard(batch,args.participant,file,whitelist)
+        keys = list(dict.fromkeys(args.keys.split(',')))
+        if not keys or len(keys) > 200 or any(not key or len(key) > 256 for key in keys):
+            raise ValueError('Declare 1..200 literal language keys')
+        path = safe_file(root, file)
+        raw, _, current = source(path)
+        request = secrets.token_hex(16)
+        expected = {key:key_value(current,key) for key in keys}
+        expires = (dt.datetime.now(dt.timezone.utc)+dt.timedelta(seconds=args.timeout)).isoformat()
+        record = {'schemaVersion':1,'requestId':request,'participant':args.participant,'batchId':args.batch,'editRevision':args.revision,'file':file,'expected':expected,'expiresUtc':expires,'status':'prepared','preparedHash':hashlib.sha256(raw).hexdigest()}
+        atomic(folder/(request+'.resource.json'), record)
+        requests = folder/'requests'
+        requests.mkdir(exist_ok=True)
+        patch = requests/(request+'.json')
+        atomic(patch, {key:current.get(key, '') for key in keys})
+        return {**record,'patchFile':str(patch),'next':'Edit only the requested values in patchFile, then resource apply with this requestId. No file ownership transfer is needed.'}
+    if not HEX.fullmatch(request or ''):
+        raise ValueError('Request ID required')
+    record_path = folder/(request+'.resource.json')
+    record = strict_json(record_path.read_text(encoding='utf-8-sig'))
+    if any(record[key] != value for key, value in [('participant',args.participant),('batchId',args.batch),('editRevision',args.revision)]):
+        raise ValueError('Request belongs to a different editor/batch/revision')
+    if dt.datetime.now(dt.timezone.utc) >= dt.datetime.fromisoformat(record['expiresUtc']):
+        raise ValueError('Resource token expired; prepare again from current values')
+    if record['requestId'] != request:
+        raise ValueError('Mismatched request file')
+    if record['file'] not in whitelist:
+        raise ValueError('Resource no longer belongs to the explicit shared list')
+    path = safe_file(root, record['file'])
+    structural_guard(batch,args.participant,record['file'],whitelist)
+    if record['status'] == 'applied':
+        return record
+    raw, text, current = source(path)
+    if record['status'] == 'writing':
+        if hashlib.sha256(raw).hexdigest() != record['afterHash']:
+            raise ValueError('Interrupted write has uncertain outcome; inspect request status/file and prepare a fresh patch; no replay occurred')
+        record.update(status='applied',reconciled=True)
+        atomic(record_path,record)
+        return record
+    changes = strict_json((folder/'requests'/(request+'.json')).read_text(encoding='utf-8-sig'))
+    if not isinstance(changes,dict) or set(changes) != set(record['expected']) or any(value is not None and not isinstance(value,str) for value in changes.values()):
+        raise ValueError('Patch must contain exactly the prepared keys, with a string value or null to delete')
+    for key, expected in record['expected'].items():
+        if (key in current) != expected['exists'] or current.get(key) != expected['value']:
+            raise ValueError('Same-key conflict: '+key+' changed since prepare; no resource was written')
+    effective = {key: value for key, value in changes.items() if current.get(key) != value}
+    if not effective:
+        if preview:
             return record
-        raw, text, current = source(path)
-        if record['status'] == 'writing':
-            if hashlib.sha256(raw).hexdigest() != record['afterHash']:
-                raise ValueError('Interrupted write has uncertain outcome; inspect request status/file and prepare a fresh patch; no replay occurred')
-            record.update(status='applied',reconciled=True)
-            atomic(record_path,record)
-            return record
-        changes = strict_json((folder/'requests'/(args.request+'.json')).read_text(encoding='utf-8-sig'))
-        if not isinstance(changes,dict) or set(changes) != set(record['expected']) or any(value is not None and not isinstance(value,str) for value in changes.values()):
-            raise ValueError('Patch must contain exactly the prepared keys, with a string value or null to delete')
-        for key, expected in record['expected'].items():
-            if (key in current) != expected['exists'] or current.get(key) != expected['value']:
-                raise ValueError('Same-key conflict: '+key+' changed since prepare; no resource was written')
-        effective = {key: value for key, value in changes.items() if current.get(key) != value}
-        if not effective:
-            digest = hashlib.sha256(raw).hexdigest()
-            record.update(status='applied', beforeHash=digest, afterHash=digest, keyOwnershipVersion=1,
-                          appliedUtc=dt.datetime.now(dt.timezone.utc).isoformat())
-            atomic(record_path, record)
-            return record
-        owners = load_key_ownership(folder)
-        updated_owners = next_key_ownership(root, owners, record, effective)
-        updated = patch_bytes(raw,text,effective)
-        refresh_ready(root,state,batch,args.participant,record['file'])
-        intent = {'requestId': args.request, 'file': record['file'],
-                  'beforeHash': hashlib.sha256(raw).hexdigest(), 'afterHash': hashlib.sha256(updated).hexdigest(),
-                  'ownersBefore': owners, 'ownersAfter': updated_owners}
-        atomic(folder / WRITE_PENDING, intent)
-        record.update(status='writing', beforeHash=intent['beforeHash'], afterHash=intent['afterHash'])
+        digest = hashlib.sha256(raw).hexdigest()
+        record.update(status='applied', beforeHash=digest, afterHash=digest, keyOwnershipVersion=1,
+                      appliedUtc=dt.datetime.now(dt.timezone.utc).isoformat())
         atomic(record_path, record)
-        atomic_bytes(path,updated)
-        reconcile_resource_write(root, folder)
-        return strict_json(record_path.read_bytes())
+        return record
+    owners = load_key_ownership(folder)
+    updated_owners = next_key_ownership(root, owners, record, effective)
+    updated = patch_bytes(raw,text,effective)
+    if preview:
+        return record
+    refresh_ready(root,state,batch,args.participant,record['file'])
+    intent = {'requestId': request, 'file': record['file'],
+              'beforeHash': hashlib.sha256(raw).hexdigest(), 'afterHash': hashlib.sha256(updated).hexdigest(),
+              'ownersBefore': owners, 'ownersAfter': updated_owners}
+    atomic(folder / WRITE_PENDING, intent)
+    record.update(status='writing', beforeHash=intent['beforeHash'], afterHash=intent['afterHash'])
+    atomic(record_path, record)
+    atomic_bytes(path,updated)
+    reconcile_resource_write(root, folder)
+    return strict_json(record_path.read_bytes())
+
 
 def main():
     parser=argparse.ArgumentParser()
@@ -402,6 +436,7 @@ def main():
     parser.add_argument('--root',type=Path,default=Path(__file__).resolve().parents[1])
     parser.add_argument('--batch',default='')
     parser.add_argument('--revision',type=int,default=-1)
+    parser.add_argument('--all-languages', action='store_true')
     parser.add_argument('--file',default='')
     parser.add_argument('--keys',default='')
     parser.add_argument('--request',default='')

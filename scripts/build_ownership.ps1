@@ -69,7 +69,7 @@ function Set-Ownership($Current,$Entry,[string]$Files,[bool]$Adopt,[bool]$Add=$f
             if($mine.Equals($theirs,[StringComparison]::OrdinalIgnoreCase) -or $mine.StartsWith($theirs+'/',[StringComparison]::OrdinalIgnoreCase) -or $theirs.StartsWith($mine+'/',[StringComparison]::OrdinalIgnoreCase)){
                 if($mine -in $shared -and $theirs -in $shared){continue}
                 if($other.state -eq 'finished'){$handoffs+=@([pscustomobject]@{other=$other;file=$mine});continue}
-                throw "Active file edit conflicts with $($other.id): $mine / $theirs. Queue a structural edit; shared language keys use resource prepare/apply."
+                throw "Active file edit conflicts with $($other.id): $mine / $theirs. Commit unrelated ready paths first with scripts/build.bat commit $($Entry.id) -Batch $($Current.id) -Revision $(Get-EditRevision $Entry) -Files PATHS -MessageFile FILE. After the owner saves the disputed file, use claim -ReleaseClaim -Files PATHS or become ready before handing it off. Re-read and claim before editing. Shared language keys use resource prepare/apply."
             }
         }}
     }
@@ -99,6 +99,21 @@ function Set-Ownership($Current,$Entry,[string]$Files,[bool]$Adopt,[bool]$Add=$f
     Set-Field $Entry 'ownershipUtc' ([DateTime]::UtcNow.ToString('o'))
     Set-Field $Entry 'unclaimedPeers' @($Current.participants | Where-Object {$_.id -ne $Entry.id -and $_.state -eq 'editing' -and @(Get-Field $_ 'ownedFiles' @()).Count -eq 0} | ForEach-Object {$_.id})
 }
+function Release-Ownership($Entry,[string]$Files) {
+    $paths=@($Files.Split(',')|Where-Object {$_}|ForEach-Object {Normalize-OwnedPath $_}|Sort-Object -Unique)
+    $held=@(Get-Field $Entry 'ownedFiles' @())
+    $keep=@($held|Where-Object {$_ -notin $paths})
+    if(-not $paths.Count -or @($paths|Where-Object {$_ -notin $held -or (Test-OwnershipScopeMatch $_ $keep)}).Count){
+        throw 'Release only exact owned scopes that do not overlap remaining claims.'
+    }
+    Assert-NoResourceCommitConflict $paths
+    $dirty=@(& git.exe -C $repositoryRoot --literal-pathspecs status --porcelain --untracked-files=all -- @paths)
+    if($LASTEXITCODE -ne 0 -or $dirty.Count){throw 'Save or review the requested files before release. All claims retained.'}
+    Set-Field $Entry 'releasedScopes' @(@(Get-Field $Entry 'releasedScopes' @())+$paths|Sort-Object -Unique)
+    Set-Field $Entry 'ownedFiles' $keep
+    Set-Field $Entry 'ownershipUtc' ([DateTime]::UtcNow.ToString('o'))
+}
+
 function Register-SourceOwnership($State,$Entry,[string]$BatchId) {
     $ledger=Get-TaskLedger $State
     $sequence=[long](Get-Field $ledger 'ownershipSequence' 0)+1

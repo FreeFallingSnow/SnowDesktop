@@ -9,7 +9,7 @@ import time
 
 sys.dont_write_bytecode = True
 from build_wait_tasks import HEX, TASK, atomic, lease, utc
-from build_ledger_backup import backup, ledger_path
+from build_ledger_backup import PRIVATE as BACKUP_PRIVATE, backup, destination, ledger_path
 from build_feedback_view import AREAS, FIELDS, PRIORITIES, PRIVATE, STATES, detail, listing, project, require
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +63,8 @@ def incoming(args):
         require(isinstance(value, str) and value.strip() and len(value) <= TEXT[key] and
                 all(c.isprintable() or c == "\u3000" for c in value) and not PRIVATE.search(value),
                 "Invalid, sensitive or overlong field: " + key)
+        require(not BACKUP_PRIVATE.search(json.dumps(value, ensure_ascii=False)),
+                "Private backup data in --" + key + ". Remove local paths or credentials before saving.")
         fields[key] = value.strip()
     require(TASK.fullmatch(fields.get("task", "")), "Supply the originating --task ID")
     require(fields.get("summary"), "Describe the current finding with --summary")
@@ -108,6 +110,26 @@ def record(view, args, fields):
     return dict(event, id=key, rev=prior["rev"] + 1, action=args.action, utc=utc())
 
 
+def redact_unpublished(args, ledger, path):
+    # Only the originating task may remove a rejected field from its
+    # uncommitted tail. Never rewrite the archived prefix or status.
+    target = destination(path)
+    prior = read(target)["events"] if target.exists() else []
+    require(ledger["events"][:len(prior)] == prior, "Inspect divergent backup history first")
+    tail = ledger["events"][len(prior):]
+    require(tail and tail[-1]["id"] == args.id and tail[-1]["rev"] == args.rev
+            and tail[-1]["task"] == args.task, "Expected your last unbacked event and exact revision")
+    event = tail[-1]
+    fields = [key for key in ("title", "summary", "next", "check", "proof", "impact")
+              if key in event and BACKUP_PRIVATE.search(json.dumps(event[key], ensure_ascii=False))]
+    require(fields, "No sensitive feedback text to redact")
+    for key in fields:
+        event[key] = "已移除未备份的敏感内容，请补录 " + key
+    event["redactedFields"] = fields
+    event["redactedUtc"] = utc()
+    return event
+
+
 def parser():
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = p.add_subparsers(dest="action", required=True)
@@ -117,6 +139,10 @@ def parser():
     ls.add_argument("--area", choices=AREAS)
     ls.add_argument("--query")
     commands.add_parser("show").add_argument("id", type=str.upper)
+    redact = commands.add_parser("redact", help="Remove private text from your rejected, unbacked last event")
+    redact.add_argument("id", type=str.upper)
+    redact.add_argument("--rev", type=int, required=True)
+    redact.add_argument("--task", required=True)
     commands.add_parser("backup", help="Commit the feedback ledger on the development branch")
     for action in ("add", "update", "close", "reopen", "repeat"):
         cmd = commands.add_parser(action, allow_abbrev=False)
@@ -133,7 +159,7 @@ def main():
     argv = sys.argv[1:]
     args = parser().parse_args(argv[1:] if argv and argv[0] == "feedback" else argv)
     edit = args.action not in ("list", "show", "backup")
-    fields = incoming(args) if edit else None
+    fields = incoming(args) if edit and args.action != "redact" else None
     archive = read(ARCHIVE)
     with writing() if edit or args.action == "backup" else contextlib.nullcontext():
         path = safe(FOLDER / "ledger.json")
@@ -149,8 +175,13 @@ def main():
         elif args.action == "show":
             result = detail(view, args.id)
         else:
-            event = record(view, args, fields)
-            ledger["events"].append(event)
+            if args.action == "redact":
+                event = redact_unpublished(args, ledger, path)
+            else:
+                event = record(view, args, fields)
+                ledger["events"].append(event)
+            require(not BACKUP_PRIVATE.search(json.dumps(ledger, ensure_ascii=False, indent=2)),
+                    "Private data in ledger; correct the rejected event with feedback redact before adding more.")
             # Replay before replacement. Reject invalid transitions without altering prior evidence.
             updated = project(archive, ledger)
             require(len(json.dumps(ledger, ensure_ascii=False, separators=(",", ":")).encode("utf8")) <= LIMIT,

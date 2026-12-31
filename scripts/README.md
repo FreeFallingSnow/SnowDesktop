@@ -8,10 +8,14 @@
 
 普通 Release、Debug、测试及 IDE 包装入口先取得本地执行权，再提交持久 Run 并观察结果；执行权冲突不要求关闭软件，退出观察方不会取消已提交执行。新协作批次使用第4版候选协议，所有等待方读取同一冻结尝试的结果；活动第1～3版批次保留原执行方式。独立启动、观察和显式取消仍可用 `build.bat run`：
 
-第4版在首位成员就绪时封闭成员集合，新任务等待下一编辑窗口；已有成员仍可用同ID重开并更新修订。
+第4版在首位非独立成员就绪时启动一次接纳窗口。此后最多再接纳 3 次新成员或新续修来源，最晚 5 分钟停止接纳。续修保留整个来源的验证义务。已有成员仍可用同 ID 重开，重开和撤回都不会增加额度或重置时限。原先已封闭的批次保持封闭。
+
+全员就绪且检查通过就尝试冻结，不固定等满窗口。只有正在执行 `begin` 的其他宿主任务，或正准备加入且在 `task-stage ID -TaskRevision N -JoinSoon` 声明意向的任务，才可能触发一次最多 15 秒的等待。声明 30 秒内有效，不授予编辑权限，调查登记、独立任务及已关闭任务不会自动延长等待。两项时限取较早者。到期停止接纳新成员，已获准的编辑仍须就绪或明确撤回。新申请保留原进程等下一批。用 `status ID -Compact` 查看 `admission` 和 `membershipSealed`。
 所有成员就绪并通过所需检查后，Run在原工作区短暂持有执行租约捕获源码和工具快照，保存不可变的
 `<run>.candidate-binding.json`，再把冻结尝试移入 `state.activeCandidates` 并释放原编辑窗口。
 随后在稳定私有编译槽排队、编译、测试和保存运行文件。新编辑与旧候选运行可以并行；旧结果只退役其对应尝试。
+
+同一检出同时在途的两个共同候选可以共享一次产品编译。后批在捕获时登记 `joinProduct`，必须赶在前批产品完成前。取得唯一编译目录后重新核对来源请求、源码、上下文、相邻快照、执行结果和实际分发文件。前批通过且目录未重置、文件逐一匹配才引用，后批回执的 `productBuild.sharedFromRun` 指向来源。测试配置还要核对双方计划、CMake 缓存和 CTest 清单，不匹配时重新配置。显式 full、缺失或不匹配时执行自己的构建。仍为后批独立保存产物、核对是否需要激活、按原计划核验测试。仅凭历史源码摘要不会跳过构建或测试。前批失败时，如首条编译错误的源文件内容仍相同，会提示核对依赖和共同续修。
 
 候选编译无需提前关闭原检出的 SnowDesktop 或重启 Explorer。编辑、就绪、等待资源和编译期间，
 原检出的应用与 Hook 占用观察只作为信息保留，不阻断独立候选，也不构成要求用户退出或追加进程处理参数的理由。
@@ -96,7 +100,7 @@ PowerShell 7 启动器通过原生进程 API 启动 Windows PowerShell 5.1 时�
 
 普通入口保持 busy 时立即拒绝、前台日志与原退出码；已提交后由工作进程重新取得执行权。没有显式 Task 的普通调用会创建 `entry-<id>` 调查登记，结果结束后关闭；显式 `run start` 仍须传入已登记的 Task。`build_entry.ps1 -Task ID` 可把标准入口绑定既有 Task；IDE 配置与目标、测试筛选均保存到不可变请求。观察期遇到未确认紧急事件返回 6，保留 Run。请求和日志路径会显示在终端。
 
-活动批次的 `ready-and-wait` / `finish` 遇到协作 Git 事务占用时，保留原等待进程、批次、编辑修订和总等待期限。等待前校验成员与修订，释放状态事务后再退避；期间仍可投递紧急事件并返回 6，不自动确认消息。Git 租约释放后继续同一就绪流程；超时保留登记并报告 Git 阻塞原因。其他修改型命令的 Git 繁忙拒绝、非共享 I/O 错误及提交权限不变。
+活动批次的 `ready-and-wait` / `finish` 遇到协作 Git 事务占用时，保留原等待进程、批次、编辑修订和总等待期限。等待前校验成员与修订，释放状态事务后再退避；期间仍可投递紧急事件并返回 6，不自动确认消息。Git 租约释放后继续同一就绪流程；超时保留登记并报告 Git 阻塞原因。按路径 `commit` 短暂遇到 Git 占用时会释放状态事务、等待后重查编辑修订、归属和已冻结内容。其他 I/O 错误及提交权限不变。
 
 新提交的重型 Run 以实际 `git-common-dir` 绑定跨工作树资源额度，默认使用 `project-weighted-v1` 独占预算，同仓库参与协议的重型管线同时只准入一个。普通构建、IDE、测试执行和有实际构建/测试需求的新批次参与；`tests list/plan` 与无构建测试的批次记账不占重型名额。旧请求保持其 `project-heavy-v1` 或 `legacy-unbudgeted` 契约，不改写已提交请求或接管旧执行者。
 
@@ -466,6 +470,10 @@ Job CPU、峰值 Job 内存、进程与 I/O 来自该 Run 私有 Job 的采样�
 
 ### 测试证据与人工验收
 
+计划使用桌面输入的实测可在 `acceptance-start` 同时指定 `-DesktopInputPid PID -DesktopProfile daily|debug|isolated`，文件包含 `SnowDesktop.exe`。先用产品控制接口核实当前环境和屏幕，再按实际环境填写。协调器核对进程、完整性、会话与运行程序摘要，按本检出和 Windows 会话互斥。用 `acceptance-list` 或看板的人工验收查看占用。通过前再核对原进程；切换实例后记录中断或取消，再重新绑定。实际输入、录屏仍由内置接口开始和结束，结束后完成或取消验收。未接入此登记的输入仍受产品保护。
+
+需要启动隔离副本时，用 PowerShell 执行 `. ./scripts/build_activate.ps1` 后调用 `Start-ActivatedApplication -Executable PATH -Arguments ARGS -ControlPid PID -TimeoutSeconds 15`。控制端默认当前进程，须与宿主处于相同会话和完整性级别。超时后可能延迟启动，先核对原路径和身份，不重复启动。正式安装、恢复继续由激活事务负责。
+
 批次结果的 `evidence.tests` 逐条保存测试结果、原始尝试/报告哈希、请求任务、候选输入、测试二进制、
 CTest 命令/属性摘要和执行环境摘要。采集在目标生成后、测试执行前完成；缺少数据保持 incomplete。
 输入修正后的补验属于新的尝试，原失败记录不覆盖。`build.bat evidence-list ID -Batch B` 只读查询。
@@ -588,7 +596,7 @@ build is a separate activation step that gracefully exits and restores an alread
 
 示例测试名必须替换为 `scripts\test.bat list` 的实际名称。`ready-and-wait` 默认在原工具进程中标记就绪、执行计划中的轻量检查、等待屏障和共同结果；不依赖 Python 或隐藏后台启动。工具 yield 后续等同一 session。`wait` 仅观察；兼容 `finish -AutoCheck` 使用同一执行路径。`ready` 仅为明确选择的后台模式：同修订存活 worker 复用，启动失败保留 pending 登记、报告 unavailable 和前台接管命令，不假报已运行。Windows PowerShell 路径按系统目录解析，pwsh 调用可用。
 
-CLI 的 `ready-and-wait/finish/wait` 默认返回精简回执，包含批次、Run、产品构建、激活、测试计数、失败名称和原件路径，并保留原退出码。产品构建失败时回执指向实际产品日志。带 Task 或批次的 `status` 以及 `run status/wait` 也默认精简。需要原对象时加 `-FullResult`。直接调用 PowerShell 实现保留旧输出，可用 `-Compact` 选择摘要。`task-list -Files a,b` 只查询指定路径的差异归属及记录中的认领。`watch wait` 默认显示终态和原件路径，`--full-result` 可嵌入原回执。
+CLI 的 `ready-and-wait/finish/wait` 默认返回精简回执，包含批次、Run、产品构建、激活、测试计数、失败名称和原件路径，并保留原退出码。产品构建失败时回执指向实际产品日志。带 Task 或批次的 `status` 以及 `run status/wait` 也默认精简。需要原对象时加 `-FullResult`。直接调用 PowerShell 实现保留旧输出，可用 `-Compact` 选择摘要。`task-list -Files a,b` 可查询最多 512 个指定路径的差异归属及认领。用 `task-list ID [-Batch B]` 查看该成员的完整认领和已释放路径。`watch wait` 默认显示终态和原件路径，`--full-result` 可嵌入原回执。
 
 成员就绪检查按声明路径读取已跟踪与未跟踪文件，再检查补丁空白、PowerShell 和指定 JSON 语法。实际构建或测试前，协调器在成员都就绪后核对完整工作树差异。普通计划保存显式工具链选择的摘要，提交上下文不符时显示字段名，请从匹配的等待进程继续。源码相同的已有产品或续修父批次会在冻结时给出一次提示，计划仍按原要求执行。
 
@@ -607,7 +615,7 @@ rem begin 成功返回后才能修复文件；使用新 editRevision 重报 plan
 第4版批次的所有要求均明确豁免宿主构建和测试时，在检查、需求修订及输入核对通过后直接归档 `skipped/not-required`。
 这种空计划只使用协调状态事务和原有 Git 协作检查，无需取得构建租约、复制候选或启动执行器。
 
-宿主模块可用 `-TemporaryVerification "验证入口、输入和观察条件"` 同时记录独立临时观察与既有测试。用 `-Suites selected -Tests 名称` 保留定向集合，确实豁免时用 `-Suites none` 并在 `-Reason` 记录依据。观察文字随计划保存，执行器不会把它当作命令，也不会因测试通过就判定观察已完成。产品与正式测试都需要时，新候选以测试预设配置产品，以同 Run、计划哈希、缓存及 CTest 清单核对后复用该次配置。
+宿主 `module` 和 `public` 计划可用 `-TemporaryVerification "验证入口、输入和观察条件"` 同时记录独立临时观察与既有测试。用 `-Suites selected -Tests 名称` 保留定向集合，确实豁免时用 `-Suites none` 并在 `-Reason` 记录依据。观察文字随计划保存，执行器不会把它当作命令，也不会因测试通过就判定观察已完成。产品与正式测试都需要时，新候选以测试预设配置产品，以同 Run、计划哈希、缓存及 CTest 清单核对后复用该次配置。
 
 第4版批次中，`docs`、`component` 或 `tool` 的 `none` 计划可以显式加 `-Independent`。
 此选项用于已经核对可独立完成的宿主参与任务。`-Inputs` 必须覆盖自己的认领路径和这次检查需要读取的文件。
@@ -619,7 +627,7 @@ rem begin 成功返回后才能修复文件；使用新 editRevision 重报 plan
 提前完成会保存只属于该成员的 `skipped/not-required` 回执，并带 `resultScope=participant`。
 `ready-and-wait`、`wait`、`watch` 和 `commit` 继续使用原批次与修订；查询历史回执可用 `status ID -Batch B -Revision R`。
 该成员完成 Git 保存后可以关闭 Task。其余成员保留原登记并继续编辑或提交，后续共同结果只承担仍待验证的计划。
-独立计划进入就绪时仍允许新成员加入尚未封口的编辑窗口。普通计划仍按原规则封口。
+独立计划进入就绪时仍允许新成员加入尚未封口的编辑窗口。普通计划遵守前述限时接纳规则。
 重新编辑使用原 Task 执行 `begin`，保留早前修订的回执。这里的 `-Independent` 与 `task-open -HostParticipation independent` 分别表示批次内拆分和完全不参与宿主批次。
 
 第4版批次全部就绪后捕获冻结输入，在独立编译槽中执行；原检出应用或 Hook 的占用不阻断候选，
@@ -636,6 +644,8 @@ scripts\build.bat commit task-a -Batch <batchId> -Revision <editRevision> -Files
 scripts\build.bat issue task-a -Batch <batchId> -Reason "Alpha failed; reproduction and logs reviewed" -Assignee task-b
 scripts\build.bat issue task-b -Batch <batchId> -IssueId <issueId> -IssueState deferred -Assignee task-b -Reason "repair in next batch; old result retained"
 ```
+
+同文件的修改按归属先后保存。先用 `commit ... -Files ...` 单独保存已完成路径，仍在编辑的成员可用 `claim ID -Batch B -Revision R -Files PATHS -ReleaseClaim` 交出已干净的精确认领，保留其他路径。接手者先重读再认领；不会自动合并同一文件中的不同函数。已交接及续修继承的只读检查过期时，活动提交者会在所有编辑结束后按最终输入补检。失败、显式声明发生变化时按提示处理，再用原批次和最新修订 `ready-and-wait`。普通 `wait` 只观察。
 
 消息文件使用 UTF-8，并遵守双语提交规范。Git 租约只约束合作调用者；手动 Git、Git hook 自己的修改及同文件混合修改仍需协调。事务保存 parent/commit/实际路径和其他 index 条目稳定性；异常时保留证据，无回滚或覆盖用户修改。问题交接单独持久化，失败责任初始未分配；不得按测试请求者自动归责或重写冻结结果。
 
@@ -669,7 +679,11 @@ scripts\build.bat feedback repeat CF-123 --rev 3 --task TASK_ID --source observe
 - P0 阻断交付或成果使用，P1 严重妨碍任务推进，P2 增加操作和理解成本。类别可选环境与权限、编译与复用、任务与等待、文件与提交、验收与诊断、打包与激活、看板与适配器、其他。
 - 原始 49 项和共同验证保存在随仓库分发的 `scripts/collaboration_feedback.json`。历史归档保留原编号和原文行号，当前状态依据后续证据重评。新记录和修订保存在本机 `.build/collaboration/feedback/ledger.json`，独立短租约内检查修订并原子替换，上限 8 MiB。写入后自动[提交反馈备份](#开发分支上的数据备份)。状态文件和历史归档都不手改。
 
+涉及本机路径和凭据的反馈在写入前按备份规则拒绝。过去已保存但因敏感字段未备份的末条事件，可由原任务执行 `feedback redact CF-NNN --rev N --task ID` 仅移除被拒字段，再用 `update` 补证。已备份记录不可改写。
+
 ### 版本更新记录
+
+`notes list` 的 `missingTranslations` 列出缺译条目、修订和字段。编辑回执 `clearedTranslations` 列出需重填的英文。双语稿缺译时仍拒绝导出。要补录旧范围已核实的受影响基线，先核对该范围选中的条目修订与行为提交，再运行 `notes baseline SLUG --rev 最新修订 --source-rev 旧范围修订 --affected-base 基线提交 --reason 核对依据`。仅同一修复行为、指定旧修订和确切基线适用。旧稿保留原文、原提交和原验收状态。
 
 主仓库的 `commit`（含语言资源提交）及 `acceptance-commit` 保存任务、批次和修订关联。成功释放事务后由 `notes` 索引提交。完成或事后登记的人工验收按任务、批次和编辑修订提供参考，同一候选的验收不自动证明所有条目通过。写入失败时照提示重试索引，不重复提交。使用看板相同的 Python 3.8+ 和标准库。
 
@@ -853,6 +867,8 @@ rem 各自 claim 实际文件、完成修改并重报 plan，再 ready-and-wait�
 
 
 ### 默认阻塞等待与共享语言条目
+
+同键多语言修改用 `resource prepare ID --batch B --revision R --all-languages --keys KEY,KEY2`，按回执 `patches` 分别填写译文或用 JSON null 删除。将 `requestIds` 原样传给 `resource apply ID --batch B --revision R --request IDS`，再用 `commit ... -ResourceRequests IDS` 保存。批量申请仍是一种语言一份请求；在同一事务内先检查所有旧值及归属，再逐个原子写入。遇到 I/O 中断保留各自回执，核查现场后用相同参数续接。
 
 ```bat
 scripts\build.bat ready-and-wait task-A -Batch BATCH -Revision REVISION

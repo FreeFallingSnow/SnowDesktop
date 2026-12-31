@@ -8,6 +8,26 @@ function Get-AcceptanceClock {
             bootUtc=(ConvertTo-UtcTimestamp $boot).ToString('o');available=$true}
     } catch {return [pscustomobject]@{ticks=$null;utc=$utc;frequency=$null;bootUtc=$null;available=$false}}
 }
+function Assert-DesktopInputAvailable($Ledger,[int]$Session) {
+    foreach($entry in Get-AcceptanceRecords $Ledger){
+        $target=Get-Field $entry 'desktopInput'
+        if($target -and $entry.status -eq 'running' -and $target.session -eq $Session){
+            throw "Desktop input in use by $($entry.task), acceptance $($entry.id), $($target.profile) PID $($target.processId). Wait for its owner to complete or cancel."
+        }
+    }
+}
+function Get-DesktopInputTarget($Entry,[int]$ProcessId,[string]$Profile) {
+    . (Join-Path $PSScriptRoot 'build_activate.ps1')
+    $instance=Get-Process -Id $ProcessId -ErrorAction Stop
+    $integrity=Assert-AcceptancePeer $instance $PID
+    $exe=@($Entry.artifacts|Where-Object {[IO.Path]::GetFileName($_.file) -ieq 'SnowDesktop.exe'})
+    if($exe.Count -ne 1 -or [IO.Path]::GetFileName($instance.Path) -ine 'SnowDesktop.exe' -or
+        (Get-FileDigest $instance.Path) -ne $exe[0].sha256 -or $instance.HasExited){
+        throw 'Include SnowDesktop.exe and specify the live PID matching this acceptance candidate.'
+    }
+    return [pscustomobject]@{processId=$ProcessId;session=$instance.SessionId;profile=$Profile;
+        integrity=$integrity;startTicks=$instance.StartTime.ToUniversalTime().Ticks.ToString();pathDigest=(Get-VerificationTextDigest $instance.Path)}
+}
 function Get-AcceptanceRecords($Ledger) {
     if(-not $Ledger.PSObject.Properties['acceptances']){Set-Field $Ledger 'acceptances' @()}
     return @($Ledger.acceptances)
@@ -187,6 +207,13 @@ function Complete-TaskAcceptance([string]$Root,$State,$Task,[string]$Id,[string]
         $Outcome='reported'
     }
     if($Outcome -eq 'passed'){
+        $target=Get-Field $entry 'desktopInput'
+        if($target){
+            $observed=Get-DesktopInputTarget $entry $target.processId $target.profile
+            if($observed.startTicks -ne $target.startTicks -or $observed.pathDigest -ne $target.pathDigest -or $observed.integrity -ne $target.integrity){
+                throw 'Desktop instance changed. Record the interruption or cancel, then bind the new instance.'
+            }
+        }
         if($entry.requirementsRevision -ne $Task.requirementsRevision){throw 'Requirements changed during acceptance; open a new acceptance for the new candidate.'}
         if($entry.PSObject.Properties['artifactManifestDigest']){
             . (Join-Path $PSScriptRoot 'build_candidate.ps1')

@@ -1,5 +1,10 @@
-param([ValidateSet('dashboard','watch','resource','notes','feedback')][string]$RuntimeCommand='dashboard',
-    [Parameter(ValueFromRemainingArguments=$true)][string[]]$RuntimeArguments=@())
+# Keep all forwarded CLI flags literal, including --run (otherwise
+# PowerShell treats it as an abbreviation for RuntimeCommand).
+if($MyInvocation.InvocationName -ne '.'){
+    $RuntimeCommand=if($args.Count){$args[0]}else{'dashboard'}
+    if($RuntimeCommand -notin 'dashboard','watch','resource','notes','feedback'){throw 'Unknown runtime command.'}
+    $RuntimeArguments=@($args | Select-Object -Skip 1)
+}
 # Optional Python enhancements never decide whether required tests disappear.
 function Test-BuildNativeExecutable([string]$Path) {
     $reader=$null

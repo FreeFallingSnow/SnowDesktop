@@ -20,7 +20,78 @@ namespace SnowDesktop.Build {
 }
 '@
 }
-function Start-ActivatedApplication([string]$Executable,[string]$Arguments) {
+function Initialize-IsolatedAcceptance {
+    if('SnowDesktop.Build.IsolatedAcceptance' -as [type]){return}
+    Add-Type -TypeDefinition @"
+using System;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using System.Runtime.InteropServices;
+namespace SnowDesktop.Build {
+ public static class IsolatedAcceptance {
+  [DllImport("advapi32.dll",SetLastError=true)] static extern bool OpenProcessToken(IntPtr h,uint access,out IntPtr token);
+  [DllImport("advapi32.dll",SetLastError=true)] static extern bool GetTokenInformation(IntPtr token,int kind,IntPtr data,int size,out int required);
+  [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
+  [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthority(IntPtr sid,int index);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static int Integrity(Process process) {
+   IntPtr token;
+   if(!OpenProcessToken(process.Handle,8,out token)) throw new System.ComponentModel.Win32Exception();
+   try {
+    int size;
+    GetTokenInformation(token,25,IntPtr.Zero,0,out size);
+    if(size <= 0 || size > 65536) throw new System.ComponentModel.Win32Exception();
+    IntPtr data=Marshal.AllocHGlobal(size);
+    try {
+     if(!GetTokenInformation(token,25,data,size,out size)) throw new System.ComponentModel.Win32Exception();
+     IntPtr sid=Marshal.ReadIntPtr(data);
+     int index=Marshal.ReadByte(GetSidSubAuthorityCount(sid))-1;
+     if(index<0) throw new InvalidOperationException("Missing integrity label.");
+     return Marshal.ReadInt32(GetSidSubAuthority(sid,index));
+    } finally {Marshal.FreeHGlobal(data);}
+   } finally {CloseHandle(token);}
+  }
+  public static Task<Process> Launch(ProcessStartInfo info) {
+   return Task.Run(() => Process.Start(info));
+  }
+ }
+}
+"@
+}
+function Assert-AcceptancePeer($Process,[int]$ControlPid) {
+    Initialize-IsolatedAcceptance
+    $client=Get-Process -Id $ControlPid -ErrorAction Stop
+    if($Process.HasExited -or $client.HasExited -or $Process.SessionId -ne $client.SessionId){
+        throw 'Host and control process must be live in the same Windows session.'
+    }
+    $level=[SnowDesktop.Build.IsolatedAcceptance]::Integrity($Process)
+    $clientLevel=[SnowDesktop.Build.IsolatedAcceptance]::Integrity($client)
+    if($level -ne $clientLevel){throw "Integrity mismatch: host $level, controller $clientLevel. Do not retry with a different trust boundary."}
+    return $level
+}
+function Start-ActivatedApplication([string]$Executable,[string]$Arguments,[switch]$ManagedActivation,
+        [ValidateRange(1,120)][int]$TimeoutSeconds=15,[int]$ControlPid=$PID) {
+    if(-not $ManagedActivation){
+        # An isolated acceptance launch has no authority to replace the live
+        # installation. A timed-out CreateProcess may still return later.
+        Initialize-IsolatedAcceptance
+        $path=[IO.Path]::GetFullPath($Executable)
+        $info=[Diagnostics.ProcessStartInfo]::new($path,$Arguments)
+        $info.WorkingDirectory=[IO.Path]::GetDirectoryName($path)
+        $info.UseShellExecute=$false
+        $info.CreateNoWindow=$true
+        $info.WindowStyle='Hidden'
+        foreach($key in 'SNOWDESKTOP_EXECUTION_TOKEN','SNOWDESKTOP_RUN_ID'){$info.EnvironmentVariables.Remove($key)}
+        $null=Assert-AcceptancePeer (Get-Process -Id $PID) $ControlPid
+        $launch=[SnowDesktop.Build.IsolatedAcceptance]::Launch($info)
+        if(-not $launch.Wait($TimeoutSeconds*1000)){
+            throw "Creation timed out after $TimeoutSeconds s. A late start is possible. Inspect the exact isolated path before retrying: $path"
+        }
+        $child=$launch.GetAwaiter().GetResult()
+        if(-not $child -or $child.HasExited -or $child.Path -ne $path){throw 'Isolated startup identity is unavailable. Recheck the instance before input.'}
+        $null=Assert-AcceptancePeer $child $ControlPid
+        return $child
+    }
     # The desktop application must outlive the build Job and must not inherit
     # its execution credential or cancellation identity.
     $saved=@{}
@@ -243,7 +314,7 @@ function Invoke-BuiltRuntimeActivation([string]$Root,$Artifact,[scriptblock]$Che
             }
             $null=Read-SnowDesktopDeploymentManifest -BuildOutput $targetRoot
             if($process){
-                $started=Start-ActivatedApplication $executable $arguments
+                $started=Start-ActivatedApplication $executable $arguments -ManagedActivation
                 Set-Field $result 'startupPid' $started.Id
                 $expected=@($Artifact.manifest.files|Where-Object path -eq 'SnowDesktop.exe')[0].sha256
                 $result.newPid=Wait-ActivationHandoff $executable $started $expected
@@ -261,7 +332,7 @@ function Invoke-BuiltRuntimeActivation([string]$Root,$Artifact,[scriptblock]$Che
                 if($item.hadOld){[IO.File]::Move($item.backup,$item.target)}
             }
             if($process){
-                $restored=Start-ActivatedApplication $executable $arguments
+                $restored=Start-ActivatedApplication $executable $arguments -ManagedActivation
                 $result.newPid=$restored.Id
             }
             $result.status='restored-after-failure'

@@ -44,9 +44,13 @@ function go(next, filter = "all") {
   $("filters").hidden = $("records").hidden = tab === "preview";
   renderRecords();
 }
+function missingFields(row) {
+  if (!row.visible) return [];
+  return [!row.enTitle && "英文标题", row.detail && !row.enDetail && "英文详情"].filter(Boolean);
+}
 function review(row) {
   return row.eligible && (row.state === "hold" || (row.state === "include" &&
-    (row.conflict || row.evidence === "failed" || row.omission?.startsWith("待核对") ||
+    (missingFields(row).length || row.conflict || row.evidence === "failed" || row.omission?.startsWith("待核对") ||
       (!row.omission && row.kind === "fix" && row.evidence === "pending"))));
 }
 function card(key, title, badges, footer, open) {
@@ -150,7 +154,11 @@ function preview() {
   const box = $("draft");
   box.replaceChildren();
   if (!text) {
-    box.append(el("p", data.drafts.zh ? "英文标题或详情尚未补齐，暂不导出双语稿。" : "当前范围内还没有纳入公告的条目。"));
+    box.append(el("p", data.drafts.zh ? "请补齐以下译文后再导出双语稿。" : "当前范围内还没有纳入公告的条目。"));
+    for (const row of data.rows) {
+      const fields = missingFields(row);
+      if (fields.length) box.append(el("p", row.id + " · r" + row.rev + " · " + fields.join("、") + " · " + row.title));
+    }
   } else if (format === "zh") {
     let last = "";
     for (const row of data.rows.filter(r => r.visible)) {

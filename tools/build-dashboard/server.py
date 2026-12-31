@@ -382,6 +382,7 @@ def acceptance_view(ledger, batch_id=None):
                                                         "reportedOutcome", "runtimeEvidence", "batchOutcome")},
                        **{key: redact(entry.get(key, "")) for key in ("criterion", "reference", "notes")},
                        "elapsedSeconds": record_seconds(entry.get("elapsedSeconds")),
+                       "desktopInput": {k: (entry.get("desktopInput") or {}).get(k) for k in ("session", "profile", "processId")},
                        "artifactCount": len(entry.get("artifacts") or []),
                        "artifacts": [{key: redact(x.get(key, "")) for key in ("file", "sha256", "sourceAssociation")} for x in (entry.get("artifacts") or [])[:64]]})
     return result
@@ -856,6 +857,7 @@ class Store:
                 "artifact": ({key: record["artifact"].get(key) for key in
                               ("id", "candidate", "manifestDigest", "runtime", "profile", "files", "bytes", "productRuntime", "publicationComplete", "reuseAllowed")}
                              if isinstance(record.get("artifact"), dict) else None),
+                "sharedFromRun": (record.get("productBuild") or {}).get("sharedFromRun"),
                 "activation": activation_view(record, run_id),
                 "verification": verification, "evidence": evidence_view(record.get("evidence")),
                 "action": request.get("action"), "mode": request.get("mode"), "configuration": request.get("configuration"),
@@ -958,6 +960,9 @@ class Store:
                 "inputStart": identity(data.get("inputStart")), "inputEnd": identity(data.get("inputEnd")),
                 "freshness": "simulation" if self.fixture else "recorded snapshot; current source is not continuously rehashed",
                 "tasks": tasks,
+                "admission": {k: (data.get("admission") or {}).get(k)
+                              for k in ("untilUtc", "graceUntilUtc", "remaining")},
+                "membershipSealed": bool(data.get("membershipSealed")),
                 "planStatus": data.get("planStatus"), "planError": redact(data.get("planError", "")),
                 "preflight": {"status": (data.get("preflight") or {}).get("status", "not-observed"),
                               "owners": [{k: x.get(k) for k in ("pid", "name", "kind")} for x in (data.get("preflight") or {}).get("owners", [])[:20]],
@@ -1089,13 +1094,20 @@ class Store:
             self.cache_time = time.monotonic()
             return self.cache
 
-@functools.lru_cache(maxsize=2)
 def dashboard_model(name):
-    # The shared renderer is pure. Never load code from a fixture or metadata directory.
+    if name not in ("feedback", "notes"):
+        raise ValueError("Unknown dashboard projection")
     path = Path(__file__).resolve().parents[2] / "scripts" / ("build_" + name + "_view.py")
-    spec = importlib.util.spec_from_file_location("dashboard_" + name, path)
+    return load_dashboard_model(str(path), plain_path(path).read_bytes())
+
+
+@functools.lru_cache(maxsize=4)
+def load_dashboard_model(path, source):
+    # Compile the exact bytes used as the cache key, even for same-size
+    # changes within one timestamp tick. Never load code from fixture data.
+    spec = importlib.util.spec_from_file_location("dashboard_" + Path(path).stem, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    exec(compile(source, path, "exec"), module.__dict__)
     return module
 
 
