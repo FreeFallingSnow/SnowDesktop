@@ -17,6 +17,7 @@
 #include <fstream>
 #include <iterator>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace snowdesktop::steam_bridge
@@ -191,16 +192,46 @@ std::optional<SkillManifest> ReadSkillManifest(
             JsonString(root, "edition") == "basic"};
 }
 
-bool CopySkillTree(const SkillInstallStatus& status,
+bool CopyWidgetSkill(const SkillInstallStatus& status,
     const std::filesystem::path& destination, std::string& error)
 {
-    const auto& source = status.source;
-    const bool widget = status.package == AgentSkillPackage::LuaWidget;
-    const bool basic = widget && status.basicEdition;
-    const auto manifest = SkillEditionSource(source, basic) / L"skill.json";
-    if (ContainsExistingReparsePoint(manifest) || !IsRegularNonReparseFile(manifest))
+    // Ignore files left behind by incremental builds. Both editions share all
+    // authoring and publishing files except the optional design supplements.
+    static constexpr std::wstring_view files[] = {
+#include "widget_skill_files.inc"
+    };
+    for (const auto file : files)
     {
-        error = "the bundled Skill manifest is unavailable or unsafe";
+        if (status.basicEdition && file.starts_with(L"references/design/")) continue;
+        auto source = status.source / file;
+        if (file == L"skill.json")
+            source = SkillEditionSource(status.source, status.basicEdition) / L"skill.json";
+        else if (file == L"bin/snowwidget.exe")
+            source = status.cliSource;
+        if (ContainsExistingReparsePoint(source) || !IsRegularNonReparseFile(source))
+        {
+            error = "a bundled widget Skill file is missing or unsafe";
+            return false;
+        }
+        const auto target = destination / file;
+        std::error_code ec;
+        std::filesystem::create_directories(target.parent_path(), ec);
+        if (!ec) std::filesystem::copy_file(source, target, std::filesystem::copy_options::none, ec);
+        if (ec)
+        {
+            error = "cannot copy the bundled widget Skill: " + ec.message();
+            return false;
+        }
+    }
+    return true;
+}
+
+bool CopyControlSkill(const std::filesystem::path& source,
+    const std::filesystem::path& destination, std::string& error)
+{
+    if (ContainsExistingReparsePoint(source))
+    {
+        error = "the bundled Skill contains a link or reparse point";
         return false;
     }
     std::error_code filesystemError;
@@ -214,15 +245,9 @@ bool CopySkillTree(const SkillInstallStatus& status,
             error = "the bundled Skill cannot contain links or reparse points";
             return false;
         }
-        const auto relative = iterator->path().lexically_relative(source);
-        // Both widget editions share the entry point and the entire authoring
-        // and publishing workflow. Only design supplements are full-only.
-        if ((widget && relative == L"editions") ||
-            (basic && relative == L"references/design"))
-        {
-            iterator.disable_recursion_pending();
-            continue;
-        }
+        const auto relative = std::filesystem::relative(
+            iterator->path(), source, filesystemError);
+        if (filesystemError || relative.empty()) break;
         const auto target = destination / relative;
         if (iterator->is_directory(filesystemError))
             std::filesystem::create_directories(target, filesystemError);
@@ -231,7 +256,7 @@ bool CopySkillTree(const SkillInstallStatus& status,
             std::filesystem::create_directories(
                 target.parent_path(), filesystemError);
             if (!filesystemError)
-                std::filesystem::copy_file(relative == L"skill.json" ? manifest : iterator->path(), target,
+                std::filesystem::copy_file(iterator->path(), target,
                     std::filesystem::copy_options::none, filesystemError);
         }
         else
@@ -467,26 +492,13 @@ bool InstallOrUpdateAgentSkill(const SkillInstallStatus& status,
         error = "cannot reserve the temporary Skill installation directory";
         return false;
     }
-    if (!CopySkillTree(status, staging, error))
+    const bool copied = status.package == AgentSkillPackage::LuaWidget
+        ? CopyWidgetSkill(status, staging, error)
+        : CopyControlSkill(status.source, staging, error);
+    if (!copied)
     {
         std::filesystem::remove_all(staging, filesystemError);
         return false;
-    }
-    if (status.package == AgentSkillPackage::LuaWidget)
-    {
-        const auto installedCli = staging / L"bin" / L"snowwidget.exe";
-        std::filesystem::create_directories(
-            installedCli.parent_path(), filesystemError);
-        if (!filesystemError)
-            std::filesystem::copy_file(status.cliSource, installedCli,
-                std::filesystem::copy_options::overwrite_existing,
-                filesystemError);
-        if (filesystemError)
-        {
-            std::filesystem::remove_all(staging, filesystemError);
-            error = "cannot install the bundled snowwidget CLI";
-            return false;
-        }
     }
     const auto host = status.source.parent_path().parent_path() / L"SnowDesktop.exe";
     auto binding = JsonValue::Object();
