@@ -82,6 +82,15 @@ constexpr Action ResolveAction(Options options, bool control, bool shift, bool a
     return options.group;
 }
 
+inline bool IsOtherStackPlacement(const DesktopWidget& group, const DesktopWidget& member)
+{
+    if (group.type != DesktopWidgetType::LuaStack) return false;
+    // A Dock stack can hold a shortcut while the original joins a desktop stack.
+    if (member.type == DesktopWidgetType::LuaScript)
+        return member.barPlacement.DockReference() && IsDockWidgetPosition(group.barPlacement.position);
+    return SupportsStorageRenderer(member.type) && group.barPlacement.Native() != member.IsProjectedStorage();
+}
+
 inline bool CanUseSource(const std::vector<DesktopWidget>& widgets,
     size_t sourceIndex, std::wstring_view sourceGroupId = {})
 {
@@ -91,8 +100,7 @@ inline bool CanUseSource(const std::vector<DesktopWidget>& widgets,
     const DesktopWidget* owner = nullptr;
     for (const auto& widget : widgets)
     {
-        if (widget.type == DesktopWidgetType::LuaStack && SupportsStorageRenderer(source.type) &&
-            widget.barPlacement.Native() != source.IsProjectedStorage()) continue;
+        if (IsOtherStackPlacement(widget, source)) continue;
         for (const auto& child : widget.childWidgetIds)
             if (child == source.id)
             {
@@ -127,8 +135,7 @@ inline bool CanPair(const std::vector<DesktopWidget>& widgets,
         (target.collectionRenderer || source.collectionRenderer)) return false;
     for (const auto& widget : widgets)
     {
-        if (widget.type == DesktopWidgetType::LuaStack && SupportsStorageRenderer(target.type) &&
-            widget.barPlacement.Native() != target.IsProjectedStorage()) continue;
+        if (IsOtherStackPlacement(widget, target)) continue;
         for (const auto& child : widget.childWidgetIds)
             if (child == target.id) return false;
     }
