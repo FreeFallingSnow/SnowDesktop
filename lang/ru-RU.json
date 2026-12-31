@@ -3158,7 +3158,7 @@
   "app.interact.arrange_native_desktop_split_rows": "Подготовка по ряду в двух секциях",
   "app.settings.widgets_skill_edition": "Умение издания",
   "app.settings.widgets_skill_edition_full": "Полный",
-  "app.settings.widgets_skill_edition_basic": "Основное руководство только",
+  "app.settings.widgets_skill_edition_basic": "Базовый",
   "app.settings.widgets_skill_edition_change": "Изменения в издании",
   "settings.bars.centerWidth": "Центр контента ширина масштаба",
   "settings.bars.centerWidth.description": "Скалируйте из стандартной максимальной ширины (100%).Выберите значение между 50 и 200. Бар сохраняет десятку своей ширины на каждой стороне.",

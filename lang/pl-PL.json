@@ -3158,7 +3158,7 @@
   "app.interact.arrange_native_desktop_split_rows": "Porównanie po kolejce w dwóch sekcjach",
   "app.settings.widgets_skill_edition": "Umiejętności edycji",
   "app.settings.widgets_skill_edition_full": "Pełna",
-  "app.settings.widgets_skill_edition_basic": "Podstawowe wskazówki tylko",
+  "app.settings.widgets_skill_edition_basic": "Podstawowa",
   "app.settings.widgets_skill_edition_change": "Wydawnictwo zmienia się",
   "settings.bars.centerWidth": "Centrum zawartości szerokość skali",
   "settings.bars.centerWidth.description": "Skala od domyślnej maksymalnej szerokości (100%). Wybierz wartość od 50 do 200. Pasek rezerwuje jedną dziesiątą szerokości z każdej strony.",

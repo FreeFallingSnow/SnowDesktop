@@ -3158,7 +3158,7 @@
   "app.interact.arrange_native_desktop_split_rows": "İki bölüm halinde sıraya göre ayarla",
   "app.settings.widgets_skill_edition": "Beceri baskısı",
   "app.settings.widgets_skill_edition_full": "Dolu",
-  "app.settings.widgets_skill_edition_basic": "Sadece temel rehberlik",
+  "app.settings.widgets_skill_edition_basic": "Temel",
   "app.settings.widgets_skill_edition_change": "Sürüm değişikliği bekleniyor",
   "settings.bars.centerWidth": "Merkezi içerik genişliği ölçeği",
   "settings.bars.centerWidth.description": "Öntanımlı maksimum genişlikten (%100) ölçeklendirin. 50 ile 200 arasında bir değer seçin. Çubuk, genişliğinin onda birini her iki tarafta tutar.",
