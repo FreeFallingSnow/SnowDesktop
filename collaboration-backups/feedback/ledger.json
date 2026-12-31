@@ -1778,6 +1778,24 @@
       "rev": 6,
       "action": "close",
       "utc": "2026-12-31T07:32:30.671503+00:00"
+    },
+    {
+      "title": "不同批次重复编译已知失败的共享源码",
+      "area": "编译与复用",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "记录重叠候选订阅。仅在同一输入、配置和前一编译目录及其产物均通过复核时共享成功的产品编译，各批保留独立测试和激活记录。命中上批失败诊断的同一源码时提示共同续修。",
+      "next": "",
+      "task": "task-2585a4ea060647458dbca2ec21f56dde",
+      "source": "code",
+      "batch": "bceba3f394b943d190014cec537f6046",
+      "commit": "a644c15436f9054913c84fa8f0334aa584793be5",
+      "proof": "走查 build_candidate_batch.ps1、test_manager.ps1。回放 05ef5bbfcf934c78b046fa9187aed91f 和 8d9c213e82d64897ae0d51622ac1b8af 的记录并模拟订阅和目录文件，同条件可用，改动分发文件、重建目录、迟到及全量请求均拒绝。未实际编译。",
+      "check": "下次真实在途候选核对 productBuild.sharedFromRun、独立测试与激活回执及编译调用次数，有失败时核对同文件诊断与续修提示，输入不同须独立处理。",
+      "id": "CF-033",
+      "rev": 5,
+      "action": "close",
+      "utc": "2026-12-31T07:32:32.495103+00:00"
     }
   ]
 }
