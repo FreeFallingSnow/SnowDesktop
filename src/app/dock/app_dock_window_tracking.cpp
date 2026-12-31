@@ -104,7 +104,7 @@ HWND ResolveDockWindowActivationTarget(HWND target)
         return nullptr;
     HWND popup = GetLastActivePopup(target);
     const bool popupValid = popup && IsWindow(popup);
-    if (!snowdesktop::dock_window_rules::
+    if (popup == target || !snowdesktop::dock_window_rules::
             IsDockWindowActivationPopupEligible(
                 popupValid,
                 popupValid && IsWindowVisible(popup),
@@ -114,7 +114,9 @@ HWND ResolveDockWindowActivationTarget(HWND target)
                         popup, GWL_EXSTYLE) &
                         WS_EX_NOACTIVATE) != 0))
     {
-        return target;
+        // During restore the task can still report itself as last active
+        // after its owned form has become visible again.
+        return IsIconic(target) ? target : DockWindowTransition::ResolveImageWindow(target);
     }
     return popup;
 }
@@ -126,7 +128,9 @@ bool IsDockWindowActivationForeground(
     return DockWindowsShareActivationGroup(
             target, foreground) ||
         DockWindowsShareActivationGroup(
-            activationTarget, foreground);
+            activationTarget, foreground) ||
+        (target && foreground && GetWindow(foreground, GW_OWNER) == target &&
+            !IsIconic(target) && DockWindowTransition::ResolveImageWindow(target) == foreground);
 }
 
 bool ActivateDockWindowForeground(HWND target, HWND activationTarget)

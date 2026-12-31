@@ -897,6 +897,8 @@ void DesktopApp::EndFloatingDockKeyboardSession(
         mayRestore && restoreWindow && IsWindow(restoreWindow) &&
         !IsIconic(restoreWindow))
     {
+        // Logical foreground uses the task button. Return input to its form.
+        restoreWindow = DockWindowTransition::ResolveImageWindow(restoreWindow);
         snowdesktop::fullscreen::GuardFocusRequest(false,
             snowdesktop::fullscreen::ObserveForeground,
             [restoreWindow]() { snowdesktop::private_pointer::SetInputForeground(restoreWindow); });
@@ -926,6 +928,12 @@ HWND DesktopApp::ResolveDockSemanticForegroundWindow()
     {
         if (HWND root = GetAncestor(actual, GA_ROOT))
             actual = root;
+        // An owned overlapped form can be its own GA_ROOTOWNER. Normalize
+        // only the actual display surface of a frameless task, before both
+        // the cached indicator and the per-monitor click compare HWNDs.
+        if (const HWND task = GetWindow(actual, GW_OWNER);
+            task && !IsIconic(task) && DockWindowTransition::ResolveImageWindow(task) == actual)
+            actual = task;
     }
     if (!floatingDockKeyboardSessionActive_)
         return actual;

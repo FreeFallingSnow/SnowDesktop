@@ -254,8 +254,9 @@ RECT TransitionSourceRegion(HWND source, SIZE size)
 
 HWND DockWindowTransition::ResolveImageWindow(HWND task) noexcept
 {
-    // A minimized HWND has a system icon rectangle even for a zero-sized
-    // owner. Its normal placement distinguishes it from an ordinary frame.
+    // A task owner can take on the form's width but keep zero height just
+    // before minimization. That empty rectangle persists in normal placement
+    // while the live HWND has the non-empty dimensions of a system icon.
     if (!task) return task;
     const bool iconic = IsIconic(task) != FALSE;
     RECT bounds{};
@@ -266,8 +267,7 @@ HWND DockWindowTransition::ResolveImageWindow(HWND task) noexcept
         bounds = placement.rcNormalPosition;
     }
     else if (!GetWindowRect(task, &bounds)) return task;
-    if (bounds.left != bounds.right || bounds.top != bounds.bottom ||
-        GetWindow(task, GW_OWNER) || !IsWindowVisible(task)) return task;
+    if (!IsRectEmpty(&bounds) || GetWindow(task, GW_OWNER) || !IsWindowVisible(task)) return task;
 
     // Last active can be a dialog. Only accept an unambiguous main surface
     // directly owned by the task on its UI thread. Windows normally hides
