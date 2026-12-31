@@ -249,6 +249,21 @@ bool ReadFeishuBinding(const JsonValue& object, CalendarEvent& event)
             return false;
         binding.eventIds.emplace(date, id.string);
     }
+    if (const auto* instances = value->Find("occurrenceIds"))
+    {
+        const auto master = binding.eventIds.find("");
+        if (master == binding.eventIds.end() || !master->second.ends_with("_0") ||
+            master->second.size() <= 2 || !instances->IsObject() ||
+            instances->object.size() > kMaximumExceptions) return false;
+        std::set<std::string> seen;
+        for (const auto& [origin, id] : instances->object)
+        {
+            if (!CalendarService::GetDateInfo(origin) || !id.IsString() || !safe(id.string) ||
+                !IsFeishuInstanceOf(master->second, id.string) ||
+                !seen.insert(id.string).second || !binding.occurrenceIds.emplace(origin, id.string).second)
+                return false;
+        }
+    }
     event.feishuBinding = std::move(binding);
     return true;
 }
@@ -267,6 +282,17 @@ void WriteFeishuBinding(std::ostream& output, const CalendarEvent& event)
         if (!first) output << ',';
         first = false;
         output << '"' << EscapeJson(date) << "\":\"" << EscapeJson(id) << '"';
+    }
+    if (!binding.occurrenceIds.empty())
+    {
+        output << "},\"occurrenceIds\":{";
+        first = true;
+        for (const auto& [date, id] : binding.occurrenceIds)
+        {
+            if (!first) output << ',';
+            first = false;
+            output << '"' << EscapeJson(date) << "\":\"" << EscapeJson(id) << '"';
+        }
     }
     output << "}}";
 }
@@ -871,12 +897,21 @@ FeishuResult CalendarService::StartFeishuLocalMutation(FeishuCommand command)
             command.boundTargets.push_back(binding.eventIds.begin()->second);
         else
         {
-            // Explicit dates retain their original keys. In an instance view
-            // a moved occurrence appears on its current date instead.
-            const auto target = feishu_->BoundOccurrence(binding,
-                binding.eventIds.contains("") ? original->date : original->occurrenceDate);
+            const auto& origin = original->occurrenceDate;
+            const auto known = binding.occurrenceIds.find(origin);
+            // Explicit lists use their original date. Older master-only
+            // bindings can still resolve an unambiguous cached instance.
+            const auto target = known != binding.occurrenceIds.end()
+                ? std::optional{known->second}
+                : feishu_->BoundOccurrence(binding, binding.eventIds.contains("") ? original->date : origin);
             if (!target) return FeishuResult::Unavailable;
             command.boundTargets.push_back(*target);
+            if (!removing && binding.eventIds.contains(""))
+            {
+                const auto& master = binding.eventIds.at("");
+                if (IsFeishuInstanceOf(master, *target))
+                    pending.event.feishuBinding->occurrenceIds[origin] = *target;
+            }
         }
         if (command.boundTargets.empty()) return FeishuResult::InvalidInput;
     }
@@ -1123,6 +1158,10 @@ MutationResult CalendarService::Update(
             event.occurrenceOverride = true;
             event.revision = ++series.revision;
             event.notifiedTrigger.clear();
+            if (applyingFeishuMutation_ && series.event.feishuBinding && event.feishuBinding)
+                series.event.feishuBinding->occurrenceIds = std::move(event.feishuBinding->occurrenceIds);
+            // The series owns the binding. Never duplicate all IDs in each override.
+            event.feishuBinding.reset();
             if (useTemplate) series.exceptions.erase(origin);
             else series.exceptions[origin] = {false, std::move(event)};
             if (scheduleChanged) series.notifiedTriggers.erase(origin);
@@ -1191,6 +1230,7 @@ MutationResult CalendarService::Remove(
             auto previous = series;
             ++series.revision;
             series.exceptions[origin] = {true, {}};
+            if (series.event.feishuBinding) series.event.feishuBinding->occurrenceIds.erase(origin);
             series.notifiedTriggers.erase(origin);
             if (!SaveSeries()) { series = std::move(previous); return {false, id, 0, "save_failed"}; }
             if (changedCallback_) changedCallback_("events");
@@ -1358,6 +1398,10 @@ MutationResult CalendarService::UpdateSeries(const std::string& id,
     series.notifiedTriggers.clear();
     for (const auto& [date, exception] : found->exceptions)
         if (Matches(series.rule, date)) series.exceptions.emplace(date, exception);
+    if (series.event.feishuBinding)
+        std::erase_if(series.event.feishuBinding->occurrenceIds, [&](const auto& item) {
+            return !series.exceptions.contains(item.first);
+        });
     const bool scheduleChanged = series.rule.kind != found->rule.kind ||
         series.rule.dates != found->rule.dates ||
         series.rule.startDate != found->rule.startDate ||

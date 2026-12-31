@@ -167,7 +167,7 @@ SD_IPC_FIELDS(DesktopDisplaySettings,
     v.listItemFontSizeCu, v.fanTitleFontSizeCu, v.itemFontWeight, v.desktopTitleLines, v.largeFolderTitleLines, v.scrollingTitleLines, v.shortcutArrowMode, v.iconBeautify, v.titleEllipsis, v.groupComponentBadges, v.beautifyFileThumbnails,
     v.iconShadows);
 SD_IPC_FIELDS(SettingsRoute,
-    v.page, v.widgetInstanceId, v.focusId, v.itemKey, v.guideTopic);
+    v.page, v.widgetInstanceId, v.focusId, v.itemKey, v.guideTopic, v.widgetSurface);
 SD_IPC_FIELDS(LargeIconSettingsRequest, v.key, v.session, v.revision, v.action, v.config, v.path, v.fields);
 SD_IPC_FIELDS(IconAppearanceRecord, v.target, v.name, v.settings, v.themeId, v.available, v.followGlobalTheme);
 SD_IPC_FIELDS(IconAppearanceChoice, v.id, v.name, v.settings);
@@ -274,7 +274,7 @@ SD_IPC_FIELDS(widget_runtime::WidgetSettingFieldState,
 SD_IPC_FIELDS(widget_runtime::WidgetInstanceSettingsPage,
     v.id, v.title, v.icon, v.inNavigation);
 SD_IPC_FIELDS(widget_runtime::WidgetSettingsSnapshot,
-    v.widgetId, v.packageId, v.widgetName, v.instanceHeading, v.generation,
+    v.widgetId, v.packageId, v.widgetName, v.instanceHeading, v.settingsSurface, v.generation,
     v.revision, v.preview, v.customStyle, v.fields,
     v.groups, v.presets, v.defaultPresetId, v.hostAppearance, v.defaultPresetWouldChange);
 SD_IPC_FIELDS(widget_runtime::WidgetSettingMutationGuard,

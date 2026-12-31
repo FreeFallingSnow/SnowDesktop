@@ -276,6 +276,8 @@ public:
     void CloseSettingsTarget(std::wstring_view widgetId) override;
     WidgetSettingsBackendResult Describe(std::wstring_view widgetId,
         WidgetSettingsBackendDescriptor& descriptor) override;
+    WidgetSettingsBackendResult DescribeForSurface(std::wstring_view widgetId,
+        std::string_view surface, WidgetSettingsBackendDescriptor& descriptor) override;
     WidgetSettingBackendReadResult ReadOrdinary(
         const WidgetSettingsBackendDescriptor& widget,
         const WidgetSettingFieldSchema& field,

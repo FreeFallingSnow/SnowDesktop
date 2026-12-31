@@ -2040,7 +2040,7 @@ bool SettingsShell::ApplySnapshot(
         sessionActive_ = snapshot.sessionActive;
         if (snapshot.route.page == SettingsPage::WidgetSettings && widgetLocation_ && sessionActive_)
         {
-            const auto next = widgetLocation_(snapshot.route.widgetInstanceId);
+            const auto next = widgetLocation_(snapshot.route.widgetInstanceId, snapshot.route.widgetSurface);
             if (currentLocation_ != next || snapshot.route.widgetInstanceId != previousRoute.widgetInstanceId)
             {
                 currentLocation_ = next;

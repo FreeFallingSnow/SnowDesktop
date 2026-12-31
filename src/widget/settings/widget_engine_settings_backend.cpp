@@ -481,6 +481,12 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     std::wstring_view widgetId,
     WidgetSettingsBackendDescriptor& descriptor)
 {
+    return DescribeForSurface(widgetId, {}, descriptor);
+}
+
+WidgetSettingsBackendResult WidgetEngineSettingsBackend::DescribeForSurface(
+    std::wstring_view widgetId, std::string_view requested, WidgetSettingsBackendDescriptor& descriptor)
+{
     descriptor = {};
     if (GetCurrentThreadId() != ownerThreadId_) return WrongThread();
     const int index = engine_.FindWidget(std::wstring(widgetId));
@@ -511,7 +517,9 @@ WidgetSettingsBackendResult WidgetEngineSettingsBackend::Describe(
     descriptor.preview = widget.preview;
     descriptor.customStyle = !widget.IsInstanceOwner() && widget.customStyle && !widget.lockAppearance;
     descriptor.grantedPermissions.assign(widget.permissions.begin(), widget.permissions.end());
-    const auto surface = engine_.settingsSurfaceProvider_ ? engine_.settingsSurfaceProvider_(widget.widgetId) : "desktop";
+    const auto surface = engine_.settingsSurfaceProvider_ ? engine_.settingsSurfaceProvider_(widget.widgetId, requested) : "desktop";
+    if (widget.IsPlacement() && !requested.empty() && surface != requested)
+        return BackendResult(WidgetSettingsBackendStatus::Unavailable, "widgetSurfaceUnavailable");
     const auto& keys = widget.SettingsKeys(surface);
     if (widget.IsPlacement()) descriptor.settingsSurface = surface;
     if (widget.manifest.singleInstance && surface != "desktop") descriptor.customStyle = false;

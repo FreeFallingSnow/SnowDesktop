@@ -337,9 +337,9 @@ struct BackendServer::Impl
         TypedChannel{channel}.Bind<SettingsWindowHostOptions::ModPages>("options.modPages", [this] {
             return options.modPages ? options.modPages() : SettingsWindowHostOptions::ModPages{};
         });
-        TypedChannel{channel}.Bind<std::pair<std::wstring, std::wstring>, std::wstring>(
-            "options.widgetLocation", [this](std::wstring id) {
-                return options.widgetLocation ? options.widgetLocation(std::move(id)) : std::pair<std::wstring, std::wstring>{};
+        TypedChannel{channel}.Bind<std::pair<std::wstring, std::wstring>, std::wstring, std::string>(
+            "options.widgetLocation", [this](std::wstring id, std::string surface) {
+                return options.widgetLocation ? options.widgetLocation(std::move(id), std::move(surface)) : std::pair<std::wstring, std::wstring>{};
             });
         TypedChannel{channel}.Bind<bool, std::wstring>("options.ensureWidget", [this](std::wstring id) {
             return options.ensureWidgetSettingsInstance && options.ensureWidgetSettingsInstance(id);
@@ -638,8 +638,8 @@ SettingsWindowHostOptions CreateRemoteHostOptions(Channel& channel)
 #undef SD_REMOTE_OPTION
     options.homeAboutStatus = [&channel](Token generation, Token revision) { return TypedChannel{channel}.Call<settings::HomeAboutStatusPatch>("options.homeAboutStatus", generation, revision); };
     options.modPages = [&channel] { return TypedChannel{channel}.Call<SettingsWindowHostOptions::ModPages>("options.modPages"); };
-    options.widgetLocation = [&channel](std::wstring id) {
-        return TypedChannel{channel}.Call<std::pair<std::wstring, std::wstring>>("options.widgetLocation", std::move(id));
+    options.widgetLocation = [&channel](std::wstring id, std::string surface) {
+        return TypedChannel{channel}.Call<std::pair<std::wstring, std::wstring>>("options.widgetLocation", std::move(id), std::move(surface));
     };
     options.ensureWidgetSettingsInstance = [&channel](std::wstring_view id) { return TypedChannel{channel}.Call<bool>("options.ensureWidget", std::wstring(id)); };
     options.widgetSettingsRuntimeStatus = [&channel](std::wstring_view id)

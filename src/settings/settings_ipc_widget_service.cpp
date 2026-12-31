@@ -29,7 +29,11 @@ public:
     { changed_ = std::move(changed); searched_ = std::move(searched); }
     WidgetSettingsLoadResult Load(std::wstring widgetId) override
     {
-        try { return TypedChannel{channel_}.Call<WidgetSettingsLoadResult>("widget.Load", widgetId); }
+        return LoadForSurface(std::move(widgetId), {});
+    }
+    WidgetSettingsLoadResult LoadForSurface(std::wstring widgetId, std::string surface) override
+    {
+        try { return TypedChannel{channel_}.Call<WidgetSettingsLoadResult>("widget.Load", widgetId, surface); }
         catch (...) { return {}; }
     }
     WidgetSettingsLoadResult Reload(std::wstring_view widgetId) override
@@ -169,9 +173,10 @@ private:
 void BindWidgetService(Channel& channel, IWidgetSettingsService& service)
 {
     service.SetEventCallbacks({}, {});
-    TypedChannel{channel}.Bind<WidgetSettingsLoadResult, std::wstring>("widget.Load", [&](std::wstring widgetId) {
-        return service.Load(widgetId);
-    });
+    TypedChannel{channel}.Bind<WidgetSettingsLoadResult, std::wstring, std::string>("widget.Load",
+        [&](std::wstring widgetId, std::string surface) {
+            return service.LoadForSurface(std::move(widgetId), std::move(surface));
+        });
     TypedChannel{channel}.Bind<WidgetSettingsLoadResult, std::wstring>("widget.Reload", [&](std::wstring widgetId) {
         return service.Reload(widgetId);
     });

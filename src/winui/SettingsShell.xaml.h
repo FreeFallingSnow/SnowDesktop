@@ -162,7 +162,7 @@ struct SettingsShell : SettingsShellT<SettingsShell>
     [[nodiscard]] bool ApplyHomeAboutStatusPatch(
         const snowdesktop::settings::HomeAboutStatusPatch& patch);
     using WidgetLocation = std::pair<std::wstring, std::wstring>;
-    void SetWidgetLocationProvider(std::function<std::pair<std::wstring, std::wstring>(std::wstring)> provider)
+    void SetWidgetLocationProvider(std::function<std::pair<std::wstring, std::wstring>(std::wstring, std::string)> provider)
     { widgetLocation_ = std::move(provider); }
     void SetModPages(const std::vector<snowdesktop::widget_runtime::WidgetInstanceSettingsPage>& pages);
     void SetWidgetSettingsService(
@@ -425,7 +425,7 @@ private:
     std::vector<snowdesktop::widget_runtime::WidgetInstanceSettingsPage> modPages_;
     const snowdesktop::widget_runtime::WidgetInstanceSettingsPage* ModPageFor(std::wstring_view id) const;
     WidgetLocation currentLocation_;
-    std::function<std::pair<std::wstring, std::wstring>(std::wstring)> widgetLocation_;
+    std::function<std::pair<std::wstring, std::wstring>(std::wstring, std::string)> widgetLocation_;
     std::vector<snowdesktop::SettingsRoute> breadcrumbRoutes_;
     winrt::Windows::Foundation::Collections::IObservableVector<
         winrt::Windows::Foundation::IInspectable> searchItems_{nullptr};

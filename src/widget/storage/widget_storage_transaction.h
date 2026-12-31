@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace snowdesktop::widget_runtime
 {
@@ -22,6 +23,8 @@ public:
     WidgetStorageTransaction(
         const StorageMap& source, std::string instancePrefix);
 
+    // Applies to the value and its following type marker in the same snapshot.
+    void SelectPrefix(std::string prefix);
     std::optional<std::string> Get(
         std::string_view key, std::string& error) const;
     bool Set(std::string key, std::string value,
@@ -40,6 +43,7 @@ public:
     StorageMap TakeCandidate();
 
 private:
+    bool ValidateQuota(const std::string& owner, std::string& error) const;
     bool ValidateKey(std::string_view key, std::string& error) const;
     bool ValidateHostMetadataKey(
         std::string_view key, std::string& error) const;
@@ -53,6 +57,7 @@ private:
     // second copy to detect transactions that restore their original values.
     std::unordered_map<std::string, std::optional<std::string>> originals_;
     std::string instancePrefix_;
+    std::unordered_set<std::string> writtenPrefixes_;
     std::size_t operationCount_ = 0;
 };
 }

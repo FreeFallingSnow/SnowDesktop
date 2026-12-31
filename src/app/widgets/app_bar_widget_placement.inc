@@ -550,6 +550,19 @@ std::optional<std::string> DesktopApp::AvailableBarChoice(const DesktopWidget& w
     return std::nullopt;
 }
 
+namespace
+{
+int BarDropVisibility(const std::vector<DesktopWidget>& widgets, const DesktopWidget& widget, bool dock)
+{
+    // The status slot and Dock frame can have different monitor masks even
+    // when both project a single desktop card. Preserve an existing lane.
+    if (!dock && widget.barPlacement.OnStatus()) return widget.barPlacement.visibility;
+    if (const auto frame = snowdesktop::lua_stack::DockOwner(widgets, widget.id); frame < widgets.size())
+        return widgets[frame].barPlacement.visibility;
+    return widget.barPlacement.visibility;
+}
+}
+
 std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTarget(
     const std::wstring& id, POINT desktopPoint, const snowdesktop::lua_stack::MemberDrag* memberDrag,
     snowdesktop::BarWidgetDropCapabilities* guides, bool occluded, bool dockEligibilityConfirmed) const
@@ -571,7 +584,7 @@ std::optional<snowdesktop::BarWidgetDropTarget> DesktopApp::FindBarWidgetDropTar
     const bool allowDock = wholeDock || (hasMember && CanDockLuaWidget(dockWidget));
     const auto data = widgetEngine_->GetBarPresentation(statusWidget.id);
     const auto choiceFor = [this](const DesktopWidget& candidate, bool dock) {
-        return AvailableBarChoice(candidate, dock, snowdesktop::lua_stack::Placement(widgets_, candidate).visibility);
+        return AvailableBarChoice(candidate, dock, BarDropVisibility(widgets_, candidate, dock));
     };
     auto statusChoice = data ? choiceFor(statusWidget, false) : std::nullopt;
     auto dockChoice = allowDock ? choiceFor(dockWidget, true) : std::nullopt;
@@ -794,7 +807,7 @@ bool DesktopApp::CommitBarWidgetDrop(
     if ((dock ? !CanDockLuaWidget(widgets_[index]) :
         !data || (mixed ? !data->statusContent : data->statusContent || data->statusGlyph.empty())) ||
         BarWidgetMonitors(dock).empty()) return false;
-    const int sourceVisibility = snowdesktop::lua_stack::Placement(widgets_, widgets_[index]).visibility;
+    const int sourceVisibility = BarDropVisibility(widgets_, widgets_[index], dock);
     const auto choice = AvailableBarChoice(widgets_[index], dock, sourceVisibility, target.choice);
     if (!choice) return false;
     if (memberDrag && memberDrag->MemberIndex(widgets_) != index) return false;
@@ -1257,17 +1270,33 @@ bool DesktopApp::RemoveBarWidgetPlacement(const std::wstring& id, std::optional<
             return RemoveBarWidgetPlacement(childId, desktopCell, desktopPoint, true);
         }
     }
+    const bool nativeReturn = !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled && nativeWidgets_;
+    const auto moveToNative = [&] {
+        POINT screen{};
+        if (desktopPoint) screen = {desktopPoint->x + virtualLeft_, desktopPoint->y + virtualTop_};
+        else GetCursorPos(&screen);
+        return MoveWidgetToNativeDesktop(id, screen, nullptr, !desktopPoint);
+    };
     if (fromDockMember && source.barPlacement.dockPrimary && dockOwner < widgets_.size())
     {
-        const auto home = desktopCell ? desktopCell : FindBarWidgetReturnCell(source, desktopPoint);
-        if (!home) return false;
+        auto home = desktopCell;
+        if (!nativeReturn && !home) home = FindBarWidgetReturnCell(source, desktopPoint);
+        if (!nativeReturn && !home) return false;
         auto proposed = widgets_;
         std::erase(proposed[dockOwner].childWidgetIds, id);
         snowdesktop::lua_stack::Unmap(proposed[index]);
-        proposed[index].gridCell = *home;
+        if (home) proposed[index].gridCell = *home;
         snowdesktop::lua_stack::Normalize(proposed);
         snowdesktop::lua_stack::Dissolve(proposed);
         widgets_.swap(proposed);
+        if (nativeReturn)
+        {
+            // DesktopPlacement keeps the surviving status shortcut and sets
+            // nativeShortcut only once native placement has succeeded.
+            if (moveToNative()) return true;
+            widgets_.swap(proposed);
+            return false;
+        }
         const auto moving = FindWidgetIndexById(id);
         if (moving >= widgets_.size() || !PlaceWidgetWithDisplacement(moving, *home, widgets_[moving].gridSpan, false))
         {
@@ -1316,13 +1345,29 @@ bool DesktopApp::RemoveBarWidgetPlacement(const std::wstring& id, std::optional<
     // Removing a shortcut leaves the desktop card exactly where it was.
     const bool keepNativeCard = widget.barPlacement.Native() && widget.barPlacement.shortcut;
     const bool restoreDesktop = !keepNativeCard && widget.barPlacement.ReplacesDesktop();
-    if (restoreDesktop && !customDesktopVisible_ && !generalSettings_.softwareDesktopEnabled &&
-        nativeWidgets_ && snowdesktop::lua_stack::IsSurface(widget.type))
+    // Placement can be rejected after the hit test (e.g. an occupied cell).
+    // Preserve each member's own mask, choice and mapping on both desktops.
+    std::vector<std::pair<size_t, snowdesktop::WidgetBarPlacement>> previousMembers;
+    const auto releaseMembers = [&] {
+        if (!stack) return;
+        for (const auto& childId : widget.childWidgetIds)
+        {
+            const auto child = FindWidgetIndexById(childId);
+            if (child >= widgets_.size() || !widgets_[child].barPlacement.dockPrimary) continue;
+            previousMembers.emplace_back(child, widgets_[child].barPlacement);
+            snowdesktop::lua_stack::Unmap(widgets_[child]);
+        }
+    };
+    const auto restoreMembers = [&] {
+        for (auto& [child, placement] : previousMembers)
+            widgets_[child].barPlacement = std::move(placement);
+    };
+    if (restoreDesktop && nativeReturn && snowdesktop::lua_stack::IsSurface(widget.type))
     {
-        POINT screen{};
-        if (desktopPoint) screen = {desktopPoint->x + virtualLeft_, desktopPoint->y + virtualTop_};
-        else GetCursorPos(&screen);
-        return MoveWidgetToNativeDesktop(id, screen, nullptr, !desktopPoint);
+        releaseMembers();
+        if (moveToNative()) return true;
+        restoreMembers();
+        return false;
     }
     std::optional<GridCell> returnCell;
     const auto previousSpan = widget.gridSpan;
@@ -1345,12 +1390,7 @@ bool DesktopApp::RemoveBarWidgetPlacement(const std::wstring& id, std::optional<
         widget.gridSpan = *span;
     }
     const auto previous = widget.barPlacement;
-    if (stack)
-        for (const auto& childId : widget.childWidgetIds)
-        {
-            auto& member = widgets_[FindWidgetIndexById(childId)];
-            if (member.barPlacement.dockPrimary) snowdesktop::lua_stack::Unmap(member);
-        }
+    releaseMembers();
     if (previous.shortcut)
     {
         widget.barPlacement = {};
@@ -1361,6 +1401,7 @@ bool DesktopApp::RemoveBarWidgetPlacement(const std::wstring& id, std::optional<
     {
         if (!PlaceWidgetWithDisplacement(index, *desktopCell, widget.gridSpan, false))
         {
+            restoreMembers();
             widgets_[index].barPlacement = previous;
             widgets_[index].gridSpan = previousSpan;
             return false;
@@ -1686,7 +1727,8 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
     {
         const auto contentIndex = FindWidgetIndexById(contentId);
         if (contentIndex >= widgets_.size()) return;
-        if (command == kContextWidgetEdit) ShowWidgetEditorHost(current);
+        if (command == kContextWidgetEdit)
+            ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(contentId, {}, dock ? "dock" : "statusBar"));
         else if (command == kContextWidgetInstanceSettings && !modTarget.empty()) ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(modTarget));
         else if (command >= firstToggle && command - firstToggle < choices.size() && widgetEngine_)
         {
@@ -1780,7 +1822,8 @@ bool DesktopApp::RouteBarWidgetPointer(HWND source, UINT message, WPARAM keys, P
             snowdesktop::widget_runtime::ShowsHostPlaceholder(
                 widgetEngine_->GetWidgetHostState(contentId, active->packageId).kind))
         {
-            ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(contentId));
+            ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(contentId, {},
+                snowdesktop::IsDockWidgetPosition(widgets_[index].barPlacement.position) ? "dock" : "statusBar"));
             return true;
         }
         const auto monitor = MonitorFromPoint(screen, MONITOR_DEFAULTTONEAREST);

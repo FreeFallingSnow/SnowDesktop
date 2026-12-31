@@ -187,8 +187,18 @@ const WidgetBarPlacement& Placement(const std::vector<DesktopWidget>& widgets, c
     return widget.barPlacement;
 }
 
-const char* SettingsSurface(const std::vector<DesktopWidget>& widgets, const DesktopWidget& widget)
+const char* SettingsSurface(const std::vector<DesktopWidget>& widgets, const DesktopWidget& widget,
+    std::string_view requested)
 {
+    if (!requested.empty())
+    {
+        const auto& slot = widget.barPlacement;
+        if (requested == "statusBar" && slot.OnStatus()) return "statusBar";
+        const bool dock = IsDockWidgetPosition(slot.position) || DockOwner(widgets, widget.id) < widgets.size();
+        if (requested == "dock" && dock) return "dock";
+        if (requested == "desktop" && (slot.shortcut || (!slot.OnBar() && !dock))) return "desktop";
+        return "";
+    }
     const auto& placed = Placement(widgets, widget);
     if (!placed.OnBar()) return "desktop";
     return IsDockWidgetPosition(placed.position) ? "dock" : "statusBar";

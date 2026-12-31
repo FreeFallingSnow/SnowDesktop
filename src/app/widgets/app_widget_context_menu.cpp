@@ -1910,7 +1910,8 @@ void DesktopApp::ShowWidgetContextMenu(
         break;
     case kContextWidgetEdit:
         needsDesktopFocus = false;
-        ShowWidgetEditorHost(currentLuaOwner());
+        if (currentLuaOwner() < widgets_.size())
+            ShowSettingsWindow(snowdesktop::SettingsRoute::ForWidget(luaWidgetId, {}, "desktop"));
         break;
     case kLuaStackRelease:
         (void)ReleaseLuaStackMember(stackMenuId, menuWidgetId);

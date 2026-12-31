@@ -3357,8 +3357,8 @@ struct SettingsWindowHost::Impl
         if (previous && previous->sessionActive && shell &&
             previous->route.page == SettingsPage::WidgetSettings &&
             (route.page != SettingsPage::WidgetSettings ||
-                route.widgetInstanceId !=
-                    previous->route.widgetInstanceId))
+                route.widgetInstanceId != previous->route.widgetInstanceId ||
+                route.widgetSurface != previous->route.widgetSurface))
         {
             const auto flushed = shell->FlushPendingWidgetSettings();
             if (!flushed.Succeeded())
@@ -3385,7 +3385,7 @@ struct SettingsWindowHost::Impl
                     (!options.ensureWidgetSettingsInstance ||
                         options.ensureWidgetSettingsInstance(route.widgetInstanceId)))
                 {
-                    const auto loaded = widgetSettingsService->Load(route.widgetInstanceId);
+                    const auto loaded = widgetSettingsService->LoadForSurface(route.widgetInstanceId, route.widgetSurface);
                     const auto current = widgetSettingsService->Snapshot(route.widgetInstanceId);
                     if (loaded.Succeeded() && loaded.snapshot && current &&
                         loaded.snapshot->widgetId == route.widgetInstanceId &&

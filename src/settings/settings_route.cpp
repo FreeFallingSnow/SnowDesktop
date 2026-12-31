@@ -80,11 +80,12 @@ SettingsRoute SettingsRoute::ForPage(
 
 SettingsRoute SettingsRoute::ForWidget(
     std::wstring instanceId,
-    std::string focusId)
+    std::string focusId, std::string surface)
 {
     SettingsRoute route;
     route.page = SettingsPage::WidgetSettings;
     route.widgetInstanceId = std::move(instanceId);
+    route.widgetSurface = std::move(surface);
     route.focusId = std::move(focusId);
     return route;
 }
@@ -353,7 +354,8 @@ bool SettingsRoute::IsValid() const noexcept
     if (!itemKey.empty())
         return page == SettingsPage::Widgets && focusId == "widgets.permissions" && widgetInstanceId.empty();
     if (page == SettingsPage::WidgetSettings)
-        return !widgetInstanceId.empty();
+        return !widgetInstanceId.empty() && (widgetSurface.empty() || widgetSurface == "desktop" ||
+            widgetSurface == "dock" || widgetSurface == "statusBar");
     return widgetInstanceId.empty();
 }
 

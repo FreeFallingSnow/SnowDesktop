@@ -21,6 +21,7 @@ struct WidgetStorageLuaHost
     std::vector<std::string> (*managedKeys)(lua_State*);
     std::string (*settingPrefix)(lua_State*, const std::string&) = nullptr;
     void (*settingStored)(lua_State*, const std::string&) = nullptr;
+    std::vector<std::string> (*sharedKeys)(lua_State*) = nullptr;
 };
 
 void BindWidgetStorageContext(lua_State* state, const WidgetStorageLuaHost* host);

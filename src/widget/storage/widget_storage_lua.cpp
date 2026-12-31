@@ -239,6 +239,7 @@ static int lua_StorageTransactionGet(lua_State* state)
         return 1;
     }
     std::string error;
+    handle->transaction->SelectPrefix(SettingStoragePrefix(state, key));
     const auto value = handle->transaction->Get(key, error);
     if (!error.empty())
         return luaL_error(state, "storage.transaction: %s", error.c_str());
@@ -278,6 +279,7 @@ static int lua_StorageTransactionSet(lua_State* state)
         return rejected;
     bool valueChanged = false;
     std::string error;
+    handle->transaction->SelectPrefix(SettingStoragePrefix(state, key));
     if (!handle->transaction->Set(
             key, std::move(value), valueChanged, error))
         return luaL_error(state, "storage.transaction: %s", error.c_str());
@@ -309,6 +311,7 @@ static int lua_StorageTransactionRemove(lua_State* state)
         return rejected;
     bool valueChanged = false;
     std::string error;
+    handle->transaction->SelectPrefix(SettingStoragePrefix(state, key));
     if (!handle->transaction->Remove(key, valueChanged, error))
         return luaL_error(state, "storage.transaction: %s", error.c_str());
     bool metadataChanged = false;
@@ -624,19 +627,25 @@ int lua_StorageKeys(lua_State* L)
     std::string prefix = host ? BoundStoragePrefix(L) + "." : "";
     lua_newtable(L);
     int idx = 1;
-    for (const auto& kv : ReadStorage())
-    {
-        if (!prefix.empty() && kv.first.compare(0, prefix.size(), prefix) != 0)
-            continue;
-        std::string key = prefix.empty() ? kv.first : kv.first.substr(prefix.size());
-        if (IsReservedStorageTransactionKey(key)) continue;
-        if (BoundSecretSetting(L, key) ||
-            BoundFilesystemHandleSetting(L, key) ||
-            BoundEntityReferenceSetting(L, key))
-            continue;
-        lua_pushstring(L, key.c_str());
+    const auto& storage = ReadStorage();
+    const auto append = [&](const std::string& key) {
+        if (IsReservedStorageTransactionKey(key) || BoundSecretSetting(L, key) ||
+            BoundFilesystemHandleSetting(L, key) || BoundEntityReferenceSetting(L, key)) return;
+        lua_pushlstring(L, key.data(), key.size());
         lua_rawseti(L, -2, idx++);
+    };
+    for (const auto& [full, value] : storage)
+    {
+        if (!full.starts_with(prefix)) continue;
+        const auto key = full.substr(prefix.size());
+        if (!host || SettingStoragePrefix(L, key) + "." == prefix) append(key);
     }
+    if (host && host->sharedKeys)
+        for (const auto& key : host->sharedKeys(L))
+        {
+            const auto owner = SettingStoragePrefix(L, key) + ".";
+            if (owner != prefix && storage.contains(owner + key)) append(key);
+        }
     if (host)
     {
         for (const auto& key : host->managedKeys(L))
@@ -702,6 +711,27 @@ static int LuaStorageTransactionWithDeferredError(lua_State* state)
         activeStorage.swap(candidate);
         return DeferLuaError(state,
             "storage.transaction: failed to persist storage");
+    }
+    const auto* host = StorageHost(state);
+    if (host && host->sharedKeys && host->settingStored && !HasStorageOverlay())
+    {
+        // After the swap candidate holds the old snapshot. Refresh the page
+        // once, only for a committed change (including type-only changes).
+        const auto differs = [&](const std::string& full) {
+            const auto before = candidate.find(full);
+            const auto after = activeStorage.find(full);
+            return before == candidate.end() ? after != activeStorage.end() :
+                after == activeStorage.end() || before->second != after->second;
+        };
+        for (const auto& key : host->sharedKeys(state))
+        {
+            const auto prefix = SettingStoragePrefix(state, key) + ".";
+            if (differs(prefix + key) || differs(prefix + TypedStorageMetadataKey(key)))
+            {
+                host->settingStored(state, key);
+                break;
+            }
+        }
     }
     lua_pushboolean(state, 1);
     return 1;

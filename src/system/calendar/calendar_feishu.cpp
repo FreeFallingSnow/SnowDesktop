@@ -85,7 +85,7 @@ struct Data
     MonthWindow cacheWindow;
     std::optional<FeishuBinding> createdBinding;
     std::optional<PendingDates> pendingDates;
-    std::optional<PendingSeries> pendingSeries;
+    std::filesystem::path completedSeries;
 };
 
 std::int64_t Now()
@@ -403,6 +403,13 @@ public:
     {
         if (!EnsureUserAccess()) return std::nullopt;
         return Request(path, method, data_.account.access, body);
+    }
+
+    std::filesystem::path SeriesPath(const std::string& key) const
+    {
+        auto file = path_;
+        file += L".series-" + Utf8ToWide(key);
+        return file;
     }
 
     bool EnsureUserAccess()
@@ -935,6 +942,43 @@ void MutateBound(Client& client, Data& data, const FeishuCommand& command, const
     }
 }
 
+// One protected atomic checkpoint per account and upload. Only remote
+// identities and the confirmed prefix are needed, never event text or tokens.
+bool SaveSeriesProgress(const std::filesystem::path& file, const Data::PendingSeries& pending)
+{
+    std::ostringstream out;
+    out << "Series1 " << pending.key << ' ' << std::quoted(pending.master) << ' '
+        << pending.confirmed << ' ' << pending.instances.size() << '\n';
+    for (const auto& [origin, id] : pending.instances)
+        out << origin << ' ' << std::quoted(id) << '\n';
+    auto text = std::move(out).str();
+    return SaveProtected(file, text);
+}
+
+bool ReadSeriesProgress(const std::filesystem::path& file, const FeishuCommand& command,
+    Data::PendingSeries& pending)
+{
+    const auto text = LoadProtected(file, 3 * 1024 * 1024);
+    if (!text) return false;
+    std::istringstream in(*text);
+    std::string version, key;
+    std::size_t count = 0;
+    if (!(in >> version >> key >> std::quoted(pending.master) >> pending.confirmed >> count) ||
+        version != "Series1" || key != pending.key || !Safe(pending.master, 512) ||
+        !pending.master.ends_with("_0") || pending.master.size() <= 2 ||
+        (count && count != command.uploadExceptions.size()) || pending.confirmed > count) return false;
+    std::set<std::string> seen;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        std::string date, id;
+        if (!(in >> date >> std::quoted(id)) || !command.uploadExceptions.contains(date) ||
+            !IsFeishuInstanceOf(pending.master, id) ||
+            !seen.insert(id).second || !pending.instances.emplace(date, id).second) return false;
+    }
+    in >> std::ws;
+    return in.eof();
+}
+
 // Resolve every target before changing any instance. In particular, a move
 // onto another occurrence's date must not change the identity of either one.
 bool ResolveUploadInstances(Client& client, const std::string& path, const FeishuCommand& command,
@@ -943,7 +987,6 @@ bool ResolveUploadInstances(Client& client, const std::string& path, const Feish
     if (!pending.instances.empty()) return true;
     if (pending.master.size() <= 2 || !pending.master.ends_with("_0")) return false;
     std::map<std::string, std::string> instances;
-    const auto prefix = pending.master.substr(0, pending.master.size() - 1);
     for (const auto& entry : command.uploadExceptions)
     {
         const auto& origin = entry.first;
@@ -960,8 +1003,7 @@ bool ResolveUploadInstances(Client& client, const std::string& path, const Feish
         for (const auto& item : items->array)
         {
             const auto id = Field(item, "event_id");
-            if (!Safe(id, 512) || !id.starts_with(prefix) || id.size() == prefix.size() ||
-                id[prefix.size()] == '0' || id.find_first_not_of("0123456789", prefix.size()) != id.npos ||
+            if (!IsFeishuInstanceOf(pending.master, id) ||
                 Bool(item, "is_exception") || Field(item, "status") == "cancelled" ||
                 Field(item, "status") == "canceled") continue;
             std::string date;
@@ -994,20 +1036,45 @@ void CreateWithExceptions(Client& client, Data& data, const FeishuCommand& comma
         if (!body) { client.Fail(FeishuResult::InvalidInput); return; }
         bodies.emplace(origin, std::move(*body));
     }
-    if (!data.pendingSeries || data.pendingSeries->key != key)
+    const auto account = BindingAccountKey(data.account);
+    // The master key already includes the calendar, local ID, revision and
+    // master body. Include the exception payload in the checkpoint identity.
+    std::string identity = account + "/" + key;
+    for (const auto& [origin, change] : command.uploadExceptions)
+        identity += "\n" + origin + "/" + (change ? bodies.at(origin) : "cancel");
+    Data::PendingSeries pending{DateRequestKey(identity, 0), {}, {}, 0};
+    if (account.empty() || pending.key.empty()) { client.Fail(FeishuResult::Failed); return; }
+    const auto file = client.SeriesPath(pending.key);
+    std::error_code error;
+    if (std::filesystem::exists(file, error))
     {
+        if (!ReadSeriesProgress(file, command, pending))
+        {
+            client.Fail(FeishuResult::SaveFailed);
+            return;
+        }
+    }
+    else
+    {
+        if (error) { client.Fail(FeishuResult::SaveFailed); return; }
         const auto response = client.Api(path + "?idempotency_key=" + Encode(key), L"POST", masterBody);
         if (!response) return;
-        const auto id = RememberEvent(data, *response, calendar);
-        if (!Safe(id, 512)) { client.Fail(FeishuResult::LocalRetained); return; }
-        data.pendingSeries = Data::PendingSeries{key, id, {}, 0};
+        pending.master = RememberEvent(data, *response, calendar);
+        if (!Safe(pending.master, 512) || !pending.master.ends_with("_0") ||
+            !SaveSeriesProgress(file, pending))
+        {
+            client.Fail(FeishuResult::LocalRetained);
+            return;
+        }
     }
-    auto& pending = *data.pendingSeries;
-    if (!ResolveUploadInstances(client, path, command, pending))
+    const bool resuming = !pending.instances.empty();
+    if (!ResolveUploadInstances(client, path, command, pending) ||
+        (!resuming && !SaveSeriesProgress(file, pending)))
     {
         data.view.result = FeishuResult::Partial;
         return;
     }
+    const auto firstUnconfirmed = pending.confirmed + 1;
     std::size_t index = 0;
     for (const auto& [origin, id] : pending.instances)
     {
@@ -1017,14 +1084,27 @@ void CreateWithExceptions(Client& client, Data& data, const FeishuCommand& comma
             client.Api(path + "/" + Encode(id), L"PATCH", body->second);
         if (!response)
         {
-            data.view.result = FeishuResult::Partial;
-            return;
+            // Only the first unconfirmed request may have lost its reply.
+            // Never turn a failed PATCH or a permission error into success.
+            if (body != bodies.end() || !resuming || index != firstUnconfirmed ||
+                (data.view.errorCode != 193001 && data.view.errorCode != 193003))
+            {
+                data.view.result = FeishuResult::Partial;
+                return;
+            }
+            client.Fail(FeishuResult::Ready);
         }
         pending.confirmed = index;
+        if (!SaveSeriesProgress(file, pending))
+        {
+            client.Fail(FeishuResult::Partial);
+            return;
+        }
     }
-    data.createdBinding = FeishuBinding{BindingAccountKey(data.account), calendar.id,
-        calendar.name, data.account.region, {{"", pending.master}}};
-    data.pendingSeries.reset();
+    std::erase_if(pending.instances, [&](const auto& item) { return !bodies.contains(item.first); });
+    data.createdBinding = FeishuBinding{account, calendar.id, calendar.name,
+        data.account.region, {{"", pending.master}}, std::move(pending.instances)};
+    data.completedSeries = file;
 }
 
 void Mutate(Client& client, Data& data, const FeishuCommand& command)
@@ -1161,7 +1241,7 @@ void UpdateConnectedView(Data& data)
     data.view.extra.tasksEnabled = data.account.tasksAuthorized;
     data.calendarsLoaded = false;
     data.pendingDates.reset();
-    data.pendingSeries.reset();
+    data.completedSeries.clear();
 }
 
 bool ConnectDevice(Client& client, Data& data, const FeishuCommand& command,
@@ -1260,7 +1340,7 @@ Data Run(Data data, FeishuCommand command,
             data.view = {};
             data.calendarsLoaded = false;
             data.pendingDates.reset();
-            data.pendingSeries.reset();
+            data.completedSeries.clear();
         }
         return data;
     }
@@ -1276,6 +1356,7 @@ Data Run(Data data, FeishuCommand command,
     if (command.action == FeishuAction::Create || command.action == FeishuAction::Update ||
         command.action == FeishuAction::Remove)
     {
+        data.completedSeries.clear();
         const auto dates = AffectedEventDates(data, command);
         Mutate(client, data, command);
         if (data.view.result == FeishuResult::Ready || data.view.result == FeishuResult::Partial)
@@ -1633,6 +1714,7 @@ bool FeishuCalendar::Tick()
                 result.view.completedEventId = view.completedEventId;
                 result.view.completedEventRevision = view.completedEventRevision;
                 result.createdBinding = std::move(state.data.createdBinding);
+                result.completedSeries = std::move(state.data.completedSeries);
             }
             if (result.account.id != state.data.account.id || result.account.userId != state.data.account.userId ||
                 result.account.region != state.data.account.region)
@@ -1823,6 +1905,11 @@ std::optional<std::string> FeishuCalendar::BoundOccurrence(const FeishuBinding& 
         if (event.calendarId == binding.calendarId && event.startDate == date &&
             event.id != master->second && MasterId(event) == master->second)
         {
+            // Exclude moved overrides already identified by their original
+            // date. The other instance on this day remains independently editable.
+            if (std::ranges::any_of(binding.occurrenceIds, [&](const auto& item) {
+                    return item.second == event.id;
+                })) continue;
             // Two occurrences can land on one day after rescheduling. Never
             // pick one by cache order for a destructive operation.
             if (match && *match != event.id) return std::nullopt;
@@ -1838,6 +1925,13 @@ void FeishuCalendar::CompleteLocalMutation(const std::string& id, int revision, 
     {
         view.completedEventId = id;
         view.completedEventRevision = revision;
+        // Keep the final checkpoint through a local save failure or exit.
+        if (!state_->data.completedSeries.empty())
+        {
+            std::error_code error;
+            std::filesystem::remove(state_->data.completedSeries, error);
+            state_->data.completedSeries.clear();
+        }
     }
     else
     {

@@ -1297,15 +1297,17 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                     Utf8ToWide(package.manifest.settingsPageIcon), package.manifest.settingsPageInNavigation});
         return pages;
     };
-    settingsHostOptions.widgetLocation = [this](std::wstring id) -> std::pair<std::wstring, std::wstring> {
+    settingsHostOptions.widgetLocation = [this](std::wstring id, std::string requested) -> std::pair<std::wstring, std::wstring> {
         const auto index = FindWidgetIndexById(id);
         if (!widgetEngine_ || index >= widgets_.size()) return {};
         const auto& placement = widgets_[index].barPlacement;
         const auto package = WidgetEngine::GetWidgetPackage(widgets_[index].packageId);
         if (!package || !package->manifest.singleInstance) return {};
-        std::wstring label = _LW(!placement.OnBar() ? "app.widget_preview.desktop" :
-            snowdesktop::IsDockWidgetPosition(placement.position) ? "settings.nav.dock" : "settings.nav.statusBar");
-        if (placement.OnBar() && !placement.choice.empty())
+        const std::string_view surface = snowdesktop::lua_stack::SettingsSurface(widgets_, widgets_[index], requested);
+        if (surface.empty()) return {};
+        std::wstring label = _LW(surface == "desktop" ? "app.widget_preview.desktop" :
+            surface == "dock" ? "settings.nav.dock" : "settings.nav.statusBar");
+        if (surface != "desktop" && !placement.choice.empty())
             label += L" · " + widgetEngine_->BarChoiceTitle(id, placement.choice);
         return {widgetEngine_->ModSettingsTarget(id), std::move(label)};
     };
@@ -1594,9 +1596,9 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
     {
         for (const auto& widget : widgets_)
             WidgetEngine::RememberBuiltinUse(widget.packageId);
-        widgetEngine_->SetSettingsSurfaceProvider([this](const std::wstring& id) -> std::string {
+        widgetEngine_->SetSettingsSurfaceProvider([this](const std::wstring& id, std::string_view requested) -> std::string {
             const auto index = FindWidgetIndexById(id);
-            return index < widgets_.size() ? snowdesktop::lua_stack::SettingsSurface(widgets_, widgets_[index]) : "desktop";
+            return index < widgets_.size() ? snowdesktop::lua_stack::SettingsSurface(widgets_, widgets_[index], requested) : "desktop";
         });
         widgetEngine_->SetMonitorRoleProvider([this](HMONITOR monitor) -> std::string {
             const auto role = BarRoleForMonitor(monitor);
@@ -1998,7 +2000,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         widgetEngine_->SetWidgetSettingsRefreshCallback(
             [this](const std::wstring& widgetId) {
                 if (widgetSettingsService_ && widgetSettingsService_->Snapshot(widgetId))
-                    (void)widgetSettingsService_->Load(widgetId);
+                    (void)widgetSettingsService_->Reload(widgetId);
             });
         if (settingsWindow_)
         {

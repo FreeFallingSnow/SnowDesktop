@@ -902,7 +902,7 @@ public:
      * @return 拥有权限返回 true，否则返回 false
      */
     bool RuntimeHasPermission(const std::wstring& widgetId, const char* permission) const;
-    void SetSettingsSurfaceProvider(std::function<std::string(const std::wstring&)> provider)
+    void SetSettingsSurfaceProvider(std::function<std::string(const std::wstring&, std::string_view)> provider)
     {
         settingsSurfaceProvider_ = std::move(provider);
     }
@@ -1698,7 +1698,7 @@ private:
     ComPtr<ID2D1DeviceContext> d2dContext_;            ///< Direct2D 设备上下文
     ComPtr<IDWriteFactory> dwriteFactory_;             ///< DirectWrite 工厂接口
     std::vector<LuaWidget> widgets_;
-    std::function<std::string(const std::wstring&)> settingsSurfaceProvider_;
+    std::function<std::string(const std::wstring&, std::string_view)> settingsSurfaceProvider_;
     std::function<std::string(const std::wstring&)> barChoiceProvider_;
     std::function<std::string(HMONITOR)> monitorRoleProvider_;
     bool reloadingInstance_ = false;

@@ -135,6 +135,12 @@ static const snowdesktop::widget_runtime::WidgetStorageLuaHost kStorageLuaHostSe
         if (auto* d2d = GetD2D(state); d2d && d2d->engine)
             d2d->engine->RuntimeSharedSettingStored(BoundWidgetId(state), key);
     },
+    [](lua_State* state) {
+        if (auto* d2d = GetD2D(state); d2d && d2d->engine)
+            if (const auto* placement = d2d->engine->ActivePlacement(state))
+                return placement->manifest.instanceSettings;
+        return std::vector<std::string>{};
+    },
 };
 
 void WidgetEngine::RuntimeSharedSettingStored(const std::wstring& widgetId, const std::string& key)

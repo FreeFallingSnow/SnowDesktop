@@ -14,6 +14,11 @@ WidgetStorageTransaction::WidgetStorageTransaction(
 {
 }
 
+void WidgetStorageTransaction::SelectPrefix(std::string prefix)
+{
+    instancePrefix_ = std::move(prefix);
+}
+
 bool WidgetStorageTransaction::ValidateKey(
     std::string_view key, std::string& error) const
 {
@@ -61,6 +66,7 @@ void WidgetStorageTransaction::RememberOriginal(const std::string& fullKey,
     StorageMap::const_iterator found)
 {
     if (originals_.contains(fullKey)) return;
+    writtenPrefixes_.insert(instancePrefix_);
     if (found == candidate_.end()) originals_.emplace(fullKey, std::nullopt);
     else originals_.emplace(fullKey, found->second);
 }
@@ -163,7 +169,17 @@ bool WidgetStorageTransaction::RemoveHostMetadata(
 bool WidgetStorageTransaction::ValidateCommit(std::string& error) const
 {
     error.clear();
-    const std::string prefix = instancePrefix_ + ".";
+    // CommitStoragePreview validates a prebuilt candidate without staging
+    // any operations through this object.
+    if (writtenPrefixes_.empty()) return ValidateQuota(instancePrefix_, error);
+    for (const auto& owner : writtenPrefixes_)
+        if (!ValidateQuota(owner, error)) return false;
+    return true;
+}
+
+bool WidgetStorageTransaction::ValidateQuota(const std::string& owner, std::string& error) const
+{
+    const std::string prefix = owner + ".";
     std::size_t keys = 0;
     std::size_t bytes = 0;
     for (const auto& [key, value] : candidate_)

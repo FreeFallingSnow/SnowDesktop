@@ -179,11 +179,11 @@ struct BuiltSnapshot
 
 WidgetSettingsBackendResult BuildSnapshot(
     IWidgetSettingsBackend& backend, std::wstring_view widgetId,
-    BuiltSnapshot& built)
+    BuiltSnapshot& built, std::string_view surface)
 {
     WidgetSettingsBackendDescriptor descriptor;
     WidgetSettingsBackendResult described =
-        backend.Describe(widgetId, descriptor);
+        backend.DescribeForSurface(widgetId, surface, descriptor);
     if (!described.Succeeded()) return described;
     if (descriptor.widgetId.empty() || descriptor.widgetId != widgetId ||
         descriptor.packageId.empty() || descriptor.generation == 0)
@@ -421,14 +421,31 @@ void WidgetSettingsService::SetEventCallbacks(
 
 WidgetSettingsLoadResult WidgetSettingsService::Load(std::wstring widgetId)
 {
+    return LoadForSurface(std::move(widgetId), {});
+}
+
+WidgetSettingsLoadResult WidgetSettingsService::LoadForSurface(std::wstring widgetId, std::string surface)
+{
     if (widgetId.empty())
         return LoadResultFor(Failed(
             WidgetSettingsBackendStatus::WidgetNotFound,
             "widgetNotFound"));
 
+    // Retire previews and searches before reading values for another surface
+    // of the same runtime. The new snapshot receives a fresh revision.
+    bool switchingSurface = false;
+    {
+        std::lock_guard lock(state_->mutex);
+        if (const auto session = state_->sessions.find(widgetId); session != state_->sessions.end())
+        {
+            const auto& previous = session->second.snapshot.settingsSurface;
+            switchingSurface = !previous.empty() && previous != surface;
+        }
+    }
+    if (switchingSurface) Close(widgetId);
     BuiltSnapshot built;
     WidgetSettingsBackendResult result =
-        BuildSnapshot(state_->backend, widgetId, built);
+        BuildSnapshot(state_->backend, widgetId, built, surface);
     if (!result.Succeeded()) return LoadResultFor(result);
 
     WidgetSettingsLoadResult loaded;
@@ -512,7 +529,8 @@ WidgetSettingsLoadResult WidgetSettingsService::Load(std::wstring widgetId)
 WidgetSettingsLoadResult WidgetSettingsService::Reload(
     std::wstring_view widgetId)
 {
-    return Load(std::wstring(widgetId));
+    const auto current = Snapshot(widgetId);
+    return LoadForSurface(std::wstring(widgetId), current ? current->settingsSurface : std::string{});
 }
 
 std::optional<WidgetSettingsSnapshot> WidgetSettingsService::Snapshot(

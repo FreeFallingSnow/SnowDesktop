@@ -7,6 +7,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace snowdesktop::calendar
@@ -49,6 +50,16 @@ struct FeishuEvent
     bool operator==(const FeishuEvent&) const = default;
 };
 
+// Recurring masters end in _0. Instance IDs retain the same UID and
+// the original occurrence timestamp even after a move.
+inline bool IsFeishuInstanceOf(std::string_view master, std::string_view id)
+{
+    if (master.size() <= 2 || !master.ends_with("_0") || id.size() > 512) return false;
+    const auto prefix = master.substr(0, master.size() - 1);
+    return id.starts_with(prefix) && id.size() > prefix.size() && id[prefix.size()] != '0' &&
+        id.find_first_not_of("0123456789", prefix.size()) == id.npos;
+}
+
 struct FeishuBinding
 {
     std::string account;
@@ -57,6 +68,9 @@ struct FeishuBinding
     FeishuRegion region = FeishuRegion::Feishu;
     // An empty date identifies a single event or the recurring master.
     std::map<std::string, std::string> eventIds;
+    // A master stays the only whole-series target. Individual overrides
+    // retain the instance resolved before moving, keyed by original date.
+    std::map<std::string, std::string> occurrenceIds{};
 };
 
 struct FeishuCommand

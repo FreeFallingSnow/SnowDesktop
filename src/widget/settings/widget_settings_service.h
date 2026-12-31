@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace snowdesktop::widget_runtime
@@ -171,6 +172,11 @@ public:
     virtual WidgetSettingsBackendResult Describe(
         std::wstring_view widgetId,
         WidgetSettingsBackendDescriptor& descriptor) = 0;
+    virtual WidgetSettingsBackendResult DescribeForSurface(std::wstring_view widgetId,
+        std::string_view, WidgetSettingsBackendDescriptor& descriptor)
+    {
+        return Describe(widgetId, descriptor);
+    }
     virtual WidgetSettingBackendReadResult ReadOrdinary(
         const WidgetSettingsBackendDescriptor& widget,
         const WidgetSettingFieldSchema& field,
@@ -330,6 +336,10 @@ public:
         SnapshotChangedCallback snapshotChanged,
         SearchCompletedCallback searchCompleted) = 0;
     virtual WidgetSettingsLoadResult Load(std::wstring widgetId) = 0;
+    virtual WidgetSettingsLoadResult LoadForSurface(std::wstring widgetId, std::string)
+    {
+        return Load(std::move(widgetId));
+    }
     virtual WidgetSettingsLoadResult Reload(std::wstring_view widgetId) = 0;
     virtual std::optional<WidgetSettingsSnapshot> Snapshot(
         std::wstring_view widgetId) const = 0;
@@ -416,6 +426,7 @@ public:
         SearchCompletedCallback searchCompleted);
 
     WidgetSettingsLoadResult Load(std::wstring widgetId);
+    WidgetSettingsLoadResult LoadForSurface(std::wstring widgetId, std::string surface) override;
     WidgetSettingsLoadResult Reload(std::wstring_view widgetId);
     std::optional<WidgetSettingsSnapshot> Snapshot(
         std::wstring_view widgetId) const;

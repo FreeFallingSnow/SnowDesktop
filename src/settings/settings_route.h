@@ -67,13 +67,15 @@ struct SettingsRoute
     std::wstring itemKey;
     // Session-only return destination for settings opened from the usage guide.
     std::string guideTopic;
+    // Session-only origin of a projected card. Empty keeps automatic routing.
+    std::string widgetSurface;
 
     [[nodiscard]] static SettingsRoute ForPage(
         SettingsPage page,
         std::string focusId = {});
     [[nodiscard]] static SettingsRoute ForWidget(
         std::wstring instanceId,
-        std::string focusId = {});
+        std::string focusId = {}, std::string surface = {});
 
     [[nodiscard]] bool IsValid() const noexcept;
 

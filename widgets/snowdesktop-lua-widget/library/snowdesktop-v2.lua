@@ -3336,10 +3336,12 @@ function storage.set(key, value) end
 ---@param key string
 function storage.remove(key) end
 
+---Includes persisted local and shared instanceSettings keys once each.
 ---@return string[]
 function storage.keys() end
 
----Atomically commit staged typed writes after the callback succeeds.
+---Atomically commit local and shared instanceSettings writes, including type markers.
+---Each owner keeps its quota. Shared changes refresh the shared settings page.
 ---The transaction is rolled back on callback error, quota failure, or disk failure.
 ---@param callback fun(transaction: SnowStorageTransaction)
 ---@return boolean changed
