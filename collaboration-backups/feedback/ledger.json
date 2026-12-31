@@ -1617,6 +1617,20 @@
       "rev": 3,
       "action": "repeat",
       "utc": "2026-12-31T01:39:51.532833+00:00"
+    },
+    {
+      "title": "同一批权限文案覆盖 13 种语言需要逐文件执行 26 次资源命令",
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "open",
+      "summary": "批次 79125e0e6c374841ad82a6a78f8de170 清理同一 app.widget.bar_info 键，13 个语言文件各执行 resource prepare/apply，共 26 次命令，均成功。",
+      "next": "支持按同键跨语言批量准备和应用，保留每个文件的旧值比较与删除验证。",
+      "source": "observed",
+      "task": "lua-bar-display-menu",
+      "id": "CF-050",
+      "rev": 5,
+      "action": "repeat",
+      "utc": "2026-12-31T03:25:32.331561+00:00"
     }
   ]
 }
