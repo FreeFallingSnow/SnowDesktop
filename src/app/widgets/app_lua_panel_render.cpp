@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "widget/runtime/widget_engine.h"
 #include "widget/view/widget_clip_geometry.h"
+#include "widget/view/widget_panel_layout.h"
 #include "layout/popup_round_geometry.h"
 #include "common/utils.h"
 #include "app/navigation/quick_navigation_theme.h"
@@ -284,40 +285,12 @@ RECT DesktopApp::GetLuaWidgetPanelVisualRect() const
 
 RECT DesktopApp::GetLuaWidgetPanelContentRect() const
 {
-    const RECT panel = GetLuaWidgetPanelRect();
-    if (IsRectEmptyRect(panel))
-        return {};
-    const bool showHeader = luaWidgetPanelRequest_.showHeader;
-    const bool compact = luaWidgetPanelRequest_.surface == "popover" || !showHeader;
-    const int defaultSide = compact ? 14 : 18;
-    const LONG horizontalSpace = panel.right - panel.left - 1;
-    const LONG verticalSpace = panel.bottom - panel.top - 1;
-    const auto& padding = luaWidgetPanelRequest_.padding;
-    const auto pixels = [this](int value) { return luaWidgetPanelRequest_.LayoutPixels(value); };
-    const LONG header = std::min<LONG>(showHeader ? pixels(50) : 0, verticalSpace);
-    const LONG left = std::min<LONG>(pixels(padding.left.value_or(defaultSide)), horizontalSpace);
-    const LONG right = std::min<LONG>(pixels(padding.right.value_or(defaultSide)), horizontalSpace - left);
-    const LONG top = header + std::min<LONG>(pixels(padding.top.value_or(showHeader ? 6 : 14)), verticalSpace - header);
-    const LONG bottom = std::min<LONG>(pixels(padding.bottom.value_or(defaultSide)), verticalSpace - top);
-    return MakeRect(
-        panel.left + left, panel.top + top, panel.right - right, panel.bottom - bottom);
+    return snowdesktop::widget_panel_layout::Content(luaWidgetPanelRequest_, GetLuaWidgetPanelRect());
 }
 
 RECT DesktopApp::GetLuaWidgetPanelCloseRect() const
 {
-    const RECT panel = GetLuaWidgetPanelRect();
-    if (IsRectEmptyRect(panel))
-        return {};
-    if (!luaWidgetPanelRequest_.showHeader)
-        return {};
-    const auto pixels = [this](int value) { return luaWidgetPanelRequest_.LayoutPixels(value); };
-    const auto radius = static_cast<float>(luaWidgetPanelRequest_.CornerRadius(panel));
-    const snowdesktop::smooth_corners::Corner corner(radius,
-        static_cast<float>(std::min(panel.right - panel.left, panel.bottom - panel.top)) * .5f);
-    const LONG inset = std::max<LONG>(pixels(14),
-        static_cast<LONG>(std::ceil(corner.Inset(static_cast<float>(pixels(12))))));
-    return MakeRect(panel.right - inset - pixels(36), panel.top + pixels(12),
-        panel.right - inset, panel.top + pixels(48));
+    return snowdesktop::widget_panel_layout::CloseButton(luaWidgetPanelRequest_, GetLuaWidgetPanelRect());
 }
 
 void DesktopApp::ResetLuaWidgetPanelAnimationCache()
@@ -449,7 +422,6 @@ void DesktopApp::DrawLuaWidgetPanel(
     const auto& appearance = GetLuaWidgetPanelAppearance();
     const auto foreground = (appearance.contentTheme == 1 ? kQuickNavLight : kQuickNavDark).popupTitle;
     const float scale = luaWidgetPanelRequest_.LayoutScale();
-    const auto pixels = [this](int value) { return luaWidgetPanelRequest_.LayoutPixels(value); };
     const auto radius = static_cast<float>(luaWidgetPanelRequest_.CornerRadius(luaWidgetPanelRect_));
     DrawWidgetPanelBackground(ctx, luaWidgetPanelRect_, radius,
         D2D1::ColorF(appearance.widgetBgR, appearance.widgetBgG, appearance.widgetBgB,
@@ -463,12 +435,8 @@ void DesktopApp::DrawLuaWidgetPanel(
     if (luaWidgetPanelRequest_.showHeader)
     {
         const RECT closeRect = GetLuaWidgetPanelCloseRect();
-        const LONG inset = luaWidgetPanelRect_.right - closeRect.right;
-        RECT titleRect = MakeRect(
-            luaWidgetPanelRect_.left + inset + pixels(8),
-            luaWidgetPanelRect_.top + pixels(13),
-            closeRect.left - pixels(8),
-            luaWidgetPanelRect_.top + pixels(49));
+        const RECT titleRect = snowdesktop::widget_panel_layout::Title(
+            luaWidgetPanelRequest_, luaWidgetPanelRect_, closeRect);
         auto* titleFormat = luaWidgetPanelRequest_.barPopupEdge
             ? GetCollectionPopupTextFormat(scale, true) : itemTitleRenderer_.GridFormat();
         if (!IsRectEmpty(&titleRect))
@@ -522,10 +490,8 @@ void DesktopApp::DrawLuaWidgetPanel(
     }
     widgetEngine_->EnsureWidgetLoaded(
         source->id, source->packageId);
-    // Preserve Lua content metrics while letting outer tracks use host gutters.
-    RECT scrollbarBounds = content;
-    scrollbarBounds.right = std::max(content.left + 1, luaWidgetPanelRect_.right - pixels(4));
-    scrollbarBounds.bottom = std::max(content.top + 1, luaWidgetPanelRect_.bottom - pixels(4));
+    const RECT scrollbarBounds = snowdesktop::widget_panel_layout::Scrollbars(
+        luaWidgetPanelRequest_, luaWidgetPanelRect_, content);
     RECT clipBounds{};
     UnionRect(&clipBounds, &content, &scrollbarBounds);
     ctx->PushAxisAlignedClip(

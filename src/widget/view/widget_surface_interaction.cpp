@@ -6,6 +6,7 @@
 #include "widget/data/widget_resource_lua.h"
 #include "widget/view/widget_render_host_context.h"
 #include "widget/view/widget_surface_host.h"
+#include "widget/view/widget_panel_layout.h"
 #include "widget/view/widget_host_input_support.h"
 #include "widget/preview/widget_preview_context.h"
 #include "common/utils.h"
@@ -1490,6 +1491,21 @@ std::optional<WidgetBarPresentation> WidgetEngine::GetBarPresentation(
     return presentation;
 }
 
+LuaWidgetPanelRequest snowdesktop::widget_panel_layout::StatusPanel(
+    const WidgetBarPresentation& presentation, UINT dpi, DockPosition edge)
+{
+    LuaWidgetPanelRequest request;
+    request.title = presentation.title;
+    request.surface = "popover";
+    ApplyWidgetPanelOverrides(request, presentation.panelOptions);
+    request.width = presentation.panelWidth;
+    request.height = presentation.panelHeight;
+    request.statusBarPanel = true;
+    request.statusBarDpi = dpi;
+    request.barPopupEdge = edge;
+    return request;
+}
+
 bool WidgetEngine::OpenStatusBarWidgetPanel(const std::wstring& widgetId,
     const LuaWidgetBarPopupAnchor& anchor, HMONITOR monitor, UINT dpi, bool keyboard)
 {
@@ -1499,22 +1515,14 @@ bool WidgetEngine::OpenStatusBarWidgetPanel(const std::wstring& widgetId,
     const auto presentation = GetBarPresentation(widgetId);
     if (!presentation || !presentation->statusPanel)
         return false;
-    LuaWidgetPanelRequest request;
+    auto request = snowdesktop::widget_panel_layout::StatusPanel(*presentation, dpi, anchor.edge);
     request.widgetId = widgetId;
-    request.title = presentation->title;
-    request.surface = "popover";
     request.anchorKey = "__statusBarWidgetIcon";
     request.barOpenerKey = request.anchorKey;
     request.anchorRect = anchor.bounds;
     request.hasAnchor = true;
-    ApplyWidgetPanelOverrides(request, presentation->panelOptions);
-    request.width = presentation->panelWidth;
-    request.height = presentation->panelHeight;
-    request.statusBarPanel = true;
     request.focusOnOpen = keyboard;
     request.statusBarMonitor = monitor;
-    request.statusBarDpi = dpi;
-    request.barPopupEdge = anchor.edge;
     request.barPopupOwner = anchor.owner;
     openWidgetPanelCallback_(request);
     return true;

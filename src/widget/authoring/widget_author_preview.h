@@ -54,14 +54,23 @@ struct PreviewTooltip
     int height = 0;
 };
 
-struct PreviewGridImage
+struct PreviewImage
 {
     std::filesystem::path output;
-    PreviewCellRatio ratio;
-    int cellWidth;
-    int cellHeight;
-    int width;
-    int height;
+    std::string surface;
+    int width = 0, height = 0;
+    int placementX = 0, placementY = 0;
+    int componentWidth = 0, componentHeight = 0;
+    std::optional<PreviewCellRatio> ratio;
+    int cellWidth = 0, cellHeight = 0;
+    int barThickness = 0;
+    bool merged = false;
+};
+
+struct PreviewPanelLayout
+{
+    bool showHeader;
+    int x, y, width, height;
 };
 
 struct PreviewRenderResult
@@ -98,7 +107,8 @@ struct PreviewRenderResult
     std::filesystem::path backgroundImage;
     bool contentOnly = false;
 
-    std::vector<PreviewGridImage> variants;
+    std::vector<PreviewImage> variants;
+    std::optional<PreviewPanelLayout> panelLayout;
     std::optional<PreviewTooltip> tooltip;
     std::optional<std::int64_t> timeMs;
     std::optional<PreviewProfileResult> performance;

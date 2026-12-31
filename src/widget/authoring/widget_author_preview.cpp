@@ -6,12 +6,14 @@
 #include "platform/auto_start_launch.h"
 #include "common/l10n.h"
 #include "dock/dock_layout_settings.h"
+#include "layout/collection_popup_layout.h"
 #include "system/status_bar/status_bar_view.h"
 #include "theme/personalization.h"
 #include "theme/panel_gradient_renderer.h"
 #include "widget/api/widget_panel_options.h"
 #include "widget/runtime/widget_engine.h"
 #include "widget/view/widget_clip_geometry.h"
+#include "widget/view/widget_panel_layout.h"
 #include "widget/packages/widget_package.h"
 #include "widget/packages/widget_package_manager.h"
 #include "widget/packages/widget_package_validation.h"
@@ -20,6 +22,8 @@
 #include "widget/view/widget_outline.h"
 #include "ui/preview/preview_png_writer.h"
 #include "ui/render/native_tooltip_content.h"
+#include "ui/render/app_font.h"
+#include "ui/render/d2d_drawing.h"
 
 #include <d2d1_1.h>
 #include <d3d11.h>
@@ -488,6 +492,35 @@ void DrawPreviewBar(ID2D1DeviceContext* context, const RECT& frame, bool status,
         DrawHostEdgeHighlight(context, fill, frame, 1.f, nullptr);
 }
 
+bool DrawPanelHeader(ID2D1DeviceContext* context, IDWriteFactory* factory,
+    const LuaWidgetPanelRequest& panel, RECT frame, bool darkInk)
+{
+    const auto close = widget_panel_layout::CloseButton(panel, frame);
+    const auto title = widget_panel_layout::Title(panel, frame, close);
+    const float scale = panel.LayoutScale();
+    const auto ink = darkInk ? D2D1::ColorF(.10f, .12f, .16f) : D2D1::ColorF(1.f, 1.f, 1.f);
+    D2DDrawing drawing;
+    const auto draw = [&](const std::wstring& text, RECT bounds, bool heading) {
+        if (text.empty() || IsRectEmpty(&bounds)) return true;
+        ComPtr<IDWriteTextFormat> format;
+        const float size = heading ? collection_popup_layout::ResolveTitleFontSize(scale)
+                                   : collection_popup_layout::ResolveControlFontSize(scale);
+        if (FAILED(app_fonts::CreateTextFormat(factory, L"Segoe UI",
+                heading ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+                DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"", &format)))
+            return false;
+        format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        drawing.DrawTextEllipsis(context, factory, text, bounds, format.Get(), ink,
+            heading ? DWRITE_TEXT_ALIGNMENT_LEADING : DWRITE_TEXT_ALIGNMENT_CENTER,
+            DWRITE_PARAGRAPH_ALIGNMENT_CENTER, heading, nullptr);
+        return true;
+    };
+    context->PushAxisAlignedClip(ToD2DRect(frame), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    const bool ok = draw(panel.title, title, true) && draw(L"×", close, false);
+    context->PopAxisAlignedClip();
+    return ok;
+}
+
 std::string FirstValidationError(
     const snowdesktop::widget::ValidationReport& report)
 {
@@ -523,9 +556,9 @@ void WriteResultFile(const std::filesystem::path& path,
 
 // Only the requested PNG may replace an existing file. Claim a fresh directory
 // for the implicit outputs, including when two preview requests run together.
-std::filesystem::path CreateGridOutputDirectory(const std::filesystem::path& output)
+std::filesystem::path CreateComparisonDirectory(const std::filesystem::path& output, bool desktop)
 {
-    const auto base = output.stem().wstring() + L".grids";
+    const auto base = output.stem().wstring() + (desktop ? L".grids" : L".bars");
     for (int index = 1; index <= 1000; ++index)
     {
         const auto directory = output.parent_path() /
@@ -537,34 +570,53 @@ std::filesystem::path CreateGridOutputDirectory(const std::filesystem::path& out
     return {};
 }
 
-PreviewRenderResult RenderGridComparison(PreviewRenderRequest request)
+PreviewRenderResult RenderComparison(PreviewRenderRequest request)
 {
     auto primary = RenderWidgetPreview(request);
     if (!primary.ok) return primary;
-    const auto directory = CreateGridOutputDirectory(request.outputPng);
+    const bool desktop = request.surface == "desktop";
+    const auto directory = CreateComparisonDirectory(request.outputPng, desktop);
     if (directory.empty())
     {
         primary.ok = false;
         primary.stage = "png.variants";
-        primary.error = "cannot create a new grid comparison directory";
+        primary.error = "cannot create a new preview comparison directory";
         return primary;
     }
-    // Each run starts with the same storage, clock and data. Remeasure the Lua
-    // layout and its host material at each grid size before encoding the PNG.
-    for (const PreviewCellRatio ratio : {PreviewCellRatio{3, 5}, PreviewCellRatio{1, 1}})
-    {
-        request.cellRatio = ratio;
-        request.outputPng = directory / (std::to_wstring(ratio.width) + L"x" +
-            std::to_wstring(ratio.height) + L".png");
+    // Every companion starts with the same storage, clock and data. Its own
+    // callbacks measure and draw the allocation for that orientation or mode.
+    const auto append = [&](const std::filesystem::path& filename) {
+        request.outputPng = directory / filename;
         const auto variant = RenderWidgetPreview(request);
         if (!variant.ok)
         {
             primary.ok = false;
             primary.stage = variant.stage;
             primary.error = WideToUtf8(request.outputPng.wstring()) + ": " + variant.error;
-            break;
+            return;
         }
         primary.variants.insert(primary.variants.end(), variant.variants.begin(), variant.variants.end());
+    };
+    if (desktop)
+    {
+        request.cellRatio = PreviewCellRatio{3, 5};
+        append(L"3x5.png");
+        if (primary.ok)
+        {
+            request.cellRatio = PreviewCellRatio{1, 1};
+            append(L"1x1.png");
+        }
+    }
+    else if (request.surface == "status-bar")
+    {
+        request.merged = !request.merged;
+        append(request.merged ? L"merged.png" : L"standalone.png");
+    }
+    else
+    {
+        const bool vertical = request.surface == "dock-horizontal";
+        request.surface = vertical ? "dock-vertical" : "dock-horizontal";
+        append(vertical ? L"dock-vertical.png" : L"dock-horizontal.png");
     }
     return primary;
 }
@@ -610,10 +662,16 @@ std::string PreviewRenderResult::ToJson() const
             if (!first) output << ',';
             first = false;
             output << "{\"output\":" << JsonString(WideToUtf8(image.output.wstring()))
-                << ",\"cellRatio\":\"" << image.ratio.width << ':' << image.ratio.height
-                << "\",\"cellWidth\":" << image.cellWidth
-                << ",\"cellHeight\":" << image.cellHeight
-                << ",\"width\":" << image.width << ",\"height\":" << image.height << '}';
+                << ",\"surface\":" << JsonString(image.surface)
+                << ",\"width\":" << image.width << ",\"height\":" << image.height
+                << ",\"placementX\":" << image.placementX << ",\"placementY\":" << image.placementY
+                << ",\"componentWidth\":" << image.componentWidth << ",\"componentHeight\":" << image.componentHeight;
+            if (image.ratio)
+                output << ",\"cellRatio\":\"" << image.ratio->width << ':' << image.ratio->height
+                    << "\",\"cellWidth\":" << image.cellWidth << ",\"cellHeight\":" << image.cellHeight;
+            if (image.barThickness) output << ",\"barThickness\":" << image.barThickness;
+            if (image.surface == "status-bar") output << ",\"merged\":" << (image.merged ? "true" : "false");
+            output << '}';
         }
         output << ']';
     }
@@ -621,6 +679,10 @@ std::string PreviewRenderResult::ToJson() const
         output << ",\"surface\":" << JsonString(surface)
                << ",\"barThickness\":" << barThickness;
     if (surface == "status-bar") output << ",\"merged\":" << (merged ? "true" : "false");
+    if (panelLayout)
+        output << ",\"panelLayout\":{\"showHeader\":" << (panelLayout->showHeader ? "true" : "false")
+            << ",\"x\":" << panelLayout->x << ",\"y\":" << panelLayout->y
+            << ",\"width\":" << panelLayout->width << ",\"height\":" << panelLayout->height << '}';
     if (!floatingId.empty()) output << ",\"floatingId\":" << JsonString(floatingId);
     if (requestedCornerRadius) output << ",\"requestedCornerRadius\":" << *requestedCornerRadius;
     if (tooltip)
@@ -945,10 +1007,13 @@ PreviewRenderResult RenderWidgetPreview(
         context->SetTarget(nullptr);
         return result;
     }
+    LuaWidgetPanelRequest popup;
     const UINT panelLayoutDpi = panel && !standalone ? request.dpi : 0;
     if (standalone)
     {
         const bool popover = request.surface == "popover";
+        popup.surface = request.surface;
+        popup.showHeader = !popover;
         const int defaultWidth = popover ? 360 : 520;
         const int defaultHeight = popover ? 280 : request.surface == "dialog" ? 420 : 620;
         result.componentWidth = request.panelWidth > 0 ? request.panelWidth : defaultWidth;
@@ -973,16 +1038,18 @@ PreviewRenderResult RenderWidgetPreview(
         }
         if (dockPanel)
         {
+            popup.title = presentation->title;
+            popup.barPopupEdge = DockPosition::Bottom;
+            popup.statusBarDpi = request.dpi;
             result.componentWidth = request.panelWidth > 0 ? request.panelWidth : 420;
             result.componentHeight = request.panelHeight > 0 ? request.panelHeight : 436;
         }
         else if (statusPanel)
         {
-            panelRadius = presentation->panelOptions.cornerRadius.value_or(panelRadius);
-            result.componentWidth = MulDiv(presentation->panelWidth,
-                static_cast<int>(panelLayoutDpi), USER_DEFAULT_SCREEN_DPI);
-            result.componentHeight = MulDiv(presentation->panelHeight,
-                static_cast<int>(panelLayoutDpi), USER_DEFAULT_SCREEN_DPI);
+            popup = widget_panel_layout::StatusPanel(*presentation, request.dpi, DockPosition::Top);
+            panelRadius = popup.cornerRadius;
+            result.componentWidth = popup.LayoutPixels(popup.width);
+            result.componentHeight = popup.LayoutPixels(popup.height);
         }
         else
         {
@@ -1035,6 +1102,21 @@ PreviewRenderResult RenderWidgetPreview(
     // The frame is already in pixels. Canvas placement is the only
     // additional scale that applies to a Lua panel's physical radius.
     const float radius = std::max(0.f, resolvedStyle.theme.cornerRadius * (panel ? 1.f : dpiScale));
+    RECT panelContent = componentBounds;
+    RECT scrollbars = componentBounds;
+    RECT panelClip = componentBounds;
+    if (panel && !floating)
+    {
+        popup.cornerRadius = panelRadius;
+        panelContent = widget_panel_layout::Content(popup, componentBounds);
+        scrollbars = widget_panel_layout::Scrollbars(popup, componentBounds, panelContent);
+        UnionRect(&panelClip, &panelContent, &scrollbars);
+        result.panelLayout = PreviewPanelLayout{popup.showHeader,
+            static_cast<int>(panelContent.left - componentBounds.left),
+            static_cast<int>(panelContent.top - componentBounds.top),
+            static_cast<int>(panelContent.right - panelContent.left),
+            static_cast<int>(panelContent.bottom - panelContent.top)};
+    }
     result.cornerRadius = bar ? 0 : static_cast<int>(std::lround(radius * outputScale));
     result.contentTheme = resolvedStyle.theme.contentTheme;
     result.foregroundTheme = result.contentTheme == 1 ? "dark" : "light";
@@ -1068,19 +1150,32 @@ PreviewRenderResult RenderWidgetPreview(
         {
             // Dock and status items draw as foreground on the shared bar background.
             if (panel && !request.contentOnly)
+            {
                 DrawHostBackground(context.Get(), resolvedStyle, componentBounds,
                     1.f, true, true, nullptr);
+                DrawHostEdgeHighlight(context.Get(), resolvedStyle, componentBounds, 1.f, nullptr);
+                if (!floating && popup.showHeader &&
+                    !DrawPanelHeader(context.Get(), dwrite.Get(), popup, componentBounds, result.contentTheme == 1))
+                {
+                    (void)context->EndDraw();
+                    return E_FAIL;
+                }
+            }
             bool rendered;
             if (status)
                 rendered = engine.RenderWidgetStatusBar(kPreviewWidgetId, context.Get(),
                     componentBounds, nullptr, request.dpi, result.contentTheme, request.merged);
             else if (panel)
             {
-                const std::string surface = floating ? "floating:" + request.floatingId :
-                    standalone ? request.surface : statusPanel ? "popover" : "panel";
-                WidgetPanelCornerClip clip(context.Get(), componentBounds, componentBounds, radius);
-                rendered = engine.RenderWidgetPanel(kPreviewWidgetId, context.Get(),
-                    componentBounds, surface, nullptr, statusPanel, nullptr, request.dpi, panelLayoutDpi);
+                const std::string surface = floating ? "floating:" + request.floatingId : popup.surface;
+                context->PushAxisAlignedClip(ToD2DRect(panelClip), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+                {
+                    WidgetPanelCornerClip clip(context.Get(), componentBounds, panelClip, radius);
+                    rendered = engine.RenderWidgetPanel(kPreviewWidgetId, context.Get(),
+                        panelContent, surface, floating ? nullptr : &scrollbars, statusPanel,
+                        nullptr, request.dpi, panelLayoutDpi);
+                }
+                context->PopAxisAlignedClip();
             }
             else
                 rendered = engine.RenderWidgetDock(kPreviewWidgetId, context.Get(),
@@ -1347,8 +1442,27 @@ PreviewRenderResult RenderWidgetPreview(
     }
     result.ok = true;
     result.stage = "complete";
-    if (desktop)
-        result.variants.push_back({request.outputPng, ratio, cellWidth, cellHeight, result.width, result.height});
+    if (desktop || bar)
+    {
+        PreviewImage image;
+        image.output = request.outputPng;
+        image.surface = result.surface;
+        image.width = result.width;
+        image.height = result.height;
+        image.placementX = result.placementX;
+        image.placementY = result.placementY;
+        image.componentWidth = result.componentWidth;
+        image.componentHeight = result.componentHeight;
+        image.barThickness = result.barThickness;
+        image.merged = result.merged;
+        if (desktop)
+        {
+            image.ratio = ratio;
+            image.cellWidth = cellWidth;
+            image.cellHeight = cellHeight;
+        }
+        result.variants.push_back(std::move(image));
+    }
     if (request.profile && !SaveProfileEvaluation(request.profile->directory / L"evaluation.json", result.ToJson()))
     {
         result.ok = false; result.stage = "performance.metadata";
@@ -1404,6 +1518,7 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
     }
     request.dpi = static_cast<unsigned>(dpi);
     bool compareGrids = false;
+    bool compareBars = false;
     for (int index = 13; index < argumentCount; ++index)
     {
         const std::wstring_view pair(arguments[index]);
@@ -1446,6 +1561,11 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
                 result.stage = "performance.arguments"; result.error = "invalid performance evaluation option";
                 WriteResultFile(resultPath, result); releaseArguments(); return 2;
             }
+            continue;
+        }
+        if (pair == L"@preview.compareBars=1")
+        {
+            compareBars = true;
             continue;
         }
         if (pair == L"@preview.merged=1")
@@ -1608,8 +1728,12 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
         releaseArguments();
         return 2;
     }
+    const bool bar = request.surface == "status-bar" || request.surface == "dock-horizontal" ||
+        request.surface == "dock-vertical";
     if (((compareGrids || request.cellRatio) && request.surface != "desktop") ||
-        (compareGrids && (request.cellRatio || request.profile || request.canvasSize || request.hoverX >= 0)))
+        (compareBars && !bar) || (compareGrids && request.cellRatio) ||
+        ((compareGrids || compareBars) &&
+            (request.profile || request.canvasSize || request.contentOnly || request.hoverX >= 0)))
     {
         result.stage = "request.cellRatio";
         result.error = "incompatible grid and preview options";
@@ -1617,7 +1741,7 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
         releaseArguments();
         return 2;
     }
-    result = compareGrids ? RenderGridComparison(request) : RenderWidgetPreview(request);
+    result = compareGrids || compareBars ? RenderComparison(request) : RenderWidgetPreview(request);
     WriteResultFile(resultPath, result);
     releaseArguments();
     return result.ok ? 0 : 1;

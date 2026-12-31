@@ -32,6 +32,7 @@ inline constexpr Command commands[] = {
         " [preview options]"},
     {"preview", "<package-directory> <output.png> [--columns N]"
         " [--rows N]"
+        " [--single]"
         " [--cell-ratio default|W:H]"
         " [--dpi N]"
         " [--canvas-size N]"
@@ -42,7 +43,7 @@ inline constexpr Command commands[] = {
         " [--data-state ready|empty|loading|error|stale|permission-denied]"
         " [--background image-file]"
         " [--content-only]"
-        " [--surface desktop|panel|dialog|popover|status-bar|status-panel|dock-horizontal|dock-vertical|dock-panel|floating]"
+        " [--surface desktop|panel|dialog|popover|status-bar|status-panel|dock|dock-horizontal|dock-vertical|dock-panel|floating]"
         " [--floating-id ID]"
         " [--corner-radius PX]"
         " [--bar-thickness 16..192]"
