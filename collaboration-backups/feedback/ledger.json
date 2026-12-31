@@ -1922,6 +1922,24 @@
       "rev": 8,
       "action": "close",
       "utc": "2026-12-31T07:33:07.003740+00:00"
+    },
+    {
+      "title": "task-list 路径上限小于单次认领规模",
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "task-list 的文件过滤上限增至 512，可按任务和批次查看完整认领与释放路径。",
+      "next": "",
+      "task": "task-2585a4ea060647458dbca2ec21f56dde",
+      "source": "observed",
+      "batch": "bceba3f394b943d190014cec537f6046",
+      "commit": "a644c15436f9054913c84fa8f0334aa584793be5",
+      "proof": "临时仓库一次查询 36 个路径，返回完整列表，另核对任务与批次限定查询。",
+      "check": "大规模认领时比对原认领数量及交接后的释放路径。",
+      "id": "CF-062",
+      "rev": 2,
+      "action": "close",
+      "utc": "2026-12-31T07:33:08.806058+00:00"
     }
   ]
 }
