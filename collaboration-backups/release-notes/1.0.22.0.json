@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 319,
+  "revision": 332,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -961,13 +961,60 @@
       "batch": "cd8db80d101f4eb0b4bdc757841f836a",
       "edit": 0,
       "taskName": "栏上映射落位预览、跨栏转移、Dock 堆叠前项免 Ctrl 落位及音乐细节"
+    },
+    "58258a8c706efa03d4fd7aedc9801ddca859e067": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r319 / Back up release notes v1.0.22.0 r319",
+      "ledgerBackup": true
+    },
+    "1fb8e31161650e95ff0ca45e6670a5ec34e00b5f": {
+      "subject": "feat(widget): 补齐组件功能与视图用法并检查指导缺失 / Complete feature and view usage guidance and detect missing documentation",
+      "task": "skill-doc-drift",
+      "batch": "753a46a56def480991e8cb621cf2da3b",
+      "edit": 0,
+      "taskName": "为 snowwidget 内置可搜索的组件开发手册，移除 Skill 重复清单"
+    },
+    "33ef21e5db882c566a0e3ac6c421fd85fc2c2076": {
+      "subject": "docs(workflow): 要求组件 API 变更同步内置指导并核对语义 / Require synchronized widget API guidance and semantic review"
+    },
+    "4a81c28b9fa4617200879963505d19af4ed34e3d": {
+      "subject": "chore(backup): 备份协作反馈 CF-015 r7 / Back up feedback CF-015 r7",
+      "ledgerBackup": true
+    },
+    "69f0cbc683420235056cc567ca2661d8e929fe51": {
+      "subject": "fix(widget): 补齐系统状态曲线左边界并避免有效功耗读数断线 / Clip System Monitor curves at the left edge and keep fresh power samples connected",
+      "task": "lua-history-left-edge",
+      "batch": "365447ba9c644f6584a0e25cfe12b46a",
+      "edit": 0,
+      "taskName": "修复系统状态曲线左侧缺绘与有效功耗读数误断"
+    },
+    "b58935da99db384f6faa2bba22825c2c6b66cc6d": {
+      "subject": "fix(widget): 修复 Dock 映射组堆后桌面本体无法堆叠 / Allow desktop widgets to stack when their Dock shortcuts are stacked",
+      "task": "widget-stack-by-placement",
+      "batch": "365447ba9c644f6584a0e25cfe12b46a",
+      "edit": 0,
+      "taskName": "修复栏上映射组堆后本体无法独立堆叠"
+    },
+    "2833ba23cf1c188ea26abe3ef91a33c9d2036c1f": {
+      "subject": "chore(backup): 备份协作反馈 CF-054 r3 / Back up feedback CF-054 r3",
+      "ledgerBackup": true
+    },
+    "27990303d12c8e0a174ad09c3aa1e3f7607c63f0": {
+      "subject": "chore(backup): 备份协作反馈 CF-050 r5 / Back up feedback CF-050 r5",
+      "ledgerBackup": true
+    },
+    "6918eb64580f1341945077bc283ae73614e72860": {
+      "subject": "try(widget): 用 Lua 定义栏显示方式并合并项目菜单（编译通过，待验证） / Define bar display options in Lua and merge item menus (build passed, validation pending)",
+      "task": "lua-bar-display-menu",
+      "batch": "79125e0e6c374841ad82a6a78f8de170",
+      "edit": 0,
+      "taskName": "系统状态显示方式下放 Lua，合并栏显示项目菜单并去除重复移除"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "649156b40de1b22004da2fb19bb0b555694392a5",
+      "target": "6918eb64580f1341945077bc283ae73614e72860",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1115,7 +1162,16 @@
         "be485f9d7104526510217135d4c3675cb12c4f12",
         "19d6b606a8231ba337d0b66f972024ebb643fe1b",
         "ce16e3844343f6490acbc332bdaf20db9c75d3fc",
-        "649156b40de1b22004da2fb19bb0b555694392a5"
+        "649156b40de1b22004da2fb19bb0b555694392a5",
+        "58258a8c706efa03d4fd7aedc9801ddca859e067",
+        "1fb8e31161650e95ff0ca45e6670a5ec34e00b5f",
+        "33ef21e5db882c566a0e3ac6c421fd85fc2c2076",
+        "4a81c28b9fa4617200879963505d19af4ed34e3d",
+        "69f0cbc683420235056cc567ca2661d8e929fe51",
+        "b58935da99db384f6faa2bba22825c2c6b66cc6d",
+        "2833ba23cf1c188ea26abe3ef91a33c9d2036c1f",
+        "27990303d12c8e0a174ad09c3aa1e3f7607c63f0",
+        "6918eb64580f1341945077bc283ae73614e72860"
       ],
       "prior": []
     }
@@ -5893,6 +5949,40 @@
         "action": "edit",
         "utc": "2026-12-30T16:21:43.714992+00:00",
         "rev": 3
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "c3443537e17767fd98afa035404ab1d3bd524f3b",
+          "dd71ae2aacbecfe7b9f4a1688eb929d6f2e7ceb5",
+          "f38e7185adc8c8a29b93a7cb0834ea8fa544d1f2",
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+          "649156b40de1b22004da2fb19bb0b555694392a5"
+        ],
+        "at": "649156b40de1b22004da2fb19bb0b555694392a5",
+        "changeAt": "649156b40de1b22004da2fb19bb0b555694392a5",
+        "state": "include",
+        "kind": "feature",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "The destination bar previews the widget as soon as you drop it. Mapping keeps the original in place, moving relocates it, and canceling clears the preview. Each bar can show the same widget once. Drag an existing shortcut to the other bar to transfer it directly. Drag a Dock stack to the status bar to place its front widget without holding Ctrl if the widget supports it. Returning a stack to the desktop removes shortcuts and brings the other members back.",
+        "title": "把组件本体拖入支持两种放置方式的 Dock 或状态栏时，可以选择移动或映射。",
+        "detail": "松手后先在目标栏预览。选择映射会保留原处的组件，选择移动会移走本体，取消则撤掉预览。同一组件在每个栏位可以显示一次。将已有映射拖到另一栏会直接转移映射。将 Dock 堆叠拖到状态栏时，当前项支持单独放置就能直接拖出，无需按 Ctrl。把堆叠拖回桌面时，映射会解除，其余成员回到桌面。",
+        "reason": "补充选择期间的映射预览，已实测取消与确认。",
+        "evidence": "checked",
+        "proof": "177359f1 验证双栏与堆叠回桌面，917a9f7c 验证 Dock 临时显示、移动和映射、双向直接转移、免 Ctrl 拖天气至状态栏且音乐留在 Dock。状态栏预览空白问题经 70c89e2c 补验，150% 两次弹菜单前后均截图核对，取消回原位，映射后与预览一致。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-30T17:16:01.872730+00:00",
+        "rev": 4
       }
     ],
     "statusbar-mode-choice-api": [
@@ -7077,6 +7167,36 @@
         "action": "edit",
         "utc": "2026-12-30T17:12:51.958698+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "2c603928aed6c5e9670a60003d474e1789eea3ef",
+          "43a74e1158166fed6f07fba9e40d7ab1f64c4a06",
+          "19d6b606a8231ba337d0b66f972024ebb643fe1b"
+        ],
+        "at": "19d6b606a8231ba337d0b66f972024ebb643fe1b",
+        "changeAt": "19d6b606a8231ba337d0b66f972024ebb643fe1b",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "cec1832bcec47d83b4e94c8c77f92fdf820e416e",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed a delay in the next sample when repeatedly opening and closing System Monitor details.",
+        "enDetail": "",
+        "title": "修复了反复开关系统状态详情时，下次采样可能被推迟的问题。",
+        "detail": "",
+        "reason": "将先前的调度修复与此次独立的曲线裁剪和有效性判定区分开。",
+        "evidence": "checked",
+        "proof": "重启后实机交替连点功耗、内存六轮。详情打开与关闭时仅有组件订阅，关闭后一分钟历史的内存和显存最大间隔 1015 ms，功耗 2016 ms。缺测仍按实分段。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T01:37:00.766517+00:00",
+        "rev": 3
       }
     ],
     "lua-text-line-style": [
@@ -7105,6 +7225,159 @@
         "reviewedFailures": [],
         "action": "add",
         "utc": "2026-12-30T17:12:53.120119+00:00",
+        "rev": 1
+      }
+    ],
+    "widget-api-docs": [
+      {
+        "tasks": [],
+        "commits": [
+          "4333feca5cf6b18414b24e28d9308e3a444842e0",
+          "ce16e3844343f6490acbc332bdaf20db9c75d3fc",
+          "1fb8e31161650e95ff0ca45e6670a5ec34e00b5f"
+        ],
+        "at": "1fb8e31161650e95ff0ca45e6670a5ec34e00b5f",
+        "changeAt": "1fb8e31161650e95ff0ca45e6670a5ec34e00b5f",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget authors can look up Lua APIs and usage by name or keyword in the target build.",
+        "enDetail": "The widget authoring assistant can browse the catalog and use snowwidget docs to look up parameters, permissions and usage requirements. Data topics also describe history support and the meaning and units of each series.",
+        "title": "开发组件时，可以按名称或关键词查询当前版本提供的 Lua 接口和用法。",
+        "detail": "组件开发助手可以先浏览接口目录，再用 snowwidget docs 查询所需的参数、权限和使用条件。查看数据源时还能查到是否支持历史采样、每条曲线的含义和单位。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "Release 1.0.22.0 修订 39 目标工具目录和详情逐项匹配 908 项，9 个历史主题、GPU 功耗、磁盘读写和文字居中查询通过。两个版本的 Skill 定位流程已在修订 38 核对。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-30T17:22:31.521278+00:00",
+        "rev": 1
+      }
+    ],
+    "widget-api-doc-sync-rules": [
+      {
+        "tasks": [
+          "widget-api-doc-sync"
+        ],
+        "commits": [
+          "33ef21e5db882c566a0e3ac6c421fd85fc2c2076"
+        ],
+        "at": "33ef21e5db882c566a0e3ac6c421fd85fc2c2076",
+        "changeAt": "33ef21e5db882c566a0e3ac6c421fd85fc2c2076",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "仅调整仓库组件 API 指导维护规则，未改变发布内容。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T00:58:03.254713+00:00",
+        "rev": 1
+      }
+    ],
+    "resource-history-window": [
+      {
+        "tasks": [],
+        "commits": [
+          "69f0cbc683420235056cc567ca2661d8e929fe51"
+        ],
+        "at": "69f0cbc683420235056cc567ca2661d8e929fe51",
+        "changeAt": "69f0cbc683420235056cc567ca2661d8e929fe51",
+        "state": "include",
+        "kind": "fix",
+        "affectedBases": [
+          "19d6b606a8231ba337d0b66f972024ebb643fe1b"
+        ],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed blank space at the left edge of System Monitor charts and breaks in power curves when readings arrived slightly late.",
+        "enDetail": "",
+        "title": "修复了系统状态曲线左侧留白，以及功耗读数短暂延迟时曲线中断的问题。",
+        "detail": "",
+        "reason": "旧版同输入重放确认，另有旧版实机截图。基线组件文件与本轮改动前一致。",
+        "evidence": "checked",
+        "proof": "双屏 9 帧历史充足时曲线贴边。相同数据中 3.1 秒间隔过去出现 33 像素空白，现已连续。另验缺值和过期分段。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T01:37:01.811264+00:00",
+        "rev": 1
+      }
+    ],
+    "lua-history-window": [
+      {
+        "tasks": [],
+        "commits": [
+          "69f0cbc683420235056cc567ca2661d8e929fe51"
+        ],
+        "at": "69f0cbc683420235056cc567ca2661d8e929fe51",
+        "changeAt": "69f0cbc683420235056cc567ca2661d8e929fe51",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Lua widgets can anchor history to the latest sample and request the preceding sample to draw a chart up to its edge.",
+        "enDetail": "",
+        "title": "Lua 组件读取采样历史时，可以选择以最新样本为终点，也可以多取窗口前的一个样本来绘制边界。",
+        "detail": "",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "九个历史主题已导出选项，工具文档、默认历史契约和系统状态实机绘制通过。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T01:37:02.759293+00:00",
+        "rev": 1
+      }
+    ],
+    "dock-shortcut-desktop-stack": [
+      {
+        "tasks": [
+          "widget-stack-by-placement"
+        ],
+        "commits": [
+          "b58935da99db384f6faa2bba22825c2c6b66cc6d"
+        ],
+        "at": "b58935da99db384f6faa2bba22825c2c6b66cc6d",
+        "changeAt": "b58935da99db384f6faa2bba22825c2c6b66cc6d",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "cf12704d9af72386f98e0f035d043644b3a395c3",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed an issue that prevented desktop widgets from stacking after their shortcuts were stacked in the Dock.",
+        "enDetail": "",
+        "title": "修复了映射在 Dock 组成堆叠后，桌面上的原组件无法再堆叠的问题。",
+        "detail": "",
+        "reason": "cf12704d9 开始允许 Dock 引用与本体独立组堆，原有拖放检查仍按同一 ID 拦截。按受影响的版本范围记录此修复。",
+        "evidence": "checked",
+        "proof": "67B76557 音乐和天气映射在 Dock 组合后，桌面本体作源、作目标及彼此配对均失败。561eae74 共同构建 8/8 通过。1D0B617C 实机私有输入复测三种配对成功，桌面切换和分离后 Dock 保持不变，反向移除 Dock 映射保留桌面堆叠。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T01:39:03.251238+00:00",
         "rev": 1
       }
     ]
@@ -7144,7 +7417,7 @@
     }
   },
   "publications": [],
-  "updated": "2026-12-30T17:13:52.189650+00:00",
+  "updated": "2026-12-31T03:30:23.364168+00:00",
   "steam": {
     "builds": [
       {
@@ -7493,6 +7766,114 @@
       }
     },
     "parents": {
+      "33ef21e5db882c566a0e3ac6c421fd85fc2c2076": [
+        "1fb8e31161650e95ff0ca45e6670a5ec34e00b5f"
+      ],
+      "1fb8e31161650e95ff0ca45e6670a5ec34e00b5f": [
+        "58258a8c706efa03d4fd7aedc9801ddca859e067"
+      ],
+      "58258a8c706efa03d4fd7aedc9801ddca859e067": [
+        "649156b40de1b22004da2fb19bb0b555694392a5"
+      ],
+      "649156b40de1b22004da2fb19bb0b555694392a5": [
+        "ce16e3844343f6490acbc332bdaf20db9c75d3fc"
+      ],
+      "ce16e3844343f6490acbc332bdaf20db9c75d3fc": [
+        "19d6b606a8231ba337d0b66f972024ebb643fe1b"
+      ],
+      "19d6b606a8231ba337d0b66f972024ebb643fe1b": [
+        "be485f9d7104526510217135d4c3675cb12c4f12"
+      ],
+      "be485f9d7104526510217135d4c3675cb12c4f12": [
+        "43a74e1158166fed6f07fba9e40d7ab1f64c4a06"
+      ],
+      "43a74e1158166fed6f07fba9e40d7ab1f64c4a06": [
+        "4333feca5cf6b18414b24e28d9308e3a444842e0"
+      ],
+      "4333feca5cf6b18414b24e28d9308e3a444842e0": [
+        "1ea41d66480050c36264f548813ac4ce7322732b"
+      ],
+      "1ea41d66480050c36264f548813ac4ce7322732b": [
+        "5b8f2681d1bdee1c8c2e5c258d300deb795b5fe3"
+      ],
+      "5b8f2681d1bdee1c8c2e5c258d300deb795b5fe3": [
+        "e71903ddae189fc049884eaa7d62cf64a3880def"
+      ],
+      "e71903ddae189fc049884eaa7d62cf64a3880def": [
+        "fc8bf428abdd645d23a813eb6af58b2a4fd19a62"
+      ],
+      "fc8bf428abdd645d23a813eb6af58b2a4fd19a62": [
+        "23e3687f0cbb437c92eeb7c98cc6606559b5526f"
+      ],
+      "23e3687f0cbb437c92eeb7c98cc6606559b5526f": [
+        "2c603928aed6c5e9670a60003d474e1789eea3ef"
+      ],
+      "2c603928aed6c5e9670a60003d474e1789eea3ef": [
+        "ba4d954ae97327ea4d75a11dc35409b6abe06c0a"
+      ],
+      "ba4d954ae97327ea4d75a11dc35409b6abe06c0a": [
+        "480ef2af31a5143d145482085a63058b5617d261"
+      ],
+      "480ef2af31a5143d145482085a63058b5617d261": [
+        "14da04b943bc538a5a734d9f4c735d07e42cd706"
+      ],
+      "14da04b943bc538a5a734d9f4c735d07e42cd706": [
+        "750f2f519c572185d1341c7176f2dc74bd4c4013"
+      ],
+      "750f2f519c572185d1341c7176f2dc74bd4c4013": [
+        "7144f1eec707d857131b43da587ebe11d22f542e"
+      ],
+      "7144f1eec707d857131b43da587ebe11d22f542e": [
+        "29733b65f63a8d1449880b4b1b8ca5501a977933"
+      ],
+      "29733b65f63a8d1449880b4b1b8ca5501a977933": [
+        "898b4d744cb1dff3cc9fffe466e6a4bf9ee2ceab"
+      ],
+      "898b4d744cb1dff3cc9fffe466e6a4bf9ee2ceab": [
+        "7bac925b090c3cfe3b18bccc4224898743407415"
+      ],
+      "7bac925b090c3cfe3b18bccc4224898743407415": [
+        "696e7389cd870ecb537e9def11de58c0135c7b77"
+      ],
+      "696e7389cd870ecb537e9def11de58c0135c7b77": [
+        "baad600237f77ff95d31e9d996420cabbed25741"
+      ],
+      "baad600237f77ff95d31e9d996420cabbed25741": [
+        "0937d18415974b86d0867da2e5d2846856d64cef"
+      ],
+      "0937d18415974b86d0867da2e5d2846856d64cef": [
+        "537afb147b857147e9814b2ea0965e402be0583a"
+      ],
+      "537afb147b857147e9814b2ea0965e402be0583a": [
+        "dd9d665db70509258e823f05ae591c4c1c7dc1e1"
+      ],
+      "dd9d665db70509258e823f05ae591c4c1c7dc1e1": [
+        "503d85493d13927e40f14afc1cbea21a33ce2f93"
+      ],
+      "503d85493d13927e40f14afc1cbea21a33ce2f93": [
+        "56a21a7f226975dd5312dc7722d0e1f8b0b2ac74"
+      ],
+      "56a21a7f226975dd5312dc7722d0e1f8b0b2ac74": [
+        "4d6cb1d7f60cf2e625543cbb8867327884017dab"
+      ],
+      "4d6cb1d7f60cf2e625543cbb8867327884017dab": [
+        "3666ff31572d0bed8558cc918c50b037d4e0cd43"
+      ],
+      "3666ff31572d0bed8558cc918c50b037d4e0cd43": [
+        "b8aca17e5f4b846f1b9d74fc9032809e21c72a99"
+      ],
+      "b8aca17e5f4b846f1b9d74fc9032809e21c72a99": [
+        "9341cc2c574a0a15f85e5cb2184d09e556018976"
+      ],
+      "9341cc2c574a0a15f85e5cb2184d09e556018976": [
+        "22d68f088cbcfba3cfc713fc749732b1d9875693"
+      ],
+      "22d68f088cbcfba3cfc713fc749732b1d9875693": [
+        "b7a3e1f5533e3a200326c0b252899524e5dd0dbc"
+      ],
+      "b7a3e1f5533e3a200326c0b252899524e5dd0dbc": [
+        "b032b67d3311eef23622cf6c2b4af7f32bd721c0"
+      ],
       "b032b67d3311eef23622cf6c2b4af7f32bd721c0": [
         "6c52d8b4c7676a08dd0a7358ebadc2e5bd7b63bd"
       ],
