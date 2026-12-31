@@ -217,7 +217,22 @@ snowdesktop::control::Value DesktopApp::HandleControlDesktopEdits(
         for (size_t index = 0; index < widgets_.size(); ++index)
         {
             const auto& widget = widgets_[index];
-            if (!customDesktopVisible_ && nativeWidgets_)
+            if (customDesktopVisible_ && !IsRectEmpty(&widget.bounds) &&
+                !widget.barPlacement.Native() && !IsGroupedWidget(widget))
+            {
+                const auto* member = ResolveDesktopStackMember(widget);
+                const auto& surface = member && IsPresentedStackStorage(*member) ? *member : widget;
+                const auto found = desktopWidgetCompositionItems_.find(surface.id);
+                const auto* item = found != desktopWidgetCompositionItems_.end() ? &found->second : nullptr;
+                instances[index].object.emplace("softwarePresentation", Object({
+                    {"hasComposition", Boolean(item != nullptr)},
+                    {"contentVisible", Boolean(item && item->visible && item->contentVisible)},
+                    {"occluded", Boolean(item && item->occluded)},
+                    {"showOnHoverOnly", Boolean(widget.ViewHoverOnly())},
+                    {"inlineFolderPreview", Boolean(GetInlineFolderPreviewData(surface) ||
+                        inactiveInlineFolderPreviews_.contains(surface.id))}}));
+            }
+            else if (!customDesktopVisible_ && nativeWidgets_)
             {
                 if (const auto presentation = nativeWidgets_->Inspect(widget.id))
                     instances[index].object.emplace("nativePresentation", Object({

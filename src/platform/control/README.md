@@ -147,6 +147,15 @@ height in physical pixels, excluding the rim. Compare these with `contentVisible
 before entry, during expansion and after leaving. A selection, drag or open
 popup can retain content after the pointer leaves.
 
+With `softwareWidgetPresentation:1`, `desktop.inspect` includes
+`widgets[].softwarePresentation` on software desktop owners with layout bounds.
+For a stack the sample follows the displayed surface. `showOnHoverOnly` is the
+owner's preference. `inlineFolderPreview` includes restored, inactive previews.
+`hasComposition` distinguishes a missing composition child from a retained
+hidden one. `contentVisible` means the child is enabled and its content clip is
+open. `occluded` reports full coverage tracked on that child. These values
+exclude final monitor blending and do not affect `layoutRevision`.
+
 With `nativeWidgetOrder:1`, `desktop.inspect.nativeWidgetOrder` is available
 on the Windows desktop while the native layer exists. `shown`, `topmost` and
 `unpaired` count presented widget windows, topmost content windows and

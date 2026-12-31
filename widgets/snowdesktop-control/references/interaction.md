@@ -15,6 +15,13 @@ height in physical pixels, excluding the rim. Compare these with `contentVisible
 before entry, during expansion and after leaving. A selection, drag or open
 popup can retain content after the pointer leaves.
 
+With `softwareWidgetPresentation:1`, read `desktop.inspect` on the software
+desktop and check the owner's `softwarePresentation`. For a widget with
+`showOnHoverOnly`, compare `contentVisible` before, during and after hover.
+A restored `inlineFolderPreview` can remain hidden. `hasComposition` may stay
+true after exit because the host retains the hidden child. Check `occluded`
+for full coverage and use capture to verify the final pixels on screen.
+
 With `nativeWidgetOrder:1`, compare `desktop.inspect`'s `nativeWidgetOrder`
 before and after Show Desktop on the Windows desktop. Check that `shown`
 is positive and `sequence` advanced. The latest guard reports placement

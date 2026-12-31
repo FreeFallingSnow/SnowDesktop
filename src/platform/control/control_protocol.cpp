@@ -270,7 +270,7 @@ Value Describe()
             {"choiceDialogs", Number(1)}, {"desktopStyleScope", Number(1)},
             {"nativeDesktopDismiss", Number(1)}, {"desktopInteractionState", Number(1)},
             {"nativeWidgetHoverState", Number(1)}, {"nativeWidgetOrder", Number(1)},
-            {"nativeWidgetGrid", Number(1)},
+            {"nativeWidgetGrid", Number(1)}, {"softwareWidgetPresentation", Number(1)},
             {"desktopPresentationState", Number(1)}, {"barWidgets", Number(1)}, {"floatingWidgets", Number(1)},
             {"dockWidgetTooltips", Number(1)},
             {"statusBarPresentation", Number(1)}, {"statusBarMetrics", Number(1)}, {"statusBarShowDesktop", Number(1)},

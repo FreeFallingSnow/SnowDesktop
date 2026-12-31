@@ -257,10 +257,12 @@ void DesktopApp::DrawStaticBackground(
             widgetEngine_->SetWidgetDesktopVisible(id, desktopSurfaceVisible,
                 keepTopologyHiddenPageRuntimeActive);
         }
-        else if (widgetEngine_ && widgetData.type == DesktopWidgetType::LuaStack)
+        else if (widgetEngine_ && widgetData.type == DesktopWidgetType::LuaStack &&
+            !widgetData.barPlacement.ReplacesDesktop())
         {
-            // One owner controls visibility, hover retention and monitor
-            // topology. A member's old standalone placement is not a surface.
+            // A Dock stack may reference the same instance as a desktop card.
+            // SyncBarWidgetRuntime hides Dock-only members. Only the desktop
+            // stack owns its members' desktop visibility and image demand.
             const auto* active = ResolveLuaWidgetContent(&widgetData);
             const std::wstring activeId = active ? active->id : L"";
             const auto members = widgetData.childWidgetIds;
@@ -310,7 +312,7 @@ void DesktopApp::DrawStaticBackground(
         if (!HasDesktopWidgetComposition(widgetData.id) ||
             intersectsUpdate(widgetFrame, 2))
         {
-            (void)QueueDesktopWidgetComposition(widgetData.id);
+            (void)QueueDesktopWidgetComposition(widgetData.id, std::nullopt, WidgetCompositionRequest::Present);
         }
     }
 

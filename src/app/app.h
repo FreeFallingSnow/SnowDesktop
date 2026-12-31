@@ -3181,8 +3181,10 @@ private:
     bool FlushPendingWidgetMarqueeComposition();
     bool SyncWidgetMarqueeCompositionVisibility();
     void ResetWidgetMarqueeComposition();
+    enum class WidgetCompositionRequest { Refresh, Present };
     bool QueueDesktopWidgetComposition(
-        const std::wstring& widgetId, std::optional<RECT> damage = std::nullopt);
+        const std::wstring& widgetId, std::optional<RECT> damage = std::nullopt,
+        WidgetCompositionRequest request = WidgetCompositionRequest::Refresh);
     void QueueWidgetDragRestoration();
     void UpdateDesktopWidgetCoverage(std::vector<RECT> coverage);
     bool SyncDesktopWidgetOcclusion(const DesktopWidget& widget, const RECT& bounds);

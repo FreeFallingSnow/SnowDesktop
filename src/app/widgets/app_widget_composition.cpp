@@ -203,7 +203,7 @@ void DesktopApp::QueueWidgetDragRestoration()
 }
 
 bool DesktopApp::QueueDesktopWidgetComposition(
-    const std::wstring& widgetId, std::optional<RECT> damage)
+    const std::wstring& widgetId, std::optional<RECT> damage, WidgetCompositionRequest request)
 {
     if (gameMode_.active) return false;
     if (graphicsDeviceRecovery_.Pending()) return false;
@@ -226,7 +226,7 @@ bool DesktopApp::QueueDesktopWidgetComposition(
         }
         if (owner.id != widgetId)
             return ResolveLuaWidgetContent(&owner) == &widgets_[memberIndex]
-                ? QueueDesktopWidgetComposition(owner.id, damage) : true;
+                ? QueueDesktopWidgetComposition(owner.id, damage, request) : true;
     }
     if (widgetId.empty() || !dcompDevice_ || !dcompVisual_ || !hwnd_)
         return fail();
@@ -257,8 +257,11 @@ bool DesktopApp::QueueDesktopWidgetComposition(
 
     const auto existing =
         desktopWidgetCompositionItems_.find(widgetId);
-    if (existing != desktopWidgetCompositionItems_.end() &&
-        !existing->second.visible)
+    // A restored preview can finish reading its directory or icons before
+    // the first hover. Only the scene's visibility decision may reveal it.
+    if (existing == desktopWidgetCompositionItems_.end()
+            ? visibilityOwner.ViewHoverOnly() && request == WidgetCompositionRequest::Refresh
+            : !existing->second.visible)
     {
         return true;
     }
@@ -1329,7 +1332,7 @@ bool DesktopApp::SyncDesktopWidgetPresentationVisibility(
     if (position == desktopWidgetCompositionItems_.end() && animate && visible)
     {
         // Create the child before drawing so its first pixels start at zero opacity.
-        (void)QueueDesktopWidgetComposition(widget.id);
+        (void)QueueDesktopWidgetComposition(widget.id, std::nullopt, WidgetCompositionRequest::Present);
         position = desktopWidgetCompositionItems_.find(widget.id);
     }
     if (position == desktopWidgetCompositionItems_.end()) return visible;
