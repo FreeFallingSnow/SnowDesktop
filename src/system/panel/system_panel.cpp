@@ -1185,11 +1185,13 @@ struct SystemPanel::Impl
         if (Glass()) backdrop.CommitVisualChanges();
         (void)backdrop.CommitSrgbContent();
     }
-    void Pose()
+    void UpdateWindowFences(float y)
     {
-        if (composedSlide || composedTransform) return;
-        if(!visual||!current||!window)return;const float y=SlideOffset();
-        if (!resize) visual->SetOffsetY(y);
+        // Cards scale about the bar button, so a moving card can cross a
+        // resting gap or rounded corner. Let the visuals own the contours
+        // inside the whole viewport until the scale animation settles.
+        const bool scaling = panelEffect == animation::Scale && popupMotion.IsAnimating();
+        const RECT viewport{0, 0, width, height};
         const int dyTop = static_cast<int>(std::floor(y)), dyBottom = static_cast<int>(std::ceil(y));
         if (Glass() && !resize)
         {
@@ -1200,11 +1202,23 @@ struct SystemPanel::Impl
                 projected.top += dyTop;
                 projected.bottom += dyBottom;
                 backdrop.SetPanelTransform(reinterpret_cast<std::uintptr_t>(this) + i,
-                    D2D1::Matrix4x4F::Translation(0, y, 0), projected);
+                    D2D1::Matrix4x4F::Translation(0, y, 0), scaling ? viewport : projected);
             }
         }
-        const OwnedRegion clip(CreateRectRgn(0, 0, width, height));
-        ApplyWindowFence(window, MakeWindowFence(y), clip.get());
+        if (scaling)
+            SetWindowRgn(window, nullptr, FALSE);
+        else
+        {
+            const OwnedRegion clip(CreateRectRgnIndirect(&viewport));
+            ApplyWindowFence(window, MakeWindowFence(y), clip.get());
+        }
+    }
+    void Pose()
+    {
+        if (composedSlide || composedTransform) return;
+        if(!visual||!current||!window)return;const float y=SlideOffset();
+        if (!resize) visual->SetOffsetY(y);
+        UpdateWindowFences(y);
         PoseInputs();
         if (!resize) composition->Commit();
         if (panelEffect != animation::BarSlide) { AnimatePanelPose(); return; }
@@ -1370,6 +1384,7 @@ struct SystemPanel::Impl
         // The previous opening can have left a translated input region even
         // when the new panel reuses exactly the same HWND dimensions.
         if (!sliding && opening) Pose();
+        else if (!opening && panelEffect == animation::Scale) UpdateWindowFences(0.f);
         const bool composed = sliding ? StartComposedSlide() : StartComposedTransform();
         performance::Value("system.panel", sliding ? "slide.composed" :
             panelEffect == animation::Fade ? "fade.composed" : "scale.composed", {}, composed ? 1 : 0);
@@ -1378,8 +1393,10 @@ struct SystemPanel::Impl
         Pose();
         animationToken = scheduler->StartAnimation(UiAnimationSurface::Popup, [this](double time) {
             popupMotion.Advance(static_cast<std::uint64_t>(time));
-            if (panelEffect != animation::BarSlide) AnimatePanelPose();
-            else Pose();
+            if (panelEffect == animation::BarSlide ||
+                (panelEffect == animation::Scale && !closing && !popupMotion.IsAnimating()))
+                Pose();
+            else AnimatePanelPose();
             if (popupMotion.IsAnimating())
             {
                 RefreshMovingTooltip(SlideOffset());
