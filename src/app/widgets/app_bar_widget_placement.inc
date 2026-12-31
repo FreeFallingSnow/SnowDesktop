@@ -1487,7 +1487,7 @@ void DesktopApp::ShowBarWidgetMenu(const std::wstring& id, HWND owner, POINT scr
             SetMenuItemInlineAction(manage, toggleCommand, choiceCommand, true, false, true);
         }
         const auto handle = reinterpret_cast<UINT_PTR>(manage);
-        if (AppendMenuW(menu, MF_POPUP, handle, _LW("app.widget.manage_bar")))
+        if (AppendMenuW(menu, MF_POPUP, handle, ManageBarMenuLabel()))
             SetMenuItemIcon(menu, handle, snowdesktop::menu_fluent_glyphs::kContentLayout, MenuIconFont::FluentRegular);
         else DestroyMenu(manage);
     }

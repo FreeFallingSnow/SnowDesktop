@@ -1992,7 +1992,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         widgetSettingsService_ = std::make_unique<
             snowdesktop::widget_runtime::WidgetSettingsService>(
                 *widgetSettingsBackend_);
-        widgetEngine_->SetWidgetSettingOptionsChangedCallback(
+        widgetEngine_->SetWidgetSettingsRefreshCallback(
             [this](const std::wstring& widgetId) {
                 if (widgetSettingsService_ && widgetSettingsService_->Snapshot(widgetId))
                     (void)widgetSettingsService_->Load(widgetId);

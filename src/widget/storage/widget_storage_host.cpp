@@ -131,7 +131,26 @@ static const snowdesktop::widget_runtime::WidgetStorageLuaHost kStorageLuaHostSe
                 return WideToUtf8(placement->instanceOwner);
         return BoundStoragePrefix(state);
     },
+    [](lua_State* state, const std::string& key) {
+        if (auto* d2d = GetD2D(state); d2d && d2d->engine)
+            d2d->engine->RuntimeSharedSettingStored(BoundWidgetId(state), key);
+    },
 };
+
+void WidgetEngine::RuntimeSharedSettingStored(const std::wstring& widgetId, const std::string& key)
+{
+    if (!widgetSettingsRefreshCallback_) return;
+    const int index = FindWidget(widgetId);
+    if (index < 0) return;
+    const auto& widget = widgets_[index];
+    const auto& shared = widget.manifest.instanceSettings;
+    if (widget.preview || widget.instanceOwner.empty() ||
+        std::find(shared.begin(), shared.end(), key) == shared.end()) return;
+
+    // Refresh an existing settings snapshot without sending the writing
+    // component a reentrant settings.changed event from its own Lua callback.
+    widgetSettingsRefreshCallback_(widget.instanceOwner);
+}
 
 static std::string FindDeclaredDefaultValue(const LuaWidget& widget, const std::string& key)
 {

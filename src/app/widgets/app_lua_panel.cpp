@@ -21,6 +21,11 @@
 
 namespace
 {
+const wchar_t* ManageBarMenuLabel()
+{
+    return _LW("app.widget.manage_bar");
+}
+
 auto DockStackMoveLabels()
 {
     return std::array{_LW("app.lua_stack.detach_from_stack"), _LW("app.lua_stack.move_out_stack")};

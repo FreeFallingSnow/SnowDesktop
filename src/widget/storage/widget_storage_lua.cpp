@@ -563,6 +563,8 @@ int lua_StorageSet(lua_State* L)
         storage.swap(candidate);
         return luaL_error(L, "storage.set: failed to persist storage");
     }
+    if (host->settingStored && !snowdesktop::widget_runtime::HasStorageOverlay())
+        host->settingStored(L, key);
     return 0;
 }
 
@@ -608,6 +610,8 @@ int lua_StorageRemove(lua_State* L)
         storage.swap(candidate);
         return luaL_error(L, "storage.remove: failed to persist storage");
     }
+    if (host->settingStored && !snowdesktop::widget_runtime::HasStorageOverlay())
+        host->settingStored(L, key);
     return 0;
 }
 

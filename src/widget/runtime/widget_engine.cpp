@@ -2279,8 +2279,8 @@ bool WidgetEngine::RuntimeSetSettingOptions(
             settings, widget.scriptSettingGroups, widget.scriptPresets, error))
         return false;
     widget.scriptSettings = std::move(settings);
-    if (!widget.preview && widgetSettingOptionsChangedCallback_)
-        widgetSettingOptionsChangedCallback_(widgetId);
+    if (!widget.preview && widgetSettingsRefreshCallback_)
+        widgetSettingsRefreshCallback_(widgetId);
     return true;
 }
 
