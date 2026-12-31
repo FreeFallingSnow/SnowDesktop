@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 332,
+  "revision": 344,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1008,13 +1008,56 @@
       "batch": "79125e0e6c374841ad82a6a78f8de170",
       "edit": 0,
       "taskName": "系统状态显示方式下放 Lua，合并栏显示项目菜单并去除重复移除"
+    },
+    "03b25c8475ae58e8367bcd7df11c18d8cd4cb9d7": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r332 / Back up release notes v1.0.22.0 r332",
+      "ledgerBackup": true
+    },
+    "61cc01440fb54edabeabb168544b5ffe9eb6637d": {
+      "subject": "chore(l10n): 移除合并前的显示内容菜单标签 / Remove the former display content menu label",
+      "task": "lua-bar-display-menu",
+      "batch": "79125e0e6c374841ad82a6a78f8de170",
+      "edit": 0,
+      "taskName": "系统状态显示方式下放 Lua，合并栏显示项目菜单并去除重复移除"
+    },
+    "4ae49ed674635303a1e0ab9bc8dd76d6b9a4119b": {
+      "subject": "chore(backup): 备份协作反馈 CF-064 r1 / Back up feedback CF-064 r1",
+      "ledgerBackup": true
+    },
+    "952cb03c43052318aac9cd31623f32ed4b17a2ec": {
+      "subject": "fix(widget): 同步 Lua 菜单修改的共享设置并恢复管理菜单本地化检查 / Refresh shared settings after Lua menu changes and restore menu localization checks",
+      "task": "lua-bar-display-menu",
+      "batch": "61795d6a13ac468f826d560204f3f7d4",
+      "edit": 2,
+      "taskName": "系统状态显示方式下放 Lua，合并栏显示项目菜单并去除重复移除"
+    },
+    "1b15d7304272dcdb9c7fbefb4d77dcca5536d074": {
+      "subject": "docs(widget): 统一内置与非内置外部组件的宿主解耦规则 / Apply the same host decoupling rules to bundled and other external widgets"
+    },
+    "a84e9c50b19e86c99a1cae9e8f98cca828db6ad3": {
+      "subject": "chore(backup): 备份协作反馈 CF-065 r1 / Back up feedback CF-065 r1",
+      "ledgerBackup": true
+    },
+    "ec4cc56b6f1d3795a1d9e95f6bd47bad85d6c209": {
+      "subject": "try(widget): 两版共用开发与发布工作流（编译通过，待验证） / Share widget development and publishing across editions (build passed, validation pending)",
+      "task": "basic-skill-publishing",
+      "batch": "2aa85a6c176e4f8796fa057cde1dddb0",
+      "edit": 0,
+      "taskName": "基础版组件开发 Skill 同步提供 Workshop 发布工具和发布指导"
+    },
+    "7e21f99308c70573cb1cc7a35b85e3f987f064ee": {
+      "subject": "chore(l10n): 将组件开发 Skill 的精简选项标为基础版 / Label the widget development Skill option as Basic",
+      "task": "basic-skill-publishing",
+      "batch": "2aa85a6c176e4f8796fa057cde1dddb0",
+      "edit": 0,
+      "taskName": "基础版组件开发 Skill 同步提供 Workshop 发布工具和发布指导"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "6918eb64580f1341945077bc283ae73614e72860",
+      "target": "7e21f99308c70573cb1cc7a35b85e3f987f064ee",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1171,7 +1214,15 @@
         "b58935da99db384f6faa2bba22825c2c6b66cc6d",
         "2833ba23cf1c188ea26abe3ef91a33c9d2036c1f",
         "27990303d12c8e0a174ad09c3aa1e3f7607c63f0",
-        "6918eb64580f1341945077bc283ae73614e72860"
+        "6918eb64580f1341945077bc283ae73614e72860",
+        "03b25c8475ae58e8367bcd7df11c18d8cd4cb9d7",
+        "61cc01440fb54edabeabb168544b5ffe9eb6637d",
+        "4ae49ed674635303a1e0ab9bc8dd76d6b9a4119b",
+        "952cb03c43052318aac9cd31623f32ed4b17a2ec",
+        "1b15d7304272dcdb9c7fbefb4d77dcca5536d074",
+        "a84e9c50b19e86c99a1cae9e8f98cca828db6ad3",
+        "ec4cc56b6f1d3795a1d9e95f6bd47bad85d6c209",
+        "7e21f99308c70573cb1cc7a35b85e3f987f064ee"
       ],
       "prior": []
     }
@@ -4448,6 +4499,115 @@
         "action": "edit",
         "utc": "2026-12-30T17:13:36.220986+00:00",
         "rev": 13
+      },
+      {
+        "tasks": [
+          "widget-settings-review-5038604"
+        ],
+        "commits": [
+          "13245408b77d3adf883e9fddbada9f53e1d58c18",
+          "4b53b66a4b93b20ea8bf0f3e6d85df1690f59f3e",
+          "504c2574093269f64290954141ababde1474b23f",
+          "64a52a70318ce09ca02ab587393f4841f115fd45",
+          "7652c682830056cd373d5af2a63d30f4f30ca808",
+          "1e095e01e812740882be0955707cf11765be7b27",
+          "5a7db086bc3d03536736e1808103ca47249ebae2",
+          "1f378c2aca731941b60d155222794f657e531ae2",
+          "957de72f6b578585d09c33a4cb3fe3d0e8ee9f4e",
+          "6b76b12100b4829479e7687bb8b07ff7612445ad",
+          "a22cdef5614ea7913d13c3fbd3941970402d5bbc",
+          "2ea44c8d90ad459d95843a6aa253c30b9bf1a573",
+          "6ff0a5f399c2678f252a471682635783142d4e82",
+          "e82bdf1a0e9ed75e41a7e98b1c5bb925738c4f71",
+          "c5ecef6c3308ac130c7486f6ddeeca8851eefd75",
+          "05348cd59ea2c63dfdbd6a7db362d862fac9dd3e",
+          "a0e8bae0436e65bdbfde6852bc2c7a3d59c51214",
+          "5cbcd1eeef2e8faa77c0168f709ae71c64b3829e",
+          "6d56dc53f81a704d00dfdfd34cb95297967edc7f",
+          "10b80b1a3465a4ec9bfd83b66b9366cd0945166b",
+          "23bfe9c7ae57bc1b685db8a2b941be2498eaf1af",
+          "55fe02b06b300781811d65d326b9e3e5d9b42d1e",
+          "2c603928aed6c5e9670a60003d474e1789eea3ef",
+          "43a74e1158166fed6f07fba9e40d7ab1f64c4a06",
+          "19d6b606a8231ba337d0b66f972024ebb643fe1b",
+          "6918eb64580f1341945077bc283ae73614e72860",
+          "61cc01440fb54edabeabb168544b5ffe9eb6637d"
+        ],
+        "at": "61cc01440fb54edabeabb168544b5ffe9eb6637d",
+        "changeAt": "61cc01440fb54edabeabb168544b5ffe9eb6637d",
+        "state": "include",
+        "kind": "feature",
+        "rank": 10,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Your existing status bar readings move to the new System Monitor widget on upgrade, keeping their order, displays and display modes.",
+        "enDetail": "Right-click a reading and open Manage displayed items. Select an available name to switch, or use its toggle to add or remove it. Selecting the current name keeps it. Set modes per display and bar in the menu or Global settings. Click for details and again to close mid-animation. VRAM and power follow the GPU. Right-click desktop cards to choose what to show. Single cells cycle. Strips scroll along their length. Large cards enlarge text. CPU and GPU charts include a legend. Existing Classic widgets stay. New installs can enable Classic under Legacy built-in widgets.",
+        "title": "升级后，状态栏里已启用的 CPU、内存等读数会自动迁移到新版「系统状态」组件，保留原来的排列顺序、显示屏幕和显示方式。",
+        "detail": "右键栏上的读数，打开「管理显示项目」。点名称切换到空闲项目，点当前名称保持不变，右侧开关可添加或移除读数。CPU、显卡、内存、功耗、网速和磁盘读写各有显示方式。状态栏和 Dock 可按屏幕分别设置，也可在「全局设置」中统一调整。点击读数查看详情，再点一次即可中途收回。显存和功耗跟随所选显卡。右键桌面组件选择卡片。单格轮播，宽条横向滚动，竖条纵向滚动。大卡片放大文字，长条卡片左侧加粗显示名称，右侧显示读数，单列窄面板也适用。空间足够时显示 CPU 和 GPU 曲线，图例在图内右上角。原有组件保留并更名为「系统状态（经典版）」。新安装可在「历史自带组件」中启用经典版。",
+        "reason": "合并管理列表，保留现有升级行为和使用说明。等待共享设置回读验证。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T03:36:15.236065+00:00",
+        "rev": 14
+      },
+      {
+        "tasks": [
+          "widget-settings-review-5038604"
+        ],
+        "commits": [
+          "13245408b77d3adf883e9fddbada9f53e1d58c18",
+          "4b53b66a4b93b20ea8bf0f3e6d85df1690f59f3e",
+          "504c2574093269f64290954141ababde1474b23f",
+          "64a52a70318ce09ca02ab587393f4841f115fd45",
+          "7652c682830056cd373d5af2a63d30f4f30ca808",
+          "1e095e01e812740882be0955707cf11765be7b27",
+          "5a7db086bc3d03536736e1808103ca47249ebae2",
+          "1f378c2aca731941b60d155222794f657e531ae2",
+          "957de72f6b578585d09c33a4cb3fe3d0e8ee9f4e",
+          "6b76b12100b4829479e7687bb8b07ff7612445ad",
+          "a22cdef5614ea7913d13c3fbd3941970402d5bbc",
+          "2ea44c8d90ad459d95843a6aa253c30b9bf1a573",
+          "6ff0a5f399c2678f252a471682635783142d4e82",
+          "e82bdf1a0e9ed75e41a7e98b1c5bb925738c4f71",
+          "c5ecef6c3308ac130c7486f6ddeeca8851eefd75",
+          "05348cd59ea2c63dfdbd6a7db362d862fac9dd3e",
+          "a0e8bae0436e65bdbfde6852bc2c7a3d59c51214",
+          "5cbcd1eeef2e8faa77c0168f709ae71c64b3829e",
+          "6d56dc53f81a704d00dfdfd34cb95297967edc7f",
+          "10b80b1a3465a4ec9bfd83b66b9366cd0945166b",
+          "23bfe9c7ae57bc1b685db8a2b941be2498eaf1af",
+          "55fe02b06b300781811d65d326b9e3e5d9b42d1e",
+          "2c603928aed6c5e9670a60003d474e1789eea3ef",
+          "43a74e1158166fed6f07fba9e40d7ab1f64c4a06",
+          "19d6b606a8231ba337d0b66f972024ebb643fe1b",
+          "6918eb64580f1341945077bc283ae73614e72860",
+          "61cc01440fb54edabeabb168544b5ffe9eb6637d",
+          "952cb03c43052318aac9cd31623f32ed4b17a2ec"
+        ],
+        "at": "952cb03c43052318aac9cd31623f32ed4b17a2ec",
+        "changeAt": "952cb03c43052318aac9cd31623f32ed4b17a2ec",
+        "state": "include",
+        "kind": "feature",
+        "rank": 10,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Your existing status bar readings move to the new System Monitor widget on upgrade, keeping their order, displays and display modes.",
+        "enDetail": "Right-click a reading and open Manage displayed items. Select an available name to switch, or use its toggle to add or remove it. Selecting the current name keeps it. Set modes per display and bar in the menu or Global settings. Click for details and again to close mid-animation. VRAM and power follow the GPU. Right-click desktop cards to choose what to show. Single cells cycle. Strips scroll along their length. Large cards enlarge text. CPU and GPU charts include a legend. Existing Classic widgets stay. New installs can enable Classic under Legacy built-in widgets.",
+        "title": "升级后，状态栏里已启用的 CPU、内存等读数会自动迁移到新版「系统状态」组件，保留原来的排列顺序、显示屏幕和显示方式。",
+        "detail": "右键栏上的读数，打开「管理显示项目」。点名称切换到空闲项目，点当前名称保持不变，右侧开关可添加或移除读数。CPU、显卡、内存、功耗、网速和磁盘读写各有显示方式。状态栏和 Dock 可按屏幕分别设置，也可在「全局设置」中统一调整。点击读数查看详情，再点一次即可中途收回。显存和功耗跟随所选显卡。右键桌面组件选择卡片。单格轮播，宽条横向滚动，竖条纵向滚动。大卡片放大文字，长条卡片左侧加粗显示名称，右侧显示读数，单列窄面板也适用。空间足够时显示 CPU 和 GPU 曲线，图例在图内右上角。原有组件保留并更名为「系统状态（经典版）」。新安装可在「历史自带组件」中启用经典版。",
+        "reason": "补充本次管理菜单与共享设置联动验收。",
+        "evidence": "checked",
+        "proof": "Release 定向测试通过，双屏实测首屏内存、末屏 CPU 跟随和 Dock 磁盘模式与已有设置同步。点当前名称保留位置，开关添加及移除，原位置切换、左键详情开关均通过，实测后五个原有位置和共享设置未变。迁移沿用原逻辑与既有验证。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T03:41:13.146633+00:00",
+        "rev": 15
       }
     ],
     "diagnostic-log-toggle-language": [
@@ -5649,6 +5809,67 @@
         "action": "edit",
         "utc": "2026-12-30T06:13:51.139859+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "4b53b66a4b93b20ea8bf0f3e6d85df1690f59f3e",
+          "64a52a70318ce09ca02ab587393f4841f115fd45",
+          "6ff0a5f399c2678f252a471682635783142d4e82",
+          "6918eb64580f1341945077bc283ae73614e72860"
+        ],
+        "at": "6918eb64580f1341945077bc283ae73614e72860",
+        "changeAt": "6918eb64580f1341945077bc283ae73614e72860",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 20,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Declare widget.barChoices and list barChoices in the manifest. Read context.barChoice for the current placement. Selecting an available name switches items, selecting the current name keeps it, and a separate toggle adds or removes the item. Use click regions and widget.openPanel to provide details.",
+        "title": "同一个组件可以让用户在状态栏或 Dock 上分别添加和切换不同项目。",
+        "detail": "在清单中声明 widget.barChoices 并列出 barChoices，用 context.barChoice 读取当前位置的选择。用户点名称可切换到空闲项目，点当前名称保持原样，右侧开关单独增删项目。组件可以用普通点击区域和 widget.openPanel 自行绘制详情。",
+        "reason": "专用读数与详情接口已移除，通用菜单合并，当前项不移除已经实测。其余交互随续修验收。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T03:34:47.380947+00:00",
+        "rev": 3
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "4b53b66a4b93b20ea8bf0f3e6d85df1690f59f3e",
+          "64a52a70318ce09ca02ab587393f4841f115fd45",
+          "6ff0a5f399c2678f252a471682635783142d4e82",
+          "6918eb64580f1341945077bc283ae73614e72860",
+          "952cb03c43052318aac9cd31623f32ed4b17a2ec"
+        ],
+        "at": "952cb03c43052318aac9cd31623f32ed4b17a2ec",
+        "changeAt": "952cb03c43052318aac9cd31623f32ed4b17a2ec",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 20,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widgets can offer multiple items that users can add or switch on the status bar and Dock.",
+        "enDetail": "Declare widget.barChoices and list barChoices in the manifest. Read context.barChoice for the current placement. Selecting an available name switches items, selecting the current name keeps it, and a separate toggle adds or removes the item. Use click regions and widget.openPanel to provide details.",
+        "title": "同一个组件可以让用户在状态栏或 Dock 上分别添加和切换不同项目。",
+        "detail": "在清单中声明 widget.barChoices 并列出 barChoices，用 context.barChoice 读取当前位置的选择。用户点名称可切换到空闲项目，点当前名称保持原样，右侧开关单独增删项目。组件可以用普通点击区域和 widget.openPanel 自行绘制详情。",
+        "reason": "补充实际菜单交互与公开指导复核。",
+        "evidence": "checked",
+        "proof": "内置控制接口验证点当前名称位置不变，切换名称保留原 ID，行内开关能增删。状态栏和 Dock 均可打开 Lua 右键菜单。能力文档与运行包一致。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T03:41:14.123209+00:00",
+        "rev": 4
       }
     ],
     "widget-monitor-storage": [
@@ -5764,6 +5985,65 @@
         "action": "edit",
         "utc": "2026-12-30T06:15:23.219329+00:00",
         "rev": 3
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "5a7db086bc3d03536736e1808103ca47249ebae2",
+          "6b76b12100b4829479e7687bb8b07ff7612445ad",
+          "6918eb64580f1341945077bc283ae73614e72860"
+        ],
+        "at": "6918eb64580f1341945077bc283ae73614e72860",
+        "changeAt": "6918eb64580f1341945077bc283ae73614e72860",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 40,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Declare separate keys for each bar in instanceSettings and use storage.monitorKey for display roles. Build the widget menu from context.surface and context.barChoice, reusing the options from its settings page.",
+        "title": "单实例组件可以按屏幕分别保存状态栏和 Dock 的读数显示方式。",
+        "detail": "在 instanceSettings 中为两栏声明不同的设置键，用 storage.monitorKey 区分屏幕。在组件的右键菜单中按 context.surface 和 context.barChoice 提供选项，与设置页共用同一份定义。",
+        "reason": "取消专用模式标记，改用菜单和通用的分屏存储能力，待复验共享设置刷新。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T03:34:48.506451+00:00",
+        "rev": 4
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "5a7db086bc3d03536736e1808103ca47249ebae2",
+          "6b76b12100b4829479e7687bb8b07ff7612445ad",
+          "6918eb64580f1341945077bc283ae73614e72860",
+          "952cb03c43052318aac9cd31623f32ed4b17a2ec"
+        ],
+        "at": "952cb03c43052318aac9cd31623f32ed4b17a2ec",
+        "changeAt": "952cb03c43052318aac9cd31623f32ed4b17a2ec",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 40,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Single-instance widgets can store separate status bar and Dock display modes for each monitor role.",
+        "enDetail": "Declare separate keys for each bar in instanceSettings and use storage.monitorKey for display roles. Build the widget menu from context.surface and context.barChoice, reusing the options from its settings page.",
+        "title": "单实例组件可以按屏幕分别保存状态栏和 Dock 的读数显示方式。",
+        "detail": "在 instanceSettings 中为两栏声明不同的设置键，用 storage.monitorKey 区分屏幕。在组件的右键菜单中按 context.surface 和 context.barChoice 提供选项，与设置页共用同一份定义。",
+        "reason": "补充两个栏位和分屏读数实测。",
+        "evidence": "checked",
+        "proof": "实机确认状态栏内存、末屏 CPU 与 Dock 磁盘单独写入各自设置，已缓存的共享设置回读同步。目录核对专用模式标记已移除。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T03:41:15.120799+00:00",
+        "rev": 5
       }
     ],
     "widget-reload-limits": [
@@ -7380,6 +7660,36 @@
         "utc": "2026-12-31T01:39:03.251238+00:00",
         "rev": 1
       }
+    ],
+    "external-widget-boundary-rules": [
+      {
+        "tasks": [
+          "task-a0aff0724a764f7d862f1ee7fa8ad4eb"
+        ],
+        "commits": [
+          "1b15d7304272dcdb9c7fbefb4d77dcca5536d074"
+        ],
+        "at": "1b15d7304272dcdb9c7fbefb4d77dcca5536d074",
+        "changeAt": "1b15d7304272dcdb9c7fbefb4d77dcca5536d074",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "仅维护仓库开发与审查规则，产品行为未改动。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T06:05:54.171743+00:00",
+        "rev": 1
+      }
     ]
   },
   "checks": {
@@ -7417,7 +7727,7 @@
     }
   },
   "publications": [],
-  "updated": "2026-12-31T03:30:23.364168+00:00",
+  "updated": "2026-12-31T06:24:45.093128+00:00",
   "steam": {
     "builds": [
       {
