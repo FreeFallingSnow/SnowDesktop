@@ -1994,6 +1994,24 @@
       "rev": 2,
       "action": "close",
       "utc": "2026-12-31T07:33:44.861008+00:00"
+    },
+    {
+      "title": "更新日志详情超长提示未指出具体字段与长度",
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "更新条目长度超限时单独报出具体参数、实长和上限，不回显原文。",
+      "next": "",
+      "task": "task-2585a4ea060647458dbca2ec21f56dde",
+      "source": "observed",
+      "batch": "bceba3f394b943d190014cec537f6046",
+      "commit": "a644c15436f9054913c84fa8f0334aa584793be5",
+      "proof": "临时输入 601 字符的 en-detail，提示 --en-detail length 601 exceeds limit 600。",
+      "check": "下次编辑长详情时核对提示能定位具体语言和字段。",
+      "id": "CF-067",
+      "rev": 2,
+      "action": "close",
+      "utc": "2026-12-31T07:33:46.758579+00:00"
     }
   ]
 }
