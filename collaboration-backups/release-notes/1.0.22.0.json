@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 391,
+  "revision": 411,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1312,13 +1312,57 @@
       "batch": "7eea949f445048a0b25d6ee732c80a5f",
       "edit": 0,
       "taskName": "按实际预览结果提示 Agent 逐张查看图片"
+    },
+    "ee4d7ad3a70cbff56c7381107ad96bc3935114ae": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r391 / Back up release notes v1.0.22.0 r391",
+      "ledgerBackup": true
+    },
+    "bc23a50d79789aa6520fec0d5908c4918172d8cf": {
+      "subject": "chore(backup): 备份协作反馈 CF-060 r3 / Back up feedback CF-060 r3",
+      "ledgerBackup": true
+    },
+    "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8": {
+      "subject": "try(widget): 补齐重复日程恢复、双栏落位与组件设置归属（编译通过，待验证） / Handle recurring event recovery, bar drops and widget setting ownership (build passed, validation pending)",
+      "task": "review-fixes-1231",
+      "batch": "2fdf3e9a1dbb43429008b0e76bf6202c",
+      "edit": 0,
+      "taskName": "核实并修复飞书重复日程、双栏拖放与组件共享设置七项审阅问题"
+    },
+    "e17eb808375fe68ed185e4ef57be798ea3dadcec": {
+      "subject": "try(taskbar): 隔离任务栏 XAML 回调并保护移除中的对象（编译通过，待验证） / Isolate taskbar XAML callbacks and retain frames during removal (build passed, validation pending)",
+      "task": "task-d17635a29ee04579af9be646d8614feb",
+      "batch": "8f7e9abfba63414c98faac2a37b6399b",
+      "edit": 0,
+      "taskName": "定位并修复桌面操作触发的 Explorer 堆损坏风险"
+    },
+    "896dee35c378c641454c879cd43dc60abe1f9bc6": {
+      "subject": "fix(calendar): 删除飞书重复系列时一并移除已绑定的例外实例 / Remove linked Feishu overrides when deleting a recurring series",
+      "task": "feishu-live-1231",
+      "batch": "736e46c87f824c7192570ec79f34a8c4",
+      "edit": 0,
+      "taskName": "实测飞书系列恢复、同日编辑并修复整系列删除遗留例外"
+    },
+    "0a3540d0fd330a0ecf640f33a7c51a3c82886a27": {
+      "subject": "verify(widget): 验证混合存储事务、分位置设置和 Dock 拖回原生桌面 / Verify mixed storage transactions, placement settings and Dock drops onto the Windows desktop",
+      "task": "task-ecd2ede8b68740259e185177e5cc2025",
+      "batch": "736e46c87f824c7192570ec79f34a8c4",
+      "edit": 0,
+      "taskName": "实测单实例组件混合事务、三位置设置和 Dock 拖回原生桌面",
+      "acceptance": "c11c2dfe7e5b48a4a0d2fbd342a91773"
+    },
+    "893d8cb114fd2791d937f5770c812412069a0d12": {
+      "subject": "chore(backup): 备份协作反馈 CF-069 r1 / Back up feedback CF-069 r1",
+      "ledgerBackup": true
+    },
+    "b901b76637c84b623c78614836caa2b87e27cf29": {
+      "subject": "chore(steam): 记录 internal-dev Build 27813865 发布 / Record internal-dev Build 27813865 publication"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "19457701edf000821fffcd7ca8a9e208951b81d4",
+      "target": "b901b76637c84b623c78614836caa2b87e27cf29",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1536,7 +1580,15 @@
         "acc3bffe163ed2d3287de130cd536d82345e768e",
         "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
         "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
-        "19457701edf000821fffcd7ca8a9e208951b81d4"
+        "19457701edf000821fffcd7ca8a9e208951b81d4",
+        "ee4d7ad3a70cbff56c7381107ad96bc3935114ae",
+        "bc23a50d79789aa6520fec0d5908c4918172d8cf",
+        "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "e17eb808375fe68ed185e4ef57be798ea3dadcec",
+        "896dee35c378c641454c879cd43dc60abe1f9bc6",
+        "0a3540d0fd330a0ecf640f33a7c51a3c82886a27",
+        "893d8cb114fd2791d937f5770c812412069a0d12",
+        "b901b76637c84b623c78614836caa2b87e27cf29"
       ],
       "prior": []
     }
@@ -5434,6 +5486,118 @@
         "action": "edit",
         "utc": "2026-12-30T06:12:26.474272+00:00",
         "rev": 3
+      },
+      {
+        "tasks": [
+          "widget-settings-review-5038604"
+        ],
+        "commits": [
+          "4b53b66a4b93b20ea8bf0f3e6d85df1690f59f3e",
+          "504c2574093269f64290954141ababde1474b23f",
+          "64a52a70318ce09ca02ab587393f4841f115fd45",
+          "5a7db086bc3d03536736e1808103ca47249ebae2",
+          "1f378c2aca731941b60d155222794f657e531ae2",
+          "1c053d4a64a4c6220c59c2ee9442b1b7def03d29",
+          "957de72f6b578585d09c33a4cb3fe3d0e8ee9f4e",
+          "6b76b12100b4829479e7687bb8b07ff7612445ad",
+          "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8"
+        ],
+        "at": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "changeAt": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 10,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Declare widget.singleInstance and set instanceMode to single. Put shared options in instanceSettings and declare other options by placement. You can hide the shared page in the sidebar and still open it from the context menu or settings.open. Local settings opened from the context menu show the fields for that placement. Use storage.transaction to commit shared and placement keys together and storage.keys to list stored keys available at that placement.",
+        "title": "同一个组件放在桌面、状态栏和 Dock 上时，可以共用一个实例和一套数据订阅。",
+        "detail": "声明 widget.singleInstance 并将 instanceMode 设为 single。共享设置放在 instanceSettings，其他选项按位置声明。设置页可以隐藏侧栏入口，仍可从右键菜单或 settings.open 打开。从右键菜单打开局部设置时，显示对应桌面、状态栏或 Dock 的字段。storage.transaction 可同时提交共享键和位置键，storage.keys 可列出当前位置可读的已存键。",
+        "reason": "核对单实例存储与局部设置页面",
+        "evidence": "checked",
+        "proof": "4b53b66a4、64a52a703 分离共享模型和位置字段。1c053d4a6 和 957de72f6 实测菜单、隐藏侧栏、直接打开与共享设置。6b76b1210 验证独立写入。 536517b5 验证构建、widget_storage_transaction、设置与组件场景及 snowwidget docs，逐项走查存储路由和设置 IPC。第三方单实例组件混合键与多入口联动待实测。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T13:59:39.394275+00:00",
+        "rev": 4
+      },
+      {
+        "tasks": [
+          "widget-settings-review-5038604"
+        ],
+        "commits": [
+          "4b53b66a4b93b20ea8bf0f3e6d85df1690f59f3e",
+          "504c2574093269f64290954141ababde1474b23f",
+          "64a52a70318ce09ca02ab587393f4841f115fd45",
+          "5a7db086bc3d03536736e1808103ca47249ebae2",
+          "1f378c2aca731941b60d155222794f657e531ae2",
+          "1c053d4a64a4c6220c59c2ee9442b1b7def03d29",
+          "957de72f6b578585d09c33a4cb3fe3d0e8ee9f4e",
+          "6b76b12100b4829479e7687bb8b07ff7612445ad",
+          "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8"
+        ],
+        "at": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "changeAt": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 10,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "A widget on the desktop, status bar and Dock can share one instance and one set of data subscriptions.",
+        "enDetail": "Declare widget.singleInstance and set instanceMode to single. Put shared options in instanceSettings and declare other options by placement. You can hide the shared page in the sidebar and still open it from the context menu or settings.open. Local settings opened from the context menu show the fields for that placement. Use storage.transaction to commit shared and placement keys together and storage.keys to list stored keys available at that placement.",
+        "title": "同一个组件放在桌面、状态栏和 Dock 上时，可以共用一个实例和一套数据订阅。",
+        "detail": "声明 widget.singleInstance 并将 instanceMode 设为 single。共享设置放在 instanceSettings，其他选项按位置声明。设置页可以隐藏侧栏入口，仍可从右键菜单或 settings.open 打开。从右键菜单打开局部设置时，显示对应桌面、状态栏或 Dock 的字段。storage.transaction 可同时提交共享键和位置键，storage.keys 可列出当前位置可读的已存键。",
+        "reason": "保留单实例组件既有英文标题",
+        "evidence": "checked",
+        "proof": "4b53b66a4、64a52a703 分离共享模型和位置字段。1c053d4a6 和 957de72f6 实测菜单、隐藏侧栏、直接打开与共享设置。6b76b1210 验证独立写入。 536517b5 验证构建、widget_storage_transaction、设置与组件场景及 snowwidget docs，逐项走查存储路由和设置 IPC。第三方单实例组件混合键与多入口联动待实测。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T14:00:00.623428+00:00",
+        "rev": 5
+      },
+      {
+        "tasks": [
+          "widget-settings-review-5038604"
+        ],
+        "commits": [
+          "4b53b66a4b93b20ea8bf0f3e6d85df1690f59f3e",
+          "504c2574093269f64290954141ababde1474b23f",
+          "64a52a70318ce09ca02ab587393f4841f115fd45",
+          "5a7db086bc3d03536736e1808103ca47249ebae2",
+          "1f378c2aca731941b60d155222794f657e531ae2",
+          "1c053d4a64a4c6220c59c2ee9442b1b7def03d29",
+          "957de72f6b578585d09c33a4cb3fe3d0e8ee9f4e",
+          "6b76b12100b4829479e7687bb8b07ff7612445ad",
+          "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+          "0a3540d0fd330a0ecf640f33a7c51a3c82886a27"
+        ],
+        "at": "0a3540d0fd330a0ecf640f33a7c51a3c82886a27",
+        "changeAt": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 10,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "A widget on the desktop, status bar and Dock can share one instance and one set of data subscriptions.",
+        "enDetail": "Declare widget.singleInstance and set instanceMode to single. Put shared options in instanceSettings and declare other options by placement. You can hide the shared page in the sidebar and still open it from the context menu or settings.open. Local settings opened from the context menu show the fields for that placement. Use storage.transaction to commit shared and placement keys together and storage.keys to list stored keys available at that placement.",
+        "title": "同一个组件放在桌面、状态栏和 Dock 上时，可以共用一个实例和一套数据订阅。",
+        "detail": "声明 widget.singleInstance 并将 instanceMode 设为 single。共享设置放在 instanceSettings，其他选项按位置声明。设置页可以隐藏侧栏入口，仍可从右键菜单或 settings.open 打开。从右键菜单打开局部设置时，显示对应桌面、状态栏或 Dock 的字段。storage.transaction 可同时提交共享键和位置键，storage.keys 可列出当前位置可读的已存键。",
+        "reason": "通过 3aff8325 实际验收补证 78c88efda 的第 3、4、7 项",
+        "evidence": "checked",
+        "proof": "4b53b66a4、64a52a703 分离共享模型和位置字段。1c053d4a6 和 957de72f6 实测菜单、隐藏侧栏、直接打开与共享设置。6b76b1210 验证独立写入。 536517b5 验证构建、widget_storage_transaction、设置与组件场景及 snowwidget docs，逐项走查存储路由和设置 IPC。3aff8325 验收 c11c2dfe 使用独立临时单实例组件实测双卡共享与局部混合事务、枚举、删除、回调错误与超过局部配额时的回滚、热重载及全局页实时刷新。同一设置窗口从桌面、状态栏、Dock 和全局菜单进入时只展示对应字段。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T14:56:04.705115+00:00",
+        "rev": 6
       }
     ],
     "diagnostic-logs-layout": [
@@ -6704,6 +6868,79 @@
         "action": "edit",
         "utc": "2026-12-31T08:40:49.644812+00:00",
         "rev": 6
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "c3443537e17767fd98afa035404ab1d3bd524f3b",
+          "dd71ae2aacbecfe7b9f4a1688eb929d6f2e7ceb5",
+          "f38e7185adc8c8a29b93a7cb0834ea8fa544d1f2",
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+          "649156b40de1b22004da2fb19bb0b555694392a5",
+          "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+          "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8"
+        ],
+        "at": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "changeAt": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "state": "include",
+        "kind": "feature",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Choose Move or Map when dragging a widget onto a Dock or status bar that supports both options.",
+        "enDetail": "Preview the drop, then map to keep the original in place, move to relocate it, or cancel. Each bar can show the widget once. Drag a shortcut between bars to transfer it. Drag a Dock stack to the status bar to move its front widget without Ctrl if supported. Dropping a stack on the desktop removes Dock shortcuts and keeps status bar shortcuts. A rejected drop leaves the stack intact. Reordering preserves display choices. Add Widget places the widget directly on the bar. A desktop card appears only for shortcut-only widgets.",
+        "title": "把组件本体拖入支持两种放置方式的 Dock 或状态栏时，可以选择移动或映射。",
+        "detail": "松手后先在目标栏预览。选择映射会保留原处的组件，选择移动会移走本体，取消则撤掉预览。同一组件在每个栏位可以显示一次。将已有映射拖到另一栏会直接转移映射。将 Dock 堆叠拖到状态栏时，当前项支持单独放置就能直接拖出，无需按 Ctrl。拖回桌面时，Dock 里的映射会解除，本体会移到桌面并保留它在状态栏的映射。落点被占用且无法堆叠时，原有堆叠和映射保持不变。调整状态栏顺序不会改变组件在哪些屏幕上显示。在栏上选择「添加组件」时，组件会直接放在栏上。若它在该栏只支持映射，桌面也会出现一张卡片。",
+        "reason": "核对双栏重排和拖回桌面的映射归属",
+        "evidence": "checked",
+        "proof": "177359f1 验证双栏与堆叠回桌面，917a9f7c 验证 Dock 临时显示、移动和映射、双向直接转移、免 Ctrl 拖天气至状态栏且音乐留在 Dock。状态栏预览空白问题经 70c89e2c 补验，150% 两次弹菜单前后均截图核对，取消回原位，映射后与预览一致。 本次 b7d6e549 实测融合栏添加双模式天气只在两屏状态栏出现，桌面无占位，移除后原组件布局一致。仅映射分支已走查。 536517b5 双屏私有输入验证状态栏重排保留两栏范围，堆叠拖向占位网格保留本体和映射，空位回桌面保留状态栏映射。原生桌面拆出仅代码走查。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T13:59:58.911552+00:00",
+        "rev": 7
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "c3443537e17767fd98afa035404ab1d3bd524f3b",
+          "dd71ae2aacbecfe7b9f4a1688eb929d6f2e7ceb5",
+          "f38e7185adc8c8a29b93a7cb0834ea8fa544d1f2",
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+          "649156b40de1b22004da2fb19bb0b555694392a5",
+          "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+          "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+          "0a3540d0fd330a0ecf640f33a7c51a3c82886a27"
+        ],
+        "at": "0a3540d0fd330a0ecf640f33a7c51a3c82886a27",
+        "changeAt": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "state": "include",
+        "kind": "feature",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Choose Move or Map when dragging a widget onto a Dock or status bar that supports both options.",
+        "enDetail": "Preview the drop, then map to keep the original in place, move to relocate it, or cancel. Each bar can show the widget once. Drag a shortcut between bars to transfer it. Drag a Dock stack to the status bar to move its front widget without Ctrl if supported. Dropping a stack on the desktop removes Dock shortcuts and keeps status bar shortcuts. A rejected drop leaves the stack intact. Reordering preserves display choices. Add Widget places the widget directly on the bar. A desktop card appears only for shortcut-only widgets.",
+        "title": "把组件本体拖入支持两种放置方式的 Dock 或状态栏时，可以选择移动或映射。",
+        "detail": "松手后先在目标栏预览。选择映射会保留原处的组件，选择移动会移走本体，取消则撤掉预览。同一组件在每个栏位可以显示一次。将已有映射拖到另一栏会直接转移映射。将 Dock 堆叠拖到状态栏时，当前项支持单独放置就能直接拖出，无需按 Ctrl。拖回桌面时，Dock 里的映射会解除，本体会移到桌面并保留它在状态栏的映射。落点被占用且无法堆叠时，原有堆叠和映射保持不变。调整状态栏顺序不会改变组件在哪些屏幕上显示。在栏上选择「添加组件」时，组件会直接放在栏上。若它在该栏只支持映射，桌面也会出现一张卡片。",
+        "reason": "通过 3aff8325 实际验收补证 78c88efda 的第 3、4、7 项",
+        "evidence": "checked",
+        "proof": "177359f1 验证双栏与堆叠回桌面，917a9f7c 验证 Dock 临时显示、移动和映射、双向直接转移、免 Ctrl 拖天气至状态栏且音乐留在 Dock。状态栏预览空白问题经 70c89e2c 补验，150% 两次弹菜单前后均截图核对，取消回原位，映射后与预览一致。 本次 b7d6e549 实测融合栏添加双模式天气只在两屏状态栏出现，桌面无占位，移除后原组件布局一致。仅映射分支已走查。 536517b5 双屏私有输入验证状态栏重排保留两栏范围，堆叠拖向占位网格保留本体和映射，空位回桌面保留状态栏映射。3aff8325 验收 c11c2dfe 实测本机双屏将 Dock 本体拖到露出的 Windows 桌面，原生卡片落位，Dock 容器解除，状态栏两屏映射和位置保留，模式切换后原生位置不变。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T14:56:03.785558+00:00",
+        "rev": 8
       }
     ],
     "statusbar-mode-choice-api": [
@@ -6860,6 +7097,39 @@
         "action": "edit",
         "utc": "2026-12-31T08:40:50.853166+00:00",
         "rev": 5
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "dd71ae2aacbecfe7b9f4a1688eb929d6f2e7ceb5",
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+          "67e00ba01a3614c7dc5cf7398c64921d6560ca5c"
+        ],
+        "at": "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "changeAt": "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget authors can offer Move and Map independently for the Dock and status bar.",
+        "enDetail": "Set dock.mode or statusBar.mode to 'both' and declare widget.dock.modeChoice or widget.statusBar.modeChoice, respectively, to offer Move or Map on drop. With 'both' or 'placement', Add Widget creates the widget directly on the bar. It also creates a desktop card only when statusBar.mode is 'shortcut'. Existing shortcuts transfer directly if the destination supports shortcuts and does not already display that instance.",
+        "title": "组件作者可以分别为 Dock 和状态栏提供移动或映射的选择。",
+        "detail": "将 dock.mode 或 statusBar.mode 设为 both，并分别声明 widget.dock.modeChoice 或 widget.statusBar.modeChoice，用户拖入已有组件时就能选择移动或映射。从栏上新建时，both 和 placement 都直接放置，只有 statusBar.mode 为 shortcut 才同时创建桌面卡片。已有映射跨栏时直接转移，目标栏需支持映射且未显示该实例。",
+        "reason": "核对双栏设置入口和映射行为并补齐英文标题",
+        "evidence": "checked",
+        "proof": "已有 917a9f7c 双向转移和拖动选择证据。本次 b7d6e549 实测 both 从融合栏添加后仅有状态栏位置。核对模式解析、创建和提交，核对 snowwidget 文档和类型声明。仅映射分支为代码走查。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T14:00:03.486963+00:00",
+        "rev": 6
       }
     ],
     "statusbar-shortcut-removal-hint": [
@@ -7509,6 +7779,94 @@
         "action": "add",
         "utc": "2026-12-30T14:31:47.863618+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "6bf4d6740bf9b58a1670753e93b945e3f1d2ab51",
+          "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8"
+        ],
+        "at": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "changeAt": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "3416a51e7747f8871945e88be15ebec5990cffbf",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Right-click an event, choose Upload and link · Entire series and select a writable Feishu calendar. Saving an unchanged occurrence no longer blocks upload. Retry an interrupted weekly or monthly upload to resume processing rescheduled or canceled occurrences. Occurrences moved to the same day can be edited separately.",
+        "title": "修复了本地重复日程无法从状态栏日历上传到飞书的问题。",
+        "detail": "右键日程，选择「上传并绑定 · 整个系列」，再选择可写的飞书日历。原样保存某次日程不会阻止上传。含改期或取消记录的周、月重复日程中途失败时，重试同一系列可接着处理。改期到同一天的日程仍可分别编辑。",
+        "reason": "保留 6bf4d6740 原有验证边界。536517b5 编译和定向测试通过，已核对进度保存与按原日期绑定，首次上传、真实远端中断及同日操作待实测。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T13:57:26.736944+00:00",
+        "rev": 2
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "6bf4d6740bf9b58a1670753e93b945e3f1d2ab51",
+          "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8"
+        ],
+        "at": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "changeAt": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "3416a51e7747f8871945e88be15ebec5990cffbf",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed an issue that prevented the status bar calendar from uploading local recurring events to Feishu.",
+        "enDetail": "Right-click an event, choose Upload and link · Entire series and select a writable Feishu calendar. Saving an unchanged occurrence no longer blocks upload. Retry an interrupted weekly or monthly upload to resume processing rescheduled or canceled occurrences. Occurrences moved to the same day can be edited separately.",
+        "title": "修复了本地重复日程无法从状态栏日历上传到飞书的问题。",
+        "detail": "右键日程，选择「上传并绑定 · 整个系列」，再选择可写的飞书日历。原样保存某次日程不会阻止上传。含改期或取消记录的周、月重复日程中途失败时，重试同一系列可接着处理。改期到同一天的日程仍可分别编辑。",
+        "reason": "补齐重复日程上传的英文标题，保留真实远端待验标记",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T14:00:02.085415+00:00",
+        "rev": 3
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "6bf4d6740bf9b58a1670753e93b945e3f1d2ab51",
+          "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+          "896dee35c378c641454c879cd43dc60abe1f9bc6"
+        ],
+        "at": "896dee35c378c641454c879cd43dc60abe1f9bc6",
+        "changeAt": "896dee35c378c641454c879cd43dc60abe1f9bc6",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "3416a51e7747f8871945e88be15ebec5990cffbf",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed an issue that prevented the status bar calendar from uploading local recurring events to Feishu.",
+        "enDetail": "Right-click an event, choose Upload and link · Entire series and select a writable Feishu calendar. Saving an unchanged occurrence no longer blocks upload. Retry an interrupted weekly or monthly upload to resume processing rescheduled or canceled occurrences. Occurrences moved to the same day can be edited separately. Deleting a whole series also removes linked occurrences that were rescheduled or edited individually.",
+        "title": "修复了本地重复日程无法从状态栏日历上传到飞书的问题。",
+        "detail": "右键日程，选择「上传并绑定 · 整个系列」，再选择可写的飞书日历。原样保存某次日程不会阻止上传。含改期或取消记录的周、月重复日程中途失败时，重试同一系列可接着处理。改期到同一天的日程仍可分别编辑。删除整个系列时，也会删除已绑定的改期和单独编辑过的日程。",
+        "reason": "复核 78c88efda 并补齐整系列删除的例外处理，保留实测范围",
+        "evidence": "checked",
+        "proof": "Run b5f4188c 通过组件日历入口实测真实飞书周系列。测试上传进度文件暂时无法替换，重试后主日程和改期实例 ID 一致。同日分别编辑后重载核实标题。发现整系列删除残留两个例外。896dee35c 对应 Run 3aff8325 和验收 5e65c39b，换新系列重走上传、取消、同日改期及编辑，一次删除后重载，按实例和标题均无残留。月系列、Lark、断网和状态栏提交入口未实测。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T14:31:43.056790+00:00",
+        "rev": 4
       }
     ],
     "bar-image-spin": [
@@ -8724,6 +9082,68 @@
         "action": "edit",
         "utc": "2026-12-31T08:59:07.516240+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [
+          "widget-preview-review-hints"
+        ],
+        "commits": [
+          "06892308a6d6842d22e0c5481ad3d6173617c35f",
+          "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+          "19457701edf000821fffcd7ca8a9e208951b81d4"
+        ],
+        "at": "19457701edf000821fffcd7ca8a9e208951b81d4",
+        "changeAt": "19457701edf000821fffcd7ca8a9e208951b81d4",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "The review field reports how many images were generated and suggests what to check in each, such as text, spacing and clipping. Standard previews include a wallpaper margin and show the bar behind bar widgets. Use --surface dock for both orientations or --surface status-bar for standalone and merged layouts. Select a direction or pass --merged to choose the first image. Pass --single for just that image. On the desktop, use --cell-ratio for a specific cell ratio or --single --padding 0 for the original tight crop.",
+        "title": "组件作者可以一次对比三种桌面网格比例、Dock 横竖布局，或状态栏独立和合并布局。",
+        "detail": "预览结果中的 review 会列出实际出图数量，并提示逐张检查文字、间距和裁剪等细节。普通预览在组件四周保留背景，栏位预览会显示底板。用 --surface dock 查看两个方向，用 --surface status-bar 查看两种模式，指定方向或加 --merged 可选定主图。--single 只返回主图。桌面预览可用 --cell-ratio 指定单格宽高比，或用 --single --padding 0 恢复原来的紧凑裁剪。",
+        "reason": "补充预览结果中的实际图片数量和逐张检查指引，保留多图、单图和既有验证记录。",
+        "evidence": "checked",
+        "proof": "Release 59e5dff987494c148f00f66a464c6517 和 3eab0f6577c64effb176f7e3c4686872。已核对命令说明、能力和现有组件图像，含横竖 Dock、同厚度独立与合并状态栏、桌面三种比例、单图和悬停，共 12 张对照图哈希一致。 19457701e 的 Release 构建 528287d5109a4e6ca5a0d2a91c33bc73 已核对九次预览的 review、13 张图像、失败和性能结果。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T09:36:21.402626+00:00",
+        "rev": 3
+      },
+      {
+        "tasks": [
+          "widget-preview-review-hints"
+        ],
+        "commits": [
+          "06892308a6d6842d22e0c5481ad3d6173617c35f",
+          "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+          "19457701edf000821fffcd7ca8a9e208951b81d4"
+        ],
+        "at": "19457701edf000821fffcd7ca8a9e208951b81d4",
+        "changeAt": "19457701edf000821fffcd7ca8a9e208951b81d4",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget authors can compare three desktop grid ratios, both Dock orientations or both status bar layouts in one preview.",
+        "enDetail": "The review field reports how many images were generated and suggests what to check in each, such as text, spacing and clipping. Standard previews include a wallpaper margin and show the bar behind bar widgets. Use --surface dock for both orientations or --surface status-bar for standalone and merged layouts. Select a direction or pass --merged to choose the first image. Pass --single for just that image. On the desktop, use --cell-ratio for a specific cell ratio or --single --padding 0 for the original tight crop.",
+        "title": "组件作者可以一次对比三种桌面网格比例、Dock 横竖布局，或状态栏独立和合并布局。",
+        "detail": "预览结果中的 review 会列出实际出图数量，并提示逐张检查文字、间距和裁剪等细节。普通预览在组件四周保留背景，栏位预览会显示底板。用 --surface dock 查看两个方向，用 --surface status-bar 查看两种模式，指定方向或加 --merged 可选定主图。--single 只返回主图。桌面预览可用 --cell-ratio 指定单格宽高比，或用 --single --padding 0 恢复原来的紧凑裁剪。",
+        "reason": "保留与原中文标题对应的英文标题，核对新增的检查提示。",
+        "evidence": "checked",
+        "proof": "Release 59e5dff987494c148f00f66a464c6517 和 3eab0f6577c64effb176f7e3c4686872。已核对命令说明、能力和现有组件图像，含横竖 Dock、同厚度独立与合并状态栏、桌面三种比例、单图和悬停，共 12 张对照图哈希一致。 19457701e 的 Release 构建 528287d5109a4e6ca5a0d2a91c33bc73 已核对九次预览的 review、13 张图像、失败和性能结果。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T09:36:40.280464+00:00",
+        "rev": 4
       }
     ],
     "panel-scale-media-gap": [
@@ -8817,6 +9237,37 @@
         "utc": "2026-12-31T08:59:59.848201+00:00",
         "rev": 2
       }
+    ],
+    "taskbar-xaml-lifetime": [
+      {
+        "tasks": [],
+        "commits": [
+          "e17eb808375fe68ed185e4ef57be798ea3dadcec"
+        ],
+        "at": "e17eb808375fe68ed185e4ef57be798ea3dadcec",
+        "changeAt": "e17eb808375fe68ed185e4ef57be798ea3dadcec",
+        "state": "hold",
+        "kind": "fix",
+        "affectedBases": [
+          "d1c1133a8a20e95b7b7547d05298fa1084b1c722"
+        ],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Improve stability when Windows rebuilds the taskbar interface.",
+        "enDetail": "",
+        "title": "改善 Windows 任务栏外观在界面重建时的稳定性。",
+        "detail": "",
+        "reason": "1.0.21.0 与修前源码存在共享容器及旧监听回调风险。隔离验证已确认旧通知被拦截，Explorer 堆损坏归因和真实桌面外观仍待实测，暂缓发布说明。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T14:02:00.063827+00:00",
+        "rev": 1
+      }
     ]
   },
   "checks": {
@@ -8875,10 +9326,34 @@
       "edit": 0,
       "status": "passed",
       "utc": "2026-12-31T08:39:21.5193935Z"
+    },
+    "72c27e19001344a78f1c20b1582038d2": {
+      "id": "72c27e19001344a78f1c20b1582038d2",
+      "task": "review-fixes-1231",
+      "batch": "2fdf3e9a1dbb43429008b0e76bf6202c",
+      "edit": 0,
+      "status": "passed",
+      "utc": "2026-12-31T13:55:23.0828889Z"
+    },
+    "5e65c39b5de94a0d9f4c8da0ba9cbec4": {
+      "id": "5e65c39b5de94a0d9f4c8da0ba9cbec4",
+      "task": "feishu-live-1231",
+      "batch": "736e46c87f824c7192570ec79f34a8c4",
+      "edit": 0,
+      "status": "passed",
+      "utc": "2026-12-31T14:30:58.9980162Z"
+    },
+    "c11c2dfe7e5b48a4a0d2fbd342a91773": {
+      "id": "c11c2dfe7e5b48a4a0d2fbd342a91773",
+      "task": "feishu-live-1231",
+      "batch": "736e46c87f824c7192570ec79f34a8c4",
+      "edit": 0,
+      "status": "passed",
+      "utc": "2026-12-31T14:55:12.3788699Z"
     }
   },
   "publications": [],
-  "updated": "2026-12-31T09:35:50.145498+00:00",
+  "updated": "2026-12-31T15:08:42.733001+00:00",
   "steam": {
     "builds": [
       {
@@ -9169,6 +9644,17 @@
         "digest": "b76ca8041bbf600b0d73dd2d951a89f8f79565e6d70411418fd5b5c4367edad8",
         "log": "upload-dev-20261229-005246.log",
         "source": "5424f99502ba7dd3d29699376e963400deda4d10"
+      },
+      {
+        "build": "27813865",
+        "branch": "internal-dev",
+        "version": "1.0.22.0",
+        "record": "b901b76637c84b623c78614836caa2b87e27cf29",
+        "time": 1798729562,
+        "source": "896dee35c378c641454c879cd43dc60abe1f9bc6",
+        "manifest": "750545311558489969",
+        "runtime": "1.0.22.0-185115a0867738d3",
+        "digest": "bcbce84cfc06a1f71a0ae42741d1f4a434ad3ef35268134b0c3a29f8de678c34"
       }
     ],
     "promotions": [
@@ -9224,9 +9710,254 @@
         "manifest": "6234811019316310162",
         "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
         "tailStart": 0
+      },
+      "test-27813865": {
+        "base": "5424f99502ba7dd3d29699376e963400deda4d10",
+        "target": "896dee35c378c641454c879cd43dc60abe1f9bc6",
+        "baseBuild": "27737029",
+        "build": "27813865",
+        "kind": "test",
+        "time": 1798729562,
+        "manifest": "750545311558489969"
+      },
+      "candidate-27813865": {
+        "base": "e95c08cc78c9c9535c655a5758be9560b03e2abb",
+        "target": "896dee35c378c641454c879cd43dc60abe1f9bc6",
+        "baseBuild": "27728210",
+        "build": "27813865",
+        "kind": "candidate",
+        "time": 1798729562,
+        "manifest": "750545311558489969",
+        "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
+        "tailStart": 0
       }
     },
     "parents": {
+      "b901b76637c84b623c78614836caa2b87e27cf29": [
+        "893d8cb114fd2791d937f5770c812412069a0d12"
+      ],
+      "893d8cb114fd2791d937f5770c812412069a0d12": [
+        "0a3540d0fd330a0ecf640f33a7c51a3c82886a27"
+      ],
+      "0a3540d0fd330a0ecf640f33a7c51a3c82886a27": [
+        "896dee35c378c641454c879cd43dc60abe1f9bc6"
+      ],
+      "896dee35c378c641454c879cd43dc60abe1f9bc6": [
+        "e17eb808375fe68ed185e4ef57be798ea3dadcec"
+      ],
+      "e17eb808375fe68ed185e4ef57be798ea3dadcec": [
+        "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8"
+      ],
+      "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8": [
+        "bc23a50d79789aa6520fec0d5908c4918172d8cf"
+      ],
+      "bc23a50d79789aa6520fec0d5908c4918172d8cf": [
+        "ee4d7ad3a70cbff56c7381107ad96bc3935114ae"
+      ],
+      "ee4d7ad3a70cbff56c7381107ad96bc3935114ae": [
+        "19457701edf000821fffcd7ca8a9e208951b81d4"
+      ],
+      "19457701edf000821fffcd7ca8a9e208951b81d4": [
+        "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4"
+      ],
+      "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4": [
+        "67e00ba01a3614c7dc5cf7398c64921d6560ca5c"
+      ],
+      "67e00ba01a3614c7dc5cf7398c64921d6560ca5c": [
+        "acc3bffe163ed2d3287de130cd536d82345e768e"
+      ],
+      "acc3bffe163ed2d3287de130cd536d82345e768e": [
+        "97ca52588d30695ed36e049a16e432ade7ca28ab"
+      ],
+      "97ca52588d30695ed36e049a16e432ade7ca28ab": [
+        "06892308a6d6842d22e0c5481ad3d6173617c35f"
+      ],
+      "06892308a6d6842d22e0c5481ad3d6173617c35f": [
+        "03a6c429e6a938cbe9ffacfe32f70053fd2cdd7c"
+      ],
+      "03a6c429e6a938cbe9ffacfe32f70053fd2cdd7c": [
+        "a998768c7a8dc80dc96f4294dc0cfd8465888116"
+      ],
+      "a998768c7a8dc80dc96f4294dc0cfd8465888116": [
+        "469d758113f0bc78dff943f702a4e22b35630634"
+      ],
+      "469d758113f0bc78dff943f702a4e22b35630634": [
+        "5e46aa14ed1049d77b2a14e291cc6ae8c055614c"
+      ],
+      "5e46aa14ed1049d77b2a14e291cc6ae8c055614c": [
+        "685cd07759c7e95dcdea1e4cc652997d2776fcda"
+      ],
+      "685cd07759c7e95dcdea1e4cc652997d2776fcda": [
+        "c01cef434b597fe61c29b36991c94d952ad4046d"
+      ],
+      "c01cef434b597fe61c29b36991c94d952ad4046d": [
+        "2b7d6acdcc23acf409031a00d827083707a4c850"
+      ],
+      "2b7d6acdcc23acf409031a00d827083707a4c850": [
+        "9e07cd8da5a1331c32c3cf80c7f7a79c7b6a069c"
+      ],
+      "9e07cd8da5a1331c32c3cf80c7f7a79c7b6a069c": [
+        "3f5144ae21f7e270a954c1567e720bd47023956f"
+      ],
+      "3f5144ae21f7e270a954c1567e720bd47023956f": [
+        "cf87367fe2a27078f143ee5c187686c5c844f1a5"
+      ],
+      "cf87367fe2a27078f143ee5c187686c5c844f1a5": [
+        "82b71872ee36ee0c87676d9edc9ad6cb33f230a5"
+      ],
+      "82b71872ee36ee0c87676d9edc9ad6cb33f230a5": [
+        "9d8469a21e17bdd8cdcf1707b6b9456e0bdc1fb2"
+      ],
+      "9d8469a21e17bdd8cdcf1707b6b9456e0bdc1fb2": [
+        "6d99cbfa53a06719213e4f0188c0a97285577854"
+      ],
+      "6d99cbfa53a06719213e4f0188c0a97285577854": [
+        "ea341ab4076c0c455f657491f1b0bb381bbf8b7b"
+      ],
+      "ea341ab4076c0c455f657491f1b0bb381bbf8b7b": [
+        "582ec95f7726cf0153c2e0ca9f8f1c7a39ebcf8c"
+      ],
+      "582ec95f7726cf0153c2e0ca9f8f1c7a39ebcf8c": [
+        "bbc99f23d816ed4f71585fa74d78f1188ab7b32c"
+      ],
+      "bbc99f23d816ed4f71585fa74d78f1188ab7b32c": [
+        "a6d10dde337d7401e76b200e8ff2bbdf53e52bb9"
+      ],
+      "a6d10dde337d7401e76b200e8ff2bbdf53e52bb9": [
+        "5303ab4e75b51bd5489a9fa363b0946dc4af9bb8"
+      ],
+      "5303ab4e75b51bd5489a9fa363b0946dc4af9bb8": [
+        "ad6edc890a0f7414d539d45ee62d8594843d8932"
+      ],
+      "ad6edc890a0f7414d539d45ee62d8594843d8932": [
+        "3d161fe9713067d70706a15b6eedc9c108608303"
+      ],
+      "3d161fe9713067d70706a15b6eedc9c108608303": [
+        "8130ea76469f9b27541164f67f593f280d1153b9"
+      ],
+      "8130ea76469f9b27541164f67f593f280d1153b9": [
+        "aeec27877c935a6e7aed26af6afd530eb45d0bf5"
+      ],
+      "aeec27877c935a6e7aed26af6afd530eb45d0bf5": [
+        "f0e262f4f6e5c3b2807e50328dd803a7f145bb77"
+      ],
+      "f0e262f4f6e5c3b2807e50328dd803a7f145bb77": [
+        "91ec01405c76e2e8345b57b4b52a91ff382ec557"
+      ],
+      "91ec01405c76e2e8345b57b4b52a91ff382ec557": [
+        "cf5e396d789789e29edacc53482742c20ff0918b"
+      ],
+      "cf5e396d789789e29edacc53482742c20ff0918b": [
+        "b81b995221f0aa454c592ae2fc1f51b93a80404a"
+      ],
+      "b81b995221f0aa454c592ae2fc1f51b93a80404a": [
+        "c06d3689c53d47f917eeab622396e5901af2ed29"
+      ],
+      "c06d3689c53d47f917eeab622396e5901af2ed29": [
+        "3bb009b2540b8252b87c9065920d04b2608ff397"
+      ],
+      "3bb009b2540b8252b87c9065920d04b2608ff397": [
+        "fc10611d3eab7bc9ee445203106a43b4f13fa1a9"
+      ],
+      "fc10611d3eab7bc9ee445203106a43b4f13fa1a9": [
+        "b3c08061355619792b6498f69c0eeda651d6970f"
+      ],
+      "b3c08061355619792b6498f69c0eeda651d6970f": [
+        "cb47d3614c7ef21b29769d564c50ea7ad7ef84ea"
+      ],
+      "cb47d3614c7ef21b29769d564c50ea7ad7ef84ea": [
+        "edabbd033ce60b5e516d1fafdc72199aa5939481"
+      ],
+      "edabbd033ce60b5e516d1fafdc72199aa5939481": [
+        "d96da3fa1be71d53f3b640acafcec4c6a226274a"
+      ],
+      "d96da3fa1be71d53f3b640acafcec4c6a226274a": [
+        "4325becf2356d890ebe4e528aedb539d405c77f7"
+      ],
+      "4325becf2356d890ebe4e528aedb539d405c77f7": [
+        "958fe40b78512c24eca0e601708bc358c650852e"
+      ],
+      "958fe40b78512c24eca0e601708bc358c650852e": [
+        "d402a55e81ac0d1b9c18cedf5c039051d8690154"
+      ],
+      "d402a55e81ac0d1b9c18cedf5c039051d8690154": [
+        "a644c15436f9054913c84fa8f0334aa584793be5"
+      ],
+      "a644c15436f9054913c84fa8f0334aa584793be5": [
+        "dcc9f25ced26d9e19106208d823b0d1689393742"
+      ],
+      "dcc9f25ced26d9e19106208d823b0d1689393742": [
+        "304fd6c6a26bde662f076211d483e85f9fb8b039"
+      ],
+      "304fd6c6a26bde662f076211d483e85f9fb8b039": [
+        "9a25be75a7237115b8239ccb5ed18ddf1d9e776e"
+      ],
+      "9a25be75a7237115b8239ccb5ed18ddf1d9e776e": [
+        "47ba8ff8c77c1dd6265970da9973fa2479639ed6"
+      ],
+      "47ba8ff8c77c1dd6265970da9973fa2479639ed6": [
+        "bce5859d98aa61849126457ab5f2f655100fc6ed"
+      ],
+      "bce5859d98aa61849126457ab5f2f655100fc6ed": [
+        "3e937854050da467ced579880fc81d38684d7853"
+      ],
+      "3e937854050da467ced579880fc81d38684d7853": [
+        "5e1f440f3bf71997008ca45e4f5aa3f35bdb225f"
+      ],
+      "5e1f440f3bf71997008ca45e4f5aa3f35bdb225f": [
+        "05ca0f68f241e24b32100718e08b0d4bc64a73b6"
+      ],
+      "05ca0f68f241e24b32100718e08b0d4bc64a73b6": [
+        "e2d4b2566c933f56c44579ce0e93107465ae56d6"
+      ],
+      "e2d4b2566c933f56c44579ce0e93107465ae56d6": [
+        "564c1f234ab84e402f28493ba8977181ad08eed8"
+      ],
+      "564c1f234ab84e402f28493ba8977181ad08eed8": [
+        "7e21f99308c70573cb1cc7a35b85e3f987f064ee"
+      ],
+      "7e21f99308c70573cb1cc7a35b85e3f987f064ee": [
+        "ec4cc56b6f1d3795a1d9e95f6bd47bad85d6c209"
+      ],
+      "ec4cc56b6f1d3795a1d9e95f6bd47bad85d6c209": [
+        "a84e9c50b19e86c99a1cae9e8f98cca828db6ad3"
+      ],
+      "a84e9c50b19e86c99a1cae9e8f98cca828db6ad3": [
+        "1b15d7304272dcdb9c7fbefb4d77dcca5536d074"
+      ],
+      "1b15d7304272dcdb9c7fbefb4d77dcca5536d074": [
+        "952cb03c43052318aac9cd31623f32ed4b17a2ec"
+      ],
+      "952cb03c43052318aac9cd31623f32ed4b17a2ec": [
+        "4ae49ed674635303a1e0ab9bc8dd76d6b9a4119b"
+      ],
+      "4ae49ed674635303a1e0ab9bc8dd76d6b9a4119b": [
+        "61cc01440fb54edabeabb168544b5ffe9eb6637d"
+      ],
+      "61cc01440fb54edabeabb168544b5ffe9eb6637d": [
+        "03b25c8475ae58e8367bcd7df11c18d8cd4cb9d7"
+      ],
+      "03b25c8475ae58e8367bcd7df11c18d8cd4cb9d7": [
+        "6918eb64580f1341945077bc283ae73614e72860"
+      ],
+      "6918eb64580f1341945077bc283ae73614e72860": [
+        "27990303d12c8e0a174ad09c3aa1e3f7607c63f0"
+      ],
+      "27990303d12c8e0a174ad09c3aa1e3f7607c63f0": [
+        "2833ba23cf1c188ea26abe3ef91a33c9d2036c1f"
+      ],
+      "2833ba23cf1c188ea26abe3ef91a33c9d2036c1f": [
+        "b58935da99db384f6faa2bba22825c2c6b66cc6d"
+      ],
+      "b58935da99db384f6faa2bba22825c2c6b66cc6d": [
+        "69f0cbc683420235056cc567ca2661d8e929fe51"
+      ],
+      "69f0cbc683420235056cc567ca2661d8e929fe51": [
+        "4a81c28b9fa4617200879963505d19af4ed34e3d"
+      ],
+      "4a81c28b9fa4617200879963505d19af4ed34e3d": [
+        "33ef21e5db882c566a0e3ac6c421fd85fc2c2076"
+      ],
       "33ef21e5db882c566a0e3ac6c421fd85fc2c2076": [
         "1fb8e31161650e95ff0ca45e6670a5ec34e00b5f"
       ],
@@ -9682,10 +10413,10 @@
       "manifest": "7622433529349167032"
     },
     "lastTest": {
-      "build": "27737029",
-      "source": "5424f99502ba7dd3d29699376e963400deda4d10",
-      "time": 1798476787,
-      "manifest": "6234811019316310162"
+      "build": "27813865",
+      "source": "896dee35c378c641454c879cd43dc60abe1f9bc6",
+      "time": 1798729562,
+      "manifest": "750545311558489969"
     },
     "review": null,
     "tail": [
