@@ -2,8 +2,7 @@
 
 Use this reference for materials, foreground colors, internal surfaces, glyphs,
 image composition and real preview review. For geometry, density, lists, forms,
-scrolling and popup budgets, first read [layout-system.md](layout-system.md);
-use [layout-patterns.md](layout-patterns.md) for concrete view structures.
+scrolling and popup budgets, first read [layout-system.md](layout-system.md).
 
 ## Surface ownership
 

@@ -1,6 +1,6 @@
 ---
 name: snowdesktop-lua-widget
-description: Create, edit, debug and validate SnowDesktop Lua widget packages with widget.json and main.lua. Use for widget API discovery, previews, performance checks, packaging and Workshop publishing.
+description: Create, edit, debug and validate SnowDesktop Lua widgets with widget.json and main.lua. Use for API discovery, previews, performance checks, packaging and Steam Workshop publishing or updates.
 ---
 
 # SnowDesktop Lua Widget
@@ -68,13 +68,17 @@ remaining uncertainty. Never silently switch to a copied tool or another build.
 
 | Goal | Guide |
 | --- | --- |
-| Layout, sizing or visual review | [Layout system](references/layout-system.md), [patterns](references/layout-patterns.md), [visual review](references/visual-authoring.md) |
+| Implement and verify layout, sizing or visuals | [Layout and sizing](references/layout-system.md), [visual review](references/visual-authoring.md) |
 | Explain settings and actions to assistants | [Agent operations](references/agent-operations.md) |
 | Look up a lifecycle example | Search the [scenario notes](references/api-v2.md) for the relevant section. |
 | Diagnose a discrepancy or a missing result | [API troubleshooting](references/api-troubleshooting.md) |
 | Validate, preview or export a package | [Validation and packaging](references/validation-and-packaging.md) |
 | Measure performance | [Performance evaluation](references/performance-evaluation.md) |
-| Change Steam content | [Workshop publishing](references/workshop-publishing.md). Set `$SteamBridge = $tools.SteamBridge` and review the exact changes with the user before publishing. |
+| Create or update a Workshop item, listing or tags | [Workshop publishing](references/workshop-publishing.md). Review the exact changes with the user and obtain approval before submitting. |
+
+When `$tools.DesignGuides` is set, that directory also offers optional
+`layout-design.md` for design decisions and `layout-patterns.md` for worked
+Lua examples. Open only the relevant guide when a design question arises.
 
 Treat examples as illustrations. Use the target tool for support and constraints.
 For authorized native helpers, check the host's permission, consent and package

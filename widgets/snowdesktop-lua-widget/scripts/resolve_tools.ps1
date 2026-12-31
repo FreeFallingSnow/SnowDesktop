@@ -5,6 +5,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $binding = Join-Path $root 'connection.json'
+$design = Join-Path $root 'references\design'
 
 if (-not $HostExecutable) {
     if (Test-Path -LiteralPath $binding -PathType Leaf) {
@@ -36,6 +37,7 @@ if ($LASTEXITCODE -ne 0 -or -not $info.ok -or $info.version -ne $target.VersionI
     HostExe = $target.FullName
     SnowWidget = $cli.FullName
     SteamBridge = Join-Path $target.DirectoryName 'widgets\snowdesktop-lua-widget\bin\SnowDesktopSteamBridge.exe'
+    DesignGuides = if (Test-Path -LiteralPath $design -PathType Container) { $design }
     Version = $info.version
     HasDocs = $info.commands -contains 'docs'
     SchemaVersions = $info.executableSchemaVersions

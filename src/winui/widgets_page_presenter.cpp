@@ -2088,7 +2088,7 @@ struct WidgetsPagePresenter::Impl
 
     std::wstring AgentSkillEditionLabel(bool basic) const
     {
-        return basic ? L("app.settings.widgets_skill_edition_basic", L"Basic guidance only")
+        return basic ? L("app.settings.widgets_skill_edition_basic", L"Basic")
                      : L("app.settings.widgets_skill_edition_full", L"Full");
     }
 

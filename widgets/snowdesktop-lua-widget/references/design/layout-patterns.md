@@ -1,7 +1,7 @@
 # Information layout patterns
 
 Use these structures for lists, searches and management tools after selecting
-the model in [layout-system.md](layout-system.md). They are view-building
+the model in [layout design](layout-design.md). They are view-building
 functions, not a complete package or a host-provided helper library. Use
 `informationMetrics` from that reference and read it inside each surface callback.
 Check the installed `view-contract` for the required features of each selected
@@ -231,4 +231,4 @@ For a read-only desktop list, call `informationMetrics("desktop")` and compose
 `scrollList(listBody(...), metrics)` with the body's actual inset width instead
 of carrying popup density into the desktop. Verify the selected structure using
 the acceptance cases in
-[layout-system.md](layout-system.md#layout-acceptance).
+[layout acceptance](../layout-system.md#layout-acceptance).

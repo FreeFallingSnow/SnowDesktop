@@ -191,13 +191,16 @@ std::optional<SkillManifest> ReadSkillManifest(
             JsonString(root, "edition") == "basic"};
 }
 
-bool CopySkillTree(const std::filesystem::path& source,
-    const std::filesystem::path& destination, std::string& error,
-    bool skipEditions = false)
+bool CopySkillTree(const SkillInstallStatus& status,
+    const std::filesystem::path& destination, std::string& error)
 {
-    if (ContainsExistingReparsePoint(source))
+    const auto& source = status.source;
+    const bool widget = status.package == AgentSkillPackage::LuaWidget;
+    const bool basic = widget && status.basicEdition;
+    const auto manifest = SkillEditionSource(source, basic) / L"skill.json";
+    if (ContainsExistingReparsePoint(manifest) || !IsRegularNonReparseFile(manifest))
     {
-        error = "the bundled Skill contains a link or reparse point";
+        error = "the bundled Skill manifest is unavailable or unsafe";
         return false;
     }
     std::error_code filesystemError;
@@ -206,21 +209,21 @@ bool CopySkillTree(const std::filesystem::path& source,
              filesystemError), end;
          !filesystemError && iterator != end; iterator.increment(filesystemError))
     {
-        if (skipEditions && iterator.depth() == 0 &&
-            iterator->path().filename() == L"editions")
-        {
-            iterator.disable_recursion_pending();
-            continue;
-        }
-        const auto relative = std::filesystem::relative(
-            iterator->path(), source, filesystemError);
-        if (filesystemError || relative.empty()) break;
-        const auto target = destination / relative;
         if (IsReparsePoint(iterator->path()) || iterator->is_symlink(filesystemError))
         {
             error = "the bundled Skill cannot contain links or reparse points";
             return false;
         }
+        const auto relative = iterator->path().lexically_relative(source);
+        // Both widget editions share the entry point and the entire authoring
+        // and publishing workflow. Only design supplements are full-only.
+        if ((widget && relative == L"editions") ||
+            (basic && relative == L"references/design"))
+        {
+            iterator.disable_recursion_pending();
+            continue;
+        }
+        const auto target = destination / relative;
         if (iterator->is_directory(filesystemError))
             std::filesystem::create_directories(target, filesystemError);
         else if (iterator->is_regular_file(filesystemError))
@@ -228,7 +231,7 @@ bool CopySkillTree(const std::filesystem::path& source,
             std::filesystem::create_directories(
                 target.parent_path(), filesystemError);
             if (!filesystemError)
-                std::filesystem::copy_file(iterator->path(), target,
+                std::filesystem::copy_file(relative == L"skill.json" ? manifest : iterator->path(), target,
                     std::filesystem::copy_options::none, filesystemError);
         }
         else
@@ -341,7 +344,7 @@ SkillInstallStatus InspectAgentSkill(
         basicEdition.value_or(status.installedBasicEdition);
     const auto editionSource = SkillEditionSource(bundledSkill, status.basicEdition);
     if (ContainsExistingReparsePoint(editionSource) ||
-        !IsRegularNonReparseFile(editionSource / L"SKILL.md"))
+        !IsRegularNonReparseFile(bundledSkill / L"SKILL.md"))
     {
         error = "the bundled Skill edition is unavailable";
         return status;
@@ -464,23 +467,10 @@ bool InstallOrUpdateAgentSkill(const SkillInstallStatus& status,
         error = "cannot reserve the temporary Skill installation directory";
         return false;
     }
-    const auto editionSource = SkillEditionSource(status.source, status.basicEdition);
-    if (!CopySkillTree(editionSource, staging, error,
-            status.package == AgentSkillPackage::LuaWidget && !status.basicEdition))
+    if (!CopySkillTree(status, staging, error))
     {
         std::filesystem::remove_all(staging, filesystemError);
         return false;
-    }
-    if (status.basicEdition)
-    {
-        for (const auto* directory : {L"assets", L"library", L"scripts"})
-        {
-            if (!CopySkillTree(status.source / directory, staging / directory, error))
-            {
-                std::filesystem::remove_all(staging, filesystemError);
-                return false;
-            }
-        }
     }
     if (status.package == AgentSkillPackage::LuaWidget)
     {
