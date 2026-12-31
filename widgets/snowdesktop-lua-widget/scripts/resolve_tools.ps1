@@ -33,10 +33,12 @@ $info = & $cli.FullName capabilities | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or -not $info.ok -or $info.version -ne $target.VersionInfo.ProductVersion) {
     throw 'Could not confirm the target authoring tool. Inspect this installation before continuing.'
 }
+# The host directory also supplies the Bridge's side-by-side runtime assembly.
+$bridge = Get-Item -LiteralPath (Join-Path $target.DirectoryName 'SnowDesktopSteamBridge.exe') -ErrorAction SilentlyContinue
 [pscustomobject]@{
     HostExe = $target.FullName
     SnowWidget = $cli.FullName
-    SteamBridge = Join-Path $target.DirectoryName 'widgets\snowdesktop-lua-widget\bin\SnowDesktopSteamBridge.exe'
+    SteamBridge = if ($bridge -and $bridge.VersionInfo.ProductVersion -eq $info.version) { $bridge.FullName }
     DesignGuides = if (Test-Path -LiteralPath $design -PathType Container) { $design }
     Version = $info.version
     HasDocs = $info.commands -contains 'docs'

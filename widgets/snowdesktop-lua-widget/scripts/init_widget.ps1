@@ -37,12 +37,14 @@ function Get-TargetHostLocales {
     try {
         $tools = & (Join-Path $PSScriptRoot 'resolve_tools.ps1') -HostExecutable $HostExecutable
         $response = & $tools.SnowWidget locales --host $tools.HostExe 2>$null
-        if ($LASTEXITCODE -ne 0) { return }
+        if ($LASTEXITCODE -ne 0) { throw 'The selected tool could not query host locales.' }
         $catalog = $response | ConvertFrom-Json
-        if ($catalog.ok) { $catalog.locales }
+        if (-not $catalog.ok -or -not $catalog.locales) { throw 'The target returned no locale catalog.' }
+        $catalog.locales
     }
     catch {
-        # Scaffolding also works with an older tool or without SnowDesktop installed.
+        if ($HostExecutable) { throw }
+        Write-Warning 'Scaffolding offline. Resolve the target and check its locales before delivery.'
         return
     }
 }

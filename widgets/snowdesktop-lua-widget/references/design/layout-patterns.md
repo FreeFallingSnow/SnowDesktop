@@ -1,234 +1,88 @@
-# Information layout patterns
+# Worked layout examples
 
-Use these structures for lists, searches and management tools after selecting
-the model in [layout design](layout-design.md). They are view-building
-functions, not a complete package or a host-provided helper library. Use
-`informationMetrics` from that reference and read it inside each surface callback.
-Check the installed `view-contract` for the required features of each selected
-node; require `ui.semanticMetrics.rowUnit` and semantic foreground tokens.
+These examples describe design choices using ordinary Lua arithmetic and diagrams. Inputs are measured logical lengths. Bind them to the target through the [layout workflow](../layout-system.md). The sample dimensions are illustrative.
 
-Visible interface copy belongs in literal `l10n.tr` calls at the caller.
-`item.label` represents real item data. Wire the emitted `event.id`/`event.value`
-to the package's event handler; keys identify the item, not its display index.
+## A narrow and a wide note
 
-## Selectable row with a trailing command
+```text
+Wide    [ Today  |  Review tomorrow's agenda      ]
+Narrow  [ Today                                  ]
+        [ Review tomorrow's agenda               ]
+```
 
-Use an explicit text inset inside the selectable control. A fixed trailing
-command keeps its own width; the name ellipsizes in the remaining space.
+Measure the translated caption and a useful fragment of the message. Switching at the first width that fits both removes the need for an arbitrary aspect-ratio breakpoint. If a vertical stack also fails, move the secondary caption out and keep the message.
 
 ```lua
-local function itemRow(item, commandLabel, m, width)
-    local key = "item." .. item.id
-    local controls = {
-        view.button({
-            key = key .. ".open", label = item.label,
-            width = "fill", minWidth = 0, height = m.row,
-            fontSize = m.body, textAlign = "start",
-            padding = { horizontal = m.textInset, vertical = 0 },
-            style = { foreground = "textPrimary", borderColor = "border",
-                borderWidth = m.stroke, cornerRadius = m.radius },
-            events = { click = { id = "item.open", value = item.id } },
-        }),
-        view.button({
-            key = key .. ".command", label = commandLabel,
-            width = m.row * 3, height = m.row, flexShrink = 0,
-            fontSize = m.body, textAlign = "center",
-            padding = { horizontal = m.textInset, vertical = 0 },
-            style = { foreground = "textPrimary", borderColor = "border",
-                borderWidth = m.stroke, cornerRadius = m.radius },
-            events = { click = { id = "item.command", value = item.id } },
-        }),
-    }
-    -- Reserve two row units of width for a useful name before keeping commands inline.
-    if width < m.row * 5 + m.gapSmall then
-        controls[2].width = "fill"
-        local height = m.row * 2 + m.gapSmall
-        return view.column({
-            key = key, width = "fill", height = height, flexShrink = 0,
-            gap = m.gapSmall, children = controls,
-        }), height
+local function notePlan(w, h, inset, gap, caption, fragment, line)
+    local inner = math.max(0, w - 2 * inset)
+    if inner >= caption + gap + fragment then
+        return "side", inner - caption - gap
     end
-    return view.row({
-        key = key, width = "fill", height = m.row, flexShrink = 0,
-        gap = m.gapSmall, children = controls,
-    }), m.row
+    if h - 2 * inset >= 2 * line + gap and inner >= caption then
+        return "stack", inner
+    end
+    return "message", inner
 end
 ```
 
-The command width and name budget are examples for a short localized verb,
-not universal button widths. Measure the actual labels and adjust those budgets;
-the narrow branch places the command below the name. A glyph command can use a
-square row box only after its meaning, font mapping and accessible label are verified.
+Try a caption of 48, a fragment of 88, a gap of 8 and an inset of 12. At a width of 168 the pair fits exactly. At 167 examine whether a second line fits vertically. A longer localized caption changes that boundary naturally.
 
-## List body and one outer scroll owner
+## A media strip in either orientation
 
-The body below intentionally has no outer inset and owns no scrolling, so it
-can also be composed into a form. Empty content still has a positive line budget.
+```text
+Thin horizontal    [ ◀   ▶   ▶▶ ]
+Roomy horizontal   [ ◀   ▶   ▶▶   Track title    ]
+Vertical           [ ◀ ]
+                   [ ▶ ]
+                   [ ▶▶ ]
+```
+
+Choose the controls that must stay visible. Lay out along the strip's long axis. A narrow vertical strip can stack controls and move the title to a panel. A thick horizontal strip can add a second line for the artist. Reserve complete hit areas before offering space to the title.
 
 ```lua
-local function listBody(items, commandLabel, emptyLabel, m, width)
-    local rows = {}
-    local minimumItemHeight = m.row
-    for _, item in ipairs(items) do
-        local node, height = itemRow(item, commandLabel, m, width)
-        rows[#rows + 1] = node
-        minimumItemHeight = math.max(minimumItemHeight, height)
-    end
-    if #rows == 0 then
-        minimumItemHeight = m.row * 2
-        rows[1] = view.text({
-            key = "items.empty", text = emptyLabel, width = "fill",
-            height = m.row * 2, flexShrink = 0, fontSize = m.body,
-            textWrap = "wrap", maxLines = 2, verticalAlign = "center",
-            style = { foreground = "textSecondary" },
-        })
-    end
-    return view.column({
-        key = "items.body", width = "fill", height = "auto",
-        gap = m.gapSmall, children = rows,
-    }), minimumItemHeight
-end
-
-local function scrollList(body, m)
-    return view.scroll({
-        key = "items.viewport", width = "fill", height = "fill",
-        children = {
-            view.column({
-                key = "items.inset", width = "fill", height = "auto",
-                padding = m.inset, children = { body },
-            }),
-        },
-    })
+local function stripPlan(available, button, gap, inset, titleMinimum)
+    local controls = 3 * button + 2 * gap
+    local inner = math.max(0, available - 2 * inset)
+    if inner < controls then return "primary", math.min(button, inner) end
+    local room = inner - controls - gap
+    if room < titleMinimum then return "controls", controls end
+    return "with-title", room
 end
 ```
 
-Use `scrollList` only when its allocated bounds remain positive after the child
-inset. For an extremely narrow host-constrained surface, reduce the content
-inset from actual width as in the management pattern below. For large collections,
-select the documented virtual-list contract instead of emitting an unbounded
-node tree; a virtual list owns its viewport and replaces this outer scroll.
+For a very small allocation expose the primary action and a way to reach the rest. Use a stable preferred length during measurement. Use the actual allocation for the final fit. Try changing titles while the pointer rests over a button.
 
-## Management form with constrained-height fallback
+## A selectable row with a trailing action
 
-This pattern has a fixed header, one body viewport and a fixed footer when room
-allows. `headerHeight` and `footerHeight` are the actual budgets of the supplied
-nodes, including any internal gaps. All three nodes use `width="fill"`; the body
-is auto-height and does not contain its own scrolling region.
-`minimumBodyHeight` comes from `listBody`, including a reflowed or empty item;
-for a settings form, pass the height of its smallest useful complete field group.
+```text
+[ ✓  Microphone                              ⋯ ]
+[    Headphones                              ⋯ ]
+```
+
+Reserve the trailing button and its gap first. Give the remaining width to the selection target. Align the two text starts even when a checkmark is absent. Keep the selected band's extent clear of the trailing action. Verify that pressing the menu never also changes the selection.
+
+## A list with a fixed header and footer
+
+```text
+[ Search                                     ]
+[ First matching item                     ↑  ]
+[ Another matching item                   ↓  ]
+[                         Cancel       Apply ]
+```
+
+For a 240-unit height, reserve 40 for search, 44 for actions and two 8-unit gaps. The viewport gets 140. With 28-unit rows and 4-unit gaps, four complete rows fit. Leave the remainder for a visible hint of the next row or increase the blank space at the end.
 
 ```lua
-local function managementPanel(key, width, height, m,
-        header, headerHeight, body, footer, footerHeight, minimumBodyHeight)
-    local inset = math.min(m.inset, width / 4)
-    local fixedHeight = headerHeight + footerHeight
-        + inset * 2 + m.gap * 2
-    local usefulBodyHeight = minimumBodyHeight + m.gapSmall * 2
-
-    if height - fixedHeight < usefulBodyHeight then
-        return view.scroll({
-            key = key .. ".all", width = "fill", height = "fill",
-            children = {
-                view.column({
-                    key = key .. ".content", width = "fill", height = "auto",
-                    padding = inset, gap = m.gap,
-                    children = { header, body, footer },
-                }),
-            },
-        })
-    end
-
-    local function fixedRegion(suffix, node, regionHeight)
-        return view.column({
-            key = key .. suffix, width = "fill", height = regionHeight,
-            flexShrink = 0, padding = { horizontal = inset, vertical = 0 },
-            children = { node },
-        })
-    end
-    return view.column({
-        key = key, width = "fill", height = "fill",
-        padding = { vertical = inset, horizontal = 0 }, gap = m.gap,
-        children = {
-            fixedRegion(".header", header, headerHeight),
-            view.scroll({
-                key = key .. ".body", width = "fill", height = "fill",
-                children = {
-                    view.column({
-                        key = key .. ".body.inset", width = "fill", height = "auto",
-                        padding = { horizontal = inset, vertical = m.gapSmall },
-                        children = { body },
-                    }),
-                },
-            }),
-            fixedRegion(".footer", footer, footerHeight),
-        },
-    })
+local function listBudget(h, header, footer, gap, row, rowGap)
+    local body = math.max(0, h - header - footer - 2 * gap)
+    return body, math.floor((body + rowGap) / (row + rowGap))
 end
 ```
 
-Read actual width/height in the panel callback. The request passed to
-`widget.openPanel` is not a substitute. The fallback changes the scroll owner;
-it preserves normal control sizes and keeps the footer reachable by scrolling.
-Do not retain both body and whole-form scrolling for the same axis.
+If there is no room for a complete row, compact the surrounding controls or let the entire form scroll. Keep a single scroll owner for that region. Try an empty list, one more item than fits and a focused item at the end.
 
-## Search or settings form composition
+## A settings form in a short popup
 
-The search is a two-row header (visible label + input); the footer is one row.
-Each node declares its budget instead of estimating header height from the
-number of children. A settings form can supply labeled field rows as `body`
-using the same management structure.
+Start with a search control, grouped fields and a save action. Measure the longest label and the minimum usable input width. Place labels above inputs once two columns fail. Keep help text with its field. When validation adds a line, scroll the focused input and its error into view together.
 
-```lua
-local function searchPanel(context, model)
-    local m = informationMetrics("popup")
-    local headerHeight = m.row * 2 + m.gapSmall
-    local header = view.column({
-        key = "search.header.content", width = "fill", height = headerHeight,
-        flexShrink = 0, gap = m.gapSmall,
-        children = {
-            view.text({
-                key = "search.label", text = l10n.tr("example.search.label"),
-                width = "fill", height = m.row, flexShrink = 0,
-                fontSize = m.heading, verticalAlign = "center",
-                style = { foreground = "textPrimary" },
-            }),
-            view.searchBox({
-                key = "search.query", value = model.query,
-                width = "fill", height = m.row, flexShrink = 0,
-                fontSize = m.body, maxBytes = 256,
-                padding = { horizontal = m.textInset, vertical = 0 },
-                style = { foreground = "textPrimary", borderColor = "border",
-                    borderWidth = m.stroke, cornerRadius = m.radius },
-                accessibility = { label = l10n.tr("example.search.label") },
-                events = { change = { id = "query.change" }, submit = { id = "query.submit" } },
-            }),
-        },
-    })
-    local inset = math.min(m.inset, context.layoutSize.width / 4)
-    local body, minimumBodyHeight = listBody(model.items,
-        l10n.tr("example.item.command"), l10n.tr("example.items.empty"), m,
-        context.layoutSize.width - inset * 2)
-    local footer = view.button({
-        key = "search.done", label = l10n.tr("example.done"),
-        width = "fill", height = m.row, flexShrink = 0,
-        fontSize = m.body, textAlign = "center",
-        padding = { horizontal = m.textInset, vertical = 0 },
-        style = { foreground = "textPrimary", borderColor = "border",
-            borderWidth = m.stroke, cornerRadius = m.radius },
-        events = { click = { id = "panel.done" } },
-    })
-    return managementPanel("search.panel",
-        context.layoutSize.width, context.layoutSize.height, m,
-        header, headerHeight, body, footer, m.row, minimumBodyHeight)
-end
-```
-
-Replace the example localization keys with the package's literal keys and
-provide every declared locale. Populate real or isolated preview data, handle
-query/loading/error states that apply, and route the commands through `event`.
-When a title must wrap, increase its row budget and `headerHeight` together.
-For a read-only desktop list, call `informationMetrics("desktop")` and compose
-`scrollList(listBody(...), metrics)` with the body's actual inset width instead
-of carrying popup density into the desktop. Verify the selected structure using
-the acceptance cases in
-[layout acceptance](../layout-system.md#layout-acceptance).
+Try cancelling after editing a hidden field, reopening the form and changing language while a row has focus. A stable field identity makes it possible to return to the same item after reflow.

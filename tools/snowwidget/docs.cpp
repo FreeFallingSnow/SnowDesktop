@@ -1,10 +1,12 @@
 #include "docs.h"
+#include "commands.h"
 
 #include "common/json_value.h"
 #include "platform/application_version.h"
 #include "widget/api/widget_api_registry.h"
 #include "widget/api/widget_system_contract_json.h"
 #include "widget/api/widget_view_contract_json.h"
+#include "widget/packages/widget_package_limits.h"
 
 #include <windows.h>
 
@@ -399,6 +401,35 @@ struct Catalog
         }
     }
 
+    void AddAuthoringTools()
+    {
+        using namespace snowdesktop::widget;
+        std::set<std::string_view> names;
+        for (const auto& command : commands)
+        {
+            if (!names.insert(command.name).second)
+                issues.push_back("Duplicate command " + std::string(command.name));
+            auto& entry = Add("command", std::string(command.name));
+            entry.details += "  snowwidget " + entry.name;
+            if (!command.arguments.empty()) entry.details += " " + std::string(command.arguments);
+            entry.details += '\n';
+            entry.searchTerms += " ";
+            entry.searchTerms += command.arguments;
+            if (entry.name == "validate")
+                entry.details += "  Package limits in bytes: archive " + std::to_string(kMaxArchiveBytes) +
+                    ", extracted " + std::to_string(kMaxExtractedBytes) +
+                    ", entry " + std::to_string(kMaxEntryLuaBytes) +
+                    ", preview " + std::to_string(kMaxPreviewBytes) +
+                    ", resource " + std::to_string(kMaxResourceBytes) +
+                    ". Files: " + std::to_string(kMaxPackageFiles) +
+                    ". Resources: " + std::to_string(kMaxPackageResources) + ".\n";
+        }
+        // Manifest keys have their own namespace, separate from Lua descriptor fields.
+        for (const auto& [key, hint] : guidanceByKey)
+            if (key.starts_with("manifest "))
+                Add("manifest", key.substr(9));
+    }
+
     Catalog()
     {
         for (const auto& hint : guidance)
@@ -414,6 +445,7 @@ struct Catalog
         AddOperations(system, false);
         AddViews();
         AddFeatures();
+        AddAuthoringTools();
         for (const auto& [name, body] : lua.types)
         {
             const auto first = body.find('\n');

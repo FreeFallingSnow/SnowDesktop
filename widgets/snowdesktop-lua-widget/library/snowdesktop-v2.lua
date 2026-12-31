@@ -99,6 +99,7 @@
 ---@field value? string|number|boolean|(string|number|boolean)[] Required by comparison operators and omitted by set/unset/truthy/falsy. countEquals takes an integer from 0 through 64 for a multiSelect source, or {count, separator} to count distinct value prefixes.
 
 ---@class SnowSettingField
+---@field agentDescription? string English effect, scope, precedence and side effects for assistants. Up to 2048 UTF-8 bytes. See agent.settingDescriptions.
 ---@field key string
 ---@field label string
 ---@field description? string Localized supporting text rendered below the field; up to 2048 UTF-8 bytes.
@@ -708,7 +709,17 @@
 ---@field fit? 'fill'|'contain' Defaults to fill. Contain fits the unit square without stretching.
 ---@field when? SnowWidgetOutlineCondition Other values use the default outline. Requires widget.outline.condition.
 
+---@class SnowAgentArgument Named input to an assistant action. Argument IDs follow the action ID rules.
+---@field type 'string'|'boolean'|'number'|'integer' Strings accept up to 4096 UTF-8 bytes. Numbers must be finite.
+---@field description string Nonempty English meaning and units, up to 1024 UTF-8 bytes.
+---@field required? boolean Defaults to true. Handle an omitted optional argument explicitly.
+
+---@class SnowAgentAction A callable operation on one instance. Use stable IDs of 1-64 ASCII letters, digits, dots, underscores or hyphens.
+---@field description string Nonempty English outcome and side effects, up to 1024 UTF-8 bytes.
+---@field arguments? table<string, SnowAgentArgument> Up to 16 named inputs. Unknown arguments are rejected.
+
 ---@class SnowWidgetDefinition
+---@field agentActions? table<string, SnowAgentAction> Up to 16 actions by ID. See agent.actions. Dispatch reaches event as agent.action without a trusted gesture or extra permissions.
 ---@field outline? SnowWidgetOutline Desktop surface geometry. Requires widget.outline.
 ---@field name? string
 ---@field render? fun(context: SnowWidgetContext, model: any) Exactly one of render or view is required in API v2.
@@ -740,7 +751,8 @@
 
 ---@class SnowWidgetEvent Lifecycle event. Raw pointer events are emitted only for immediate render surfaces; declarative views use explicit node pointer actions and host-owned visual state.
 ---@field items? SnowFilesystemPickerTaskValue[] fileDrop selections: opaque read handles, basenames and kinds; no absolute paths.
----@field kind 'visibility'|'resize'|'pointer'|'timer'|'schedule'|'frame'|'action'|'selection'|'environment'|'settings.changed'|'panel'|'dialog'|'popover'|'floating'|'data.change'|'task.complete'|'native.event'|'audio.state'|'audio.command'|'slot.changed'|'notification.delivered'|'notification.action'|'shared.run'|'shared.cancel'|'shared.change'
+---@field arguments? table<string, string|number|boolean> Validated inputs for agent.action. Use id for dispatch. Delivery does not confirm a side effect.
+---@field kind 'agent.action'|'visibility'|'resize'|'pointer'|'timer'|'schedule'|'frame'|'action'|'selection'|'environment'|'settings.changed'|'panel'|'dialog'|'popover'|'floating'|'data.change'|'task.complete'|'native.event'|'audio.state'|'audio.command'|'slot.changed'|'notification.delivered'|'notification.action'|'shared.run'|'shared.cancel'|'shared.change'
 ---@field action? 'click'|'change'|'selectionChange'|'focus'|'blur'|'submit'|'doubleClick'|'pointerDown'|'pointerMove'|'pointerUp'|'wheel'|'keyDown'|'keyUp'|'opened'|'closed'|'backgroundPress'|string Declare widget.panel.backgroundPress for non-trusted panel, dialog or popover header and margin presses.
 ---@field id? string
 ---@field name? string
@@ -813,7 +825,7 @@
 ---@field itemIds? string[] Opaque affected host item IDs for slot.changed.
 ---@field relatedSlotId? string Source collection ID for an atomic cross-slot transfer, including its undo/redo event.
 ---@field relatedRevision? integer Revision of relatedSlotId after the same transaction.
----@field source? 'pointer'|'keyboard'|'ime'|'commit'|'host.drop'|'host.picker'|'host.menu'|'host.keyboard'|string Host interaction source; host.* values identify slot.changed transactions.
+---@field source? 'agent'|'pointer'|'keyboard'|'ime'|'commit'|'host.drop'|'host.picker'|'host.menu'|'host.keyboard'|string Host interaction source; host.* values identify slot.changed transactions.
 ---@field taskId? integer
 ---@field state? 'unavailable'|'locked'|'idle'|'listening'|'invited'|'connecting'|'waiting'|'roomReady'|'waitingPeer'|'connected'|'busy' Steam multiplayer.state.
 ---@field host? boolean Whether this instance owns the active Steam lobby.

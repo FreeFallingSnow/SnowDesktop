@@ -11,6 +11,7 @@
 #include "widget/api/widget_system_contract_json.h"
 #include "widget/api/widget_view_contract_json.h"
 #include "gpu_diagnostics.h"
+#include "commands.h"
 #include "docs.h"
 #include "common/json_value.h"
 #include "common/l10n.h"
@@ -35,48 +36,16 @@ namespace
 {
 void PrintUsage()
 {
-    std::cout
-        << "SnowDesktop widget package tool\n"
-        << "  snowwidget --help\n"
-        << "  snowwidget --version\n"
-        << "  snowwidget capabilities\n"
-        << "  snowwidget docs [--list [kind [prefix]] | --search words... | name... | --all [kind] | --check]\n"
-        << "  snowwidget locales [--host SnowDesktop.exe]\n"
-        << "  snowwidget api-contract\n"
-        << "  snowwidget system-contract\n"
-        << "  snowwidget view-contract\n"
-        << "  snowwidget gpu-diagnostics <new-output.jsonl> [--samples 2..120] [--interval-ms 250..5000]\n"
-        << "  snowwidget inspect <package-directory>\n"
-        << "  snowwidget lint <package-directory>\n"
-        << "  snowwidget quality <package-directory>\n"
-        << "  snowwidget test <package-directory>\n"
-        << "  snowwidget permissions <package-directory>\n"
-        << "  snowwidget profile <package-directory> <new-output-directory> [--seconds 1..60] [--warmup-seconds 0..30] [--workload idle|redraw] [--interval-ms 8..1000] [--modules lua,render,...] [--input-sample-every 1..1000] [--scope-cpu] [--offline] [preview options]\n"
-        << "  snowwidget preview <package-directory> <output.png>"
-           " [--columns N] [--rows N] [--dpi N]"
-           " [--canvas-size N] [--padding N]"
-           " [--locale CODE]"
-           " [--appearance dark|light|glass-dark|glass-light|glass-transparent|acrylic-dark|acrylic-light]"
-           " [--theme dark|light]"
-           " [--data-state ready|empty|loading|error|stale|permission-denied]"
-           " [--background image-file]"
-           " [--content-only]"
-           " [--surface desktop|panel|dialog|popover|status-bar|status-panel|dock-horizontal|dock-vertical|dock-panel|floating] [--floating-id ID] [--corner-radius PX]"
-           " [--bar-thickness 16..192] [--hover-x PX --hover-y PX]"
-           " [--panel-width PX] [--panel-height PX] [--time-ms UNIX_MS]"
-           " [--storage key=value] [--host SnowDesktop.exe]\n"
-        << "  snowwidget preview-native <collection|collection-group|file-group|file-categories|folder-mapping|calendar-panel|control-panel|tray-panel|resource-panel|status-bar|all> <output-directory>"
-           " [--dpi N] [--locale CODE]"
-           " [--appearance dark|light|glass-dark|glass-light|glass-transparent|acrylic-dark|acrylic-light]"
-           " [--background image-file]"
-           " [--transparent] [--content-only]"
-           " [--icon-preset none|default|transparent-glass|dark-glass|light-glass] [--icon-only]"
-           " [--canvas-width N] [--canvas-height N] [--padding N]"
-           " [--host SnowDesktop.exe]\n"
-        << "  snowwidget validate <package-directory>\n"
-        << "  snowwidget pack <package-directory> <output.snowwidget> [--host SnowDesktop.exe] [--previous-package <archive.snowwidget>]\n"
-        << "  snowwidget verify-install <archive.snowwidget> [--host SnowDesktop.exe] [--previous-package <archive.snowwidget>]\n"
-        << "  snowwidget publish-local <package-directory> <catalog-directory>\n";
+    std::cout << "SnowDesktop widget package tool\n"
+                 "  snowwidget --help\n"
+                 "  snowwidget --version\n"
+                 "  snowwidget capabilities\n";
+    for (const auto& command : snowdesktop::authoring::commands)
+    {
+        std::cout << "  snowwidget " << command.name;
+        if (!command.arguments.empty()) std::cout << ' ' << command.arguments;
+        std::cout << '\n';
+    }
 }
 
 std::string WideToUtf8(const std::wstring& value)
@@ -778,11 +747,15 @@ int wmain(int argc, wchar_t** argv)
                "\"contentOnly\":true,"
                "\"settings\":[\"listMode\",\"scrollContainerMode\","
                "\"dateHeaders\",\"showFileCategories\","
-               "\"showSearchBox\"]},\"commands\":["
-               "\"docs\",\"locales\",\"api-contract\",\"system-contract\",\"view-contract\",\"inspect\","
-               "\"lint\",\"quality\",\"test\",\"profile\",\"preview\",\"permissions\","
-               "\"preview-native\",\"gpu-diagnostics\",\"validate\",\"pack\",\"verify-install\",\"publish-local\"]}"
-            << '\n';
+               "\"showSearchBox\"]},\"commands\":[";
+        first = true;
+        for (const auto& command : snowdesktop::authoring::commands)
+        {
+            if (!first) std::cout << ',';
+            first = false;
+            std::cout << JsonEscape(command.name);
+        }
+        std::cout << "]}" << '\n';
         return 0;
     }
     if (argc >= 2 && std::wstring_view(argv[1]) == L"docs")

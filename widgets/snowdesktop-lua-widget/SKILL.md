@@ -1,85 +1,56 @@
 ---
 name: snowdesktop-lua-widget
-description: Create, edit, debug and validate SnowDesktop Lua widgets with widget.json and main.lua. Use for API discovery, previews, performance checks, packaging and Steam Workshop publishing or updates.
+description: Create, edit, debug and validate SnowDesktop Lua widgets with widget.json and main.lua. Use for API discovery, layout implementation, previews, profiling, packaging and Steam Workshop releases or updates.
 ---
 
 # SnowDesktop Lua Widget
 
-Work in the authorized development directory opened from SnowDesktop's
-**Settings → Widgets → Component Development Tools**. For explicit maintenance
-of built-in packages or the Skill, work in the authorized checkout. Inspect
-installed packages read-only. Preserve the UUID of an existing widget.
+Edit the authorized component development directory or an explicitly requested source checkout. Inspect installed packages read-only. Preserve the UUID of an existing widget. Keep evidence and temporary files outside the package.
 
 ## Use the bundled tools
 
-Resolve `$SkillRoot` to the directory of the loaded SKILL.md. For an installed
-Skill use the bound installation. For a checkout or a different trusted build,
-pass its explicit `-HostExecutable` to the resolver. No Skill installation is
-needed. Keep lookup, lint, preview and packaging on that same build.
+Set `$SkillRoot` to the directory containing this file. Resolve the bound installation once. In a checkout or when targeting a different trusted build, set `$TargetExe` to its SnowDesktop.exe and pass `-HostExecutable $TargetExe` to the resolver. No installation step is needed.
 
 ```powershell
-$resolve = Join-Path $SkillRoot 'scripts\resolve_tools.ps1'
-$tools = & $resolve  # For a checkout use: $tools = & $resolve -HostExecutable $TargetExe
+$resolve = Join-Path $SkillRoot 'scripts/resolve_tools.ps1'
+$tools = & $resolve
 $SnowWidget = $tools.SnowWidget
 $HostExe = $tools.HostExe
 $tools
 ```
 
-When `HasDocs` is true, use the smallest useful lookup. Skip discovery for a
-known ID. Each row below is an alternative.
+Keep documentation, checks, preview, packaging and publication on this build. Use the target's built-in documentation for facts, including when the editor has a local declaration library. Re-resolve after switching builds.
 
-| Need | PowerShell |
+## Look up only what you need
+
+When `$tools.HasDocs` is true, choose the shortest route. Read the detail of each API you intend to use. Reuse results within this build.
+
+| Starting point | Query |
 | --- | --- |
-| Discover kinds and namespaces | `& $SnowWidget docs` |
-| Browse summaries without knowing names | `& $SnowWidget docs --list topic` or `& $SnowWidget docs --list function draw.` |
-| Find candidates by English keywords | `& $SnowWidget docs --search disk history` |
-| Get usage, parameters and constraints together | `& $SnowWidget docs draw.text node/button` |
-| Inspect a referenced type or property | `& $SnowWidget docs type/SnowRect property/textAlign` |
+| Unknown capabilities | `& $SnowWidget docs` for kinds, counts and namespaces |
+| Known category | `& $SnowWidget docs --list $Kind` or append a name prefix |
+| Known intent | `& $SnowWidget docs --search @Words` with a few English terms |
+| Known names | `& $SnowWidget docs @Ids` with one or more exact `kind/name` strings |
 
-Before coding, read the selected entries by exact name. Follow type links
-only for fields still unclear. If a search misses, drop a keyword or browse
-the relevant kind and prefix. On a coverage warning run `docs --check`.
-Reserve `docs --all` for a complete export. Check support separately from permission and live
-data availability. An empty search, omitted field or empty preview cannot
-establish that a feature is unsupported.
+For example, `& $SnowWidget docs command/preview manifest/defaultSize` reads both entries in one call. Follow referenced types only as needed. Request `docs --all` only for a full export. If a query misses, drop a term and browse the kind. Check a coverage warning with `docs --check`.
 
-For older builds or structured processing, filter `capabilities` for features,
-`api-contract` for callable functions, `system-contract` for topics and tasks,
-and `view-contract` for nodes, properties and events. When a fact is absent,
-check the matching implementation or probe the target, then report any
-remaining uncertainty. Never silently switch to a copied tool or another build.
+On older tools use `& $SnowWidget --help` for supported commands and select only relevant fields from `capabilities` or the matching structured contract. A miss, a missing field and an empty result each need [investigation](references/api-troubleshooting.md) before concluding that an API is unavailable. Never substitute a different installation.
 
-## Author and verify
+## Follow the requested workflow
 
-- For a new package use `scripts/init_widget.ps1` with a new `-Destination`,
-  `-Slug`, `-Name`, `-Author` and the selected `-HostExecutable $HostExe`.
-  Check the target's supported versions and `& $SnowWidget locales --host $HostExe`.
-  Translate literal keys for the declared locales.
-- Keep resources inside the package. Load resources and modules during setup.
-  Keep I/O, subscriptions and persistence out of rendering. Use the surface
-  bounds and palette for each callback. Let the host compose the outer material.
-- Declare only the features and permissions in use. Probe optional dependencies.
-  Publish a supporting host before requiring new features in Workshop packages.
-- Set `$Widget` to the package directory and run `& $SnowWidget lint $Widget`. For changed visuals
-  use `preview` and inspect the result. Verify interactive behavior in the host.
-  Use `& $SnowWidget --help` for current command options.
+Start with the matching guide. Each lookup below a guide's heading is a read-only example for the target. Skip queries already answered. Set `$Widget` to the package directory.
 
-## Read only the relevant workflow
-
-| Goal | Guide |
+| Work | Read |
 | --- | --- |
-| Implement and verify layout, sizing or visuals | [Layout and sizing](references/layout-system.md), [visual review](references/visual-authoring.md) |
-| Explain settings and actions to assistants | [Agent operations](references/agent-operations.md) |
-| Look up a lifecycle example | Search the [scenario notes](references/api-v2.md) for the relevant section. |
-| Diagnose a discrepancy or a missing result | [API troubleshooting](references/api-troubleshooting.md) |
-| Validate, preview or export a package | [Validation and packaging](references/validation-and-packaging.md) |
-| Measure performance | [Performance evaluation](references/performance-evaluation.md) |
-| Create or update a Workshop item, listing or tags | [Workshop publishing](references/workshop-publishing.md). Review the exact changes with the user and obtain approval before submitting. |
+| Create or change a package, select APIs, handle data or permissions | [Implementation](references/api-v2.md) |
+| Implement sizing and interactions on each surface | [Layout and sizing](references/layout-system.md) |
+| Prepare assets, render and review previews | [Visual verification](references/visual-authoring.md) |
+| Expose settings and actions to assistants | [Agent operations](references/agent-operations.md) |
+| Explain a discrepancy or missing value | [API troubleshooting](references/api-troubleshooting.md) |
+| Measure cost or compare changes | [Performance evaluation](references/performance-evaluation.md) |
+| Check a change or deliver an archive | [Validation and packaging](references/validation-and-packaging.md) |
+| Create or update a Workshop item, listing or tags | [Workshop publishing](references/workshop-publishing.md) |
 
-When `$tools.DesignGuides` is set, that directory also offers optional
-`layout-design.md` for design decisions and `layout-patterns.md` for worked
-Lua examples. Open only the relevant guide when a design question arises.
+Verify the requested outcome and report what was observed, including any untested live behavior. Obtain approval for the exact Workshop change before submission.
 
-Treat examples as illustrations. Use the target tool for support and constraints.
-For authorized native helpers, check the host's permission, consent and package
-validation requirements before use.
+When `$tools.DesignGuides` is set and design advice is useful, open `layout-design.md` there for composition and visual decisions or `layout-patterns.md` for worked examples. Both editions share the complete development and release workflow.

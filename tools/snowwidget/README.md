@@ -23,6 +23,14 @@ operation inherits both. Give a feature shared by several operations its own
 guidance. Associated operations are listed from the registry.
 Review behavior separately when changing an existing API's meaning.
 
+Use `docs --list command` and `docs --list manifest` for authoring tools and
+package fields. For example, `docs command/preview manifest/defaultSize`
+returns both details. [Command syntax](commands.h) feeds help, discovery and
+the command entries. Check it against the argument parser. Verify manifest
+guidance against both package validation and the runtime manifest reader.
+Coverage checks can detect missing guidance for a registered command.
+They cannot infer an unregistered manifest key or a change in semantics.
+
 For programs, the JSON exports remain available. In `system-contract`,
 `dataTopics[].history` describes the subscription's channels, options and
 window. An explicit null means unsupported. Absence in an older tool means

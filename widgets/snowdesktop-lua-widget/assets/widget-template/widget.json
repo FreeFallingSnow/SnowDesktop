@@ -17,12 +17,6 @@
     "en-US": {
       "lua_widget.template.name": "Example Widget",
       "lua_widget.template.description": "A minimal example for creating a SnowDesktop Lua widget.",
-      "lua_widget.template.preview_intro": "Choose a starting size. You can resize it anytime after adding.",
-      "lua_widget.template.preview_compact": "At a Glance",
-      "lua_widget.template.preview_compact_hint": "Keep today's highlight close at hand.",
-      "lua_widget.template.preview_expanded": "More to See",
-      "lua_widget.template.preview_expanded_hint": "See the full note when you have a little more room.",
-      "lua_widget.template.preview_label": "Daily Focus",
       "lua_widget.template.preview_message": "Small steps, every day."
     }
   },
@@ -31,47 +25,18 @@
     "rows": 1
   },
   "previewData": {
-    "introduction": "Choose a starting size. You can resize it anytime after adding.",
-    "introductionKey": "lua_widget.template.preview_intro",
     "storage": {
       "message": "Small steps, every day."
     },
     "storageKeys": {
       "message": "lua_widget.template.preview_message"
-    },
-    "variants": [
-      {
-        "id": "compact",
-        "title": "At a Glance",
-        "titleKey": "lua_widget.template.preview_compact",
-        "description": "Keep today's highlight close at hand.",
-        "descriptionKey": "lua_widget.template.preview_compact_hint",
-        "size": {
-          "columns": 2,
-          "rows": 1
-        }
-      },
-      {
-        "id": "expanded",
-        "title": "More to See",
-        "titleKey": "lua_widget.template.preview_expanded",
-        "description": "See the full note when you have a little more room.",
-        "descriptionKey": "lua_widget.template.preview_expanded_hint",
-        "size": {
-          "columns": 3,
-          "rows": 2
-        }
-      }
-    ]
+    }
   },
   "requiredFeatures": [
-    "layout.relativeUnits",
     "lifecycle.model",
     "l10n.basic",
-    "ui.semanticMetrics.rowUnit",
     "view.theme.tokens",
-    "view.tree.core",
-    "widget.context"
+    "view.tree.core"
   ],
   "optionalFeatures": [],
   "resources": {},
