@@ -250,6 +250,25 @@ RECT TransitionSourceRegion(HWND source, SIZE size)
     return snowdesktop::dock_thumbnail::SourceRegion(source, size);
 }
 
+// Dock and Show Desktop create different transitions on the same UI thread.
+// A form that was uniquely visible can be indistinguishable from pre-created
+// hidden siblings once its owner minimizes. Keep only an identity hint.
+namespace identity = snowdesktop::window_support::protocol;
+thread_local std::unordered_map<HWND, identity::WindowIdentity> minimizedForms;
+
+bool MatchesCollapsedPlacement(HWND form, const RECT& task) noexcept
+{
+    // Both rectangles are in WINDOWPLACEMENT coordinates. A point has no
+    // usable edge. Never rank a candidate by proximity or size alone.
+    if (task.left == task.right && task.top == task.bottom) return false;
+    WINDOWPLACEMENT placement{sizeof(placement)};
+    if (!GetWindowPlacement(form, &placement)) return false;
+    const RECT& rect = placement.rcNormalPosition;
+    return rect.left == task.left && rect.top == task.top &&
+        ((task.top == task.bottom && rect.right == task.right) ||
+         (task.left == task.right && rect.bottom == task.bottom));
+}
+
 } // namespace
 
 HWND DockWindowTransition::ResolveImageWindow(HWND task) noexcept
@@ -278,13 +297,19 @@ HWND DockWindowTransition::ResolveImageWindow(HWND task) noexcept
     {
         HWND task;
         bool iconic;
+        RECT bounds;
         HWND form = nullptr;
-        HWND lastActive = nullptr;
-        bool multiple = false;
-    } search{task, iconic};
-    // Pre-created, normally hidden forms can also have a minimize box. On
-    // restore prefer the last active form only if it passes every check.
-    if (iconic) search.lastActive = GetLastActivePopup(task);
+        HWND preferred = nullptr;
+        HWND matchingEdge = nullptr;
+        unsigned candidates = 0;
+        unsigned matches = 0;
+    } search{task, iconic, bounds};
+    if (iconic)
+    {
+        const auto saved = minimizedForms.find(task);
+        search.preferred = saved != minimizedForms.end() && identity::Current(saved->second)
+            ? identity::Window(saved->second) : GetLastActivePopup(task);
+    }
     const BOOL complete = EnumThreadWindows(thread, [](HWND window, LPARAM data) -> BOOL {
         auto& state = *reinterpret_cast<Search*>(data);
         if (GetWindow(window, GW_OWNER) != state.task || IsIconic(window) ||
@@ -299,12 +324,18 @@ HWND DockWindowTransition::ResolveImageWindow(HWND task) noexcept
         if (!GetWindowRect(window, &frame) || !IsUsableRect(frame) ||
             FAILED(DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloak, sizeof(cloak))) || cloak)
             return TRUE;
-        if (state.form) state.multiple = true;
-        if (!state.form || window == state.lastActive) state.form = window;
+        ++state.candidates;
+        if (!state.form || window == state.preferred) state.form = window;
+        if (state.iconic && state.form != state.preferred && MatchesCollapsedPlacement(window, state.bounds))
+        {
+            ++state.matches;
+            state.matchingEdge = window;
+        }
         return TRUE;
     }, reinterpret_cast<LPARAM>(&search));
-    if (!complete || !search.form || (search.multiple && search.form != search.lastActive)) return task;
-    return search.form;
+    if (!complete || !search.form) return task;
+    if (search.candidates == 1 || search.form == search.preferred) return search.form;
+    return search.matches == 1 ? search.matchingEdge : task;
 }
 
 struct DockWindowTransition::PresentationBarrier
@@ -1351,6 +1382,9 @@ bool DockWindowTransition::Start(
     sourceWindow_ = sourceWindow;
     sourceThread_ = GetWindowThreadProcessId(sourceWindow_, &sourceProcess_);
     imageWindow_ = ResolveImageWindow(sourceWindow_);
+    // Consume the previous hint even if this attempt falls back to native
+    // handling. A subsequent minimize must establish its own visible form.
+    if (!minimizedForms.empty()) minimizedForms.erase(sourceWindow_);
     direction_ = direction;
     transitionStartTimeMs_ = MonotonicTimeMilliseconds();
     restoreCallback_ = std::move(restoreCallback);
@@ -1376,6 +1410,14 @@ bool DockWindowTransition::Start(
             return false;
         }
         lastVisibleRects_[imageWindow_] = windowRect;
+        if (imageWindow_ != sourceWindow_)
+        {
+            std::erase_if(minimizedForms, [](const auto& entry) {
+                return !identity::Current(entry.second) ||
+                    GetWindow(identity::Window(entry.second), GW_OWNER) != entry.first;
+            });
+            minimizedForms.emplace(sourceWindow_, identity::Capture(imageWindow_));
+        }
     }
     else
     {
