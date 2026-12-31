@@ -12,6 +12,7 @@
 | 编译前检查、静态分析、编译、测试、性能测量、缺陷回归或实机验收 | [构建与验证](.agents/rules/validation.md) |
 | 提交、PR、Issue、版本发布、Steam 查询或更新说明 | [Git、Issue 与发布](.agents/rules/delivery.md) |
 | 设置界面、说明文案、图标、菜单或高级功能入口 | [产品界面规则](.agents/rules/product-ui.md) |
+| 提取、开发或审查外部组件，或仅修改宿主对组件的支持 | **内置和非内置组件遵守同一边界，宿主不得接管组件业务。** 见[外部组件与宿主的职责边界](.agents/rules/widget-packages.md#外部组件与宿主的职责边界)。 |
 | Lua 组件包、开发来源同步、Workshop 发布或封面 | [组件包与分发](.agents/rules/widget-packages.md) |
 | 协作登记、共享资源事务、等待、续修或执行权问题 | [脚本手册](scripts/README.md)；看板细节见 [看板说明](tools/build-dashboard/README.md)；发现效率问题时查阅[协作反馈](scripts/README.md#协作反馈) |
 
