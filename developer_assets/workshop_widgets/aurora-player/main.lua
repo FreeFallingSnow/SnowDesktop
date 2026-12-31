@@ -665,7 +665,7 @@ local function metadata(model, session)
     return localActive, title, artist, album
 end
 
-local function progressState(model, session, timeline, controls, playing, canAct)
+local function progressState(model, session, timeline, controls, canAct)
     if not session or model.seekSessionId ~= session.id then
         clearSeekPreview(model)
     end
@@ -673,6 +673,9 @@ local function progressState(model, session, timeline, controls, playing, canAct
     if not hasTimeline then
         clearSeekPreview(model)
     end
+    -- The timeline's position is anchored at updatedAtMs. Only the playback
+    -- status from that same sample can tell us whether to extrapolate it.
+    local playing = session and session.playbackStatus == "playing"
     updateProgressTicker(model, model.visible and not model.preview and not model.recordFramePending and
         hasTimeline and playing)
     local now = hasTimeline and time.now() or nil
@@ -763,7 +766,7 @@ local function viewTree(context, model)
     local contentGap = plan.contentGap
     local availableHeight = height - padding * 2
     local hasTimeline, progress, position, duration, seekEnabled =
-        progressState(model, session, timeline, controls, playing, canAct)
+        progressState(model, session, timeline, controls, canAct)
 
     local controlHeight = plan.controlHeight
     local controlRow = view.row({
@@ -1022,7 +1025,7 @@ local function playerPage(context, model)
     local localActive, title, artist, album = metadata(model, session)
     local canAct = model.preview or controlAllowed(model)
     local hasTimeline, progress, position, duration, seekEnabled =
-        progressState(model, session, timeline, controls, playing, canAct)
+        progressState(model, session, timeline, controls, canAct)
     local colors = palette(context, false)
     return barPlayer.render({
         session=session, artwork=artwork, title=title, artist=artist or "", album=album,
@@ -1036,14 +1039,13 @@ local function playerPage(context, model)
 end
 
 local function seekRelative(model, delta)
-    local session, timestamp = currentSession(model)
+    local session = currentSession(model)
     if not player.canControl(session,
         controlAllowed(model), "canSeek") then return end
     local timeline = currentTimeline(model, session)
     if not player.hasTimeline(timeline) then return end
-    local playing = isPlaying(model, session, timestamp)
     local position = player.relativeSeekPosition(
-        timeline, delta, playing, time.now())
+        timeline, delta, session.playbackStatus == "playing", time.now())
     startTask(model, "media.seek", {
         sessionId = session.id,
         positionMs = position,
