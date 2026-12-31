@@ -2030,6 +2030,24 @@
       "rev": 2,
       "action": "close",
       "utc": "2026-12-31T07:33:48.641670+00:00"
+    },
+    {
+      "title": "补验后的条目无法给早期构建单独补记受影响基线",
+      "area": "看板与适配器",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "新增 notes baseline 入口，仅允许为同一行为的旧修订补录基线及修正补证标记，保留原有正文、证据和结果。",
+      "next": "",
+      "task": "task-2585a4ea060647458dbca2ec21f56dde",
+      "source": "observed",
+      "batch": "bceba3f394b943d190014cec537f6046",
+      "commit": "a644c15436f9054913c84fa8f0334aa584793be5",
+      "proof": "在记录副本用 statusbar-summon-panel-dismiss 的早期修订验证可补录，同一条目后续行为变化时拒绝借用。未修改真实历史证据。",
+      "check": "下次补录旧基线时核对早期分段与后续行为隔离，保留原有验收约束。",
+      "id": "CF-061",
+      "rev": 2,
+      "action": "close",
+      "utc": "2026-12-31T07:33:50.436033+00:00"
     }
   ]
 }
