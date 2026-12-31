@@ -1760,6 +1760,24 @@
       "rev": 2,
       "action": "close",
       "utc": "2026-12-31T07:32:28.667679+00:00"
+    },
+    {
+      "title": "begin 等待已封口批次只提示 editing phase 和 plan blocked",
+      "area": "任务与等待",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "begin 的首次等待提示写明已停止接纳、本次未入批、等待原因以及捕获源码或批次结束后自动继续。",
+      "next": "",
+      "task": "task-2585a4ea060647458dbca2ec21f56dde",
+      "source": "observed",
+      "batch": "bceba3f394b943d190014cec537f6046",
+      "commit": "a644c15436f9054913c84fa8f0334aa584793be5",
+      "proof": "临时仓库分别耗尽新增名额及模拟到期，在仍有编辑成员时执行 begin，两次均显示未加入和等待条件，限时返回保留任务登记。",
+      "check": "下一次封口时核对首次提示和原前台命令接入后续批次，无需重提。",
+      "id": "CF-058",
+      "rev": 6,
+      "action": "close",
+      "utc": "2026-12-31T07:32:30.671503+00:00"
     }
   ]
 }
