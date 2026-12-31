@@ -86,10 +86,9 @@ local function registerBarInteraction(width, height, track)
     local events = {contextMenu={id="media.menu", scope="component"}}
     events.click = {id="media.details"}
     if not track.playing then events.doubleClick = {id="launcher.open"} end
-    local tip = track.artist ~= "" and track.title .. "\n" .. track.artist or track.title
     interaction.region({
         key="aurora.surface", shape={type="rect",x=0,y=0,width=width,height=height},
-        events=events, tooltip=#tip <= 4096 and tip or nil,
+        events=events,
         accessibility={role="group",label=l10n.tr("workshop.aurora_player.name")},
     })
 end
@@ -130,7 +129,7 @@ local function drawButton(id, glyph, label, enabled, x, y, size, colors)
     draw.glyph(glyph, x, y, size*(primary and 0.48 or 0.54), ink, "fa", alpha)
     if not enabled then return end
     interaction.region({
-        key = key, cursor = "hand", tooltip = label,
+        key = key, cursor = "hand",
         shape = {type="rect", x=x-size/2, y=y-size/2, width=size, height=size},
         events = { click = {id=id}, contextMenu = {id="media.menu", scope="component"} },
         accessibility = {role="button", label=label},
