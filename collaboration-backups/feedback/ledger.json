@@ -2012,6 +2012,24 @@
       "rev": 2,
       "action": "close",
       "utc": "2026-12-31T07:33:46.758579+00:00"
+    },
+    {
+      "title": "更新日志缺译时不能直接定位条目，待核对为零仍需逐项查找",
+      "area": "看板与适配器",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "更新预览和看板列出范围内缺译条目及字段，修订回执标明被清空的译文，缺译时继续拦截双语导出。",
+      "next": "",
+      "task": "task-2585a4ea060647458dbca2ec21f56dde",
+      "source": "observed",
+      "batch": "bceba3f394b943d190014cec537f6046",
+      "commit": "a644c15436f9054913c84fa8f0334aa584793be5",
+      "proof": "在更新记录副本清空 enTitle，核对缺译、清空回执和 GitHub 草稿拦截。本地看板重载后开发分段接口已有 missingTranslations。",
+      "check": "下次修改中文导致译文失效时比对回执、分段清单和补译后的导出条件。",
+      "id": "CF-060",
+      "rev": 2,
+      "action": "close",
+      "utc": "2026-12-31T07:33:48.641670+00:00"
     }
   ]
 }
