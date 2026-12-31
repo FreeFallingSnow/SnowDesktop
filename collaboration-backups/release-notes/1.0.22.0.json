@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 357,
+  "revision": 365,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1110,13 +1110,128 @@
       "batch": "bceba3f394b943d190014cec537f6046",
       "edit": 0,
       "taskName": "优化多会话限时合批与构建复用并修复待处理协作反馈"
+    },
+    "d402a55e81ac0d1b9c18cedf5c039051d8690154": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r357 / Back up release notes v1.0.22.0 r357",
+      "ledgerBackup": true
+    },
+    "958fe40b78512c24eca0e601708bc358c650852e": {
+      "subject": "feat(widget): 让组件开发 Skill 按需查询命令和清单并分离设计范例 / Query commands and manifest fields on demand and separate widget Skill design examples",
+      "task": "skill-workflow-split",
+      "batch": "132bdd04c8374d5bb52b7f839a7d8762",
+      "edit": 0,
+      "taskName": "全面拆分组件开发 Skill 工作流、按需查询和完整版设计资料"
+    },
+    "4325becf2356d890ebe4e528aedb539d405c77f7": {
+      "subject": "fix(widget): 给组件起始模板的文字留出内边距 / Inset the text in the widget starter template",
+      "task": "skill-workflow-split",
+      "batch": "7b148e95b4c545c59fdf2ef8582d6849",
+      "edit": 0,
+      "taskName": "全面拆分组件开发 Skill 工作流、按需查询和完整版设计资料"
+    },
+    "d96da3fa1be71d53f3b640acafcec4c6a226274a": {
+      "subject": "try(dock): 识别零高度任务窗口与前台窗体（编译通过，待验证） / Recognize zero-height task windows and foreground forms (build passed, validation pending)",
+      "task": "task-700054cc471146289701191be45f3179",
+      "batch": "132bdd04c8374d5bb52b7f839a7d8762",
+      "edit": 0,
+      "taskName": "修复分离窗体的 Dock 前台判定和最小化、还原、Win+D 动画"
+    },
+    "edabbd033ce60b5e516d1fafdc72199aa5939481": {
+      "subject": "chore(backup): 备份协作反馈 CF-066 r2 / Back up feedback CF-066 r2",
+      "ledgerBackup": true
+    },
+    "cb47d3614c7ef21b29769d564c50ea7ad7ef84ea": {
+      "subject": "chore(backup): 备份协作反馈 CF-058 r6 / Back up feedback CF-058 r6",
+      "ledgerBackup": true
+    },
+    "b3c08061355619792b6498f69c0eeda651d6970f": {
+      "subject": "chore(backup): 备份协作反馈 CF-033 r5 / Back up feedback CF-033 r5",
+      "ledgerBackup": true
+    },
+    "fc10611d3eab7bc9ee445203106a43b4f13fa1a9": {
+      "subject": "chore(backup): 备份协作反馈 CF-054 r4 / Back up feedback CF-054 r4",
+      "ledgerBackup": true
+    },
+    "3bb009b2540b8252b87c9065920d04b2608ff397": {
+      "subject": "chore(backup): 备份协作反馈 CF-011 r19 / Back up feedback CF-011 r19",
+      "ledgerBackup": true
+    },
+    "c06d3689c53d47f917eeab622396e5901af2ed29": {
+      "subject": "chore(backup): 备份协作反馈 CF-055 r13 / Back up feedback CF-055 r13",
+      "ledgerBackup": true
+    },
+    "b81b995221f0aa454c592ae2fc1f51b93a80404a": {
+      "subject": "chore(backup): 备份协作反馈 CF-025 r4 / Back up feedback CF-025 r4",
+      "ledgerBackup": true
+    },
+    "cf5e396d789789e29edacc53482742c20ff0918b": {
+      "subject": "chore(backup): 备份协作反馈 CF-056 r3 / Back up feedback CF-056 r3",
+      "ledgerBackup": true
+    },
+    "91ec01405c76e2e8345b57b4b52a91ff382ec557": {
+      "subject": "chore(backup): 备份协作反馈 CF-057 r3 / Back up feedback CF-057 r3",
+      "ledgerBackup": true
+    },
+    "f0e262f4f6e5c3b2807e50328dd803a7f145bb77": {
+      "subject": "chore(backup): 备份协作反馈 CF-015 r8 / Back up feedback CF-015 r8",
+      "ledgerBackup": true
+    },
+    "aeec27877c935a6e7aed26af6afd530eb45d0bf5": {
+      "subject": "chore(backup): 备份协作反馈 CF-062 r2 / Back up feedback CF-062 r2",
+      "ledgerBackup": true
+    },
+    "8130ea76469f9b27541164f67f593f280d1153b9": {
+      "subject": "chore(backup): 备份协作反馈 CF-050 r6 / Back up feedback CF-050 r6",
+      "ledgerBackup": true
+    },
+    "3d161fe9713067d70706a15b6eedc9c108608303": {
+      "subject": "chore(backup): 备份协作反馈 CF-052 r4 / Back up feedback CF-052 r4",
+      "ledgerBackup": true
+    },
+    "ad6edc890a0f7414d539d45ee62d8594843d8932": {
+      "subject": "chore(backup): 备份协作反馈 CF-064 r2 / Back up feedback CF-064 r2",
+      "ledgerBackup": true
+    },
+    "5303ab4e75b51bd5489a9fa363b0946dc4af9bb8": {
+      "subject": "chore(backup): 备份协作反馈 CF-067 r2 / Back up feedback CF-067 r2",
+      "ledgerBackup": true
+    },
+    "a6d10dde337d7401e76b200e8ff2bbdf53e52bb9": {
+      "subject": "chore(backup): 备份协作反馈 CF-060 r2 / Back up feedback CF-060 r2",
+      "ledgerBackup": true
+    },
+    "bbc99f23d816ed4f71585fa74d78f1188ab7b32c": {
+      "subject": "chore(backup): 备份协作反馈 CF-061 r2 / Back up feedback CF-061 r2",
+      "ledgerBackup": true
+    },
+    "582ec95f7726cf0153c2e0ca9f8f1c7a39ebcf8c": {
+      "subject": "chore(backup): 备份协作反馈 CF-053 r3 / Back up feedback CF-053 r3",
+      "ledgerBackup": true
+    },
+    "ea341ab4076c0c455f657491f1b0bb381bbf8b7b": {
+      "subject": "chore(backup): 备份协作反馈 CF-051 r5 / Back up feedback CF-051 r5",
+      "ledgerBackup": true
+    },
+    "6d99cbfa53a06719213e4f0188c0a97285577854": {
+      "subject": "chore(backup): 备份协作反馈 CF-059 r3 / Back up feedback CF-059 r3",
+      "ledgerBackup": true
+    },
+    "9d8469a21e17bdd8cdcf1707b6b9456e0bdc1fb2": {
+      "subject": "try(dock): 记录还原前的可见窗体（编译通过，待验证） / Identify the previous visible form on restore (build passed, validation pending)",
+      "task": "task-700054cc471146289701191be45f3179",
+      "batch": "3ad4a63fa09345f296ac1bda260a297c",
+      "edit": 0,
+      "taskName": "修复分离窗体的 Dock 前台判定和最小化、还原、Win+D 动画"
+    },
+    "82b71872ee36ee0c87676d9edc9ad6cb33f230a5": {
+      "subject": "fix(widget): 移除社区音乐控制的栏上悬浮提示 / Remove bar tooltips from community Music Controls"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "a644c15436f9054913c84fa8f0334aa584793be5",
+      "target": "82b71872ee36ee0c87676d9edc9ad6cb33f230a5",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1292,7 +1407,33 @@
         "9a25be75a7237115b8239ccb5ed18ddf1d9e776e",
         "304fd6c6a26bde662f076211d483e85f9fb8b039",
         "dcc9f25ced26d9e19106208d823b0d1689393742",
-        "a644c15436f9054913c84fa8f0334aa584793be5"
+        "a644c15436f9054913c84fa8f0334aa584793be5",
+        "d402a55e81ac0d1b9c18cedf5c039051d8690154",
+        "958fe40b78512c24eca0e601708bc358c650852e",
+        "4325becf2356d890ebe4e528aedb539d405c77f7",
+        "d96da3fa1be71d53f3b640acafcec4c6a226274a",
+        "edabbd033ce60b5e516d1fafdc72199aa5939481",
+        "cb47d3614c7ef21b29769d564c50ea7ad7ef84ea",
+        "b3c08061355619792b6498f69c0eeda651d6970f",
+        "fc10611d3eab7bc9ee445203106a43b4f13fa1a9",
+        "3bb009b2540b8252b87c9065920d04b2608ff397",
+        "c06d3689c53d47f917eeab622396e5901af2ed29",
+        "b81b995221f0aa454c592ae2fc1f51b93a80404a",
+        "cf5e396d789789e29edacc53482742c20ff0918b",
+        "91ec01405c76e2e8345b57b4b52a91ff382ec557",
+        "f0e262f4f6e5c3b2807e50328dd803a7f145bb77",
+        "aeec27877c935a6e7aed26af6afd530eb45d0bf5",
+        "8130ea76469f9b27541164f67f593f280d1153b9",
+        "3d161fe9713067d70706a15b6eedc9c108608303",
+        "ad6edc890a0f7414d539d45ee62d8594843d8932",
+        "5303ab4e75b51bd5489a9fa363b0946dc4af9bb8",
+        "a6d10dde337d7401e76b200e8ff2bbdf53e52bb9",
+        "bbc99f23d816ed4f71585fa74d78f1188ab7b32c",
+        "582ec95f7726cf0153c2e0ca9f8f1c7a39ebcf8c",
+        "ea341ab4076c0c455f657491f1b0bb381bbf8b7b",
+        "6d99cbfa53a06719213e4f0188c0a97285577854",
+        "9d8469a21e17bdd8cdcf1707b6b9456e0bdc1fb2",
+        "82b71872ee36ee0c87676d9edc9ad6cb33f230a5"
       ],
       "prior": []
     }
@@ -7694,6 +7835,36 @@
         "action": "add",
         "utc": "2026-12-30T17:22:31.521278+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "4333feca5cf6b18414b24e28d9308e3a444842e0",
+          "ce16e3844343f6490acbc332bdaf20db9c75d3fc",
+          "1fb8e31161650e95ff0ca45e6670a5ec34e00b5f",
+          "958fe40b78512c24eca0e601708bc358c650852e"
+        ],
+        "at": "958fe40b78512c24eca0e601708bc358c650852e",
+        "changeAt": "958fe40b78512c24eca0e601708bc358c650852e",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget authors can look up Lua APIs, manifest fields and authoring commands in the target build by name or keyword.",
+        "enDetail": "The widget authoring assistant can browse summaries in snowwidget docs and request parameters, permissions, usage and command options as needed. Data topics also describe history support and the meaning and units of each series.",
+        "title": "开发组件时，可以按名称或关键词查询当前版本的 Lua 接口、清单字段和开发命令。",
+        "detail": "组件开发助手可以用 snowwidget docs 浏览目录摘要，再按需查看参数、权限、用法和命令选项。查询数据源时，还能看到历史采样支持、曲线含义和单位。",
+        "reason": "补充本次支持的命令和清单字段查询范围。",
+        "evidence": "checked",
+        "proof": "Release 1.0.22.0 修订 41 的 docs --check 无问题。旧目录 1274 条摘要均保留，18 个开发命令与帮助一致，49 个顶层清单字段与源码比对一致，查询可发现 GPU 读数、遥测和诊断。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T07:31:27.833869+00:00",
+        "rev": 2
       }
     ],
     "widget-api-doc-sync-rules": [
@@ -8001,6 +8172,37 @@
         "action": "add",
         "utc": "2026-12-31T06:57:43.003063+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "ec4cc56b6f1d3795a1d9e95f6bd47bad85d6c209",
+          "7e21f99308c70573cb1cc7a35b85e3f987f064ee",
+          "5e1f440f3bf71997008ca45e4f5aa3f35bdb225f",
+          "958fe40b78512c24eca0e601708bc358c650852e",
+          "4325becf2356d890ebe4e528aedb539d405c77f7"
+        ],
+        "at": "4325becf2356d890ebe4e528aedb539d405c77f7",
+        "changeAt": "4325becf2356d890ebe4e528aedb539d405c77f7",
+        "state": "include",
+        "kind": "improvement",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "The Basic widget authoring Skill now includes tools and guidance from widget creation through Steam Workshop publishing.",
+        "enDetail": "Both editions look up APIs and commands in the target installation and share development, troubleshooting, profiling, verification, packaging and publishing workflows. Full adds design advice and worked layout examples. Existing users can update the Skill in the widget development tools.",
+        "title": "基础版组件开发 Skill 也提供了从创建组件到发布至 Steam 创意工坊的完整工具和指导。",
+        "detail": "两版都从目标安装目录查询接口和命令，共用开发、排障、性能评估、验证、打包和发布流程。完整版另附设计经验和布局范例。已安装的用户可在组件开发工具中更新 Skill。",
+        "reason": "同步两版查询方式、设计扩展边界、宿主目录发布工具和起始模板验证。",
+        "evidence": "checked",
+        "proof": "按生成清单隔离核对基础版 6 和完整版 41，两版文件只差两份设计资料和版本元数据。基础版完成新建、预览、质量检查和本地计划，未上传。模板留白调整已从源码重新创建、目检并通过质量检查。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T07:31:29.184636+00:00",
+        "rev": 2
       }
     ],
     "bar-marquee-monitor-damage": [
@@ -8030,6 +8232,36 @@
         "reviewedFailures": [],
         "action": "add",
         "utc": "2026-12-31T07:03:22.911736+00:00",
+        "rev": 1
+      }
+    ],
+    "build-sharing-tools-1231": [
+      {
+        "tasks": [
+          "task-2585a4ea060647458dbca2ec21f56dde"
+        ],
+        "commits": [
+          "a644c15436f9054913c84fa8f0334aa584793be5"
+        ],
+        "at": "a644c15436f9054913c84fa8f0334aa584793be5",
+        "changeAt": "a644c15436f9054913c84fa8f0334aa584793be5",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "内部协作、构建、验收和看板工具，未改变面向玩家或组件使用者的行为。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T07:29:23.030874+00:00",
         "rev": 1
       }
     ]
@@ -8069,7 +8301,7 @@
     }
   },
   "publications": [],
-  "updated": "2026-12-31T07:28:53.005711+00:00",
+  "updated": "2026-12-31T07:52:13.982013+00:00",
   "steam": {
     "builds": [
       {
