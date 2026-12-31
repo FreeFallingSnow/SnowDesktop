@@ -32,6 +32,7 @@ inline constexpr Command commands[] = {
         " [preview options]"},
     {"preview", "<package-directory> <output.png> [--columns N]"
         " [--rows N]"
+        " [--cell-ratio default|W:H]"
         " [--dpi N]"
         " [--canvas-size N]"
         " [--padding N]"
@@ -45,6 +46,7 @@ inline constexpr Command commands[] = {
         " [--floating-id ID]"
         " [--corner-radius PX]"
         " [--bar-thickness 16..192]"
+        " [--merged]"
         " [--hover-x PX --hover-y PX]"
         " [--panel-width PX]"
         " [--panel-height PX]"

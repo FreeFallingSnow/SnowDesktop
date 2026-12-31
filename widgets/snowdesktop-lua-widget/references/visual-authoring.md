@@ -13,7 +13,9 @@ Check the current drawing or view entries for ownership of the background, mater
 
 Read the target command's accepted options and use a new output path outside the package. Render the actual callback with representative, nonprivate data. Match the requested surface, span, scale and appearance before varying one relevant input at a time. Use the target's preview capabilities for supported alternatives.
 
-Open the resulting PNG at native size. Check missing glyphs, text contrast over different backgrounds, disabled states, edge clipping, doubled materials, truncation and stale content. Compare the composed result with a content-only render when supported. Fix the defect and re-render the failing case.
+Open every returned image at native size. Compare narrower and wider grid cells at the same span. Check how text wraps, what disappears and whether controls stay inside the component. Distinguish the outer wallpaper from usable content space. Use the reported placement when checking a hover target.
+
+For bar widgets, inspect both Dock orientations and the supported standalone and merged status bar layouts. Check the material, glyph alignment, contrast, disabled states and edge clipping. Compare with a content-only render for the same allocation. Fix the defect and re-render the failing case.
 
 If the target cannot reproduce a surface, label any substitute as an approximation. Check focus, routing, live data, permission prompts and actual interactions in the running host. Record the distinction in the result.
 

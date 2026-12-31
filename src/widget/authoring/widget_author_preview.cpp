@@ -5,6 +5,8 @@
 #include "data/data_paths.h"
 #include "platform/auto_start_launch.h"
 #include "common/l10n.h"
+#include "dock/dock_layout_settings.h"
+#include "system/status_bar/status_bar_view.h"
 #include "theme/personalization.h"
 #include "theme/panel_gradient_renderer.h"
 #include "widget/api/widget_panel_options.h"
@@ -38,6 +40,7 @@
 #include <optional>
 #include <sstream>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace snowdesktop::widget_authoring
@@ -433,6 +436,58 @@ void DrawHostEdgeHighlight(ID2D1DeviceContext* context,
         resolved.material.edgeLight, snowdesktop::widget_preview::HighlightEdge::All, true);
 }
 
+// The Lua allocation is a foreground slot. Keep the bar's insets, outer
+// wallpaper and any tooltip outside that slot, even for a vertical Dock.
+RECT LayoutPreviewBar(PreviewRenderResult& result, PreviewTooltip& tip,
+    bool status, bool vertical, bool hover, float scale)
+{
+    const int margin = result.padding;
+    const int cross = !status && margin ? std::max(1, static_cast<int>(std::lround(kDockSpacing * scale)) / 2) : 0;
+    // The status strip continues to the edges of the sample. A Dock island
+    // has the same end padding as the widget region in the Add Widget menu.
+    const int ends = status ? 3 * margin : (cross ? cross + std::max(1, (cross + 1) / 2) : 0);
+    const int insetX = vertical ? cross : ends;
+    const int insetY = vertical ? ends : cross;
+    const int frameWidth = result.componentWidth + 2 * insetX;
+    const int frameHeight = result.componentHeight + 2 * insetY;
+    const int gap = hover ? static_cast<int>(std::ceil(6.f * scale)) : 0;
+    const int side = status ? 0 : margin;
+    const int innerWidth = vertical ? frameWidth + gap + tip.width : std::max(frameWidth, tip.width);
+    const int innerHeight = vertical ? std::max(frameHeight, tip.height) : frameHeight + gap + tip.height;
+    result.width = innerWidth + 2 * side;
+    result.height = innerHeight + side + margin;
+    const int x = side + (vertical ? 0 : (innerWidth - frameWidth) / 2);
+    const int y = side + (vertical ? (innerHeight - frameHeight) / 2 : (status ? 0 : tip.height + gap));
+    result.placementX = x + insetX;
+    result.placementY = y + insetY;
+    tip.x = side + (vertical ? frameWidth + gap : (innerWidth - tip.width) / 2);
+    tip.y = side + (vertical ? (innerHeight - tip.height) / 2 : (status ? frameHeight + gap : 0));
+    if (status) return {0, 0, result.width, frameHeight};
+    return {x, y, x + frameWidth, y + frameHeight};
+}
+
+void DrawPreviewBar(ID2D1DeviceContext* context, const RECT& frame, bool status,
+    const PreviewRenderResult& result, const ResolvedPreviewStyle& style, float scale,
+    const widget_preview::Wallpaper* wallpaper)
+{
+    widget_preview::DrawStage(context, {0, 0, result.width, result.height},
+        {style.lightStage, false, 0.f, 0.f}, {}, wallpaper);
+    auto fill = style;
+    if (status) fill.material = StatusBarFillAppearance(style.material);
+    fill.theme = ThemeFromAppearance(fill.material);
+    const float shortSide = static_cast<float>(std::min(frame.right - frame.left, frame.bottom - frame.top));
+    fill.theme.cornerRadius = status ? 0.f : std::min(fill.theme.cornerRadius, shortSide * .5f);
+    if (fill.material.glassEnabled)
+        widget_preview::DrawStage(context, frame,
+            {style.lightStage, true, fill.material.glassBlurRadius, fill.theme.cornerRadius},
+            {result.width, result.height, static_cast<int>(frame.left), static_cast<int>(frame.top)}, wallpaper);
+    DrawHostBackground(context, fill, frame, status ? scale : 1.f, true, true, nullptr);
+    if (status)
+        DrawStatusBarEdge(context, frame, style.material, scale, DockPosition::Top);
+    else
+        DrawHostEdgeHighlight(context, fill, frame, 1.f, nullptr);
+}
+
 std::string FirstValidationError(
     const snowdesktop::widget::ValidationReport& report)
 {
@@ -464,6 +519,54 @@ void WriteResultFile(const std::filesystem::path& path,
 {
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     if (output) output << result.ToJson() << '\n';
+}
+
+// Only the requested PNG may replace an existing file. Claim a fresh directory
+// for the implicit outputs, including when two preview requests run together.
+std::filesystem::path CreateGridOutputDirectory(const std::filesystem::path& output)
+{
+    const auto base = output.stem().wstring() + L".grids";
+    for (int index = 1; index <= 1000; ++index)
+    {
+        const auto directory = output.parent_path() /
+            (index == 1 ? base : base + L"-" + std::to_wstring(index));
+        std::error_code error;
+        if (std::filesystem::create_directory(directory, error)) return directory;
+        if (error && error != std::errc::file_exists) break;
+    }
+    return {};
+}
+
+PreviewRenderResult RenderGridComparison(PreviewRenderRequest request)
+{
+    auto primary = RenderWidgetPreview(request);
+    if (!primary.ok) return primary;
+    const auto directory = CreateGridOutputDirectory(request.outputPng);
+    if (directory.empty())
+    {
+        primary.ok = false;
+        primary.stage = "png.variants";
+        primary.error = "cannot create a new grid comparison directory";
+        return primary;
+    }
+    // Each run starts with the same storage, clock and data. Remeasure the Lua
+    // layout and its host material at each grid size before encoding the PNG.
+    for (const PreviewCellRatio ratio : {PreviewCellRatio{3, 5}, PreviewCellRatio{1, 1}})
+    {
+        request.cellRatio = ratio;
+        request.outputPng = directory / (std::to_wstring(ratio.width) + L"x" +
+            std::to_wstring(ratio.height) + L".png");
+        const auto variant = RenderWidgetPreview(request);
+        if (!variant.ok)
+        {
+            primary.ok = false;
+            primary.stage = variant.stage;
+            primary.error = WideToUtf8(request.outputPng.wstring()) + ": " + variant.error;
+            break;
+        }
+        primary.variants.insert(primary.variants.end(), variant.variants.begin(), variant.variants.end());
+    }
+    return primary;
 }
 } // namespace
 
@@ -498,9 +601,26 @@ std::string PreviewRenderResult::ToJson() const
         << ",\"background\":"
         << JsonString(WideToUtf8(backgroundImage.wstring()))
         << ",\"contentOnly\":" << (contentOnly ? "true" : "false");
+    if (!variants.empty())
+    {
+        output << ",\"variants\":[";
+        bool first = true;
+        for (const auto& image : variants)
+        {
+            if (!first) output << ',';
+            first = false;
+            output << "{\"output\":" << JsonString(WideToUtf8(image.output.wstring()))
+                << ",\"cellRatio\":\"" << image.ratio.width << ':' << image.ratio.height
+                << "\",\"cellWidth\":" << image.cellWidth
+                << ",\"cellHeight\":" << image.cellHeight
+                << ",\"width\":" << image.width << ",\"height\":" << image.height << '}';
+        }
+        output << ']';
+    }
     if (surface != "desktop")
         output << ",\"surface\":" << JsonString(surface)
                << ",\"barThickness\":" << barThickness;
+    if (surface == "status-bar") output << ",\"merged\":" << (merged ? "true" : "false");
     if (!floatingId.empty()) output << ",\"floatingId\":" << JsonString(floatingId);
     if (requestedCornerRadius) output << ",\"requestedCornerRadius\":" << *requestedCornerRadius;
     if (tooltip)
@@ -532,6 +652,7 @@ PreviewRenderResult RenderWidgetPreview(
     result.padding = request.padding;
     result.contentOnly = request.contentOnly;
     result.surface = request.surface;
+    result.merged = request.merged;
     result.floatingId = request.floatingId;
     result.timeMs = request.timeMs;
     const bool desktop = request.surface == "desktop";
@@ -550,7 +671,7 @@ PreviewRenderResult RenderWidgetPreview(
     const bool hover = request.hoverX >= 0 && request.hoverY >= 0;
     const bool barHover = hover && bar;
     if ((!desktop && !bar && !panel) ||
-        (!bar && request.barThickness != 0) ||
+        (!bar && request.barThickness != 0) || (request.merged && !status) ||
         (request.barThickness != 0 && (request.barThickness < 16 || request.barThickness > 192)) ||
         (!desktop && request.profile) || (panel && hover) ||
         (barHover && request.canvasSize > 0) ||
@@ -564,7 +685,7 @@ PreviewRenderResult RenderWidgetPreview(
         return result;
     }
     if (bar)
-        result.barThickness = request.barThickness != 0 ? request.barThickness : (status ? 28 : 40);
+        result.barThickness = request.barThickness != 0 ? request.barThickness : (status && !request.merged ? 28 : 40);
 
     if (request.contentOnly && !request.backgroundImage.empty())
     {
@@ -650,8 +771,12 @@ PreviewRenderResult RenderWidgetPreview(
     }
 
     const float dpiScale = static_cast<float>(request.dpi) / 96.0f;
-    const int cellWidth = std::max(4,
-        static_cast<int>(std::lround(kCellWidth * dpiScale)));
+    const auto ratio = request.cellRatio.value_or(PreviewCellRatio{kCellWidth, kMinCellHeight});
+    // Keep the original DPI rounding on the baseline. A custom ratio changes
+    // only the width, independent of the developer's monitor and grid settings.
+    const int cellWidth = request.cellRatio
+        ? MulDiv(kMinCellHeight * static_cast<int>(request.dpi), ratio.width, 96 * ratio.height)
+        : static_cast<int>(std::lround(kCellWidth * dpiScale));
     const int cellHeight = std::max(4,
         static_cast<int>(std::lround(kMinCellHeight * dpiScale)));
     const int gap = std::max(0,
@@ -669,7 +794,7 @@ PreviewRenderResult RenderWidgetPreview(
     if (request.canvasSize < 0 || request.canvasSize > 8192 ||
         (request.canvasSize > 0 && request.canvasSize < 64) ||
         request.padding < 0 || request.padding > 4096 ||
-        (request.padding > 0 && request.canvasSize == 0) ||
+        (request.padding > 0 && request.canvasSize == 0 && (request.contentOnly || request.profile)) ||
         (request.canvasSize > 0 &&
             request.padding * 2 >= request.canvasSize))
     {
@@ -704,17 +829,18 @@ PreviewRenderResult RenderWidgetPreview(
     ComPtr<ID2D1Bitmap1> componentTarget;
     HRESULT graphicsResult = S_OK;
     const auto prepareFrame = [&]() {
+        const int inset = !request.canvasSize && !bar ? request.padding : 0;
         if (result.componentWidth <= 0 || result.componentHeight <= 0 ||
-            result.componentWidth > 8192 || result.componentHeight > 8192)
+            result.componentWidth + 2 * inset > 8192 || result.componentHeight + 2 * inset > 8192)
         {
             result.stage = "request.pixels";
             result.error = "preview pixel dimensions exceed the renderer limit";
             return false;
         }
         result.width = request.canvasSize > 0
-            ? request.canvasSize : result.componentWidth;
+            ? request.canvasSize : result.componentWidth + 2 * inset;
         result.height = request.canvasSize > 0
-            ? request.canvasSize : result.componentHeight;
+            ? request.canvasSize : result.componentHeight + 2 * inset;
         if (request.canvasSize > 0)
         {
             const int available = request.canvasSize - request.padding * 2;
@@ -732,6 +858,7 @@ PreviewRenderResult RenderWidgetPreview(
         }
         else
         {
+            result.placementX = result.placementY = inset;
             result.placementWidth = result.componentWidth;
             result.placementHeight = result.componentHeight;
         }
@@ -861,7 +988,7 @@ PreviewRenderResult RenderWidgetPreview(
         {
             const int length = status && !presentation->statusContent
                 ? static_cast<int>(std::ceil(28.f * dpiScale)) : status
-                ? engine.MeasureWidgetStatusBar(kPreviewWidgetId, nullptr, request.dpi, thicknessPx)
+                ? engine.MeasureWidgetStatusBar(kPreviewWidgetId, nullptr, request.dpi, thicknessPx, request.merged)
                 : engine.MeasureWidgetDock(kPreviewWidgetId, nullptr, request.dpi, thicknessPx, vertical);
             result.componentWidth = vertical ? thicknessPx : length;
             result.componentHeight = vertical ? length : thicknessPx;
@@ -872,8 +999,8 @@ PreviewRenderResult RenderWidgetPreview(
         engine.Shutdown();
         return result;
     }
-    const RECT componentBounds{
-        0, 0, result.componentWidth, result.componentHeight };
+    RECT componentBounds{0, 0, result.componentWidth, result.componentHeight};
+    if (!request.canvasSize) OffsetRect(&componentBounds, result.placementX, result.placementY);
     ResolvedPreviewStyle resolvedStyle = ResolvePreviewStyle(engine, *appearance);
     ComPtr<ID2D1Factory> outlineFactory;
     ComPtr<ID2D1Geometry> outline;
@@ -881,8 +1008,8 @@ PreviewRenderResult RenderWidgetPreview(
     {
         context->GetFactory(&outlineFactory);
         outline = engine.ResolveWidgetOutline(kPreviewWidgetId, outlineFactory.Get(),
-            D2D1::RectF(0.f, 0.f, static_cast<float>(result.componentWidth),
-                static_cast<float>(result.componentHeight))).positioned;
+            D2D1::RectF(static_cast<float>(componentBounds.left), static_cast<float>(componentBounds.top),
+                static_cast<float>(componentBounds.right), static_cast<float>(componentBounds.bottom))).positioned;
     }
     else
     {
@@ -925,14 +1052,17 @@ PreviewRenderResult RenderWidgetPreview(
                 request.hoverX, request.hoverY);
         }
         context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
-        if (request.canvasSize == 0 && !request.contentOnly && !barHover)
+        if (request.canvasSize == 0 && !request.contentOnly && !bar)
         {
-            snowdesktop::widget_preview::DrawStage(context.Get(), componentBounds,
-                { resolvedStyle.lightStage,
-                    resolvedStyle.material.glassEnabled && !bar,
-                    resolvedStyle.material.glassBlurRadius,
-                    radius }, {},
-                background.pixels.empty() ? nullptr : &background, outline.Get());
+            const auto* wallpaper = background.pixels.empty() ? nullptr : &background;
+            if (request.padding > 0)
+                widget_preview::DrawStage(context.Get(), {0, 0, result.width, result.height},
+                    {resolvedStyle.lightStage, false, 0.f, 0.f}, {}, wallpaper);
+            if (!request.padding || resolvedStyle.material.glassEnabled)
+                widget_preview::DrawStage(context.Get(), componentBounds,
+                    {resolvedStyle.lightStage, resolvedStyle.material.glassEnabled,
+                        resolvedStyle.material.glassBlurRadius, radius},
+                    {result.width, result.height, result.placementX, result.placementY}, wallpaper, outline.Get());
         }
         if (!desktop)
         {
@@ -943,7 +1073,7 @@ PreviewRenderResult RenderWidgetPreview(
             bool rendered;
             if (status)
                 rendered = engine.RenderWidgetStatusBar(kPreviewWidgetId, context.Get(),
-                    componentBounds, nullptr, request.dpi, result.contentTheme);
+                    componentBounds, nullptr, request.dpi, result.contentTheme, request.merged);
             else if (panel)
             {
                 const std::string surface = floating ? "floating:" + request.floatingId :
@@ -1035,12 +1165,12 @@ PreviewRenderResult RenderWidgetPreview(
             engine.Shutdown(); context->SetTarget(nullptr); return result;
         }
     }
-    if (barHover)
+    if (barHover || (bar && !request.contentOnly && !request.canvasSize))
     {
         PreviewTooltip tooltip;
-        if (request.hoverX >= result.componentWidth || request.hoverY >= result.componentHeight ||
+        if (barHover && (request.hoverX >= result.componentWidth || request.hoverY >= result.componentHeight ||
             !engine.GetBarInteractionTooltip(kPreviewWidgetId, nullptr, dock,
-                request.hoverX, request.hoverY, tooltip.key, tooltip.title, tooltip.text))
+                request.hoverX, request.hoverY, tooltip.key, tooltip.title, tooltip.text)))
         {
             result.stage = "request.hover";
             result.error = "no tooltip region at the requested bar coordinates";
@@ -1048,11 +1178,11 @@ PreviewRenderResult RenderWidgetPreview(
             context->SetTarget(nullptr);
             return result;
         }
-        NativeTooltipTextLayout measured;
-        if (dock)
+        NativeTooltipTextLayout measured{};
+        if (barHover && dock)
             graphicsResult = MeasureDockWidgetTooltip(dwrite.Get(), tooltip.title,
                 tooltip.text, dpiScale, {}, measured);
-        else
+        else if (barHover)
         {
             ComPtr<IDWriteTextFormat> format;
             graphicsResult = CreateNativeTooltipTextFormat(dwrite.Get(), &format, dpiScale);
@@ -1063,17 +1193,15 @@ PreviewRenderResult RenderWidgetPreview(
             }
         }
         ComPtr<ID2D1Bitmap1> combined;
+        RECT barBounds{};
         if (SUCCEEDED(graphicsResult))
         {
-            const int tooltipGap = static_cast<int>(std::ceil(6.f * dpiScale));
-            tooltip.width = static_cast<int>(std::ceil(measured.width));
-            tooltip.height = static_cast<int>(std::ceil(measured.height));
-            tooltip.x = vertical ? result.componentWidth + tooltipGap : 0;
-            tooltip.y = status ? result.componentHeight + tooltipGap : 0;
-            result.placementY = dock && !vertical ? tooltip.height + tooltipGap : 0;
-            result.width = std::max(result.componentWidth, tooltip.x + tooltip.width);
-            result.height = std::max(result.placementY + result.componentHeight,
-                tooltip.y + tooltip.height);
+            if (barHover)
+            {
+                tooltip.width = static_cast<int>(std::ceil(measured.width));
+                tooltip.height = static_cast<int>(std::ceil(measured.height));
+            }
+            barBounds = LayoutPreviewBar(result, tooltip, status, vertical, barHover, dpiScale);
             if (result.width > 8192 || result.height > 8192)
                 graphicsResult = E_INVALIDARG;
             else
@@ -1089,33 +1217,31 @@ PreviewRenderResult RenderWidgetPreview(
             context->BeginDraw();
             context->Clear(D2D1::ColorF(0.f, 0.f, 0.f, 0.f));
             if (!request.contentOnly)
-            {
-                widget_preview::DrawStage(context.Get(), {0, 0, result.width, result.height},
-                    {resolvedStyle.lightStage, false, 0.f, 0.f}, {},
+                DrawPreviewBar(context.Get(), barBounds, status, result, resolvedStyle, dpiScale,
                     background.pixels.empty() ? nullptr : &background);
-            }
             context->DrawBitmap(target.Get(),
-                D2D1::RectF(0.f, static_cast<float>(result.placementY),
-                    static_cast<float>(result.componentWidth),
+                D2D1::RectF(static_cast<float>(result.placementX), static_cast<float>(result.placementY),
+                    static_cast<float>(result.placementX + result.componentWidth),
                     static_cast<float>(result.placementY + result.componentHeight)),
                 1.f, D2D1_INTERPOLATION_MODE_LINEAR);
-            DrawNativeTooltip(context.Get(),
-                D2D1::RectF(static_cast<float>(tooltip.x), static_cast<float>(tooltip.y),
-                    static_cast<float>(tooltip.x + tooltip.width),
-                    static_cast<float>(tooltip.y + tooltip.height)),
-                measured, appearance->settings, dpiScale);
+            if (barHover)
+                DrawNativeTooltip(context.Get(),
+                    D2D1::RectF(static_cast<float>(tooltip.x), static_cast<float>(tooltip.y),
+                        static_cast<float>(tooltip.x + tooltip.width),
+                        static_cast<float>(tooltip.y + tooltip.height)),
+                    measured, appearance->settings, dpiScale);
             graphicsResult = context->EndDraw();
         }
         if (FAILED(graphicsResult))
         {
-            result.stage = "graphics.tooltip";
-            result.error = "cannot compose the bar tooltip: " + HresultText(graphicsResult);
+            result.stage = barHover ? "graphics.tooltip" : "graphics.bar";
+            result.error = "cannot compose the bar preview: " + HresultText(graphicsResult);
             engine.Shutdown();
             context->SetTarget(nullptr);
             return result;
         }
         target = std::move(combined);
-        result.tooltip = std::move(tooltip);
+        if (barHover) result.tooltip = std::move(tooltip);
     }
     if (request.canvasSize > 0)
     {
@@ -1221,6 +1347,8 @@ PreviewRenderResult RenderWidgetPreview(
     }
     result.ok = true;
     result.stage = "complete";
+    if (desktop)
+        result.variants.push_back({request.outputPng, ratio, cellWidth, cellHeight, result.width, result.height});
     if (request.profile && !SaveProfileEvaluation(request.profile->directory / L"evaluation.json", result.ToJson()))
     {
         result.ok = false; result.stage = "performance.metadata";
@@ -1275,6 +1403,7 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
         return 2;
     }
     request.dpi = static_cast<unsigned>(dpi);
+    bool compareGrids = false;
     for (int index = 13; index < argumentCount; ++index)
     {
         const std::wstring_view pair(arguments[index]);
@@ -1316,6 +1445,26 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
             {
                 result.stage = "performance.arguments"; result.error = "invalid performance evaluation option";
                 WriteResultFile(resultPath, result); releaseArguments(); return 2;
+            }
+            continue;
+        }
+        if (pair == L"@preview.merged=1")
+        {
+            request.merged = true;
+            continue;
+        }
+        if (pair.substr(0, equals) == L"@preview.cellRatio")
+        {
+            const auto value = pair.substr(equals + 1);
+            if (value == L"compare") compareGrids = true;
+            else if (auto ratio = ParsePreviewCellRatio(value)) request.cellRatio = ratio;
+            else
+            {
+                result.stage = "request.cellRatio";
+                result.error = "invalid preview cell ratio";
+                WriteResultFile(resultPath, result);
+                releaseArguments();
+                return 2;
             }
             continue;
         }
@@ -1459,7 +1608,16 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
         releaseArguments();
         return 2;
     }
-    result = RenderWidgetPreview(request);
+    if (((compareGrids || request.cellRatio) && request.surface != "desktop") ||
+        (compareGrids && (request.cellRatio || request.profile || request.canvasSize || request.hoverX >= 0)))
+    {
+        result.stage = "request.cellRatio";
+        result.error = "incompatible grid and preview options";
+        WriteResultFile(resultPath, result);
+        releaseArguments();
+        return 2;
+    }
+    result = compareGrids ? RenderGridComparison(request) : RenderWidgetPreview(request);
     WriteResultFile(resultPath, result);
     releaseArguments();
     return result.ok ? 0 : 1;

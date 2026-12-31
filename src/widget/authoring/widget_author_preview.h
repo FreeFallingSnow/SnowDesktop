@@ -1,11 +1,13 @@
 #pragma once
 
 #include "widget_author_profile.h"
+#include "widget_preview_grid.h"
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace snowdesktop::widget_authoring
 {
@@ -17,6 +19,7 @@ struct PreviewRenderRequest
     int columns = 1;
     int rows = 1;
     unsigned dpi = 96;
+    std::optional<PreviewCellRatio> cellRatio;
     std::string locale = "en-US";
     std::string theme = "dark";
     std::string appearance = "dark";
@@ -24,6 +27,7 @@ struct PreviewRenderRequest
     std::string surface = "desktop";
     std::string floatingId;
     int barThickness = 0;
+    bool merged = false;
     std::optional<int> panelCornerRadius;
     int panelWidth = 0;
     int panelHeight = 0;
@@ -48,6 +52,16 @@ struct PreviewTooltip
     int y = 0;
     int width = 0;
     int height = 0;
+};
+
+struct PreviewGridImage
+{
+    std::filesystem::path output;
+    PreviewCellRatio ratio;
+    int cellWidth;
+    int cellHeight;
+    int width;
+    int height;
 };
 
 struct PreviewRenderResult
@@ -80,9 +94,11 @@ struct PreviewRenderResult
     std::string surface = "desktop";
     std::string floatingId;
     int barThickness = 0;
+    bool merged = false;
     std::filesystem::path backgroundImage;
     bool contentOnly = false;
 
+    std::vector<PreviewGridImage> variants;
     std::optional<PreviewTooltip> tooltip;
     std::optional<std::int64_t> timeMs;
     std::optional<PreviewProfileResult> performance;

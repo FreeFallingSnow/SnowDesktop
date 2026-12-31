@@ -5,6 +5,7 @@
 #include "widget/authoring/widget_author_lint.h"
 #include "widget/authoring/widget_author_permissions.h"
 #include "widget/authoring/widget_author_test.h"
+#include "widget/authoring/widget_preview_grid.h"
 #include "widget/api/widget_api_contract_json.h"
 #include "widget/api/widget_api_registry.h"
 #include "widget/api/widget_panel_options.h"
@@ -455,7 +456,7 @@ int RunPreviewHost(const std::filesystem::path& host,
     std::wstring_view appearance,
     std::wstring_view dataState,
     const std::filesystem::path& backgroundImage,
-    int canvasSize, int padding,
+    int canvasSize, int padding, std::wstring_view cellRatio, bool merged,
     bool contentOnly, std::wstring_view surface, const std::wstring& floatingId,
     std::optional<int> cornerRadius, int barThickness, bool customTime,
     const std::vector<std::wstring>& storage, bool profiling = false,
@@ -489,6 +490,9 @@ int RunPreviewHost(const std::filesystem::path& host,
         append(L"@preview.canvasSize=" + std::to_wstring(canvasSize));
     if (padding > 0)
         append(L"@preview.padding=" + std::to_wstring(padding));
+    if (!cellRatio.empty())
+        append(L"@preview.cellRatio=" + std::wstring(cellRatio));
+    if (merged) append(L"@preview.merged=1");
     if (contentOnly) append(L"@preview.contentOnly=1");
     if (surface != L"desktop")
     {
@@ -553,11 +557,25 @@ int RunPreviewHost(const std::filesystem::path& host,
     const std::string json = ReadUtf8File(*resultPath);
     std::error_code removeError;
     std::filesystem::remove(*resultPath, removeError);
-    if ((surface != L"desktop" || customTime) && exitCode == 0)
+    if ((surface != L"desktop" || customTime || !cellRatio.empty() ||
+        (padding > 0 && !canvasSize)) && exitCode == 0)
     {
         JsonValue value;
         std::string error;
         const bool parsed = ParseJson(json, value, &error);
+        const auto* variants = parsed ? value.Find("variants") : nullptr;
+        const auto* actualMerged = parsed ? value.Find("merged") : nullptr;
+        const auto* actualPadding = parsed ? value.Find("padding") : nullptr;
+        if ((!cellRatio.empty() && (!variants || !variants->IsArray() ||
+                variants->array.size() != (cellRatio == L"compare" ? 3u : 1u))) ||
+            (merged && (!actualMerged || !actualMerged->IsBoolean() || !actualMerged->boolean)) ||
+            (padding > 0 && !canvasSize && (!actualPadding || !actualPadding->IsNumber() ||
+                actualPadding->number != padding)))
+        {
+            std::cerr << "{\"ok\":false,\"stage\":\"preview.layoutCapability\","
+                "\"error\":\"host did not confirm the requested preview layout; use the matching SnowDesktop.exe\"}\n";
+            return 1;
+        }
         const auto* actualSurface = parsed ? value.Find("surface") : nullptr;
         const auto* actualId = parsed ? value.Find("floatingId") : nullptr;
         const auto* requestedRadius = parsed ? value.Find("requestedCornerRadius") : nullptr;
@@ -742,7 +760,8 @@ int wmain(int argc, wchar_t** argv)
         std::cout << "],"
                "\"gpuDiagnostics\":{\"schemaVersion\":1,\"format\":\"jsonl\"},"
                "\"performanceProfile\":{\"schemaVersion\":1,\"backend\":\"perfetto\",\"processRole\":\"widget-preview\",\"maxSeconds\":60,\"workloads\":[\"idle\",\"redraw\"],\"moduleFiltering\":true,\"inputSampling\":true,\"modules\":[\"resource\",\"lua\",\"task\",\"frame\",\"input\",\"dock\",\"popup\",\"layout\",\"render\",\"icon\",\"cache\"]},"
-               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\",\"floating\",\"panel\",\"dialog\",\"popover\"],\"floatingId\":true,\"cornerRadius\":true,\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"panelDimensions\":true,\"timeMs\":true},"
+               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\",\"floating\",\"panel\",\"dialog\",\"popover\"],\"floatingId\":true,\"cornerRadius\":true,\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"panelDimensions\":true,\"timeMs\":true,"
+               "\"cellRatio\":true,\"defaultCellRatios\":[\"92:116\",\"3:5\",\"1:1\"],\"paddingDip\":16,\"barFrame\":true,\"mergedStatusBar\":true},"
                "\"nativePreview\":{\"resultVersion\":2,"
                "\"contentOnly\":true,"
                "\"settings\":[\"listMode\",\"scrollContainerMode\","
@@ -1156,6 +1175,8 @@ int wmain(int argc, wchar_t** argv)
         int barThickness = 0;
         int hoverX = -1, hoverY = -1;
         int panelWidth = 0, panelHeight = 0;
+        bool paddingSpecified = false, merged = false;
+        std::wstring cellRatio;
         std::optional<int> cornerRadius;
         std::optional<std::wstring> timeMs;
         std::wstring surface = L"desktop", floatingId;
@@ -1219,7 +1240,8 @@ int wmain(int argc, wchar_t** argv)
             }
             if (profiling && option == L"--scope-cpu") { profileCpu = true; continue; }
             if (profiling && option == L"--offline") { profileOffline = true; continue; }
-            if ((option == L"--columns" || option == L"--rows" ||
+            if (option == L"--merged") { merged = true; continue; }
+            if ((option == L"--columns" || option == L"--rows" || option == L"--cell-ratio" ||
                     option == L"--dpi" || option == L"--canvas-size" ||
                     option == L"--padding" || option == L"--storage" ||
                     option == L"--host" || option == L"--locale" ||
@@ -1234,7 +1256,18 @@ int wmain(int argc, wchar_t** argv)
                 std::cerr << "{\"ok\":false,\"error\":\"preview option is missing its value\"}\n";
                 return 2;
             }
-            if (option == L"--columns")
+            if (option == L"--cell-ratio")
+            {
+                const std::wstring_view value(argv[++index]);
+                if (!cellRatio.empty() || (value != L"default" &&
+                    !snowdesktop::widget_authoring::ParsePreviewCellRatio(value)))
+                {
+                    std::cerr << "{\"ok\":false,\"error\":\"supply one --cell-ratio default or W:H (integers 1..8192, ratio 1:4..4:1)\"}\n";
+                    return 2;
+                }
+                cellRatio = value;
+            }
+            else if (option == L"--columns")
             {
                 if (!ParseInteger(argv[++index], 1, 8, columns))
                 {
@@ -1268,6 +1301,7 @@ int wmain(int argc, wchar_t** argv)
             }
             else if (option == L"--padding")
             {
+                paddingSpecified = true;
                 if (!ParseInteger(argv[++index], 0, 4096, padding))
                 {
                     std::cerr << "{\"ok\":false,\"error\":\"padding must be an integer from 0 to 4096\"}\n";
@@ -1277,10 +1311,10 @@ int wmain(int argc, wchar_t** argv)
             else if (option == L"--storage")
             {
                 const std::wstring pair = argv[++index];
-                if (pair.find(L'=') == std::wstring::npos ||
+                if (pair.starts_with(L"@preview.") || pair.find(L'=') == std::wstring::npos ||
                     pair.starts_with(L"="))
                 {
-                    std::cerr << "{\"ok\":false,\"error\":\"storage must use key=value\"}\n";
+                    std::cerr << "{\"ok\":false,\"error\":\"storage must use key=value outside the reserved @preview. namespace\"}\n";
                     return 2;
                 }
                 storage.push_back(pair);
@@ -1454,9 +1488,20 @@ int wmain(int argc, wchar_t** argv)
             std::cerr << "{\"ok\":false,\"stage\":\"request.size\",\"error\":\"preview size is outside the component manifest bounds\"}\n";
             return 2;
         }
-        if (padding > 0 && canvasSize == 0)
+        if ((!cellRatio.empty() && surface != L"desktop") || (merged && surface != L"status-bar"))
         {
-            std::cerr << "{\"ok\":false,\"error\":\"padding requires canvas-size\"}\n";
+            std::cerr << "{\"ok\":false,\"error\":\"--cell-ratio requires desktop and --merged requires status-bar\"}\n";
+            return 2;
+        }
+        if (surface == L"desktop" && cellRatio.empty() && !canvasSize &&
+            !profiling && !contentOnly && hoverX < 0)
+            cellRatio = L"compare";
+        if (cellRatio == L"default") cellRatio.clear();
+        if (!paddingSpecified && !canvasSize && !profiling && !contentOnly)
+            padding = MulDiv(16, dpi, USER_DEFAULT_SCREEN_DPI);
+        if (padding > 0 && !canvasSize && (profiling || contentOnly))
+        {
+            std::cerr << "{\"ok\":false,\"error\":\"profile and content-only require --canvas-size for padding\"}\n";
             return 2;
         }
         if (canvasSize > 0 && padding * 2 >= canvasSize)
@@ -1497,7 +1542,7 @@ int wmain(int argc, wchar_t** argv)
         }
         return RunPreviewHost(*host, source, output,
             columns, rows, dpi, locale, theme, appearance,
-            dataState, backgroundImage, canvasSize, padding,
+            dataState, backgroundImage, canvasSize, padding, cellRatio, merged,
             contentOnly, surface, floatingId, cornerRadius, barThickness, timeMs.has_value(), storage, profiling, profileModules,
             static_cast<unsigned>(profileInputSampleEvery));
     }
