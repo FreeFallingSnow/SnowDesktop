@@ -53,12 +53,12 @@
 #include <atomic>
 #include <cstdint>
 #include <cwchar>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -86,7 +86,7 @@ void StartTaskbarTapIfNeeded();
 HMODULE g_module = nullptr;
 HANDLE g_mapping = nullptr;
 SharedState* g_sharedState = nullptr;
-UINT g_applyMessage = 0;
+std::atomic<UINT> g_applyMessage{0};
 std::atomic<DWORD> g_watchedOwnerProcessId{0};
 std::atomic_bool g_forceRestore{false};
 std::mutex g_taskbarTapMutex;
@@ -843,7 +843,9 @@ private:
 };
 
 class VisualTreeWatcher;
+std::mutex g_watcherMutex;
 winrt::com_ptr<VisualTreeWatcher> g_visualTreeWatcher;
+winrt::com_ptr<VisualTreeWatcher> CurrentVisualTreeWatcher();
 
 class VisualTreeWatcher : public winrt::implements<VisualTreeWatcher,
     IVisualTreeServiceCallback2, winrt::non_agile>
@@ -855,10 +857,22 @@ public:
         if (g_sharedState)
             InterlockedExchange(&g_sharedState->diagnosticStage, 230);
         g_applyMessage = RegisterWindowMessageW(kApplyMessageName);
+    }
+
+    void Start()
+    {
         std::thread([self = get_strong()] {
-            const HRESULT result = self->diagnostics_.as<IVisualTreeService3>()
-                ->AdviseVisualTreeChange(self.get());
-            if (g_retired.load()) return;
+            HRESULT result = E_FAIL;
+            try
+            {
+                result = self->diagnostics_.as<IVisualTreeService3>()
+                    ->AdviseVisualTreeChange(self.get());
+            }
+            catch (...)
+            {
+                result = winrt::to_hresult();
+            }
+            if (g_retired.load() || CurrentVisualTreeWatcher() != self) return;
             if (g_sharedState)
                 InterlockedExchange(&g_sharedState->diagnosticStage, 240);
             if (SUCCEEDED(result))
@@ -873,6 +887,8 @@ public:
         VisualElement element, VisualMutationType mutationType) override try
     {
         if (g_retired.load()) return S_OK;
+        const auto watcher = CurrentVisualTreeWatcher();
+        if (watcher.get() != this) return S_OK;
         if (mutationType == Add)
         {
             const std::wstring_view type = element.Type
@@ -880,7 +896,8 @@ public:
                 : std::wstring_view{};
             if (type == winrt::name_of<wuxh::DesktopWindowXamlSource>())
             {
-                xamlSources_.insert(element.Handle);
+                std::lock_guard lock(treeMutex_);
+                xamlSources_.insert_or_assign(element.Handle, GetCurrentThreadId());
             }
             else if (type == L"Taskbar.TaskbarFrame")
             {
@@ -901,7 +918,6 @@ public:
         else if (mutationType == Remove)
         {
             UnregisterTaskbar(element.Handle);
-            xamlSources_.erase(element.Handle);
         }
         return S_OK;
     }
@@ -924,9 +940,10 @@ public:
         {
             // Shared memory is gone (process exited/crashed). Restore the
             // values that Explorer owned before SnowDesktop changed them.
-            for (auto& [handle, info] : taskbars_)
+            for (const auto& frame : ThreadFrames())
             {
-                (void)handle;
+                if (frame->removed) continue;
+                auto& info = *frame;
                 if (RestoreTaskbarVisuals(info) && info.taskbar)
                     PostMessageW(info.taskbar, WM_DWMCOMPOSITIONCHANGED, 1, 0);
             }
@@ -938,11 +955,10 @@ public:
         const bool controllerEnabled = hookEnabled && snapshot.appearanceEnabled;
 
         bool applied = false;
-        for (auto& [handle, info] : taskbars_)
+        for (const auto& frame : ThreadFrames(taskbar))
         {
-            (void)handle;
-            if (info.taskbar != taskbar)
-                continue;
+            if (frame->removed) continue;
+            auto& info = *frame;
 
             Snapshot effective = snapshot;
             bool targetEnabled = snapshot.defaultEnabled;
@@ -1002,7 +1018,7 @@ public:
                 }
             }
 
-            if (!info.background.control)
+            if (info.removed || !info.background.control)
                 continue;
             if (info.appliedGeneration == snapshot.generation &&
                 info.appliedEnabled == enabled)
@@ -1020,10 +1036,11 @@ public:
                 auto material = effective;
                 if (DecodeGradient(effective.gradient).enabled) material.alpha = 0;
                 ApplyBackdrop(info.background, material);
-                ApplyGradient(info.background, effective.gradient);
-                ApplySolidFill(info.border, 0.f, 0.f, 0.f, 0.f);
-                ApplyEdges(info.background, effective, info.taskbar);
+                if (!info.removed) ApplyGradient(info.background, effective.gradient);
+                if (!info.removed) ApplySolidFill(info.border, 0.f, 0.f, 0.f, 0.f);
+                if (!info.removed) ApplyEdges(frame, effective);
             }
+            if (info.removed) continue;
             info.appliedGeneration = snapshot.generation;
             SetAppearanceApplied(info, enabled);
             if (!controllerEnabled && restoredNativeVisuals && info.taskbar)
@@ -1069,6 +1086,8 @@ private:
 
     struct TaskbarInfo
     {
+        const DWORD thread = GetCurrentThreadId();
+        bool removed = false;
         ControlInfo background;
         ControlInfo border;
         wux::FrameworkElement rootElement{nullptr};
@@ -1080,6 +1099,32 @@ private:
         bool appliedEnabled = false;
         bool secondaryTaskbar = false;
     };
+
+    // Explorer can deliver diagnostics on different XAML island threads.
+    // Lock only the indexes. XAML calls can synchronously remove a frame or
+    // add another source, so never carry an iterator across those calls.
+    using Frame = std::shared_ptr<TaskbarInfo>;
+    std::vector<Frame> ThreadFrames(HWND window = nullptr)
+    {
+        std::vector<Frame> frames;
+        const DWORD thread = GetCurrentThreadId();
+        std::lock_guard lock(treeMutex_);
+        for (const auto& [handle, frame] : taskbars_)
+        {
+            (void)handle;
+            if (frame->thread == thread && (!window || frame->taskbar == window))
+                frames.push_back(frame);
+        }
+        return frames;
+    }
+
+    Frame FindFrame(InstanceHandle handle)
+    {
+        std::lock_guard lock(treeMutex_);
+        const auto it = taskbars_.find(handle);
+        return it != taskbars_.end() && it->second->thread == GetCurrentThreadId()
+            ? it->second : nullptr;
+    }
 
     static void SetAppearanceApplied(TaskbarInfo& info, bool enabled)
     {
@@ -1307,8 +1352,9 @@ private:
         control.edgeVisual.Size(size);
     }
 
-    static void ApplyEdges(ControlInfo& control, const Snapshot& snapshot, HWND taskbar)
+    static void ApplyEdges(const Frame& frame, const Snapshot& snapshot)
     {
+        auto& control = frame->background;
         if (!control.control) return;
         control.edgeStyle.red = snapshot.red; control.edgeStyle.green = snapshot.green;
         control.edgeStyle.blue = snapshot.blue; control.edgeStyle.alpha = snapshot.alpha;
@@ -1316,7 +1362,7 @@ private:
         control.edgeStyle.borderBlue = snapshot.borderBlue; control.edgeStyle.borderAlpha = snapshot.borderAlpha;
         control.edgeStyle.edge = snapshot.edge;
         control.edgeStyle.style = snapshot.style;
-        control.edgeTaskbar = taskbar;
+        control.edgeTaskbar = frame->taskbar;
         if (snapshot.borderAlpha <= 0 && (!snapshot.edge.highlightEnabled || snapshot.edge.highlightStrength <= 0))
         {
             if (control.edgeVisual)
@@ -1334,8 +1380,13 @@ private:
         }
         if (!control.edgeSizeSubscribed)
         {
-            control.edgeSizeToken = control.control.SizeChanged([pointer = &control](const auto&, const auto&) {
-                try { RenderEdges(*pointer); }
+            control.edgeSizeToken = control.control.SizeChanged(
+                [weak = std::weak_ptr<TaskbarInfo>(frame), thread = frame->thread](const auto& sender, const auto&) {
+                if (g_retired.load() || thread != GetCurrentThreadId()) return;
+                const auto current = weak.lock();
+                if (!current || current->removed || !current->background.edgeSizeSubscribed ||
+                    sender != current->background.control) return;
+                try { RenderEdges(current->background); }
                 catch (...) { SetHookStatus(kStatusFailed, ERROR_INVALID_DATA); }
             });
             control.edgeSizeSubscribed = true;
@@ -1407,8 +1458,8 @@ private:
         ApplyGradient(control, {});
         if (control.edgeSizeSubscribed)
         {
-            control.control.SizeChanged(control.edgeSizeToken);
             control.edgeSizeSubscribed = false;
+            control.control.SizeChanged(control.edgeSizeToken);
         }
         if (control.materialVisual)
         {
@@ -1458,9 +1509,16 @@ private:
         return nullptr;
     }
 
-    void RegisterTaskbarFrame(InstanceHandle frameHandle, const wux::FrameworkElement& frame)
+    Frame RegisterTaskbarFrame(InstanceHandle frameHandle, const wux::FrameworkElement& frame)
     {
-        if (taskbars_.contains(frameHandle)) return;
+        if (auto existing = FindFrame(frameHandle)) return existing;
+        const DWORD thread = GetCurrentThreadId();
+        std::vector<InstanceHandle> sources;
+        {
+            std::lock_guard lock(treeMutex_);
+            for (const auto& [handle, owner] : xamlSources_)
+                if (owner == thread) sources.push_back(handle);
+        }
         const auto xamlRoot = frame.XamlRoot();
         auto rootContent = xamlRoot ? xamlRoot.Content() : wux::UIElement{nullptr};
         if (!rootContent)
@@ -1473,7 +1531,7 @@ private:
         }
         // One island can acquire a new frame without rebuilding its XAML source.
         // Retain the source handles until their own Remove notifications.
-        for (const auto sourceHandle : xamlSources_)
+        for (const auto sourceHandle : sources)
         {
             const auto source = TryFromHandle<wuxh::DesktopWindowXamlSource>(sourceHandle);
             if (!source) continue;
@@ -1494,6 +1552,7 @@ private:
             if (!nativeSource || FAILED(nativeSource->get_WindowHandle(&xamlWindow)) || !xamlWindow)
                 continue;
             HWND taskbar = GetAncestor(xamlWindow, GA_PARENT);
+            if (GetWindowThreadProcessId(taskbar, nullptr) != thread) continue;
             wchar_t type[64]{};
             GetClassNameW(taskbar, type, 64);
             const bool primary = wcscmp(type, L"Shell_TrayWnd") == 0;
@@ -1502,29 +1561,35 @@ private:
             if (!IsCurrentHookInstance() && !g_retired.load() && primary)
             {
                 const DWORD error = ClaimHookInstance(taskbar);
-                if (error) { SetHookStatus(kStatusFailed, error); return; }
+                if (error) { SetHookStatus(kStatusFailed, error); return {}; }
             }
-            if (!IsCurrentHookInstance()) return;
-            if (subclassedTaskbars_.insert(taskbar).second)
+            if (!IsCurrentHookInstance()) return {};
+            auto info = std::make_shared<TaskbarInfo>();
+            info->xamlWindow = xamlWindow;
+            info->taskbar = taskbar;
+            info->secondaryTaskbar = secondary;
+            info->rootElement = rootContent.try_as<wux::FrameworkElement>();
+            if (info->rootElement)
+                info->nativeRequestedTheme = info->rootElement.RequestedTheme();
+            DWORD_PTR attached = 0;
+            const auto reference = reinterpret_cast<DWORD_PTR>(this);
+            if (!GetWindowSubclass(taskbar, TaskbarSubclassProc, kTaskbarSubclassId, &attached) ||
+                attached != reference)
             {
                 if (AttachHookOwner(taskbar) != ERROR_SUCCESS ||
-                    !SetWindowSubclass(taskbar, TaskbarSubclassProc,
-                        kTaskbarSubclassId, reinterpret_cast<DWORD_PTR>(this)))
+                    !SetWindowSubclass(taskbar, TaskbarSubclassProc, kTaskbarSubclassId, reference))
                 {
-                    subclassedTaskbars_.erase(taskbar);
                     SetHookStatus(kStatusFailed, ERROR_INVALID_FUNCTION);
-                    return;
+                    return {};
                 }
             }
-            auto& info = taskbars_[frameHandle];
-            info.xamlWindow = xamlWindow;
-            info.taskbar = taskbar;
-            info.secondaryTaskbar = secondary;
-            info.rootElement = rootContent.try_as<wux::FrameworkElement>();
-            if (info.rootElement)
-                info.nativeRequestedTheme = info.rootElement.RequestedTheme();
-            break;
+            std::lock_guard lock(treeMutex_);
+            const auto origin = xamlSources_.find(sourceHandle);
+            if (origin == xamlSources_.end() || origin->second != thread) return {};
+            const auto& stored = taskbars_.try_emplace(frameHandle, info).first->second;
+            return stored->thread == thread ? stored : nullptr;
         }
+        return {};
     }
 
     void RegisterTaskbarControl(InstanceHandle parentHandle,
@@ -1540,47 +1605,37 @@ private:
             return;
         const auto shape = TryFromHandle<wux::Shapes::Shape>(controlHandle);
         if (!shape) return;
-        RegisterTaskbarFrame(frameHandle, frame);
-        auto iterator = taskbars_.find(frameHandle);
-        if (iterator == taskbars_.end())
-            return;
-        ControlInfo& control = border
-            ? iterator->second.border : iterator->second.background;
+        auto info = RegisterTaskbarFrame(frameHandle, frame);
+        if (!info) return;
+        ControlInfo& control = border ? info->border : info->background;
         if (control.control) RestoreControl(control);
+        if (info->removed) return;
         control.control = shape;
-        iterator->second.appliedGeneration = -1;
-        ApplyTaskbar(iterator->second.taskbar);
+        info->appliedGeneration = -1;
+        ApplyTaskbar(info->taskbar);
     }
 
     void UnregisterTaskbar(InstanceHandle handle)
     {
-        const auto iterator = taskbars_.find(handle);
-        if (iterator == taskbars_.end())
-            return;
-        const HWND taskbar = iterator->second.taskbar;
-        RestoreTaskbarVisuals(iterator->second);
-        taskbars_.erase(iterator);
-        bool stillUsed = false;
-        for (const auto& [otherHandle, info] : taskbars_)
+        Frame info;
         {
-            (void)otherHandle;
-            if (info.taskbar == taskbar)
-            {
-                stillUsed = true;
-                break;
-            }
+            std::lock_guard lock(treeMutex_);
+            xamlSources_.erase(handle);
+            const auto it = taskbars_.find(handle);
+            if (it == taskbars_.end() || it->second->thread != GetCurrentThreadId()) return;
+            info = std::move(it->second);
+            taskbars_.erase(it);
+            info->removed = true;
         }
-        if (!stillUsed && taskbar)
-        {
-            RemoveWindowSubclass(taskbar, TaskbarSubclassProc,
-                kTaskbarSubclassId);
-            subclassedTaskbars_.erase(taskbar);
-        }
-    }
-
-    void OnTaskbarDestroyed(HWND taskbar)
-    {
-        subclassedTaskbars_.erase(taskbar);
+        // Restore can reenter diagnostics, including a replacement frame on
+        // this same HWND. Only detach after checking the live registry again.
+        const HWND taskbar = info->taskbar;
+        RestoreTaskbarVisuals(*info);
+        DWORD_PTR attached = 0;
+        if (ThreadFrames(taskbar).empty() &&
+            GetWindowSubclass(taskbar, TaskbarSubclassProc, kTaskbarSubclassId, &attached) &&
+            attached == reinterpret_cast<DWORD_PTR>(this))
+            RemoveWindowSubclass(taskbar, TaskbarSubclassProc, kTaskbarSubclassId);
     }
 
     bool RetireTaskbar(HWND taskbar)
@@ -1591,26 +1646,26 @@ private:
         g_forceRestore.store(true);
         const bool revealStopped = autohide_observer::Disable();
         const bool nativeStopped = native::Retire(taskbar);
-        for (auto& [handle, info] : taskbars_)
+        for (const auto& frame : ThreadFrames(taskbar))
         {
-            (void)handle;
-            if (info.taskbar == taskbar && RestoreTaskbarVisuals(info))
+            if (!frame->removed && RestoreTaskbarVisuals(*frame))
                 PostMessageW(taskbar, WM_DWMCOMPOSITIONCHANGED, 1, 0);
         }
         if (!revealStopped || !nativeStopped) return false;
         RemoveWindowSubclass(taskbar, TaskbarSubclassProc, kTaskbarSubclassId);
-        subclassedTaskbars_.erase(taskbar);
         return true;
     }
 
-    void ClearSecondaryTaskbarBackground(HWND window) const
+    void ClearSecondaryTaskbarBackground(HWND window)
     {
-        if (!std::any_of(taskbars_.begin(), taskbars_.end(), [window](const auto& entry) {
-                const auto& info = entry.second;
-                return info.taskbar == window && info.secondaryTaskbar &&
-                    info.appliedEnabled && info.background.appliedFill;
-            }))
-            return;
+        {
+            std::lock_guard lock(treeMutex_);
+            if (!std::any_of(taskbars_.begin(), taskbars_.end(), [window](const auto& entry) {
+                    const auto& info = *entry.second;
+                    return info.thread == GetCurrentThreadId() && info.taskbar == window &&
+                        info.secondaryTaskbar && info.appliedEnabled && info.background.appliedFill;
+                })) return;
+        }
 
         // Explorer's legacy surface can cover the XAML brush. Clear it before
         // Explorer paints, leaving the normal WM_PAINT chain in place.
@@ -1627,8 +1682,14 @@ private:
     static LRESULT CALLBACK TaskbarSubclassProc(HWND window, UINT message,
         WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR reference)
     {
-        auto* self = reinterpret_cast<VisualTreeWatcher*>(reference);
-        if (self && message == g_applyMessage && IsCurrentHookInstance())
+        if (message != g_applyMessage && message != WM_PAINT && message != WM_NCDESTROY)
+            return DefSubclassProc(window, message, wParam, lParam);
+        auto self = CurrentVisualTreeWatcher();
+        if (message == WM_NCDESTROY)
+            RemoveWindowSubclass(window, TaskbarSubclassProc, kTaskbarSubclassId);
+        if (!self || reinterpret_cast<DWORD_PTR>(self.get()) != reference)
+            return DefSubclassProc(window, message, wParam, lParam);
+        if (message == g_applyMessage && IsCurrentHookInstance())
         {
             try
             {
@@ -1643,22 +1704,22 @@ private:
             // observe graceful shutdown; a TAP must not consume their Apply.
             return DefSubclassProc(window, message, wParam, lParam);
         }
-        if (self && message == WM_PAINT && !g_forceRestore.load() && IsCurrentHookInstance())
+        if (message == WM_PAINT && !g_forceRestore.load() && IsCurrentHookInstance())
             self->ClearSecondaryTaskbarBackground(window);
-        if (self && message == WM_NCDESTROY)
-        {
-            RemoveWindowSubclass(window, TaskbarSubclassProc,
-                kTaskbarSubclassId);
-            self->OnTaskbarDestroyed(window);
-        }
         return DefSubclassProc(window, message, wParam, lParam);
     }
 
     winrt::com_ptr<IXamlDiagnostics> diagnostics_;
-    std::unordered_set<InstanceHandle> xamlSources_;
-    std::unordered_map<InstanceHandle, TaskbarInfo> taskbars_;
-    std::unordered_set<HWND> subclassedTaskbars_;
+    std::mutex treeMutex_;
+    std::unordered_map<InstanceHandle, DWORD> xamlSources_;
+    std::unordered_map<InstanceHandle, Frame> taskbars_;
 };
+
+winrt::com_ptr<VisualTreeWatcher> CurrentVisualTreeWatcher()
+{
+    std::lock_guard lock(g_watcherMutex);
+    return g_visualTreeWatcher;
+}
 
 LRESULT CALLBACK HookOwnerSubclass(HWND window, UINT message, WPARAM wParam,
     LPARAM lParam, UINT_PTR, DWORD_PTR)
@@ -1680,7 +1741,7 @@ LRESULT CALLBACK HookOwnerSubclass(HWND window, UINT message, WPARAM wParam,
             native::Attach(window, g_sharedState, classic);
             try
             {
-                if (g_visualTreeWatcher) g_visualTreeWatcher->ApplyTaskbar(window);
+                if (const auto watcher = CurrentVisualTreeWatcher()) watcher->ApplyTaskbar(window);
             }
             catch (...)
             {
@@ -1707,7 +1768,7 @@ LRESULT CALLBACK HookOwnerSubclass(HWND window, UINT message, WPARAM wParam,
             MarkHookInstanceRetired();
             g_forceRestore.store(true);
             bool stopped;
-            if (g_visualTreeWatcher) stopped = g_visualTreeWatcher->RetireTaskbar(window);
+            if (const auto watcher = CurrentVisualTreeWatcher()) stopped = watcher->RetireTaskbar(window);
             else
             {
                 const bool revealStopped = autohide_observer::Disable();
@@ -1759,7 +1820,18 @@ public:
             InterlockedExchange(&g_sharedState->diagnosticStage, 220);
         site_.copy_from(site);
         if (site_)
-            g_visualTreeWatcher = winrt::make_self<VisualTreeWatcher>(site_);
+        {
+            auto watcher = winrt::make_self<VisualTreeWatcher>(site_);
+            // Advise can call back immediately. Publish a strong reference
+            // before starting it, and release the old site outside the lock.
+            winrt::com_ptr<VisualTreeWatcher> previous;
+            {
+                std::lock_guard lock(g_watcherMutex);
+                previous = std::move(g_visualTreeWatcher);
+                g_visualTreeWatcher = watcher;
+            }
+            watcher->Start();
+        }
         return S_OK;
     }
     catch (...)
