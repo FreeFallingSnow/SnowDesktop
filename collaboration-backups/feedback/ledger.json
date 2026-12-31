@@ -1603,6 +1603,20 @@
       "rev": 7,
       "action": "repeat",
       "utc": "2026-12-31T01:04:01.591974+00:00"
+    },
+    {
+      "title": "并行编辑等待期间难以安排双屏实测时间",
+      "area": "任务与等待",
+      "priority": "P2",
+      "status": "open",
+      "summary": "ready-and-wait widget-stack-by-placement 批次 365447ba9c644f6584a0e25cfe12b46a 提示 editing peers lua-history-left-edge。前台同会话多次续接，编译期间有一次工具层 gRPC code-mode host timed out waiting for execution outcome response。原进程正常续读 Run 561eae7465634ed9bdbcb5190ca7328a 成功，无重复提交。期间设备由单屏变双屏，复测前重核目标屏幕与基线卡片。",
+      "next": "实机基线就绪的等待方可考虑合并呈现阶段变化与激活回执，区分传输超时与真正构建失败。此次已在原屏完成补验。",
+      "source": "observed",
+      "task": "widget-stack-by-placement",
+      "id": "CF-054",
+      "rev": 3,
+      "action": "repeat",
+      "utc": "2026-12-31T01:39:51.532833+00:00"
     }
   ]
 }
