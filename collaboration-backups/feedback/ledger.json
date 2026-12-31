@@ -1958,6 +1958,24 @@
       "rev": 6,
       "action": "close",
       "utc": "2026-12-31T07:33:10.670113+00:00"
+    },
+    {
+      "title": "反馈 CLI 的 --run 参数被 PowerShell 识别为运行时参数前缀",
+      "area": "看板与适配器",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "运行时入口直接转发原始参数，避免 --run 被 PowerShell 当成 RuntimeCommand 的前缀。",
+      "next": "",
+      "task": "task-2585a4ea060647458dbca2ec21f56dde",
+      "source": "observed",
+      "batch": "bceba3f394b943d190014cec537f6046",
+      "commit": "a644c15436f9054913c84fa8f0334aa584793be5",
+      "proof": "在临时仓库使用 feedback add --run 传入合法格式的运行编号，反馈保存并完成备份。",
+      "check": "下次附真实 Run 编号时核对反馈关联和备份。",
+      "id": "CF-052",
+      "rev": 4,
+      "action": "close",
+      "utc": "2026-12-31T07:33:43.082923+00:00"
     }
   ]
 }
