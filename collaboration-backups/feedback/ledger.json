@@ -1631,6 +1631,21 @@
       "rev": 5,
       "action": "repeat",
       "utc": "2026-12-31T03:25:32.331561+00:00"
+    },
+    {
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "open",
+      "title": "反馈入口保存后才发现备份不接受本地验证路径",
+      "summary": "批次 79125e0e6c374841ad82a6a78f8de170 中反馈 CF-050 的本地验证路径通过录入校验，保存后才报 Potentially private data in collaboration-backups/feedback/ledger.json。去掉路径后同一条记录已正常备份。",
+      "next": "在写前复用备份的敏感字段验证并提示具体字段，提供未备份记录的安全更正流程。",
+      "impact": "会阻止后续所有反馈备份，入口与备份的敏感标记规则不一致。",
+      "source": "observed",
+      "task": "lua-bar-display-menu",
+      "id": "CF-064",
+      "rev": 1,
+      "action": "add",
+      "utc": "2026-12-31T03:34:20.413585+00:00"
     }
   ]
 }
