@@ -2178,6 +2178,24 @@
       "rev": 3,
       "action": "update",
       "utc": "2026-12-31T09:37:10.604647+00:00"
+    },
+    {
+      "area": "打包与激活",
+      "priority": "P2",
+      "status": "open",
+      "title": "协作备份使 Steam 上传后的源码索引无法匹配候选",
+      "summary": "Build 27813865 已成功。notes sync --upload upload-dev-20261231-230546.log 报 No exact source for Steam package. Record the verified sourceCommit in the publication commit.",
+      "next": "按候选的实际文件排除规则统一比对，再用本次上传回执验证源码识别，无需重复上传。",
+      "proof": "source.json 的 3362 个候选文件全部匹配 896dee35c，Git 另含 .vscode/settings.json 和三份 collaboration-backups 文件。scripts/build_notes_receipts.py 的 snapshot_source 仅排除 .vscode 和 .vs。",
+      "impact": "要手工核对源码并通过发布提交补全索引。",
+      "source": "observed",
+      "task": "task-adc2f851c0f54f51bda6215c200df0a7",
+      "batch": "736e46c87f824c7192570ec79f34a8c4",
+      "run": "3aff832515fe441488b20b52da575af8",
+      "id": "CF-069",
+      "rev": 1,
+      "action": "add",
+      "utc": "2026-12-31T15:07:55.300961+00:00"
     }
   ]
 }
