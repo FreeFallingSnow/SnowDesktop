@@ -1589,6 +1589,20 @@
       "rev": 18,
       "action": "repeat",
       "utc": "2026-12-30T16:56:57.830934+00:00"
+    },
+    {
+      "title": "临时验证和已有测试不能同时申报",
+      "area": "验收与诊断",
+      "priority": "P2",
+      "status": "open",
+      "summary": "批次 365447ba9c644f6584a0e25cfe12b46a 的 public + selected + TemporaryVerification 计划返回 TemporaryVerification describes a separate observation for a module plan. 只去掉该参数后成功，临时观察已登记在 Task。",
+      "next": "为 public 计划支持与既有测试共同登记临时观察或在命令提示明确限制。",
+      "source": "observed",
+      "task": "lua-history-left-edge",
+      "id": "CF-015",
+      "rev": 7,
+      "action": "repeat",
+      "utc": "2026-12-31T01:04:01.591974+00:00"
     }
   ]
 }
