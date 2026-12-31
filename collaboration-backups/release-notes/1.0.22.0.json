@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 344,
+  "revision": 357,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1051,13 +1051,72 @@
       "batch": "2aa85a6c176e4f8796fa057cde1dddb0",
       "edit": 0,
       "taskName": "基础版组件开发 Skill 同步提供 Workshop 发布工具和发布指导"
+    },
+    "564c1f234ab84e402f28493ba8977181ad08eed8": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r344 / Back up release notes v1.0.22.0 r344",
+      "ledgerBackup": true
+    },
+    "e2d4b2566c933f56c44579ce0e93107465ae56d6": {
+      "subject": "chore(backup): 备份协作反馈 CF-058 r5 / Back up feedback CF-058 r5",
+      "ledgerBackup": true
+    },
+    "05ca0f68f241e24b32100718e08b0d4bc64a73b6": {
+      "subject": "fix(widget): 修复悬停组件启动时提前显示和共享堆叠背景闪暗 / Prevent early hover-only widget display and shared stack background flicker",
+      "task": "folder-preview-hover-start",
+      "batch": "7dacb7a07e2c46d3bebbe1e7e304a04a",
+      "edit": 0,
+      "taskName": "修复悬停组件恢复文件夹预览时提前显示及桌面与 Dock 共享天气卡片闪暗"
+    },
+    "5e1f440f3bf71997008ca45e4f5aa3f35bdb225f": {
+      "subject": "feat(widget): 按构建清单分发两版组件开发与发布工具 / Distribute widget authoring and publishing tools to both editions from the build inventory",
+      "task": "basic-skill-publishing",
+      "batch": "7dacb7a07e2c46d3bebbe1e7e304a04a",
+      "edit": 0,
+      "taskName": "基础版组件开发 Skill 同步提供 Workshop 发布工具和发布指导"
+    },
+    "3e937854050da467ced579880fc81d38684d7853": {
+      "subject": "chore(backup): 备份协作反馈 CF-065 r2 / Back up feedback CF-065 r2",
+      "ledgerBackup": true
+    },
+    "bce5859d98aa61849126457ab5f2f655100fc6ed": {
+      "subject": "try(widget): 修正双栏堆叠、播放器与按屏刷新（编译通过，待验证） / Correct bar stacks, player and per-monitor redraws (build passed, validation pending)",
+      "task": "widget-review-fixes",
+      "batch": "7dacb7a07e2c46d3bebbe1e7e304a04a",
+      "edit": 0,
+      "taskName": "修复组件双栏堆叠与删除、播放器切页缓冲、系统读数及多屏动画刷新"
+    },
+    "47ba8ff8c77c1dd6265970da9973fa2479639ed6": {
+      "subject": "chore(backup): 备份协作反馈 CF-066 r1 / Back up feedback CF-066 r1",
+      "ledgerBackup": true
+    },
+    "9a25be75a7237115b8239ccb5ed18ddf1d9e776e": {
+      "subject": "chore(backup): 备份协作反馈 CF-033 r4 / Back up feedback CF-033 r4",
+      "ledgerBackup": true
+    },
+    "304fd6c6a26bde662f076211d483e85f9fb8b039": {
+      "subject": "chore(backup): 备份协作反馈 CF-067 r1 / Back up feedback CF-067 r1",
+      "ledgerBackup": true
+    },
+    "dcc9f25ced26d9e19106208d823b0d1689393742": {
+      "subject": "try(dock): 为零尺寸任务窗口分离动画画面（编译通过，待验证） / Separate the animation surface for zero-sized task windows (build passed, validation pending)",
+      "task": "task-700054cc471146289701191be45f3179",
+      "batch": "e96be1db575a42ba9588050c26750c1f",
+      "edit": 0,
+      "taskName": "兼容任务窗口与可见窗体分离时的最小化、还原和 Win+D 动画"
+    },
+    "a644c15436f9054913c84fa8f0334aa584793be5": {
+      "subject": "chore(build): 限制合批时间并支持共享在途编译，改进协作工具 / Bound batch admission, share in-flight builds and improve collaboration tools",
+      "task": "task-2585a4ea060647458dbca2ec21f56dde",
+      "batch": "bceba3f394b943d190014cec537f6046",
+      "edit": 0,
+      "taskName": "优化多会话限时合批与构建复用并修复待处理协作反馈"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "7e21f99308c70573cb1cc7a35b85e3f987f064ee",
+      "target": "a644c15436f9054913c84fa8f0334aa584793be5",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1222,7 +1281,18 @@
         "1b15d7304272dcdb9c7fbefb4d77dcca5536d074",
         "a84e9c50b19e86c99a1cae9e8f98cca828db6ad3",
         "ec4cc56b6f1d3795a1d9e95f6bd47bad85d6c209",
-        "7e21f99308c70573cb1cc7a35b85e3f987f064ee"
+        "7e21f99308c70573cb1cc7a35b85e3f987f064ee",
+        "564c1f234ab84e402f28493ba8977181ad08eed8",
+        "e2d4b2566c933f56c44579ce0e93107465ae56d6",
+        "05ca0f68f241e24b32100718e08b0d4bc64a73b6",
+        "5e1f440f3bf71997008ca45e4f5aa3f35bdb225f",
+        "3e937854050da467ced579880fc81d38684d7853",
+        "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "47ba8ff8c77c1dd6265970da9973fa2479639ed6",
+        "9a25be75a7237115b8239ccb5ed18ddf1d9e776e",
+        "304fd6c6a26bde662f076211d483e85f9fb8b039",
+        "dcc9f25ced26d9e19106208d823b0d1689393742",
+        "a644c15436f9054913c84fa8f0334aa584793be5"
       ],
       "prior": []
     }
@@ -4608,6 +4678,63 @@
         "action": "edit",
         "utc": "2026-12-31T03:41:13.146633+00:00",
         "rev": 15
+      },
+      {
+        "tasks": [
+          "widget-review-fixes",
+          "widget-settings-review-5038604"
+        ],
+        "commits": [
+          "13245408b77d3adf883e9fddbada9f53e1d58c18",
+          "4b53b66a4b93b20ea8bf0f3e6d85df1690f59f3e",
+          "504c2574093269f64290954141ababde1474b23f",
+          "64a52a70318ce09ca02ab587393f4841f115fd45",
+          "7652c682830056cd373d5af2a63d30f4f30ca808",
+          "1e095e01e812740882be0955707cf11765be7b27",
+          "5a7db086bc3d03536736e1808103ca47249ebae2",
+          "1f378c2aca731941b60d155222794f657e531ae2",
+          "957de72f6b578585d09c33a4cb3fe3d0e8ee9f4e",
+          "6b76b12100b4829479e7687bb8b07ff7612445ad",
+          "a22cdef5614ea7913d13c3fbd3941970402d5bbc",
+          "2ea44c8d90ad459d95843a6aa253c30b9bf1a573",
+          "6ff0a5f399c2678f252a471682635783142d4e82",
+          "e82bdf1a0e9ed75e41a7e98b1c5bb925738c4f71",
+          "c5ecef6c3308ac130c7486f6ddeeca8851eefd75",
+          "05348cd59ea2c63dfdbd6a7db362d862fac9dd3e",
+          "a0e8bae0436e65bdbfde6852bc2c7a3d59c51214",
+          "5cbcd1eeef2e8faa77c0168f709ae71c64b3829e",
+          "6d56dc53f81a704d00dfdfd34cb95297967edc7f",
+          "10b80b1a3465a4ec9bfd83b66b9366cd0945166b",
+          "23bfe9c7ae57bc1b685db8a2b941be2498eaf1af",
+          "55fe02b06b300781811d65d326b9e3e5d9b42d1e",
+          "2c603928aed6c5e9670a60003d474e1789eea3ef",
+          "43a74e1158166fed6f07fba9e40d7ab1f64c4a06",
+          "19d6b606a8231ba337d0b66f972024ebb643fe1b",
+          "6918eb64580f1341945077bc283ae73614e72860",
+          "61cc01440fb54edabeabb168544b5ffe9eb6637d",
+          "952cb03c43052318aac9cd31623f32ed4b17a2ec",
+          "bce5859d98aa61849126457ab5f2f655100fc6ed"
+        ],
+        "at": "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "changeAt": "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "state": "include",
+        "kind": "feature",
+        "rank": 10,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Your existing status bar readings move to the new System Monitor widget on upgrade, keeping their order, displays and display modes.",
+        "enDetail": "Right-click a reading and open Manage displayed items. Pick a free item to switch. The current item stays if reselected. Toggles include hidden Dock stack members. Set modes per display and bar in the menu or Global settings. Click for details and again to close mid-animation. VRAM and power follow the GPU. Right-click desktop cards to choose what to show. Single cells cycle. Strips scroll along their length. Large cards enlarge text. CPU and GPU charts include a legend. Existing Classic widgets stay. New installs can enable Classic under Legacy built-in widgets.",
+        "title": "升级后，状态栏里已启用的 CPU、内存等读数会自动迁移到新版「系统状态」组件，保留原来的排列顺序、显示屏幕和显示方式。",
+        "detail": "右键栏上的读数，打开「管理显示项目」。点名称切换到空闲项目，点当前名称保持不变，右侧开关可添加或移除读数，也能单独关闭 Dock 堆叠背面的读数。CPU、显卡、内存、功耗、网速和磁盘读写各有显示方式。状态栏和 Dock 可按屏幕分别设置，也可在「全局设置」中统一调整。点击读数查看详情，再点一次即可中途收回。显存和功耗跟随所选显卡。右键桌面组件选择卡片。单格轮播，宽条横向滚动，竖条纵向滚动。大卡片放大文字，长条卡片左侧加粗显示名称，右侧显示读数，单列窄面板也适用。空间足够时显示 CPU 和 GPU 曲线，图例在图内右上角。原有组件保留并更名为「系统状态（经典版）」。新安装可在「历史自带组件」中启用经典版。",
+        "reason": "补充堆叠中非当前读数的管理。磁盘缺少数据时不再误用网络历史。",
+        "evidence": "checked",
+        "proof": "主屏 Dock 临时 CPU 和 GPU 组堆后均显示已开启。关闭背面 GPU 仅留下 CPU。临时 Lua 对照验证缺少磁盘订阅时曲线为空，网络和磁盘有值时来源正确。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T07:03:20.412927+00:00",
+        "rev": 16
       }
     ],
     "diagnostic-log-toggle-language": [
@@ -7207,6 +7334,36 @@
         "action": "add",
         "utc": "2026-12-30T15:21:58.632715+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel",
+          "widget-review-fixes"
+        ],
+        "commits": [
+          "22d68f088cbcfba3cfc713fc749732b1d9875693",
+          "bce5859d98aa61849126457ab5f2f655100fc6ed"
+        ],
+        "at": "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "changeAt": "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "社区音乐 1.2.7 的切歌缓冲、弹窗替换和音量页变更在社区包独立分发。主库只列宿主和内置组件相关内容。",
+        "evidence": "checked",
+        "proof": "19 个文件一致，53 项现有和 5 项临时用例通过，实测音量页来回高度恢复。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T07:03:24.170088+00:00",
+        "rev": 2
       }
     ],
     "private-input-edges": [
@@ -7659,6 +7816,70 @@
         "action": "add",
         "utc": "2026-12-31T01:39:03.251238+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [
+          "widget-review-fixes",
+          "widget-stack-by-placement"
+        ],
+        "commits": [
+          "b58935da99db384f6faa2bba22825c2c6b66cc6d",
+          "bce5859d98aa61849126457ab5f2f655100fc6ed"
+        ],
+        "at": "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "changeAt": "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "cf12704d9af72386f98e0f035d043644b3a395c3",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Moving a stack to the Dock keeps one copy of each member and leaves the other members of the old stack in place. Returning the stack to the desktop or dragging a member out with Ctrl keeps its status bar mapping. Removing a mapping affects only that bar. Deleting the original also removes its mappings.",
+        "title": "修复了映射在 Dock 组成堆叠后，桌面上的原组件无法再堆叠的问题。",
+        "detail": "把整组移入 Dock 时，已有映射的成员只保留一份，原堆叠中的其他组件不会消失。把这组组件放回桌面或按 Ctrl 拆出成员，仍会保留状态栏映射。移除映射只影响当前栏，删除本体会一并清理映射。",
+        "reason": "补充实际验证的双栏组堆、整组移入去重、拆出与移除语义",
+        "evidence": "checked",
+        "proof": "Release 045521f0 通过 12 项测试。私有输入验证桌面与 Dock 交叉组堆、整组移入和放回、Ctrl 拆出、单成员本体删除与移除映射。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T07:02:08.653516+00:00",
+        "rev": 2
+      },
+      {
+        "tasks": [
+          "widget-review-fixes",
+          "widget-stack-by-placement"
+        ],
+        "commits": [
+          "b58935da99db384f6faa2bba22825c2c6b66cc6d",
+          "bce5859d98aa61849126457ab5f2f655100fc6ed"
+        ],
+        "at": "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "changeAt": "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "cf12704d9af72386f98e0f035d043644b3a395c3",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed an issue that prevented desktop widgets from stacking after their mappings were stacked in the Dock.",
+        "enDetail": "Moving a stack to the Dock keeps one copy of each member and leaves the other members of the old stack in place. Returning the stack to the desktop or dragging a member out with Ctrl keeps its status bar mapping. Removing a mapping affects only that bar. Deleting the original also removes its mappings.",
+        "title": "修复了映射在 Dock 组成堆叠后，桌面上的原组件无法再堆叠的问题。",
+        "detail": "把整组移入 Dock 时，已有映射的成员只保留一份，原堆叠中的其他组件不会消失。把这组组件放回桌面或按 Ctrl 拆出成员，仍会保留状态栏映射。移除映射只影响当前栏，删除本体会一并清理映射。",
+        "reason": "补齐本次堆叠详情修订后的英文标题。",
+        "evidence": "checked",
+        "proof": "Release 045521f0 通过 12 项测试。私有输入验证桌面与 Dock 交叉组堆、整组移入和放回、Ctrl 拆出、单成员本体删除与移除映射。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T07:03:21.679002+00:00",
+        "rev": 3
       }
     ],
     "external-widget-boundary-rules": [
@@ -7688,6 +7909,127 @@
         "reviewedFailures": [],
         "action": "add",
         "utc": "2026-12-31T06:05:54.171743+00:00",
+        "rev": 1
+      }
+    ],
+    "hover-only-preview-startup": [
+      {
+        "tasks": [],
+        "commits": [
+          "05ca0f68f241e24b32100718e08b0d4bc64a73b6"
+        ],
+        "at": "05ca0f68f241e24b32100718e08b0d4bc64a73b6",
+        "changeAt": "05ca0f68f241e24b32100718e08b0d4bc64a73b6",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "0a644cdced44d91aa94a262571b2c4acdca9f824",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widgets set to show only on hover stay hidden when an in-place folder preview is restored at startup.",
+        "enDetail": "",
+        "title": "启动时恢复文件夹原位预览后，启用「仅在悬停时显示」的组件不再提前出现。",
+        "detail": "",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "1.0.22.0 本机软件桌面重启恢复文件组预览，三次采样均无合成子项，移入显示，移出隐藏，常显集合正常。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T06:57:03.132248+00:00",
+        "rev": 1
+      }
+    ],
+    "dock-stack-desktop-background": [
+      {
+        "tasks": [],
+        "commits": [
+          "05ca0f68f241e24b32100718e08b0d4bc64a73b6"
+        ],
+        "at": "05ca0f68f241e24b32100718e08b0d4bc64a73b6",
+        "changeAt": "05ca0f68f241e24b32100718e08b0d4bc64a73b6",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "cf12704d9af72386f98e0f035d043644b3a395c3",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "A widget shared between desktop and Dock stacks keeps its desktop background image when the desktop repaints.",
+        "enDetail": "",
+        "title": "同一组件同时出现在桌面和 Dock 堆叠中时，桌面卡片的背景图不再因重绘而短暂消失。",
+        "detail": "",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "同一副屏天气实例 9 秒追踪中错误清除图片需求由 11 次降为 0 次。原位 27 秒 60 fps 内置录屏复验，云层区域无暗帧。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T06:57:04.722823+00:00",
+        "rev": 1
+      }
+    ],
+    "widget-skill-editions": [
+      {
+        "tasks": [],
+        "commits": [
+          "ec4cc56b6f1d3795a1d9e95f6bd47bad85d6c209",
+          "7e21f99308c70573cb1cc7a35b85e3f987f064ee",
+          "5e1f440f3bf71997008ca45e4f5aa3f35bdb225f"
+        ],
+        "at": "5e1f440f3bf71997008ca45e4f5aa3f35bdb225f",
+        "changeAt": "5e1f440f3bf71997008ca45e4f5aa3f35bdb225f",
+        "state": "include",
+        "kind": "improvement",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "The Basic widget authoring Skill now includes tools and guidance from widget creation through Steam Workshop publishing.",
+        "enDetail": "Both editions cover development, troubleshooting, profiling, validation, packaging and publishing. Full adds design advice and layout examples. Existing Basic users can update the Skill in Component Development Tools.",
+        "title": "基础版组件开发 Skill 也提供了从创建组件到发布至 Steam 创意工坊的完整工具和指导。",
+        "detail": "两版共用开发、排障、性能评估、验证、打包和发布流程。完整版另附设计建议和布局范例。已安装基础版的用户可在组件开发工具中更新 Skill。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "Release 1.0.22.0 构建清单与两版隔离目录已比对，基础版样例生成封面并通过 quality、生成本地发布计划。未实际安装或提交 Steam。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T06:57:43.003063+00:00",
+        "rev": 1
+      }
+    ],
+    "bar-marquee-monitor-damage": [
+      {
+        "tasks": [
+          "widget-review-fixes"
+        ],
+        "commits": [
+          "bce5859d98aa61849126457ab5f2f655100fc6ed"
+        ],
+        "at": "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "changeAt": "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Scrolling widget titles in the Dock and status bar now refresh separately on each monitor.",
+        "enDetail": "",
+        "title": "多屏使用时，Dock 和状态栏的滚动标题按所在屏幕分别刷新。",
+        "detail": "",
+        "reason": "双屏追踪记录到 51 次 Dock 标题回放，缺逐次屏幕标识，单屏停滚的跨屏刷新对照尚待核验。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T07:03:22.911736+00:00",
         "rev": 1
       }
     ]
@@ -7727,7 +8069,7 @@
     }
   },
   "publications": [],
-  "updated": "2026-12-31T06:24:45.093128+00:00",
+  "updated": "2026-12-31T07:28:53.005711+00:00",
   "steam": {
     "builds": [
       {
