@@ -934,6 +934,7 @@ bool DockWindowTransition::StartMinimize(
     HWND sourceWindow, RECT dockRect,
     HWND keepBelowWindow, std::function<void(HWND)> minimizeRequest)
 {
+    interruptedRestore_.reset();
     if (snowdesktop::dock_minimize::UsesNativeTransition(sourceWindow)) return false;
     if (StartHelperAnimation(sourceWindow, dockRect, keepBelowWindow, false)) return true;
     if (helperRouting_ && snowdesktop::window_support::WindowSupport().Resolve(
@@ -946,6 +947,11 @@ bool DockWindowTransition::StartMinimize(
         pendingRestoreReversal_->minimizeRequest = std::move(minimizeRequest);
         return true;
     }
+    const bool crossMonitorReversal = minimizeRequest && sourceWindow_ == sourceWindow && imageWindow_ &&
+        direction_ == DockWindowTransitionDirection::Restore && !IsRectEmpty(&dockRect) &&
+        MonitorFromRect(&dockRect, MONITOR_DEFAULTTONEAREST) != MonitorFromWindow(imageWindow_, MONITOR_DEFAULTTONEAREST);
+    const auto process = sourceProcess_;
+    const auto thread = sourceThread_;
     const bool alreadyPending = IsActiveFor(sourceWindow) && (awaitingMinimizePresentation_ || externalMinimize_);
     const bool started = Start(
         sourceWindow, dockRect,
@@ -964,6 +970,11 @@ bool DockWindowTransition::StartMinimize(
             sourceWindow, snowdesktop::window_support::Provider::InProcess, ERROR_NOT_SUPPORTED);
         return StartHelperAnimation(sourceWindow, dockRect, keepBelowWindow, false);
     }
+    // Before the restore image is bound, reversal can only retire the
+    // presentation. The caller then posts the native minimize. Its CBT
+    // callback must still use the Dock clicked on the other monitor.
+    if (!started && crossMonitorReversal)
+        interruptedRestore_ = InterruptedRestore{sourceWindow, process, thread, dockRect, GetTickCount()};
     return started;
 }
 
@@ -974,6 +985,7 @@ void DockWindowTransition::SetMinimizeCompletionCallbacks(MinimizeTargetProvider
         animationScheduler_->Cancel(minimizeObservationToken_);
     minimizeObservationToken_ = 0;
     pendingMinimizes_.Clear();
+    interruptedRestore_.reset();
     minimizeTargetProvider_ = std::move(target);
     minimizeCompletedCallback_ = std::move(completed);
 }
@@ -982,6 +994,21 @@ std::optional<DockWindowTransition::MinimizeTarget> DockWindowTransition::Resolv
     HWND source, std::optional<RECT> anchor) const
 {
     return minimizeTargetProvider_ ? minimizeTargetProvider_(source, anchor) : std::nullopt;
+}
+
+std::optional<DockWindowTransition::MinimizeTarget> DockWindowTransition::ResolveExternalMinimizeTarget(HWND source)
+{
+    if (interruptedRestore_ && interruptedRestore_->source == source)
+    {
+        const auto request = *interruptedRestore_;
+        interruptedRestore_.reset();
+        DWORD process = 0;
+        if (GetTickCount() - request.tick <= snowdesktop::dock_minimize::kRequestTimeoutMs &&
+            request.thread && GetWindowThreadProcessId(source, &process) == request.thread &&
+            process == request.process && MonitorFromRect(&request.anchor, MONITOR_DEFAULTTONULL))
+            return ResolveMinimizeTarget(source, request.anchor);
+    }
+    return ResolveMinimizeTarget(source);
 }
 
 void DockWindowTransition::ObserveMinimize(HWND source, std::optional<RECT> anchor, bool explicitAction)
@@ -1012,6 +1039,7 @@ void DockWindowTransition::ObserveNativeMinimize(HWND source)
 
 void DockWindowTransition::ForgetNativeMinimize(HWND source)
 {
+    if (interruptedRestore_ && interruptedRestore_->source == source) interruptedRestore_.reset();
     pendingMinimizes_.Forget(source);
 }
 
@@ -1101,6 +1129,7 @@ bool DockWindowTransition::StartRestore(
     RestoreCallback restoreCallback,
     HWND keepBelowWindow, snowdesktop::dock_window_rules::ActivationIntent* intent)
 {
+    interruptedRestore_.reset();
     if (snowdesktop::dock_minimize::UsesNativeTransition(sourceWindow)) return false;
     if (StartHelperAnimation(sourceWindow, dockRect, keepBelowWindow, true, restoreCallback, intent)) return true;
     if (helperRouting_ && snowdesktop::window_support::WindowSupport().Resolve(

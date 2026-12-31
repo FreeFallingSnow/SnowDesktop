@@ -380,7 +380,7 @@ bool DesktopApp::HandleDockExternalMinimize(HWND window, DWORD deadline)
 
     const auto target = [&] {
         snowdesktop::performance::Scope anchorTrace("dock.transition", "minimize.anchor");
-        return dockWindowTransition_->ResolveMinimizeTarget(window);
+        return dockWindowTransition_->ResolveExternalMinimizeTarget(window);
     }();
     if (expired(L"external-anchor") || !target) return false;
     const RECT anchor = target->anchor;

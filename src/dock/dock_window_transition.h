@@ -167,6 +167,7 @@ public:
     void SetMinimizeCompletionCallbacks(MinimizeTargetProvider target,
         std::function<void(const MinimizeTarget&)> completed);
     std::optional<MinimizeTarget> ResolveMinimizeTarget(HWND source, std::optional<RECT> anchor = {}) const;
+    std::optional<MinimizeTarget> ResolveExternalMinimizeTarget(HWND source);
     void ObserveNativeMinimize(HWND source);
     void ForgetNativeMinimize(HWND source);
     void SetPresentationCallback(std::function<void(HWND)> callback)
@@ -307,6 +308,15 @@ private:
     MinimizeTargetProvider minimizeTargetProvider_;
     std::function<void(const MinimizeTarget&)> minimizeCompletedCallback_;
     snowdesktop::dock_minimize_completion::Pending pendingMinimizes_;
+    struct InterruptedRestore
+    {
+        HWND source;
+        DWORD process;
+        DWORD thread;
+        RECT anchor;
+        DWORD tick;
+    };
+    std::optional<InterruptedRestore> interruptedRestore_;
     snowdesktop::UiScheduleToken minimizeObservationToken_ = 0;
     bool pollingMinimizeObservation_ = false;
     std::function<std::vector<RECT>(const RECT&)> occlusionRectsProvider_;
