@@ -1,88 +1,37 @@
-# Worked layout examples
+# Composition, interaction and visual review
 
-These examples describe design choices using ordinary Lua arithmetic and diagrams. Inputs are measured logical lengths. Bind them to the target through the [layout workflow](../layout-system.md). The sample dimensions are illustrative.
+Use the sections that address the current design. Keep [target measurements](../layout-system.md) and [rendering instructions](../visual-authoring.md) tied to the selected build.
 
-## A narrow and a wide note
+## What should draw the eye first?
 
-```text
-Wide    [ Today  |  Review tomorrow's agenda      ]
-Narrow  [ Today                                  ]
-        [ Review tomorrow's agenda               ]
-```
+Look at the resting state briefly. Identify the first readable element, its meaning and the next likely action. If a title, decoration or repeated unit competes with the main information, reduce its emphasis or integrate it with its value. Use weight, size, spacing and contrast together. Let grouping do enough work that secondary boundaries can stay quiet.
 
-Measure the translated caption and a useful fragment of the message. Switching at the first width that fits both removes the need for an arbitrary aspect-ratio breakpoint. If a vertical stack also fails, move the secondary caption out and keep the message.
+**One reading or a comparison.** A single reading can dominate a small surface, with its unit close by. A comparison benefits from repeated anchors and stable digit columns, even when one value is much larger. Try a negative value, a longer label and a missing sample. Check that a genuine zero is still recognizable.
 
-```lua
-local function notePlan(w, h, inset, gap, caption, fragment, line)
-    local inner = math.max(0, w - 2 * inset)
-    if inner >= caption + gap + fragment then
-        return "side", inner - caption - gap
-    end
-    if h - 2 * inset >= 2 * line + gap and inner >= caption then
-        return "stack", inner
-    end
-    return "message", inner
-end
-```
+## What changes when space changes?
 
-Try a caption of 48, a fragment of 88, a gap of 8 and an inset of 12. At a width of 168 the pair fits exactly. At 167 examine whether a second line fits vertically. A longer localized caption changes that boundary naturally.
+Start with the content that must survive. Identify the first point where a label, target or relationship breaks. Try moving detail behind a deliberate action, regrouping content, changing orientation or showing fewer complete items. Keep the primary action discoverable. If the available area cannot hold it, change the proposed form or supported size.
 
-## A media strip in either orientation
+**More room at the same aspect ratio.** A graphic may need its silhouette and internal proportions to scale together. A collection may use the extra space to reveal more items. For a dense display, enlarge the reading when additional entries would not help. In wide and tall versions check both excess empty space and crowding at one edge. Preserve a recognizable hierarchy through the transition.
 
-```text
-Thin horizontal    [ ◀   ▶   ▶▶ ]
-Roomy horizontal   [ ◀   ▶   ▶▶   Track title    ]
-Vertical           [ ◀ ]
-                   [ ▶ ]
-                   [ ▶▶ ]
-```
+## Which edges and centers matter?
 
-Choose the controls that must stay visible. Lay out along the strip's long axis. A narrow vertical strip can stack controls and move the title to a panel. A thick horizontal strip can add a second line for the artist. Reserve complete hit areas before offering space to the title.
+Trace the shared visible edges across the header, body and actions. Then inspect alignment within each control. A centered box can contain an off-center glyph. Compare the visible ink, baseline and surrounding space. Check the complete group's balance and the focal element's position independently. Verify long translations, mixed scripts, fallback icons and large values.
 
-```lua
-local function stripPlan(available, button, gap, inset, titleMinimum)
-    local controls = 3 * button + 2 * gap
-    local inner = math.max(0, available - 2 * inset)
-    if inner < controls then return "primary", math.min(button, inner) end
-    local room = inner - controls - gap
-    if room < titleMinimum then return "controls", controls end
-    return "with-title", room
-end
-```
+When something feels too large, locate the mismatch first. Compare the window's footprint, the content scale inside it, neighboring controls and internal gaps. Change the layer responsible. Use a matched before and after view to avoid alternating between extremes.
 
-For a very small allocation expose the primary action and a way to reach the rest. Use a stable preferred length during measurement. Use the actual allocation for the final fit. Try changing titles while the pointer rests over a button.
+## What does an action affect?
 
-## A selectable row with a trailing action
+**One action or two.** When a row has a single action, a continuous highlight and target can communicate its extent. With a separate trailing action, make the boundary visible. Check both sides of the boundary and confirm only the intended action fires.
 
-```text
-[ ✓  Microphone                              ⋯ ]
-[    Headphones                              ⋯ ]
-```
+Distinguish hover, keyboard focus, selection, disabled and pending states using shape, text or position as well as color. Preserve a discoverable path without hover. Follow the main action from first use through success, cancellation or failure. Check what persists after reopening and whether focus, selection and scroll return where expected.
 
-Reserve the trailing button and its gap first. Give the remaining width to the selection target. Align the two text starts even when a checkmark is absent. Keep the selected band's extent clear of the trailing action. Verify that pressing the menu never also changes the selection.
+## What changes over time?
 
-## A list with a fixed header and footer
+Check a still frame for silhouette, cropping, contrast over varied backgrounds and the relationship between artwork and legible text. For animation, watch the actual motion, interruption and return to rest. Compare pose, proportions and contact points across frames. For changing data, inspect a transition from an old value to a new one and the unavailable state. Keep stable context in place. Use [performance evidence](../performance-evaluation.md) for cost claims.
 
-```text
-[ Search                                     ]
-[ First matching item                     ↑  ]
-[ Another matching item                   ↓  ]
-[                         Cancel       Apply ]
-```
+## Compare with the agreed direction
 
-For a 240-unit height, reserve 40 for search, 44 for actions and two 8-unit gaps. The viewport gets 140. With 28-unit rows and 4-unit gaps, four complete rows fit. Leave the remainder for a visible hint of the next row or increase the blank space at the end.
+Review the reference and a real render at comparable scale and content. Compare the dominant element, occupied area, whitespace, repeated edges, state cues and key action. Separate intentional changes such as theme adaptation from accidental drift. A matching feature list alone cannot demonstrate visual fidelity.
 
-```lua
-local function listBudget(h, header, footer, gap, row, rowGap)
-    local body = math.max(0, h - header - footer - 2 * gap)
-    return body, math.floor((body + rowGap) / (row + rowGap))
-end
-```
-
-If there is no room for a complete row, compact the surrounding controls or let the entire form scroll. Keep a single scroll owner for that region. Try an empty list, one more item than fits and a focused item at the end.
-
-## A settings form in a short popup
-
-Start with a search control, grouped fields and a save action. Measure the longest label and the minimum usable input width. Place labels above inputs once two columns fail. Keep help text with its field. When validation adds a line, scroll the focused input and its error into view together.
-
-Try cancelling after editing a hidden field, reopening the form and changing language while a row has focus. A stable field identity makes it possible to return to the same item after reflow.
+Correct visible discrepancies before presenting the result. After each change repeat the failing view and check the closest layout or state that previously worked. If feedback remains ambiguous, show the precise difference or ask which relationship the user means. Close with the evidence and remaining uncertainty from [delivery checks](../validation-and-packaging.md#finish-development).

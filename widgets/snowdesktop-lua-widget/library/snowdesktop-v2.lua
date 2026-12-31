@@ -403,10 +403,10 @@
 ---@field fillOpacity? number Progress or data-series foreground opacity between 0 and 1.
 ---@field width? SnowViewLength
 ---@field height? SnowViewLength
----@field minWidth? number Minimum bounded logical width, from 0 through 4096.
----@field maxWidth? number Maximum bounded logical width, from 0 through 4096.
----@field minHeight? number Minimum bounded logical height, from 0 through 4096.
----@field maxHeight? number Maximum bounded logical height, from 0 through 4096.
+---@field minWidth? number Minimum logical width.
+---@field maxWidth? number Maximum logical width.
+---@field minHeight? number Minimum logical height.
+---@field maxHeight? number Maximum logical height.
 ---@field aspectRatio? number Width divided by height, from 0.01 through 100; conflicting fixed dimensions or constraints reject the tree.
 ---@field margin? number|SnowViewEdgeInsets Outer spacing from 0 through 4096 per edge; parent layout reserves it outside the node frame.
 ---@field padding? number|SnowViewEdgeInsets Inner spacing from 0 through 4096 per edge.

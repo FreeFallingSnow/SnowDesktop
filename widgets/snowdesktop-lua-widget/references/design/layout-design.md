@@ -1,43 +1,36 @@
-# Composition and visual decisions
+# Design a widget with the user
 
-Use this optional guide when the user wants design help. For current rendering contracts and verification, return to [layout and sizing](../layout-system.md) and [visual verification](../visual-authoring.md).
+Use this for a new widget or an open design problem. Keep a focused repair focused. Use the [target's entry points](../api-v2.md#choose-a-form-and-an-entry-point) to establish which proposals can actually work.
 
-## Decide what stays visible
+## Establish what this agent can show
 
-Write the shortest question each surface should answer. A media bar might answer “what is playing?”, while an expanded panel lets someone choose an output. Sketch the smallest usable version first. Mark the primary value, the action that must remain reachable and the detail that can move elsewhere.
+Check available capabilities independently. Having a renderer does not mean the agent can view its output. Image generation, image inspection, browsing and control of a live instance are separate.
 
-- **A glanceable instrument** benefits from a strong silhouette and a stable position for the reading. Reserve space for the widest plausible value and its unit. A missing sample should look different from zero.
-- **A list or tool** benefits from predictable edges, familiar control heights and a visible next action. Spend extra height on additional useful rows. Spend extra width on descriptions or secondary values.
-- **A poster, illustration or chart** can scale as a group. Decide which edges may crop, where an annotation attaches and which internal proportions must survive resizing. Keep essential text and hit regions legible independently of the artwork.
+| Available evidence | Useful next step |
+| --- | --- |
+| User references or an existing version | Inspect them where possible. Identify what to preserve and what can change. If an image is inaccessible, ask which visible traits matter most. |
+| Access to comparable products | Research the closest interaction or layout question. Use primary documentation, actual screenshots or source. Explain what transfers and where host constraints differ. |
+| Concept generation or sketch tools | Offer a visual direction when appearance is still open. Label it as a concept. A simple annotated sketch can settle placement and hierarchy. |
+| Text only | Describe the resting state, the first action and the result in the user's terms. Explain the visible difference between alternatives. |
+| Target rendering or live control | Use the strongest available evidence to [check the implementation](../validation-and-packaging.md#finish-development). Record any gap in visual or interaction verification. |
 
-Use the user's intended visual language. Treat the following proportions as sketch choices. Replace them when the content or a supplied reference calls for another rhythm.
+Use only capabilities available and allowed for this task. If external research is unavailable, reason from the provided material and accessible local examples. Identify assumptions. Keep user content and private screenshots out of external searches.
 
-## Try a rhythm
+## Form a recommendation before asking
 
-Start with the measured height of an ordinary control on this surface. In a sketch with a 28-unit row, try the following relationships.
+1. Determine what the user wants to see or accomplish without leaving their current activity. Identify the primary reading, the frequent action and what can wait until expansion. For decorative or animated work identify the intended impression and response to input.
+2. Inspect relevant examples. Compare how they solve the same problem, including how users discover the action, where details live and what happens in little space. Cite external sources you actually used. Adapt the principle to this host. Respect asset rights.
+3. Check the proposed placement, add path, data access and interactions against the selected build. Keep unavailable features out of the recommendation. Anticipate first run, an empty or unavailable state, and return from a secondary surface.
+4. Recommend a direction and explain its consequence. Offer an alternative when it would change how the person uses the widget. Avoid asking the user to invent a design from scratch.
 
-| Element | Sketch size | Check |
-| --- | ---: | --- |
-| Caption, body, heading | 10, 12, 14 | Can the value and unit be read together? |
-| Related gap, row gap, section gap | 4, 8, 12 | Can grouping survive without separator lines? |
-| Compact inset, main inset | 6, 12 | Do text and fixed actions share a deliberate edge? |
-| Icon inside a control | 14 | Is the full row still easy to target? |
-| Label inset inside a control | 9 | Does the text align with adjacent controls? |
+## Agree on the direction
 
-Scale the sketch from the current row. Measure real line heights and glyph ink before committing. A wide typeface or a script with tall marks may need more room. When text expands, first trade away optional metadata or change the grouping. Avoid shrinking every element to rescue one long label.
+When the brief leaves the design open, ask before committing to it. Use the user's language and the best medium available. A useful question connects a concrete choice to a benefit. For example, “Should the main view favor a reading you can see from across the room, or several readings you can compare at your desk?” Recommend one based on the intended use.
 
-## Give space a purpose
+Ask only about unresolved decisions that affect the result. Cover the intended home and main action first if unknown. Ask about reference, mood or density when they would change the visual direction. Offer a concept if useful and possible. Wait for the requested choice, continue independent research during the wait and honor explicit delegation. If the user asked to see a concept first, get their reaction before implementing.
 
-Draw the outer content edge, viewport, content inset and control inset separately. Add a second enclosing box only if it communicates a meaningful group. Align the visible start of text, including the padding inside the search control. Keep the scrolling viewport wide enough that the last visible action stays clear of its scrollbar.
+## Carry the decision into implementation
 
-Try the same form with a short, ordinary and extremely long translation. Keep labels beside inputs while both remain readable. When they compete for width, place the label above its input and allow the body to scroll. Keep the primary action in a stable place. Check that focus can reach every field even when only a single row is visible.
+Record a short working description in the conversation. Include what appears at rest, what changes on interaction, what must remain recognizable at other sizes and any deliberate departures from a reference. Preserve the user's decisions through revisions. No separate design document is required.
 
-## Make visual states distinguishable
-
-- Reserve the strongest contrast for the main reading or action. Test on both noisy and quiet backgrounds. Inspect a translucent composition against light and dark areas before adding another opaque panel.
-- Choose a symbol by meaning. Compare its actual silhouette at final size with similar actions. Pair unusual icons with text or an accessible label. Center visible ink and keep the hit box stable.
-- Combine a visual cue with a label, shape or position change for error, selection and disabled states. Keep focus distinct from hover and selection. Preserve channel identity as values change.
-- For frequently refreshed data, keep units and decimal alignment steady. Reserve room for a sign, a long duration or an unavailable indicator. Avoid reflowing the whole widget on each sample.
-- Preview settings changes with the actual underlying content. Check that cancelling restores the prior picture and that a preset's name explains its visible effect.
-
-Use [worked layouts](layout-patterns.md) for concrete space budgets, orientation changes and overflow decisions.
+Open `layout-patterns.md` in this folder for the relevant visual decisions. Use the [layout workflow](../layout-system.md) for implementation. Return to the agreed description and the same reference during review. If a host limitation forces a meaningful change, show the consequence and resolve it with the user.

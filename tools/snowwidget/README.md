@@ -13,6 +13,14 @@ Terms longer than three bytes also match substrings.
 Use the displayed `kind/name` to disambiguate. `docs --all [kind]` is a bulk
 export. No match returns 1. Invalid command syntax returns 2.
 
+Start with `docs --list guide` for decisions that span several APIs. For
+example, `docs guide/placements guide/adding` connects a presentation to
+its entry points. Keep these explanations and their related IDs in
+[the guide catalog](../../src/widget/authoring/widget_author_guides.inc).
+Review the affected guides when changing the corresponding behavior.
+`docs --check` reports links to missing entries. It cannot verify the
+meaning of a guide against the running host.
+
 Maintain short descriptions and call guidance in
 [`widget_author_docs.inc`](../../src/widget/authoring/widget_author_docs.inc).
 Register operations in the owning runtime catalog. Keep values, limits and

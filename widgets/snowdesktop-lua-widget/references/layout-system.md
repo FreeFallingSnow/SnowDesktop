@@ -17,4 +17,6 @@ Read the target's sizing rules for the actual surface. A package grid span, an a
 
 ## Layout acceptance
 
-Test the default, the smallest supported allocation and the sizes just before and after each change in layout. Include a long translation and the affected orientation or scale. Check for clipping, overlap, stale hit regions, unreachable controls, missing focus and growth beyond the available bounds. Render the relevant cases through [visual verification](visual-authoring.md) and check input in a live instance.
+Test the default, the smallest supported allocation and the sizes just before and after each change in layout. Vary width and height independently. Include a long translation and the affected orientation or scale. Check for clipping, overlap, stale hit regions, unreachable controls, missing focus and growth beyond the available bounds.
+
+Render the relevant cases through [visual verification](visual-authoring.md). Compare the actual result with the requested design using the same content and allocation. Identify the main reading, shared edges, text and icon placement inside controls and the visible extent of selection. Check input in a live instance. Fix observed discrepancies and repeat the failing case with its nearest working neighbor.

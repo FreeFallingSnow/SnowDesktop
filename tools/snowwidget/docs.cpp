@@ -30,10 +30,12 @@ struct Guidance
     const char* key;
     const char* summary;
     const char* advice;
+    const char* related = nullptr;
 };
 
 constexpr Guidance guidance[] = {
 #include "widget/authoring/widget_author_docs.inc"
+#include "widget/authoring/widget_author_guides.inc"
 };
 
 using TextMap = std::map<std::string, std::string, std::less<>>;
@@ -430,6 +432,30 @@ struct Catalog
                 Add("manifest", key.substr(9));
     }
 
+    // Resolve cross-references only after registering the actual API entries.
+    void AddGuides()
+    {
+        std::set<std::string> available;
+        for (const auto& entry : entries)
+            available.insert(entry.kind + "/" + entry.name);
+        for (const auto& [key, hint] : guidanceByKey)
+        {
+            if (!key.starts_with("guide ")) continue;
+            auto& entry = Add("guide", key.substr(6));
+            if (!hint.related || !*hint.related)
+            {
+                issues.push_back("Missing references for " + key);
+                continue;
+            }
+            std::istringstream links(hint.related);
+            for (std::string id; links >> id;)
+                if (!available.contains(id))
+                    issues.push_back("Unknown reference " + id + " in " + key);
+            entry.details += std::string("Related  ") + hint.related + "\n";
+            entry.searchTerms += hint.related;
+        }
+    }
+
     Catalog()
     {
         for (const auto& hint : guidance)
@@ -454,6 +480,7 @@ struct Catalog
             entries.push_back({"type", name, header, fields, body});
         }
 
+        AddGuides();
         for (const auto& entry : entries)
         {
             const auto key = entry.kind + " " + entry.name;

@@ -13,6 +13,14 @@ Use the [resolved tool](../SKILL.md#use-the-bundled-tools). Choose checks by the
 - For a new widget or a visual change, [render and inspect](visual-authoring.md) the affected states, including [layout boundaries](layout-system.md#layout-acceptance). Confirm translated content against the target language catalog.
 - For behavior depending on the desktop, observe the loaded development instance. For a performance claim, use the [measurement workflow](performance-evaluation.md).
 
+## Finish development
+
+For a new component or update, check the intended entry point, [catalog and first use](api-v2.md#populate-the-catalog-preview) and the main interaction through its result. On an update also verify saved state and the existing placement. Restrict retesting to the changed behavior and affected paths.
+
+Match each claim to evidence. A generated concept expresses intent. A host render shows a particular state. A live action checks behavior. If this agent can render but cannot see the image, provide the output for visual review and name what to inspect. If it cannot run the host, finish source and package checks that are available and identify the live checks still needed.
+
+Report the result, evidence and remaining limitations. For a distributable widget, [check whether to offer Steam publication or an update](workshop-publishing.md#offer-the-right-next-step) even if the user only asked for development. Skip this for internal work, local-only requests and users who declined publication.
+
 ## Deliver an installable archive
 
 ```powershell
