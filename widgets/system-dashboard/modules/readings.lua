@@ -1,4 +1,5 @@
 local missing = "—"
+local freshnessMs = 5000
 
 local function setup()
     local function source(topic, permission, options)
@@ -39,7 +40,7 @@ local function clock(n) return n and string.format("%.2f GHz", n / 1000) or miss
 local function current(handle)
     local snapshot = handle and handle:value()
     if not snapshot or not snapshot.available or snapshot.warmingUp or
-        (snapshot.timestamp and snapshot.timestamp > 0 and time.now() - snapshot.timestamp > 5000) then return {} end
+        (snapshot.timestamp and snapshot.timestamp > 0 and time.now() - snapshot.timestamp > freshnessMs) then return {} end
     return snapshot.value or {}
 end
 
@@ -89,6 +90,6 @@ local function values(choice, model)
         {"↑", bytes(network.uploadBytesPerSecond, true)}}, network
 end
 return {
-    setup = setup, current = current, gpuData = gpuData, gpuInfo = gpuInfo,
+    freshnessMs = freshnessMs, setup = setup, current = current, gpuData = gpuData, gpuInfo = gpuInfo,
     values = values, bytes = bytes, watts = watts, clock = clock,
 }

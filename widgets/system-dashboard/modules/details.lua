@@ -9,10 +9,7 @@ local readings = module.require("modules/readings.lua")
 local timeline = module.require("modules/timeline.lua")
 local bytes, watts, clock = readings.bytes, readings.watts, readings.clock
 
-local function history(handle, id)
-    if not handle then return {} end
-    return handle:history(id and {adapterId = id} or nil)
-end
+local history = timeline.history
 
 local function content(choice, model)
     local rows, first, second, adapters = readings.values(choice, model)
@@ -87,8 +84,10 @@ local function chart(data, scale, width, accent, grid)
         draw.line(0, height * i / 4, width, height * i / 4, .5 * scale, grid, .09)
     end
     local maximum = data.minimum or 100
-    local traces = {timeline.series(data.primary, "value")}
-    if data.secondary then traces[2] = timeline.series(data.secondary, data.secondField or "secondary") end
+    local traces = {timeline.series(data.primary, "value", data.absolute)}
+    if data.secondary then
+        traces[2] = timeline.series(data.secondary, data.secondField or "secondary", data.absolute)
+    end
     if data.absolute then
         for _, trace in ipairs(traces) do maximum = timeline.maximum(trace, maximum) end
     end

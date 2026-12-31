@@ -439,7 +439,8 @@ public:
     std::optional<WidgetNetworkTrafficDataSnapshot> NetworkTraffic() const;
     std::optional<WidgetGpuDataSnapshot> Gpu(bool includeDetails = false) const;
     std::optional<WidgetGpuTelemetryDataSnapshot> GpuTelemetry() const;
-    std::vector<WidgetResourcePoint> ResourceHistory(std::string_view topic, std::string_view adapterId = {}) const;
+    std::vector<WidgetResourcePoint> ResourceHistory(std::string_view topic,
+        std::string_view adapterId = {}, WidgetHistoryWindow window = {}) const;
     std::optional<WidgetStorageVolumesDataSnapshot> StorageVolumes() const;
     std::optional<WidgetStorageIoDataSnapshot> StorageIo() const;
     std::optional<WidgetDisplayTopologyDataSnapshot> DisplayTopology() const;

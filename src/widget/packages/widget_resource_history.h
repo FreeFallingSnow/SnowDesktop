@@ -19,6 +19,15 @@ struct WidgetResourcePoint
     bool operator==(const WidgetResourcePoint&) const = default;
 };
 
+// Native readers anchor to the latest sample. Lua may instead use the read
+// time and can request one real predecessor for clipping a line at the edge.
+struct WidgetHistoryWindow
+{
+    std::int64_t asOfMs = 0;
+    bool anchorLatest = true;
+    bool includePrevious = false;
+};
+
 // The Lua read path and the authoring CLI resolve the same stream. Channel
 // names include units and follow the order passed to Append by the provider.
 struct WidgetResourceHistoryContract
@@ -65,14 +74,29 @@ public:
         if (!stream.empty() && point.timestampMs < stream.back().timestampMs) stream.clear();
         if (!stream.empty() && point.timestampMs / BucketMs == stream.back().timestampMs / BucketMs) stream.back() = point;
         else stream.push_back(point);
-        while (!stream.empty() && (stream.front().timestampMs < point.timestampMs - WindowMs || stream.size() > MaxPoints))
+        const auto start = point.timestampMs - WindowMs;
+        // Keep at most one sample before the window, never from a prior long outage.
+        while (stream.size() > 1 && (stream[1].timestampMs < start ||
+            stream.front().timestampMs < start - WindowMs || stream.size() > MaxPoints + 1))
             stream.pop_front();
     }
-    std::vector<WidgetResourcePoint> Read(std::string_view topic, std::string_view identity = {}) const
+    std::vector<WidgetResourcePoint> Read(std::string_view topic, std::string_view identity = {},
+        WidgetHistoryWindow window = {}) const
     {
         const auto found = streams_.find(Key(topic, identity));
-        return found == streams_.end() ? std::vector<WidgetResourcePoint>{} :
-            std::vector<WidgetResourcePoint>(found->second.begin(), found->second.end());
+        if (found == streams_.end()) return {};
+        const auto& stream = found->second;
+        auto end = stream.end();
+        if (window.asOfMs > 0)
+            while (end != stream.begin() && (end - 1)->timestampMs > window.asOfMs) --end;
+        if (end == stream.begin()) return {};
+        const auto latest = (end - 1)->timestampMs;
+        if (latest < window.asOfMs - WindowMs) return {};
+        const auto finish = window.anchorLatest || !window.asOfMs ? latest : window.asOfMs;
+        auto first = stream.begin();
+        while (first != end && first->timestampMs < finish - WindowMs) ++first;
+        if (window.includePrevious && first != stream.begin() && first != end) --first;
+        return {first, end};
     }
     void Clear(std::string_view topic)
     {

@@ -192,9 +192,15 @@ std::string DescribeHistory(const JsonValue& history)
     text += "\n  value = " + Field(history, "value").string;
     const auto& secondary = Field(history, "secondary");
     if (secondary.IsString()) text += ", secondary = " + secondary.string;
-    return text + "\n  " + Format(Field(history, "maxPoints")) + " points max, window " +
+    text += "\n  " + Format(Field(history, "maxPoints")) + " points max, window " +
         Format(Field(history, "windowMs")) + " ms, bucket " + Format(Field(history, "bucketMs")) +
         " ms. Preserve missing values as gaps. Empty preview or cold cache is normal.\n";
+    const auto& window = Field(history, "windowFeature");
+    if (window.IsString())
+        text += "  " + window.string + ": anchor=\"now\" (default) or \"latest\". "
+            "includePrevious=true requests up to one extra sample before the window. "
+            "ageMs is relative to read time.\n";
+    return text;
 }
 
 struct Catalog

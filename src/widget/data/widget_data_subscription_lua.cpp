@@ -910,6 +910,8 @@ static int lua_DataSubscriptionHistory(lua_State* state)
     auto* handle = CheckDataSubscriptionHandle(state, 1);
     std::string error;
     std::string adapterId;
+    WidgetHistoryWindow window;
+    window.anchorLatest = false;
     if (!lua_isnoneornil(state, 2))
     {
         if (!lua_istable(state, 2)) error = "invalidHistoryOptions";
@@ -928,27 +930,43 @@ static int lua_DataSubscriptionHistory(lua_State* state)
                 }
             }
             lua_pop(state, 1);
+            lua_getfield(state, 2, "anchor");
+            if (!lua_isnil(state, -1))
+            {
+                std::size_t length = 0;
+                const char* text = lua_type(state, -1) == LUA_TSTRING ? lua_tolstring(state, -1, &length) : nullptr;
+                const std::string_view anchor(text ? text : "", length);
+                if (anchor == "latest") window.anchorLatest = true;
+                else if (anchor != "now") error = "invalidHistoryOptions";
+            }
+            lua_pop(state, 1);
+            lua_getfield(state, 2, "includePrevious");
+            if (!lua_isnil(state, -1))
+            {
+                if (!lua_isboolean(state, -1)) error = "invalidHistoryOptions";
+                else window.includePrevious = lua_toboolean(state, -1) != 0;
+            }
+            lua_pop(state, 1);
         }
     }
+    window.asOfMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
     std::vector<snowdesktop::widget_runtime::WidgetResourcePoint> points;
     if (error.empty())
     {
         if (handle->engine && handle->id != 0)
             points = handle->engine->RuntimeGetDataHistory(
-                handle->id, error, adapterId, handle->includeGpuDetails);
+                handle->id, error, adapterId, handle->includeGpuDetails, window);
         else error = "unsubscribed";
     }
-    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
     lua_createtable(state, static_cast<int>(points.size()), 0);
     lua_Integer index = 0;
     for (const auto& point : points)
     {
-        if (point.timestampMs > now || point.timestampMs < now - WidgetResourceHistory::WindowMs) continue;
         lua_createtable(state, 0, 4);
         lua_pushinteger(state, static_cast<lua_Integer>(point.timestampMs));
         lua_setfield(state, -2, "timestamp");
-        lua_pushinteger(state, static_cast<lua_Integer>(now - point.timestampMs));
+        lua_pushinteger(state, static_cast<lua_Integer>(window.asOfMs - point.timestampMs));
         lua_setfield(state, -2, "ageMs");
         if (point.primary)
         {

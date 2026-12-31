@@ -94,6 +94,8 @@ void WriteHistory(std::ostream& output, std::string_view topic)
            << ",\"windowMs\":" << WidgetResourceHistory::WindowMs
            << ",\"bucketMs\":" << WidgetResourceHistory::BucketMs
            << ",\"maxPoints\":" << WidgetResourceHistory::MaxPoints
+           << ",\"windowFeature\":\"data.subscription.history.window\""
+           << ",\"anchors\":[\"now\",\"latest\"],\"maxPreviousPoints\":1"
            << ",\"value\":";
     WriteJsonString(output, history->value);
     output << ",\"secondary\":";

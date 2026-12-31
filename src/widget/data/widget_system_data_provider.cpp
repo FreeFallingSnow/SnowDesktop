@@ -981,10 +981,10 @@ void WidgetSystemDataProvider::StopAll()
 }
 
 std::vector<WidgetResourcePoint> WidgetSystemDataProvider::ResourceHistory(
-    std::string_view topic, std::string_view adapterId) const
+    std::string_view topic, std::string_view adapterId, WidgetHistoryWindow window) const
 {
     std::scoped_lock lock(mutex_);
-    return resourceHistory_.Read(topic, adapterId);
+    return resourceHistory_.Read(topic, adapterId, window);
 }
 
 std::optional<WidgetCpuDataSnapshot>

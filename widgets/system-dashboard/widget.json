@@ -67,6 +67,7 @@
     "settings.changeEvent",
     "data.subscribe",
     "data.subscription.history",
+    "data.subscription.history.window",
     "data.system.cpu",
     "data.system.cpu.telemetry",
     "data.system.memory",

@@ -83,8 +83,8 @@ local function label(x, y, width, text, size, color, bold, align)
         nil, nil, nil, {x = align or "center", y = "center"})
 end
 
-local function history(handle, options, width, height, plotTop, color, scale, dashed, preview)
-    local samples = handle and handle:history(options) or {}
+local function history(handle, adapterId, width, height, plotTop, color, scale, dashed, preview)
+    local samples = timeline.history(handle, adapterId)
     if preview and #samples < 2 then
         -- Offline thumbnails only. Live panels wait for real, consecutive samples.
         for n = 0, 60 do
@@ -129,7 +129,7 @@ local function chart(context, model, values, w, graph, pad, scale, ink, muted, c
         draw.line(0, y, w, y, 0.5 * scale, muted, 0.2)
     end
     local cpu = history(model.cpu, nil, w, graph, plotTop, cpuColor, scale, false, context.preview)
-    local gpu = (context.preview or values.adapter) and history(model.gpu, {adapterId = values.adapter},
+    local gpu = (context.preview or values.adapter) and history(model.gpu, values.adapter,
         w, graph, plotTop, gpuColor, scale, true, context.preview)
     if not cpu and not gpu then
         label(w / 2, (plotTop + graph) / 2, w - 2 * pad, l10n.tr("dash.waiting"), 12 * scale, muted)

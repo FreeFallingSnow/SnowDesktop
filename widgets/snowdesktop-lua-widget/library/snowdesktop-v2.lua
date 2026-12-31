@@ -2041,6 +2041,8 @@ function animation.cancelFrame(id) end
 ---@field secondary? number Optional second reading. Query the topic before plotting a second series.
 
 ---@class SnowDataHistoryOptions
+---@field anchor? "now"|"latest" End the window at read time (default) or the latest sample. Requires data.subscription.history.window.
+---@field includePrevious? boolean Include at most one extra real point before the window for clipping. Defaults to false. Requires data.subscription.history.window.
 ---@field adapterId? string Use the selected adapter ID only when the topic's history requires one.
 
 ---@class SnowDataSubscription<T>

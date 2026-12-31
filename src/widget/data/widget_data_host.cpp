@@ -744,7 +744,8 @@ bool WidgetEngine::RuntimeUnsubscribeData(
 
 std::vector<snowdesktop::widget_runtime::WidgetResourcePoint>
 WidgetEngine::RuntimeGetDataHistory(std::uint64_t subscriptionId, std::string& error,
-    std::string_view adapterId, bool includeGpuDetails) const
+    std::string_view adapterId, bool includeGpuDetails,
+    snowdesktop::widget_runtime::WidgetHistoryWindow window) const
 {
     error.clear();
     const auto binding = dataBroker_ ? dataBroker_->SubscriptionSnapshot(subscriptionId) : std::nullopt;
@@ -768,20 +769,20 @@ WidgetEngine::RuntimeGetDataHistory(std::uint64_t subscriptionId, std::string& e
             for (const auto& adapter : snapshot->adapters)
                 if (adapter.id == adapterId ||
                     std::find(adapter.aliasIds.begin(), adapter.aliasIds.end(), adapterId) != adapter.aliasIds.end())
-                    return widgetSystemDataProvider_->ResourceHistory(binding->topic, adapter.id);
+                    return widgetSystemDataProvider_->ResourceHistory(binding->topic, adapter.id, window);
         }
         if (binding->topic == "system.gpu.telemetry")
         {
             const auto telemetry = widgetSystemDataProvider_->GpuTelemetry();
             if (telemetry && std::any_of(telemetry->adapters.begin(), telemetry->adapters.end(),
                 [&](const auto& adapter) { return adapter.id == adapterId; }))
-                return widgetSystemDataProvider_->ResourceHistory(binding->topic, adapterId);
+                return widgetSystemDataProvider_->ResourceHistory(binding->topic, adapterId, window);
         }
         error = "adapterNotFound";
         return {};
     }
     if (!adapterId.empty()) { error = "invalidHistoryOptions"; return {}; }
-    return widgetSystemDataProvider_->ResourceHistory(binding->topic);
+    return widgetSystemDataProvider_->ResourceHistory(binding->topic, {}, window);
 }
 
 std::optional<LuaWidgetDataSnapshot>

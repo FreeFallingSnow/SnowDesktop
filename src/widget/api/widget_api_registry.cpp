@@ -80,6 +80,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "data.filesystem.watch",
     "data.subscribe",
     "data.subscription.history",
+    "data.subscription.history.window",
     "data.media.artwork",
     "data.media.current",
     "data.media.sessions",
