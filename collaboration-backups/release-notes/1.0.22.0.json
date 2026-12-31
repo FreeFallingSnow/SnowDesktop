@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 373,
+  "revision": 391,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1269,13 +1269,56 @@
       "batch": "53ee2192c7194cc1b2efc0f7e51552ae",
       "edit": 0,
       "taskName": "结合组件历史与实际迭代评审开发 Skill 的设计经验"
+    },
+    "03a6c429e6a938cbe9ffacfe32f70053fd2cdd7c": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r373 / Back up release notes v1.0.22.0 r373",
+      "ledgerBackup": true
+    },
+    "06892308a6d6842d22e0c5481ad3d6173617c35f": {
+      "subject": "feat(widget): 支持多比例组件预览并显示留白与栏位底板 / Preview widgets across grid ratios with margins and bar backgrounds",
+      "task": "widget-preview-audit",
+      "batch": "53ee2192c7194cc1b2efc0f7e51552ae",
+      "edit": 0,
+      "taskName": "改进组件开发预览的多比例、画布留白和栏位还原"
+    },
+    "97ca52588d30695ed36e049a16e432ade7ca28ab": {
+      "subject": "chore(backup): 备份协作反馈 CF-068 r1 / Back up feedback CF-068 r1",
+      "ledgerBackup": true
+    },
+    "acc3bffe163ed2d3287de130cd536d82345e768e": {
+      "subject": "fix(panel): 修复控制中心缩放时媒体卡片被横向裁断 / Prevent horizontal clipping of the Control Center media card during scaling",
+      "task": "bar-zoom-media",
+      "batch": "53ee2192c7194cc1b2efc0f7e51552ae",
+      "edit": 0,
+      "taskName": "排查栏上缩放动画时控制中心媒体面板附近异常"
+    },
+    "67e00ba01a3614c7dc5cf7398c64921d6560ca5c": {
+      "subject": "fix(widget): 从栏上添加双模式组件时直接放置 / Place dual-mode widgets directly when adding them from a bar",
+      "task": "bar-widget-mapping",
+      "batch": "5985debaffa248fe9f122dbc5482e3fe",
+      "edit": 0,
+      "taskName": "栏上优先直接添加组件，仅限只支持映射的组件走映射"
+    },
+    "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4": {
+      "subject": "fix(widget): 还原弹窗预览边框并成组返回栏位布局 / Restore popup preview frames and group bar layouts",
+      "task": "widget-preview-panel-border",
+      "batch": "267a564e629b4665b2100343589bb530",
+      "edit": 0,
+      "taskName": "修正组件弹窗预览边框并成组返回 Dock 和状态栏预览"
+    },
+    "19457701edf000821fffcd7ca8a9e208951b81d4": {
+      "subject": "feat(widget): 按实际预览结果提醒逐张看图 / Guide authors through every generated widget preview",
+      "task": "widget-preview-review-hints",
+      "batch": "7eea949f445048a0b25d6ee732c80a5f",
+      "edit": 0,
+      "taskName": "按实际预览结果提示 Agent 逐张查看图片"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "a998768c7a8dc80dc96f4294dc0cfd8465888116",
+      "target": "19457701edf000821fffcd7ca8a9e208951b81d4",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1486,7 +1529,14 @@
         "685cd07759c7e95dcdea1e4cc652997d2776fcda",
         "5e46aa14ed1049d77b2a14e291cc6ae8c055614c",
         "469d758113f0bc78dff943f702a4e22b35630634",
-        "a998768c7a8dc80dc96f4294dc0cfd8465888116"
+        "a998768c7a8dc80dc96f4294dc0cfd8465888116",
+        "03a6c429e6a938cbe9ffacfe32f70053fd2cdd7c",
+        "06892308a6d6842d22e0c5481ad3d6173617c35f",
+        "97ca52588d30695ed36e049a16e432ade7ca28ab",
+        "acc3bffe163ed2d3287de130cd536d82345e768e",
+        "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+        "19457701edf000821fffcd7ca8a9e208951b81d4"
       ],
       "prior": []
     }
@@ -6584,6 +6634,76 @@
         "action": "edit",
         "utc": "2026-12-30T17:16:01.872730+00:00",
         "rev": 4
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "c3443537e17767fd98afa035404ab1d3bd524f3b",
+          "dd71ae2aacbecfe7b9f4a1688eb929d6f2e7ceb5",
+          "f38e7185adc8c8a29b93a7cb0834ea8fa544d1f2",
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+          "649156b40de1b22004da2fb19bb0b555694392a5",
+          "67e00ba01a3614c7dc5cf7398c64921d6560ca5c"
+        ],
+        "at": "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "changeAt": "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "state": "include",
+        "kind": "feature",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "The destination bar previews the widget as soon as you drop it. Mapping keeps the original in place, moving relocates it, and canceling clears the preview. Each bar can show the same widget once. Drag an existing shortcut to the other bar to transfer it directly. Drag a Dock stack to the status bar to place its front widget without holding Ctrl if the widget supports it. Returning a stack to the desktop removes shortcuts and brings the other members back. Using Add Widget on a bar places the widget there directly. A desktop card appears only when the widget requires a shortcut.",
+        "title": "把组件本体拖入支持两种放置方式的 Dock 或状态栏时，可以选择移动或映射。",
+        "detail": "松手后先在目标栏预览。选择映射会保留原处的组件，选择移动会移走本体，取消则撤掉预览。同一组件在每个栏位可以显示一次。将已有映射拖到另一栏会直接转移映射。将 Dock 堆叠拖到状态栏时，当前项支持单独放置就能直接拖出，无需按 Ctrl。把堆叠拖回桌面时，映射会解除，其余成员回到桌面。 从栏上的「添加组件」新建时，能直接放到栏上的组件不会额外占用桌面。只有仅支持映射的组件才会同时在桌面显示。",
+        "reason": "补充从栏上新建的放置规则，区分拖入已有组件",
+        "evidence": "checked",
+        "proof": "177359f1 验证双栏与堆叠回桌面，917a9f7c 验证 Dock 临时显示、移动和映射、双向直接转移、免 Ctrl 拖天气至状态栏且音乐留在 Dock。状态栏预览空白问题经 70c89e2c 补验，150% 两次弹菜单前后均截图核对，取消回原位，映射后与预览一致。 本次 b7d6e549 实测融合栏添加双模式天气只在两屏状态栏出现，桌面无占位，移除后原组件布局一致。仅映射分支已走查。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T08:40:17.708750+00:00",
+        "rev": 5
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "c3443537e17767fd98afa035404ab1d3bd524f3b",
+          "dd71ae2aacbecfe7b9f4a1688eb929d6f2e7ceb5",
+          "f38e7185adc8c8a29b93a7cb0834ea8fa544d1f2",
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+          "649156b40de1b22004da2fb19bb0b555694392a5",
+          "67e00ba01a3614c7dc5cf7398c64921d6560ca5c"
+        ],
+        "at": "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "changeAt": "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "state": "include",
+        "kind": "feature",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "The destination bar previews the widget as soon as you drop it. Mapping keeps the original in place, moving relocates it, and canceling clears the preview. Each bar can show the same widget once. Drag an existing shortcut to the other bar to transfer it directly. Drag a Dock stack to the status bar to place its front widget without holding Ctrl if the widget supports it. Returning a stack to the desktop removes shortcuts and brings the other members back. Using Add Widget on a bar places the widget there directly. A desktop card appears only when the widget requires a shortcut.",
+        "title": "把组件本体拖入支持两种放置方式的 Dock 或状态栏时，可以选择移动或映射。",
+        "detail": "松手后先在目标栏预览。选择映射会保留原处的组件，选择移动会移走本体，取消则撤掉预览。同一组件在每个栏位可以显示一次。将已有映射拖到另一栏会直接转移映射。将 Dock 堆叠拖到状态栏时，当前项支持单独放置就能直接拖出，无需按 Ctrl。把堆叠拖回桌面时，映射会解除，其余成员回到桌面。在栏上选择「添加组件」时，组件会直接放在栏上。若它在该栏只支持映射，桌面也会出现一张卡片。",
+        "reason": "精简栏上添加与映射条件的表述",
+        "evidence": "checked",
+        "proof": "177359f1 验证双栏与堆叠回桌面，917a9f7c 验证 Dock 临时显示、移动和映射、双向直接转移、免 Ctrl 拖天气至状态栏且音乐留在 Dock。状态栏预览空白问题经 70c89e2c 补验，150% 两次弹菜单前后均截图核对，取消回原位，映射后与预览一致。 本次 b7d6e549 实测融合栏添加双模式天气只在两屏状态栏出现，桌面无占位，移除后原组件布局一致。仅映射分支已走查。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T08:40:49.644812+00:00",
+        "rev": 6
       }
     ],
     "statusbar-mode-choice-api": [
@@ -6674,6 +6794,72 @@
         "action": "edit",
         "utc": "2026-12-30T16:21:44.763805+00:00",
         "rev": 3
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "dd71ae2aacbecfe7b9f4a1688eb929d6f2e7ceb5",
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+          "67e00ba01a3614c7dc5cf7398c64921d6560ca5c"
+        ],
+        "at": "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "changeAt": "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Set dock.mode or statusBar.mode to both and declare widget.dock.modeChoice or widget.statusBar.modeChoice, respectively, to offer Move or Map on drop. Add Widget places both and placement widgets directly on the bar. Only statusBar.mode set to shortcut also creates a desktop card. Existing shortcuts transfer directly if the destination supports shortcuts and does not already display that instance.",
+        "title": "组件作者可以分别为 Dock 和状态栏提供移动或映射的选择。",
+        "detail": "将 dock.mode 或 statusBar.mode 设为 both，并分别声明 widget.dock.modeChoice 或 widget.statusBar.modeChoice，用户拖入已有组件时就能选择移动或映射。从栏上新建时，both 和 placement 都直接放置，只有 statusBar.mode 为 shortcut 才同时创建桌面卡片。已有映射跨栏时直接转移，目标栏需支持映射且未显示该实例。",
+        "reason": "说明 mode 对拖入与新建的不同作用，保留既有能力声明",
+        "evidence": "checked",
+        "proof": "已有 917a9f7c 双向转移和拖动选择证据。本次 b7d6e549 实测 both 从融合栏添加后仅有状态栏位置。核对模式解析、创建和提交，核对 snowwidget 文档和类型声明。仅映射分支为代码走查。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T08:40:18.739349+00:00",
+        "rev": 4
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "dd71ae2aacbecfe7b9f4a1688eb929d6f2e7ceb5",
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+          "67e00ba01a3614c7dc5cf7398c64921d6560ca5c"
+        ],
+        "at": "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "changeAt": "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Set dock.mode or statusBar.mode to 'both' and declare widget.dock.modeChoice or widget.statusBar.modeChoice, respectively, to offer Move or Map on drop. With 'both' or 'placement', Add Widget creates the widget directly on the bar. It also creates a desktop card only when statusBar.mode is 'shortcut'. Existing shortcuts transfer directly if the destination supports shortcuts and does not already display that instance.",
+        "title": "组件作者可以分别为 Dock 和状态栏提供移动或映射的选择。",
+        "detail": "将 dock.mode 或 statusBar.mode 设为 both，并分别声明 widget.dock.modeChoice 或 widget.statusBar.modeChoice，用户拖入已有组件时就能选择移动或映射。从栏上新建时，both 和 placement 都直接放置，只有 statusBar.mode 为 shortcut 才同时创建桌面卡片。已有映射跨栏时直接转移，目标栏需支持映射且未显示该实例。",
+        "reason": "标明英文中的模式取值",
+        "evidence": "checked",
+        "proof": "已有 917a9f7c 双向转移和拖动选择证据。本次 b7d6e549 实测 both 从融合栏添加后仅有状态栏位置。核对模式解析、创建和提交，核对 snowwidget 文档和类型声明。仅映射分支为代码走查。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T08:40:50.853166+00:00",
+        "rev": 5
       }
     ],
     "statusbar-shortcut-removal-hint": [
@@ -7985,6 +8171,37 @@
         "action": "edit",
         "utc": "2026-12-31T07:31:27.833869+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "4333feca5cf6b18414b24e28d9308e3a444842e0",
+          "ce16e3844343f6490acbc332bdaf20db9c75d3fc",
+          "1fb8e31161650e95ff0ca45e6670a5ec34e00b5f",
+          "958fe40b78512c24eca0e601708bc358c650852e",
+          "a998768c7a8dc80dc96f4294dc0cfd8465888116"
+        ],
+        "at": "a998768c7a8dc80dc96f4294dc0cfd8465888116",
+        "changeAt": "a998768c7a8dc80dc96f4294dc0cfd8465888116",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Browse summaries in snowwidget docs, then look up usage, parameters and permissions. Guides link placement, Add Widget and preview options to the relevant APIs. Data topics also explain history support and the meaning and units of each series.",
+        "title": "开发组件时，可以按名称或关键词查询当前版本的 Lua 接口、清单字段和开发命令。",
+        "detail": "用 snowwidget docs 可以先浏览目录摘要，再查看用法、参数和权限。概览会从组件的放置位置、添加入口和预览方式引导到相关接口。数据源条目还说明历史采样支持、曲线含义和单位。",
+        "reason": "补充跨接口概览的用途",
+        "evidence": "checked",
+        "proof": "Release 59e5dff987494c148f00f66a464c6517 通过组件工具测试。核对七条概览的检索、详情、导出与引用。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T08:31:03.833000+00:00",
+        "rev": 3
       }
     ],
     "widget-api-doc-sync-rules": [
@@ -8323,6 +8540,38 @@
         "action": "edit",
         "utc": "2026-12-31T07:31:29.184636+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "ec4cc56b6f1d3795a1d9e95f6bd47bad85d6c209",
+          "7e21f99308c70573cb1cc7a35b85e3f987f064ee",
+          "5e1f440f3bf71997008ca45e4f5aa3f35bdb225f",
+          "958fe40b78512c24eca0e601708bc358c650852e",
+          "4325becf2356d890ebe4e528aedb539d405c77f7",
+          "a998768c7a8dc80dc96f4294dc0cfd8465888116"
+        ],
+        "at": "a998768c7a8dc80dc96f4294dc0cfd8465888116",
+        "changeAt": "a998768c7a8dc80dc96f4294dc0cfd8465888116",
+        "state": "include",
+        "kind": "improvement",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Both editions use the target build for API lookup and share development, troubleshooting, profiling, validation, packaging and publishing guidance. The assistant covers preview data, Workshop images and release readiness. Full also guides design research, user consultation and visual review using available tools. Existing users can update the Skill in the widget development tools.",
+        "title": "基础版组件开发 Skill 也提供了从创建组件到发布至 Steam 创意工坊的完整工具和指导。",
+        "detail": "两版按目标版本查询接口，共用开发、排障、性能评估、验证、打包和发布流程。助手会指导填写预览数据、准备工坊图片，并在交付时核对发布或更新条件。完整版还会根据可用工具和用户要求调研设计、确认方向、对照实际效果。已安装的用户可在组件开发工具中更新 Skill。",
+        "reason": "按最终设计及发布流程更新两版说明",
+        "evidence": "checked",
+        "proof": "对照共同构建分发清单核对两版共用内容、设计目录与文档引用，检查 Bridge 只读配置。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T08:31:05.109566+00:00",
+        "rev": 3
       }
     ],
     "bar-marquee-monitor-damage": [
@@ -8419,6 +8668,155 @@
         "utc": "2026-12-31T07:57:24.403402+00:00",
         "rev": 1
       }
+    ],
+    "widget-preview-grid": [
+      {
+        "tasks": [],
+        "commits": [
+          "06892308a6d6842d22e0c5481ad3d6173617c35f"
+        ],
+        "at": "06892308a6d6842d22e0c5481ad3d6173617c35f",
+        "changeAt": "06892308a6d6842d22e0c5481ad3d6173617c35f",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget authors can compare three grid cell ratios in a single preview.",
+        "enDetail": "Standard desktop previews include a wallpaper margin. Use --cell-ratio for a single ratio or --cell-ratio default --padding 0 for the original tight crop. Status bar and Dock previews show the bar background. Use --merged on the status bar to check the merged layout.",
+        "title": "组件作者可以一次预览同一组件在三种网格宽高比下的布局。",
+        "detail": "普通桌面预览默认在组件周围保留背景。用 --cell-ratio 指定单格比例，或用 --cell-ratio default --padding 0 恢复原来的单图裁剪。状态栏和 Dock 预览会显示栏位底板，状态栏可用 --merged 查看合并布局。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "Release 59e5dff987494c148f00f66a464c6517，widget_author_tools、docs --check、17 次真实组件预览，核对 27 张 PNG、旧裁剪哈希、同厚度合并与独立栏位。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T08:32:44.956767+00:00",
+        "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "06892308a6d6842d22e0c5481ad3d6173617c35f",
+          "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4"
+        ],
+        "at": "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+        "changeAt": "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget authors can compare three desktop grid ratios, both Dock orientations or both status bar layouts in one preview.",
+        "enDetail": "Standard previews include a wallpaper margin and show the bar behind bar widgets. Use --surface dock for both orientations or --surface status-bar for standalone and merged layouts. Select a direction or pass --merged to choose the first image. Pass --single for just that image. On the desktop, use --cell-ratio for a specific cell ratio or --single --padding 0 for the original tight crop.",
+        "title": "组件作者可以一次对比三种桌面网格比例、Dock 横竖布局，或状态栏独立和合并布局。",
+        "detail": "普通预览在组件四周保留背景，栏位预览会显示底板。用 --surface dock 查看两个方向，用 --surface status-bar 查看两种模式，指定方向或加 --merged 可选定主图。--single 只返回主图。桌面预览可用 --cell-ratio 指定单格宽高比，或用 --single --padding 0 恢复原来的紧凑裁剪。",
+        "reason": "合并同一开发预览下的网格与栏位对照操作，补充主图选择和单图用法。",
+        "evidence": "checked",
+        "proof": "Release 59e5dff987494c148f00f66a464c6517 和 3eab0f6577c64effb176f7e3c4686872。已核对命令说明、能力和现有组件图像，含横竖 Dock、同厚度独立与合并状态栏、桌面三种比例、单图和悬停，共 12 张对照图哈希一致。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T08:59:07.516240+00:00",
+        "rev": 2
+      }
+    ],
+    "panel-scale-media-gap": [
+      {
+        "tasks": [],
+        "commits": [
+          "acc3bffe163ed2d3287de130cd536d82345e768e"
+        ],
+        "at": "acc3bffe163ed2d3287de130cd536d82345e768e",
+        "changeAt": "acc3bffe163ed2d3287de130cd536d82345e768e",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
+        "affectedBases": [
+          "e95c08cc78c9c9535c655a5758be9560b03e2abb"
+        ],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed a horizontal gap that could briefly cut through the media card when opening or closing Control Center with the bar popup animation set to Scale.",
+        "enDetail": "",
+        "title": "修复了「栏上弹窗动画」设为「缩放」时，打开或收起控制中心会在媒体卡片上短暂出现横向缺口的问题。",
+        "detail": "",
+        "reason": "开发分支 6288df33d 引入栏上缩放时沿用静止窗口区域。当前历史首个含此路径的版本为 d1c1133a8，树与 release/v1.0.21.0 相同。e95c08cc78 的系统面板与媒体布局源码也一致。",
+        "evidence": "checked",
+        "proof": "主屏带媒体卡片，内置录屏复现打开和收起时固定 6 px 缺口；候选 59e5dff9 原速、快速打断及慢速开合复验通过。验收 7f6a681f072c42679976fc25298b75f2。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T08:34:01.044364+00:00",
+        "rev": 1
+      }
+    ],
+    "widget-preview-panel-insets": [
+      {
+        "tasks": [],
+        "commits": [
+          "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4"
+        ],
+        "at": "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+        "changeAt": "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+        "state": "include",
+        "kind": "fix",
+        "section": "widget-api",
+        "introduced": "a79ef2f0fab4d0ec38a24bfac9641e048f4c21cf",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed popup previews that placed widget content against rounded edges and omitted the header and close button.",
+        "enDetail": "Status bar popup previews honor the declared header and padding. Check panelLayout in the preview result for the content area available to the widget.",
+        "title": "修复了组件弹窗预览中内容贴住圆角、标题和关闭按钮缺失的问题。",
+        "detail": "状态栏弹窗预览会按组件声明预留标题和内边距。组件可通过预览结果中的 panelLayout 核对实际分到的内容区域。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "a79ef2f0f 首次提供 status-panel 时把整个弹窗交给组件，正式绘制已有内距。Release 3eab0f6577c64effb176f7e3c4686872 对照 120 DPI 原图、96 DPI 浅色、零内距番茄钟和纯内容透明区。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T08:59:09.110190+00:00",
+        "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4"
+        ],
+        "at": "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+        "changeAt": "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+        "state": "include",
+        "kind": "fix",
+        "section": "widget-api",
+        "introduced": "a79ef2f0fab4d0ec38a24bfac9641e048f4c21cf",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed popup previews that placed widget content against rounded edges and omitted the header and close button.",
+        "enDetail": "Status bar popup previews honor the declared header and padding. Widget authors can check panelLayout in the preview result for the position and size of the content area.",
+        "title": "修复了组件弹窗预览中内容贴住圆角、标题和关闭按钮缺失的问题。",
+        "detail": "状态栏弹窗预览会按组件声明预留标题和内边距。组件作者可以在预览结果的 panelLayout 中查看内容区域的位置和大小。",
+        "reason": "明确 panelLayout 是供开发者查看的预览结果。",
+        "evidence": "checked",
+        "proof": "a79ef2f0f 首次提供 status-panel 时把整个弹窗交给组件，正式绘制已有内距。Release 3eab0f6577c64effb176f7e3c4686872 对照 120 DPI 原图、96 DPI 浅色、零内距番茄钟和纯内容透明区。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2026-12-31T08:59:59.848201+00:00",
+        "rev": 2
+      }
     ]
   },
   "checks": {
@@ -8461,10 +8859,26 @@
       "edit": 0,
       "status": "passed",
       "utc": "2026-12-31T07:56:50.0579865Z"
+    },
+    "7f6a681f072c42679976fc25298b75f2": {
+      "id": "7f6a681f072c42679976fc25298b75f2",
+      "task": "bar-zoom-media",
+      "batch": "53ee2192c7194cc1b2efc0f7e51552ae",
+      "edit": 0,
+      "status": "passed",
+      "utc": "2026-12-31T08:32:58.7110018Z"
+    },
+    "b7d6e549bcc84ddebd5ccd8303abf863": {
+      "id": "b7d6e549bcc84ddebd5ccd8303abf863",
+      "task": "bar-widget-mapping",
+      "batch": "5985debaffa248fe9f122dbc5482e3fe",
+      "edit": 0,
+      "status": "passed",
+      "utc": "2026-12-31T08:39:21.5193935Z"
     }
   },
   "publications": [],
-  "updated": "2026-12-31T08:30:37.272765+00:00",
+  "updated": "2026-12-31T09:35:50.145498+00:00",
   "steam": {
     "builds": [
       {
