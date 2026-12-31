@@ -1,8 +1,12 @@
+local function modeKey(context)
+    local prefix = context.surface == "dock" and "dock_" or ""
+    return prefix .. (context.barChoice or "cpu") .. "ReadoutMode"
+end
+
 -- The size and paint callbacks resolve exactly the same rows for each placement.
 local function rowsFor(context, fields)
     local choice = context.barChoice or "cpu"
-    local key = (context.surface == "dock" and "dock_" or "") .. choice .. "ReadoutMode"
-    local mode = storage.getForMonitor(key, context.monitor.role) or "0"
+    local mode = storage.getForMonitor(modeKey(context), context.monitor.role) or "0"
     local compact = choice == "traffic" or choice == "diskIo"
     local vertical = context.orientation == "vertical"
     local stacked = mode == "0" and (vertical or context.logicalSize.height >= 40)
@@ -88,7 +92,39 @@ local function layoutText(context, fields, paint)
     return outer / s + 1, label
 end
 
-return function(readings)
+return function(readings, modeFields)
+    local function modeField(context)
+        return modeFields[storage.monitorKey(modeKey(context), context.monitor.role)]
+    end
+
+    local function menu(context)
+        local field = modeField(context)
+        if not field then return end
+        -- Show the stored choice, including "follow", before resolving inheritance.
+        local selected = storage.get(field.key) or field.default
+        local choices = {}
+        for i, value in ipairs(field.options) do
+            choices[i] = {id = field.key .. "." .. value, label = field.optionLabels[i],
+                checked = value == selected}
+        end
+        return ui.menu({{label = field.label, icon = utf8.char(0xED69), iconFont = "fluent", children = choices}})
+    end
+
+    local function action(context, event)
+        if event.kind ~= "action" or event.source ~= "contextMenu" or
+            (event.surface ~= "dock" and event.surface ~= "statusBar") then return false end
+        local field = modeField(context)
+        if not field then return false end
+        for _, value in ipairs(field.options) do
+            if event.id == field.key .. "." .. value then
+                storage.set(field.key, value)
+                widget.invalidate()
+                return true
+            end
+        end
+        return false
+    end
+
     local function size(context, model)
         local extent = layoutText(context, readings(context.barChoice or "cpu", model), false)
         -- Return a logical length. The host rounds the allocated pixels once.
@@ -100,9 +136,10 @@ return function(readings)
         interaction.region({
             key = "reading." .. choice, cursor = "hand",
             shape = {type = "rect", x = 0, y = 0, width = layout.width(), height = layout.height()},
-            events = {click = {id = "details." .. choice}},
+            events = {click = {id = "details." .. choice},
+                contextMenu = {id = "reading.menu", scope = "component"}},
             accessibility = {role = "button", label = label}
         })
     end
-    return {size = size, render = render}
+    return {size = size, render = render}, menu, action
 end

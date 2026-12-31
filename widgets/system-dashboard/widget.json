@@ -88,8 +88,7 @@
     "interaction.accessibility.metadata",
     "draw.text.layout",
     "draw.path.strokeStyle",
-    "data.system.memory.history",
-    "widget.dockReadoutModes"
+    "data.system.memory.history"
   ],
   "defaultSize": {
     "columns": 4,

@@ -187,18 +187,15 @@ region 绑定的 hover、pressed、click、doubleClick、wheel 和菜单选择�
 两份键列表各最多 64 项，每个标识用 1–96 个英文字母、数字、下划线或连字符，不能重复或以双下划线开头。
 使用 `barChoice.<标识>` 作为每种语言的菜单标签。前景、测量和弹窗回调读取 `context.barChoice`。
 同包在同类栏、显示器范围重叠时，每项只能放一次。拖入时优先保留现有项，否则顺序选择空闲项。
-无空闲项时无法拖入。右键可以换到其他空闲项。位置选择保存在布局里。
+无空闲项时无法拖入。右键「管理显示项目」中，点名称切换到空闲项，点当前名称保持不变。每行右侧的开关独立增删该项。位置选择保存在布局里。
 
 栏上显示内容、测量及点击动作由组件定义。可在栏上注册普通 click 区域并调用 widget.openPanel 打开详情。
 再次点击同一个入口时，宿主按原有动画进度反向收放。组件通过订阅读取数据，不要求额外的面板订阅。
 
-右键显示方式写入组件存储。需要在组件设置页同步管理时，为每项声明 `<标识>ReadoutMode`，
-例如 `cpuReadoutMode`，分屏字段使用 `storage.monitorKey` 生成。选项值均为字符串。
-`0` 自适应，`1` 单行，`2` 交替。CPU、GPU、内存、功耗还支持 `3` 仅第一项、`4` 仅第二项。
-末屏和其余屏默认 `follow`，跟随本栏首屏。单实例包需要分栏配置时，在 `requiredFeatures` 中加入
-`widget.dockReadoutModes`，并在 `instanceSettings` 中按读数声明独立的 Dock 字段，例如 `dock_cpuReadoutMode`。此时 `cpuReadoutMode` 只控制状态栏，
-Dock 的末屏和其余屏使用 `storage.monitorKey("dock_cpuReadoutMode", role)`。
-同一读数的两栏各自保存，右键、预览和设置页使用相同的字段。省略 Dock 首屏字段时，两栏沿用原来的共用设置。
+组件自行定义显示方式。在栏上的交互区域注册组件级 contextMenu，按 context.barChoice、context.surface 和
+context.monitor.role 生成 ui.menu 子菜单。可与设置页共用同一份 select 选项和本地化标签。
+分栏设置使用不同的存储键，分屏键由 storage.monitorKey 生成。菜单勾选使用 storage.get 读取原值，
+绘制时用 storage.getForMonitor 解析跟随关系。处理菜单动作时写入相应设置，再调用 widget.invalidate()。
 
 #### 状态栏和 Dock
 

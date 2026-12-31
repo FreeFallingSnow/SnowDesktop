@@ -334,7 +334,7 @@ local function dashboard(context, model)
     if overflow then draw.popClip() end
 end
 
-local function menu(_, model, request)
+local function dashboardMenu(model, request)
     if request.id ~= "dashboard.menu" then return nil end
     local toggles = {}
     for _, item in ipairs(cards) do
@@ -354,7 +354,7 @@ local function menu(_, model, request)
 end
 
 local details = module.require("modules/details.lua")
-local bar = module.require("modules/bar.lua")(readings.values)
+local modeFields = {}
 
 local settings = {
     instanceHeading = l10n.tr("dash.barModes"),
@@ -408,11 +408,13 @@ local function addScreen(bar, role, label, screen)
             table.insert(labels, 1, l10n.tr("dash.follow"))
             help = help .. " follow uses the first monitor's selection for this bar only."
         end
-        table.insert(settings.fields, {
+        local field = {
             key = storage.monitorKey(bar.prefix .. metric[1], role), group = group,
             type = "select", label = metric[2],
             options = values, optionLabels = labels, default = values[1], agentDescription = help,
-        })
+        }
+        modeFields[field.key] = field
+        table.insert(settings.fields, field)
     end
 end
 
@@ -425,6 +427,8 @@ for _, bar in ipairs({
     addScreen(bar, "other", l10n.tr("dash.other"), "all intermediate monitors")
 end
 
+local bar, barMenu, barAction = module.require("modules/bar.lua")(readings.values, modeFields)
+
 return widget.define({
     name = l10n.tr("dash.name"), showTitle = false, useCustomStyle = true, followPersonalizationDefault = true,
     bg = 0x101925, alpha = 0.75, border = 0xE1ECFF, borderAlpha = 0.16, gradientEndA = 0.66,
@@ -433,10 +437,14 @@ return widget.define({
         schedule.every("cards.rotate", rotationMs, {whenHidden = "pause"})
         return readings.setup()
     end,
-    render = dashboard, menu = menu,
+    render = dashboard,
+    menu = function(context, model, request)
+        if request.id == "reading.menu" then return barMenu(context) end
+        return dashboardMenu(model, request)
+    end,
     statusBar = bar, dock = bar, panel = details.render,
-    event = function(_, model, event)
-        if details.action(model, event) then return end
+    event = function(context, model, event)
+        if barAction(context, event) or details.action(model, event) then return end
         if event.kind == "schedule" and event.id == "cards.rotate" and next(rotating) then
             widget.invalidate()
         end
