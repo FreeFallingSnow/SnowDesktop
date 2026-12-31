@@ -1661,6 +1661,20 @@
       "rev": 1,
       "action": "add",
       "utc": "2026-12-31T06:23:53.212739+00:00"
+    },
+    {
+      "title": "begin 等待已封口批次只提示 editing phase 和 plan blocked",
+      "area": "任务与等待",
+      "priority": "P2",
+      "status": "open",
+      "summary": "begin 等待 7dacb7a07e2c46d3bebbe1e7e304a04a 只提示 editing phase; editing peers folder-preview-hover-start，转 Run 045521f0557645bc988ca6248f723bcd 后自动进入 e96be1db575a42ba9588050c26750c1f，未说明为何不可加入。",
+      "next": "在首次等待输出里说明已封口及冻结后自动继续。",
+      "source": "observed",
+      "task": "task-700054cc471146289701191be45f3179",
+      "id": "CF-058",
+      "rev": 5,
+      "action": "repeat",
+      "utc": "2026-12-31T06:37:04.537139+00:00"
     }
   ]
 }
