@@ -382,7 +382,8 @@ void DesktopApp::InitializeDockWindowTransition()
                     anchor = *card;
                 else if (!requestedAnchor)
                 {
-                    const HMONITOR sourceMonitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+                    const HMONITOR sourceMonitor = MonitorFromWindow(
+                        DockWindowTransition::ResolveImageWindow(window), MONITOR_DEFAULTTONEAREST);
                     bool foundOnMonitor = false;
                     const auto tracks = [window](const auto& state) {
                         return state.window == window || std::find(state.trackedWindows.begin(),

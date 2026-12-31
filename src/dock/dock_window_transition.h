@@ -138,6 +138,10 @@ public:
         HWND keepBelowWindow = nullptr,
         snowdesktop::dock_window_rules::ActivationIntent* intent = nullptr);
     static constexpr int DesktopEdgeSlideEffect = 5;
+    // Only the image and its screen geometry can belong to an owned form.
+    // Native commands, hook acknowledgements and cloak leases stay on the task.
+    static HWND ResolveImageWindow(HWND task) noexcept;
+    HWND OwnedImageWindow() const noexcept { return imageWindow_ != sourceWindow_ ? imageWindow_ : nullptr; }
     inline static constexpr wchar_t DesktopDockStackReadyProperty[] = L"SnowDesktop.Dock.DesktopStackReady";
     using DesktopSlideDestinationProvider = std::function<
         std::optional<snowdesktop::window_edge_slide::Destination>(RECT, std::span<const RECT>)>;
@@ -278,6 +282,7 @@ private:
     bool PrepareMinimizePresentation(double nowMilliseconds);
     void ClearExternalPresentationWait();
     bool SourceIdentityCurrent() const;
+    bool ImageIdentityCurrent() const noexcept;
     std::optional<HRESULT> PresentationBarrierResult(double nowMilliseconds) const;
     static void CALLBACK RunPresentationBarrier(PTP_CALLBACK_INSTANCE instance, void* context);
     static void CALLBACK RunRetiredScene(PTP_CALLBACK_INSTANCE, void*, PTP_WORK);
@@ -312,6 +317,7 @@ private:
     const wchar_t* imageSource_ = L"none";
     HRESULT imageResult_ = S_OK;
     HWND sourceWindow_ = nullptr;
+    HWND imageWindow_ = nullptr;
     DWORD sourceProcess_ = 0;
     DWORD sourceThread_ = 0;
     Microsoft::WRL::ComPtr<IDCompositionDesktopDevice>

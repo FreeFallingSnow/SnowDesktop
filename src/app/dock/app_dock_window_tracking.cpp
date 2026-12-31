@@ -1499,7 +1499,7 @@ std::optional<RECT> DesktopApp::ResolveDockThumbnailTransitionAnchor(HWND window
         return std::nullopt;
     const HMONITOR preferredMonitor = requestedAnchor
         ? MonitorFromRect(&*requestedAnchor, MONITOR_DEFAULTTONEAREST)
-        : MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        : MonitorFromWindow(DockWindowTransition::ResolveImageWindow(window), MONITOR_DEFAULTTONEAREST);
     std::optional<RECT> fallback;
     for (const auto& container : containers_)
     {

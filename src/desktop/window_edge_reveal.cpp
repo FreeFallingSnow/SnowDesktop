@@ -20,6 +20,34 @@ namespace wire = window_support::protocol;
 constexpr UINT kCleanupIntervalMs = 32;
 constexpr DWORD kStackAlignmentBudgetMs = 32;
 constexpr wchar_t kOutgoingDockActionProperty[] = L"SnowDesktop.Dock.ShowDesktopPresentationAction";
+constexpr wchar_t kOutgoingFormProperty[] = L"SnowDesktop.Dock.ShowDesktopOwnedForm";
+
+// The host and the elevated helper can share the outgoing stack. A task
+// owner can sit far below its form. Insert just that presentation at the
+// form's original depth, keeping the other entries in their native order.
+class ImageOrder
+{
+public:
+    void Observe(HWND window) { stack_.push_back(window); }
+
+    template<class T>
+    void Append(std::vector<T>& entries, HWND image, const T& entry)
+    {
+        auto depth = stack_.size() - 1;
+        if (image && image != stack_.back() && GetWindow(image, GW_OWNER) == stack_.back())
+        {
+            const auto form = std::ranges::find(stack_, image);
+            if (form != stack_.end()) depth = static_cast<std::size_t>(form - stack_.begin());
+        }
+        const auto position = std::ranges::upper_bound(depths_, depth);
+        entries.insert(entries.begin() + (position - depths_.begin()), entry);
+        depths_.insert(position, depth);
+    }
+
+private:
+    std::vector<HWND> stack_;
+    std::vector<std::size_t> depths_;
+};
 
 bool AlignPreparedStack(std::span<const dock_source_cloak::Owner> ordered, HWND previous,
     DWORD deadline, DWORD action, const WindowEdgeReveal::DiagnosticCallback& diagnostics);
@@ -214,7 +242,10 @@ bool WindowEdgeReveal::Start(HWND window, Phase phase, DWORD deadline, DWORD sho
 
 bool WindowEdgeReveal::PrepareOutgoingTransition(DockWindowTransition& transition, DWORD action, LARGE_INTEGER groupBegin)
 {
-    if (!SetPropW(transition.GetPresentationWindow(), kOutgoingDockActionProperty, ULongToHandle(action))) return false;
+    const HWND presentation = transition.GetPresentationWindow();
+    if (!SetPropW(presentation, kOutgoingDockActionProperty, ULongToHandle(action))) return false;
+    if (const HWND form = transition.OwnedImageWindow())
+        SetPropW(presentation, kOutgoingFormProperty, form);
     if (outgoingStartToken_) return true;
 
     // Resolve any remaining stack work after returning to the message loop.
@@ -306,13 +337,15 @@ bool WindowEdgeReveal::StartShellMinimizeBatch(DWORD deadline, DWORD action, boo
     dockBoundary_ = dockBoundary;
     dockBoundaryAction_ = action;
     std::vector<wire::WindowIdentity> sources;
+    ImageOrder order;
     // Read the original stack before creating or promoting presentation windows.
     for (HWND window = GetTopWindow(nullptr); window && dock_minimize::RequestIsCurrent(deadline, GetTickCount());
          window = GetWindow(window, GW_HWNDNEXT))
     {
+        order.Observe(window);
         // Explorer can minimize a regular application even when it is pinned above others.
         if (!IsIconic(window) && IsDockTaskWindow(window) && eligible_(window))
-            sources.push_back(wire::Capture(window));
+            order.Append(sources, DockWindowTransition::ResolveImageWindow(window), wire::Capture(window));
     }
     std::size_t attempted = 0, prepared = 0;
     for (const auto& source : sources)
@@ -345,16 +378,18 @@ bool WindowEdgeReveal::AlignOutgoingDockStack(DWORD deadline, DWORD action, DWOR
     const HANDLE ownProcess = ULongToHandle(GetCurrentProcessId());
     const HANDLE allowedPeer = ULongToHandle(peerProcess);
     std::vector<dock_source_cloak::Owner> ordered;
+    ImageOrder order;
     for (HWND source = GetTopWindow(nullptr); source && dock_minimize::RequestIsCurrent(deadline, GetTickCount());
          source = GetWindow(source, GW_HWNDNEXT))
     {
+        order.Observe(source);
         const auto owner = dock_source_cloak::ReadOwner(source);
         // The helper may also move overlays belonging to its authenticated host.
         // The source lease and action tag identify the prepared overlays.
         if ((owner.process == ownProcess || (allowedPeer && owner.process == allowedPeer)) &&
             dock_source_cloak::IsLiveOwner(owner) &&
             IsOutgoingPresentation(owner.window, action))
-            ordered.push_back(owner);
+            order.Append(ordered, reinterpret_cast<HWND>(GetPropW(owner.window, kOutgoingFormProperty)), owner);
     }
 
     return AlignPreparedStack(ordered, dockBoundaryAction_ == action ? dockBoundary_ : nullptr,
