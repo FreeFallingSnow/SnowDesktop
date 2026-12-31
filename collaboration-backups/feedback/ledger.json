@@ -2102,6 +2102,22 @@
       "rev": 3,
       "action": "close",
       "utc": "2026-12-31T07:33:56.477783+00:00"
+    },
+    {
+      "title": "无关操作和短时事务仍会打断编辑等待",
+      "area": "任务与等待",
+      "priority": "P1",
+      "status": "closed",
+      "summary": "本机缺少生成的 CTest 清单，已沿用源码声明查询，无需单独配置。",
+      "next": "",
+      "proof": "scripts/test.bat list 提示 The checkout has no generated test inventory with BUILD_TESTING enabled. 核对 scripts/test_manager.ps1 的声明回退、cmake/testing/Tests.cmake 与 tests/behavior，未发现系统面板缩放用例。",
+      "source": "observed",
+      "task": "bar-zoom-media",
+      "batch": "53ee2192c7194cc1b2efc0f7e51552ae",
+      "id": "CF-011",
+      "rev": 20,
+      "action": "update",
+      "utc": "2026-12-31T08:10:56.539178+00:00"
     }
   ]
 }
