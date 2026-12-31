@@ -2132,6 +2132,22 @@
       "rev": 14,
       "action": "repeat",
       "utc": "2026-12-31T08:22:58.465188+00:00"
+    },
+    {
+      "title": "begin 等待已封口批次只提示 editing phase 和 plan blocked",
+      "area": "任务与等待",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "已封口时 begin 的首次提示说明未入批、等待对象和自动续接条件，原前台进程在源捕获后自动入下一批。",
+      "next": "",
+      "proof": "scripts/build.bat begin bar-widget-mapping 首次显示 53ee2192c7194cc1b2efc0f7e51552ae admission closed, not joined 与等待成员，原进程返回批次 5985debaffa248fe9f122dbc5482e3fe 修订 0，不需重提。",
+      "source": "observed",
+      "task": "bar-widget-mapping",
+      "batch": "5985debaffa248fe9f122dbc5482e3fe",
+      "id": "CF-058",
+      "rev": 7,
+      "action": "update",
+      "utc": "2026-12-31T08:26:21.347832+00:00"
     }
   ]
 }
