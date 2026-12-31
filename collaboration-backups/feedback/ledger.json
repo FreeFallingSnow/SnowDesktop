@@ -2066,6 +2066,24 @@
       "rev": 3,
       "action": "close",
       "utc": "2026-12-31T07:33:52.349440+00:00"
+    },
+    {
+      "title": "共同构建激活后，实机验收需区分日常桌面与并行调试环境",
+      "area": "验收与诊断",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "验收可成对指定 DesktopInputPid 和 DesktopProfile，登记同一 Windows 会话的输入占用，展示实例和配置，核对进程身份、文件和权限。只协调已登记的输入。",
+      "next": "",
+      "task": "task-2585a4ea060647458dbca2ec21f56dde",
+      "source": "code",
+      "batch": "bceba3f394b943d190014cec537f6046",
+      "commit": "a644c15436f9054913c84fa8f0334aa584793be5",
+      "proof": "走查 build_acceptance.ps1 和看板，模拟记录验证同一会话互斥、不同会话允许、取消后释放。未注入真实桌面输入。",
+      "check": "下次真实并行验收时登记日常或调试实例，核对看板占用、进程身份、冲突提示和释放。",
+      "id": "CF-051",
+      "rev": 5,
+      "action": "close",
+      "utc": "2026-12-31T07:33:54.361041+00:00"
     }
   ]
 }
