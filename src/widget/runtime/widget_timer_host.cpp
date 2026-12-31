@@ -79,18 +79,15 @@ void WidgetEngine::OnWidgetTimer(const std::wstring& widgetId, UINT_PTR timerId)
         if (!reducedMotion && widget.barVisible && invalidateCallback_)
         {
             const auto advanceBar = [&](auto& frames, const char* surface) {
-                std::optional<RECT> localDamage;
                 for (auto& [monitor, bar] : frames)
                 {
                     if (!bar.marquee || bar.marquee->framePending || !AdvanceNativeMarqueeSurface(*bar.marquee, now)) continue;
                     if (auto dirty = NativeMarqueeDirtyRect(*bar.marquee))
                     {
                         OffsetRect(&*dirty, -bar.bounds.left, -bar.bounds.top);
-                        if (!localDamage) localDamage = dirty;
-                        else UnionRect(&*localDamage, &*localDamage, &*dirty);
+                        invalidationBatch_.Invalidate(invalidateCallback_, activeWidgetId, dirty, surface, monitor);
                     }
                 }
-                if (localDamage) invalidateCallback_(activeWidgetId, localDamage, surface);
             };
             advanceBar(widget.dockFrames, "dock");
             advanceBar(widget.statusBarFrames, "statusBar");
@@ -138,7 +135,7 @@ void WidgetEngine::OnWidgetTimer(const std::wstring& widgetId, UINT_PTR timerId)
             RuntimeInvalidateHost(activeWidgetId);
         else if (desktopMarqueeFrame && invalidateCallback_)
             invalidateCallback_(activeWidgetId,
-                NativeMarqueeDirtyRect(widget.desktopMarquee), "desktop");
+                NativeMarqueeDirtyRect(widget.desktopMarquee), "desktop", nullptr);
         (void)ScheduleAnimationFrame(widget);
         return;
     }

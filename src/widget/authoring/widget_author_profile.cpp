@@ -133,7 +133,7 @@ bool WidgetAuthorProfile::Initialize(const PreviewProfileOptions& options, std::
         }));
     });
     state.engine.SetWidgetTimerKillCallback([&state](UINT_PTR token) { state.scheduler.Cancel(token); });
-    state.engine.SetInvalidateCallback([&state](const auto&, const auto&, auto) { state.dirty = true; });
+    state.engine.SetInvalidateCallback([&state](const auto&, const auto&, auto, HMONITOR) { state.dirty = true; });
     return true;
 }
 PreviewProfileResult WidgetAuthorProfile::Measure(const std::function<bool()>& draw)

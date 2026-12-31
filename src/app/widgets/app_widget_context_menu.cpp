@@ -83,6 +83,7 @@ bool DesktopApp::RemoveLuaStackMember(const std::wstring& stackId, POINT screenP
     if (reboundOwner >= widgets_.size() || reboundMember >= widgets_.size() ||
         snowdesktop::lua_stack::Active(widgets_, reboundOwner) != reboundMember) return false;
     const bool dock = snowdesktop::IsDockWidgetPosition(widgets_[reboundOwner].barPlacement.position);
+    const bool status = widgets_[reboundMember].barPlacement.OnStatus();
     auto proposed = widgets_;
     std::erase(proposed[reboundOwner].childWidgetIds, id);
     proposed.erase(proposed.begin() + static_cast<std::ptrdiff_t>(reboundMember));
@@ -93,8 +94,9 @@ bool DesktopApp::RemoveLuaStackMember(const std::wstring& stackId, POINT screenP
     LayoutItems();
     RemoveDesktopWidgetComposition(id);
     if (widgetEngine_) widgetEngine_->DeleteWidgetInstance(id);
+    if (status) UpdateBarWidgetStatusOrder(id, nullptr);
     RequestLayoutSave();
-    if (dock) RefreshBarWidgetPresentation();
+    if (dock || status) RefreshBarWidgetPresentation();
     InvalidateRect(hwnd_, nullptr, FALSE);
     return true;
 }

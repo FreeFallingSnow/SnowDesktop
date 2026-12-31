@@ -100,19 +100,27 @@ end
 function M.present(state, session, artwork, timeline, now)
     local status = session and session.playbackStatus
     if status == "stopped" or status == "ended" or status == "error" or status == "closed" then
-        state.session, state.artwork, state.timeline, state.deadline = nil, nil, nil, nil
+        state.session, state.artwork, state.timeline, state.deadline, state.pendingTrack = nil, nil, nil, nil, nil
         return session, artwork, timeline
     end
     if state.session and (not session or status == "loading" or
         (state.artwork and not artwork) or (state.hasTimeline and not M.hasTimeline(timeline)) or
         (state.session.title and state.session.title ~= "" and (not session.title or session.title == ""))) then
-        -- Repeated measurements, missing samples and rapid skips share one deadline.
-        state.deadline = state.deadline or now + 650
+        -- The host confirms repeated artwork for 1 s. Allow three more
+        -- 100 ms samples for the two subscriptions to catch up. A genuinely
+        -- different title may restart this wait, repeated paints may not.
+        local missingCover = state.artwork and not artwork
+        local track = missingCover and session and session.title and session.title ~= "" and
+            table.concat({session.id or "", session.title, session.artist or ""}, "\31")
+        if track and track ~= state.pendingTrack then
+            state.pendingTrack, state.deadline = track, now + 1300
+        end
+        state.deadline = state.deadline or now + (missingCover and 1300 or 650)
         if now < state.deadline then
             return state.session, state.artwork, state.timeline, state.deadline - now
         end
     end
-    state.deadline = nil
+    state.deadline, state.pendingTrack = nil, nil
     if status == "loading" then
         state.session, state.artwork, state.timeline = nil, nil, nil
         return session, artwork, timeline

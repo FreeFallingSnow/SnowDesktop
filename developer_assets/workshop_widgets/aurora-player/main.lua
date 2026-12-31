@@ -1055,7 +1055,7 @@ local function event(context, model, value)
     elseif value.kind=="action" and value.id=="media.details" then
         localPlayback.openPage(localModel,"player",true)
         return
-    elseif value.kind=="action" and value.id=="system.audio.open" and
+    elseif value.kind=="action" and (value.id=="system.audio.open" or value.id=="system.audio.menu") and
         localModel.panelRoot=="player" and value.surface=="panel" then
         systemAudio.sync(model.systemAudio,true)
         localPlayback.openPage(localModel,"audio")

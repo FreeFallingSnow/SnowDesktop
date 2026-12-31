@@ -1675,7 +1675,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
         widgetEngine_->SetInvalidateCallback([this](
                 const std::wstring& widgetId,
                 const std::optional<RECT>& requestedDirty,
-                std::string_view surface) {
+                std::string_view surface, HMONITOR animationMonitor) {
             if (!hwnd_) return;
             if (snowdesktop::widget_runtime::IsFloatingSurface(surface))
             {
@@ -1721,8 +1721,11 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                 {
                     if (requestedDirty && surface == "statusBar" && statusBar_)
                     {
-                        for (const auto monitor : BarWidgetMonitors(false))
-                            statusBar_->RefreshWidgetFrame(monitor, widgetId, *requestedDirty, false);
+                        if (animationMonitor)
+                            statusBar_->RefreshWidgetFrame(animationMonitor, widgetId, *requestedDirty, false);
+                        else
+                            for (const auto monitor : BarWidgetMonitors(false))
+                                statusBar_->RefreshWidgetFrame(monitor, widgetId, *requestedDirty, false);
                     }
                     else QueueBarWidgetRefresh(widgetId, false);
                 }
@@ -1734,7 +1737,7 @@ int DesktopApp::Run(HINSTANCE instance, int showCommand, bool restoringExtremeGa
                         for (const auto& candidate : containers_)
                         {
                             auto* strip = dynamic_cast<DockContainer*>(candidate.get());
-                            if (!strip) continue;
+                            if (!strip || (animationMonitor && strip->GetMonitor() != animationMonitor)) continue;
                             if (strip->IsMergedWithStatusBar())
                             {
                                 if (statusBar_) statusBar_->RefreshWidgetFrame(

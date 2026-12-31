@@ -2457,8 +2457,7 @@ bool DesktopApp::MoveWidgetToNativeDesktop(const std::wstring& id, POINT screen,
     }
     else
     {
-        moving.barPlacement = {};
-        moving.barPlacement.position = snowdesktop::WidgetBarPosition::NativeDesktop;
+        moving.barPlacement = snowdesktop::lua_stack::DesktopPlacement(widgets_, widgets_[index], true);
         moving.gridCell = {};
         moving.gridSpan = member && widgets_[owner].barPlacement.Native() ? widgets_[owner].gridSpan : *span;
     }

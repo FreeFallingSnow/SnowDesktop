@@ -166,8 +166,10 @@ function M.open(model,anchor,localActive)
     if current.needsPermission then height=height+row*1.57 end
     local options={anchorKey=anchor,placement="bottomEnd",width=math.floor(row*12+28+0.5),height=math.floor(height+0.5),
         dismissOnOutside=true,dismissOnEscape=true}
+    local previous=model.surface
     model.surface="popover"
     if not model.api.openPopover(options) then
+        model.openingPanel=previous~="panel"
         model.surface="panel"
         model.api.openPanel({title=model.api.translate("shared.audio"),width=options.width+8,
             height=math.floor(options.height+46-row*1.6)})
@@ -187,8 +189,17 @@ function M.event(model, event,localModel)
         model.visible=event.visible==true;M.sync(model,model.opened);return false
     elseif event.kind=="panel" or event.kind=="popover" then
         if event.kind~=model.surface then return false end
-        if event.action=="opened" then M.sync(model,true)
-        elseif event.action=="closed" then M.sync(model,false);model.draft=nil;model.dragAborted=nil;model.surface=nil end
+        if event.action=="opened" then
+            model.openingPanel=nil
+            M.sync(model,true)
+        elseif event.action=="closed" then
+            model.draft,model.dragAborted=nil,nil
+            if not (event.kind=="panel" and model.openingPanel) then
+                M.sync(model,false)
+                model.surface=nil
+            end
+            model.openingPanel=nil
+        end
         return false
     elseif event.kind=="settings.changed" then
         M.sync(model,model.opened);return false

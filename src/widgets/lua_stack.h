@@ -18,6 +18,9 @@ bool IsStorageMember(const DesktopWidget& widget) noexcept;
 size_t DockOwner(const std::vector<DesktopWidget>& widgets, std::wstring_view member);
 std::vector<std::wstring> ReturningMembers(const std::vector<DesktopWidget>& widgets, const DesktopWidget& stack);
 void Unmap(DesktopWidget& widget);
+// Move the original to a desktop frame, retaining any reference on the other bar.
+WidgetBarPlacement DesktopPlacement(const std::vector<DesktopWidget>& widgets,
+    const DesktopWidget& member, bool native);
 size_t StorageOwner(const std::vector<DesktopWidget>& widgets, std::wstring_view member, bool native);
 size_t Owner(const std::vector<DesktopWidget>& widgets, std::wstring_view member);
 // Stack children own their content choice. The shell owns the Dock lane and display scope.

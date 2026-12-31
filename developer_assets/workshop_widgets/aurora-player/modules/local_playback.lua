@@ -150,6 +150,9 @@ end
 -- Keep the original title and opener so a panel action resizes that same
 -- window through the host transition, including a quick change back.
 function M.openPage(model, page, start)
+    -- An external opener can queue a replacement before the host closes the
+    -- current panel. In-panel navigation keeps the same root and anchor.
+    if start then model.replacingPanel=model.panelOpen and model.panelRoot~=page end
     if start or not model.panelRoot then model.panelRoot=page end
     model.panelKind=page
     if page=="player" then model.returnPage=nil end
@@ -338,8 +341,15 @@ function M.event(_context,model,e)
     elseif e.kind=="audio.command" then
         if e.playbackId~=p.playbackId then return false end
         p:command(e)
+    elseif e.kind=="panel" and e.action=="opened" then
+        model.panelOpen,model.replacingPanel=true,nil
+        return false
     elseif e.kind=="panel" and e.action=="closed" then
-        model.drag,model.panelRoot,model.panelKind,model.returnPage=nil,nil,nil,nil
+        model.drag,model.panelOpen=nil,false
+        if not model.replacingPanel then
+            model.panelRoot,model.panelKind,model.returnPage=nil,nil,nil
+        end
+        model.replacingPanel=nil
     elseif e.kind=="action" then
         if type(e.id)~="string" or e.id:sub(1,6)~="local." then return false end
         local id=e.id:sub(7)

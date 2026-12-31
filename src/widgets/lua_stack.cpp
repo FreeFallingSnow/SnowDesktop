@@ -34,6 +34,23 @@ void KeepDockMember(DesktopWidget& member, const WidgetBarPlacement& placement)
     member.barPlacement.visibility = placement.visibility;
 }
 
+// Moving an entire desktop stack transfers its originals, even if a member
+// already has a shortcut in another Dock stack. Retire that reference first.
+void MoveStackMemberToDock(std::vector<DesktopWidget>& widgets, DesktopWidget& member)
+{
+    const auto oldDock = DockOwner(widgets, member.id);
+    if (oldDock < widgets.size()) std::erase(widgets[oldDock].childWidgetIds, member.id);
+    const auto previous = member.barPlacement;
+    ClearDockStackMemberPlacement(member);
+    if (previous.OnStatus())
+    {
+        member.barPlacement = previous;
+        member.barPlacement.shortcut = false;
+        member.barPlacement.nativeShortcut = false;
+        member.barPlacement.dockPrimary = true;
+    }
+}
+
 void SetDockPlacement(DesktopWidget& widget, WidgetBarPlacement placement)
 {
     if (widget.type == DesktopWidgetType::LuaStack) placement.choice.clear();
@@ -105,6 +122,28 @@ void Unmap(DesktopWidget& widget)
     const bool native = widget.barPlacement.Native();
     widget.barPlacement = {};
     if (native) widget.barPlacement.position = WidgetBarPosition::NativeDesktop;
+}
+
+WidgetBarPlacement DesktopPlacement(const std::vector<DesktopWidget>& widgets,
+    const DesktopWidget& member, bool native)
+{
+    auto placement = member.barPlacement;
+    if (!placement.shortcut && !placement.dockPrimary)
+    {
+        const auto dock = placement.OnStatus() ? DockOwner(widgets, member.id) : widgets.size();
+        if (dock >= widgets.size())
+        {
+            placement = {};
+            if (native) placement.position = WidgetBarPosition::NativeDesktop;
+            return placement;
+        }
+        placement = widgets[dock].barPlacement;
+        placement.choice = member.barPlacement.choice;
+    }
+    placement.shortcut = true;
+    placement.nativeShortcut = native;
+    placement.dockPrimary = false;
+    return placement;
 }
 
 std::vector<std::wstring> ReturningMembers(const std::vector<DesktopWidget>& widgets, const DesktopWidget& stack)
@@ -492,6 +531,10 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
         target = widgets.size() - 1;
     }
     auto& wrapper = widgets[target];
+    if (dock && removeSource && !sourceDock && !memberDrag)
+        for (auto& child : widgets)
+            if (std::ranges::find(incoming, child.id) != incoming.end())
+                MoveStackMemberToDock(widgets, child);
     if (dock) SetDockPlacement(wrapper, targetPlacement);
     wrapper.childWidgetIds.insert(wrapper.childWidgetIds.end(), incoming.begin(), incoming.end());
     for (auto& child : widgets)
@@ -500,10 +543,8 @@ bool Combine(std::vector<DesktopWidget>& widgets, size_t source, size_t target,
             if (!dock || !child.barPlacement.shortcut) child.selected = false;
             if (dock)
                 KeepDockMember(child, wrapper.barPlacement);
-            else if (child.barPlacement.shortcut)
-                child.barPlacement.nativeShortcut = false;
-            else if (sourceDock && child.barPlacement.dockPrimary)
-                Unmap(child);
+            else if (child.type == DesktopWidgetType::LuaScript)
+                child.barPlacement = DesktopPlacement(widgets, child, false);
             else if (child.barPlacement.ReplacesDesktop())
                 child.barPlacement = {};
         }
@@ -545,7 +586,7 @@ bool PlaceOnDock(std::vector<DesktopWidget>& widgets, size_t index, WidgetBarPla
         }
         for (auto* member : members)
             if (IsDockWidgetPosition(widget.barPlacement.position)) KeepDockMember(*member, placement);
-            else ClearDockStackMemberPlacement(*member);
+            else MoveStackMemberToDock(widgets, *member);
     }
     SetDockPlacement(widget, placement);
     return true;
@@ -590,6 +631,10 @@ void Normalize(std::vector<DesktopWidget>& widgets)
         if (std::find(wrapper.childWidgetIds.begin(), wrapper.childWidgetIds.end(), wrapper.activeCategoryId) == wrapper.childWidgetIds.end())
             wrapper.activeCategoryId = wrapper.childWidgetIds.empty() ? L"" : wrapper.childWidgetIds.front();
     }
+    // A status placement without a surviving Dock frame owns the instance.
+    for (auto& widget : widgets)
+        if (widget.barPlacement.dockPrimary && !mappedDock.contains(widget.id))
+            widget.barPlacement.dockPrimary = false;
 }
 
 void Dissolve(std::vector<DesktopWidget>& widgets)

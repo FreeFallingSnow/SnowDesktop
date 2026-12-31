@@ -336,8 +336,7 @@ public:
     using WidgetSelectedProvider = std::function<bool(const std::wstring&)>;
     using SelectedWidgetPackageProvider = std::function<std::wstring()>;
     using WidgetTitleCallback = std::function<void(const std::wstring&, const std::wstring&)>;
-    using InvalidateCallback = std::function<void(const std::wstring&,
-        const std::optional<RECT>&, std::string_view)>;
+    using InvalidateCallback = snowdesktop::widget_runtime::WidgetInvalidationBatch::Callback;
     using NativeMarqueeSyncCallback = std::function<bool(
         const std::wstring&, const std::vector<LuaWidget::NativeMarqueeText>&,
         bool)>;

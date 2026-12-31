@@ -22,7 +22,7 @@ class WidgetInvalidationBatch
 {
 public:
     using Callback = std::function<void(const std::wstring&,
-        const std::optional<RECT>&, std::string_view)>;
+        const std::optional<RECT>&, std::string_view, HMONITOR)>;
 
     class Scope
     {
@@ -42,7 +42,7 @@ public:
             if (std::uncaught_exceptions() != exceptions_) return;
             for (const auto& request : pending)
                 if (callback_)
-                    callback_(request.widgetId, request.dirty, request.surface);
+                    callback_(request.widgetId, request.dirty, request.surface, request.monitor);
         }
         Scope(const Scope&) = delete;
         Scope& operator=(const Scope&) = delete;
@@ -62,16 +62,16 @@ public:
     }
 
     void Invalidate(const Callback& callback, const std::wstring& widgetId,
-        const std::optional<RECT>& dirty, std::string_view surface)
+        const std::optional<RECT>& dirty, std::string_view surface, HMONITOR monitor = nullptr)
     {
         if (depth_ == 0)
         {
-            if (callback) callback(widgetId, dirty, surface);
+            if (callback) callback(widgetId, dirty, surface, monitor);
             return;
         }
         for (auto& request : pending_)
         {
-            if (request.widgetId != widgetId || request.surface != surface)
+            if (request.widgetId != widgetId || request.surface != surface || request.monitor != monitor)
                 continue;
             if (!request.dirty || !dirty)
                 request.dirty.reset();
@@ -85,7 +85,7 @@ public:
             }
             return;
         }
-        pending_.push_back({ widgetId, dirty, std::string(surface) });
+        pending_.push_back({ widgetId, dirty, std::string(surface), monitor });
     }
 
 private:
@@ -94,6 +94,7 @@ private:
         std::wstring widgetId;
         std::optional<RECT> dirty;
         std::string surface;
+        HMONITOR monitor = nullptr; // Null for shared content, scoped for a bar animation.
     };
     unsigned depth_ = 0;
     std::vector<Request> pending_;

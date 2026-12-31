@@ -55,7 +55,9 @@ local function content(choice, model)
         card(l10n.tr("detail.gpuDraw"), b)
     else
         local disk = choice == "diskIo"
-        result.primary = history(disk and model.disk or model.traffic)
+        local source = model.traffic
+        if disk then source = model.disk end
+        result.primary = history(source)
         result.secondary, result.absolute, result.minimum = result.primary, true, 1024
         result.legend = disk and {rows[1][1], rows[2][1]} or
             {l10n.tr("detail.download"), l10n.tr("detail.upload")}
