@@ -35,6 +35,12 @@ public:
         const RECT& bounds, const RECT& clip, IconBeautifyShape shape, float blurRadius, float opacity,
         bool depthSorted = false);
     void DiscardDraw() { candidate_.clear(); sharedCandidate_.clear(); ClearRearScene(); }
+    // An empty new draw can still owe removal of the previous icon glass.
+    bool HasPublishedOrPendingGlass() const noexcept
+    {
+        return !panels_.empty() || !candidate_.empty() || sharedRegistered_ ||
+            !sharedIcons_.empty() || !sharedCandidate_.empty();
+    }
 
     template<class Compositor>
     void Publish(Compositor& compositor, float opacity = 1.0f,

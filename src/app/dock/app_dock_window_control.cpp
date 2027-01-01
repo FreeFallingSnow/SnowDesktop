@@ -740,7 +740,7 @@ std::wstring DockItemWindowKey(const DesktopItem& item)
 }
 
 void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
-    DWORD event, HWND window, LONG objectId, LONG childId, DWORD, DWORD eventTime)
+    DWORD event, HWND window, LONG objectId, LONG childId, DWORD eventThread, DWORD eventTime)
 {
     snowdesktop::performance::Scope trace("shared.taskbar", "window_event");
     // Observe before the business filters discard taskbar location changes.
@@ -806,6 +806,19 @@ void CALLBACK DesktopApp::DockForegroundWinEventProc(HWINEVENTHOOK,
     static thread_local OverlayMoves overlays;
     if (event == EVENT_OBJECT_HIDE || event == EVENT_OBJECT_DESTROY)
         overlays.Forget(window);
+    if (event == EVENT_OBJECT_CREATE || event == EVENT_OBJECT_DESTROY)
+    {
+        // Sampling TSF creates transient COM windows on a worker that owns no
+        // application UI. An out-of-context destroy can outlive its HWND.
+        // Match the event source, leaving settings and external windows alone.
+        const HWND target = dockForegroundNotificationWindow_.load();
+        const auto* app = target ? reinterpret_cast<DesktopApp*>(GetWindowLongPtrW(target, GWLP_USERDATA)) : nullptr;
+        if (app && app->statusBar_ && app->statusBar_->IsInputMethodWorkerThread(eventThread))
+        {
+            snowdesktop::performance::Scope filtered("shared.taskbar", "input_method.window_ignored");
+            return;
+        }
+    }
     if (event == EVENT_OBJECT_REORDER || event == EVENT_OBJECT_SHOW)
     {
         DWORD process = 0;

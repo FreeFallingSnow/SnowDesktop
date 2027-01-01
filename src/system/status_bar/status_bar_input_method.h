@@ -249,6 +249,7 @@ public:
     ~Service();
     Service(const Service&) = delete;
     Service& operator=(const Service&) = delete;
+    bool OwnsWorkerThread(DWORD thread) const noexcept;
     Snapshot Current() const;
     std::function<ModeAction()> PrepareModeToggle(const std::wstring& shown);
     void RequestSelectionSample();

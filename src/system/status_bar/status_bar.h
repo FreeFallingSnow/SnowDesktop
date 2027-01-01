@@ -186,6 +186,7 @@ public:
     HRESULT ShowInputMethod(RECT anchor, bool context, bool layoutPanel = false);
     std::function<status_bar_input_method::ModeAction()> PrepareInputModeToggle(HWND owner);
     void RequestInputMethodSample();
+    bool IsInputMethodWorkerThread(DWORD thread) const noexcept;
     bool InputMethodSampleReady() const;
     void RefreshInputMethodSelection(std::vector<status_bar_input_method::Choice>& choices,
         bool& menuAvailable) const;

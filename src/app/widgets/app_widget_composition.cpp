@@ -521,8 +521,11 @@ bool DesktopApp::PresentQueuedDesktopWidgetComposition(bool passivePointerFrame,
         bool presented;
         if (srgbDamageOnly)
         {
-            snowdesktop::performance::Scope trace("widget.composition", "marquee.commit_srgb");
+            snowdesktop::performance::Scope trace("widget.composition", "damage.commit_srgb");
             presented = desktopBackdropCompositor_.CommitSrgbContent();
+            if (!presented)
+                for (auto& [_, item] : desktopWidgetCompositionItems_)
+                    item.precomposedPaint = {};
         }
         else
         {
@@ -608,8 +611,11 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             desktopWidgetCompositionFailurePending_ || !pendingWidgetMarqueeCompositions_.empty() ||
             !widgetMarqueeCompositionItems_.empty();
     };
+    // Lua can discover damage only after evaluating its view. Defer collecting
+    // glass until the first update that actually needs a shared frame.
     bool regionalOnly = srgbDamageOnly && ownsPaintScope && !hasSharedWork() &&
-        std::ranges::all_of(pending, [](const auto& request) { return request.second.has_value(); });
+        !desktopStartupPresentationPending_ && !updatingDisplayTopology_ &&
+        desktopWidgetCompositionZOrder_.size() == desktopWidgetCompositionItems_.size();
     bool collectingBackdrops = false;
     const auto requireSharedFrame = [&] {
         regionalOnly = false;
@@ -798,9 +804,9 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             // Retain the full path for a surface that rejects regional draws.
             item.marqueeDamageUnavailable = true;
         }
-        requireSharedFrame();
         if (!item.surface || item.width != width || item.height != height)
         {
+            requireSharedFrame();
             ComPtr<IDCompositionSurface> surface;
             HRESULT hr = dcompDevice_->CreateSurface(
                 width, height,
@@ -849,6 +855,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
         }
         else
         {
+            requireSharedFrame();
             hr = item.surface->BeginDraw(nullptr, __uuidof(ID2D1DeviceContext),
                 reinterpret_cast<void**>(context.ReleaseAndGetAddressOf()), &updateOffset);
             if (FAILED(hr) || !context)
@@ -1002,6 +1009,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
         }
         auto* recorded = commands ? commands.Get() : scene->Scene();
         bool preparedScene = false;
+        bool patchedScene = false;
         if (SUCCEEDED(sceneResult))
         {
             const auto localDamage = hasLocalBase && desktopBackdropCompositor_.MatchesSrgbImageSpin(sceneKey, spin)
@@ -1012,13 +1020,15 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             {
                 OffsetRect(&patch, -surfaceLeft, -surfaceTop);
                 const POINT origin{updateOffset.x + patch.left, updateOffset.y + patch.top};
-                preparedScene = SUCCEEDED(desktopBackdropCompositor_.UpdateSrgbScene(sceneKey, patch, recorded, origin));
+                patchedScene = SUCCEEDED(desktopBackdropCompositor_.UpdateSrgbScene(sceneKey, patch, recorded, origin));
+                preparedScene = patchedScene;
                 if (preparedScene)
                     snowdesktop::performance::Value("widget.composition", "local_refresh_damage_pixels", contentId,
                         static_cast<double>(patch.right - patch.left) * (patch.bottom - patch.top));
             }
             if (!preparedScene)
             {
+                requireSharedFrame();
                 const float opacity = item.visible ? item.HoverOpacity() : 0.f;
                 preparedScene = desktopBackdropCompositor_.PublishSrgbScene(
                     hwnd_, sceneKey, contentFrame, context.Get(), updateOffset, recorded, opacity, marquees, spin);
@@ -1046,6 +1056,24 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
                 widgetId, L"EndDraw", endDrawHr, true });
             continue;
         }
+
+        // A command-list patch changes only the retained sRGB pixels. Leave
+        // the transparent DComp surface, clip, glass and siblings untouched.
+        // Keep the new revision so the next diff uses the pixels just drawn.
+        if (regionalOnly && patchedScene && commands && !item.renderTarget &&
+            !item.renderedVisualAttached && !item.hoverFade && !item.hoverRollOpening &&
+            !item.renderFailed && !item.backdropOutline && !paint.outline &&
+            !item.iconBackdrops.HasPublishedOrPendingGlass() &&
+            item.backdropRequested == backdropRequested &&
+            item.backdropRegistered == backdropRequested &&
+            (!backdropRequested || (item.backdropCornerRadius == backdropCornerRadius &&
+                item.backdropBlurRadius == backdropBlurRadius)))
+        {
+            item.iconBackdrops.DiscardDraw();
+            item.precomposedPaint = std::move(paint);
+            continue;
+        }
+        requireSharedFrame();
 
         // Keep the outgoing worker visual attached until the synchronous
         // replacement has finished drawing and can be committed with it.

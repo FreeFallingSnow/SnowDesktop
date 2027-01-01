@@ -3968,6 +3968,10 @@ void StatusBar::RequestInputMethodSample()
 {
     if (impl_->inputMethod) impl_->inputMethod->RequestSelectionSample();
 }
+bool StatusBar::IsInputMethodWorkerThread(DWORD thread) const noexcept
+{
+    return impl_->inputMethod && impl_->inputMethod->OwnsWorkerThread(thread);
+}
 bool StatusBar::InputMethodSampleReady() const
 {
     return !impl_->inputMethod || impl_->inputMethod->SelectionSampleReady();

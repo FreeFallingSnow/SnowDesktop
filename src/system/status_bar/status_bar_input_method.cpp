@@ -604,6 +604,10 @@ struct Service::Impl
 };
 Service::Service() : impl_(std::make_unique<Impl>()) {}
 Service::~Service() = default;
+bool Service::OwnsWorkerThread(DWORD thread) const noexcept
+{
+    return thread && thread == GetThreadId(impl_->worker.native_handle());
+}
 Snapshot Service::Current() const
 {
     const auto current = Target();
