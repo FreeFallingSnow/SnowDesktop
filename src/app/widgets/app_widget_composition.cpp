@@ -1430,6 +1430,13 @@ void DesktopApp::SetDesktopWidgetCompositionVisible(
     if (position == desktopWidgetCompositionItems_.end())
         return;
     auto& item = position->second;
+    // A work-area change (for example moving a reserved Dock) can put the
+    // new bounds entirely behind a window while exposing the OLD bounds.
+    // Covered widgets skip composition, so retire the old pixels and their
+    // backdrop now. Exposure invalidates the new bounds and rebuilds them.
+    if (visible && !EqualRect(&item.bounds, &bounds) &&
+        CoversDesktopWidget(desktopWidgetCoverage_, bounds))
+        visible = false;
     // A restored/resized surface must publish fresh pixels before its clip
     // opens. A passive hover tail can otherwise defer the draw while this
     // frame commits the retained surface at its previous size.

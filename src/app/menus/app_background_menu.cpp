@@ -470,6 +470,11 @@ UINT AddCommandForPreviewCommand(UINT command)
     return 0;
 }
 
+int DockPreviewMargin(UINT dpi)
+{
+    return MulDiv(12, static_cast<int>(dpi), USER_DEFAULT_SCREEN_DPI);
+}
+
 class WidgetMenuPreview
 {
 public:
@@ -930,9 +935,7 @@ DesktopApp::RenderWidgetMenuPreview(
         const UINT previewDpi = dpi ? dpi : USER_DEFAULT_SCREEN_DPI;
         const bool vertical = dockPreview && dockVertical;
         const int barLength = vertical ? height : width;
-        const int crossSize = vertical ? width : height;
-        const int crossPadding = dockPreview ? std::min(dockPadding, (crossSize - 1) / 2) : 0;
-        const int thickness = crossSize - 2 * crossPadding;
+        const int across = vertical ? width : height;
         const bool merged = statusBar_ && statusBar_->MergesDock(barMonitor);
         const bool strip = !dockPreview || merged;
         const auto dockLayout = DockLayoutForMonitor(barMonitor);
@@ -940,6 +943,11 @@ DesktopApp::RenderWidgetMenuPreview(
         const auto barAppearance = strip && statusBar_ ? statusBar_->AppearanceForMonitor(barMonitor) :
             dockPreview ? CurrentDockAppearance(barMonitor) : globalAppearance;
         const bool edgeAttached = strip || dockLayout.edgeAttached;
+        const int margin = edgeAttached ? 0 : std::min(DockPreviewMargin(previewDpi),
+            std::min((across - 1) / 2, barLength / 4));
+        const int crossSize = across - 2 * margin;
+        const int crossPadding = dockPreview ? std::min(dockPadding, (crossSize - 1) / 2) : 0;
+        const int thickness = crossSize - 2 * crossPadding;
         const auto fill = edgeAttached ? snowdesktop::StatusBarFillAppearance(barAppearance) : barAppearance;
         const float scale = static_cast<float>(previewDpi) / USER_DEFAULT_SCREEN_DPI;
         const float statusScale = scale * (merged ? 1.f : statusLayout.scale);
@@ -987,7 +995,7 @@ DesktopApp::RenderWidgetMenuPreview(
             kDockSpacing * ResolveDockScale(dockLayout, merged))));
         const int inset = std::min(barLength / 4, std::max(1, dockPreview
             ? DockWidgetEndPadding(crossPadding) : static_cast<int>(std::lround(8.f * scale))));
-        const int available = std::max(1, barLength - 2 * inset);
+        const int available = std::max(1, barLength - 2 * (margin + inset));
         const int length = std::clamp(measured, 1, available);
         const auto& icons = scene->Items();
         const bool trailing = IsTrailingWidgetPosition(barPosition);
@@ -997,11 +1005,22 @@ DesktopApp::RenderWidgetMenuPreview(
         const int iconStep = iconSize + spacing;
         const int freeLength = available - length;
         const bool multiIsland = dockPreview && !edgeAttached && !dockLayout.singleIsland;
-        const int islandGap = multiIsland ? DockWidgetIslandGap(spacing, vertical) : 0;
+        const int islandGap = multiIsland ? DockWidgetIslandGap(spacing) : 0;
         const bool neighbours = (dockPreview || merged) && !icons.empty() &&
             freeLength >= islandGap + spacing + iconSize / 2;
-        const int start = neighbours ? (trailing ? barLength - inset - length : inset) : (barLength - length) / 2;
-        RECT content = stageBounds;
+        // Keep the real pitch and center a viewport that cuts through an app,
+        // not the gap between app icons. Preserve a gutter on all closed ends.
+        const int remaining = barLength - margin - 2 * inset - length - islandGap - spacing;
+        const int reveal = (iconSize + 2) / 3;
+        const int trim = neighbours && !edgeAttached && remaining >= reveal
+            ? (remaining - reveal) % iconStep : 0;
+        const int first = trim / 2;
+        const int last = barLength - (trim - first);
+        const int start = neighbours ? (trailing ? last - margin - inset - length : first + margin + inset)
+                                     : (barLength - length) / 2;
+        RECT band = stageBounds;
+        InflateRect(&band, vertical ? -margin : 0, vertical ? 0 : -margin);
+        RECT content = band;
         InflateRect(&content, vertical ? -crossPadding : 0, vertical ? 0 : -crossPadding);
         const RECT targetBounds = DockWidgetAxisRect(content, vertical, start, start + length);
 
@@ -1010,19 +1029,22 @@ DesktopApp::RenderWidgetMenuPreview(
         const int direction = trailing ? -1 : 1;
         const int widgetEnd = trailing ? start - inset : start + length + inset;
         const int mainStart = widgetEnd + direction * islandGap;
+        if (!edgeAttached)
+        {
+            const RECT viewport = DockWidgetAxisRect(stageBounds, vertical, first, last);
+            context->PushAxisAlignedClip(ToD2DRect(viewport), D2D1_ANTIALIAS_MODE_ALIASED);
+            widget_preview::DrawStage(context.Get(), stageBounds, {stage.lightTheme, false, 0.f, 0.f},
+                {stage.canvasWidth, stage.canvasHeight, stage.offsetX, stage.offsetY}, stage.wallpaper);
+        }
         if (!edgeAttached && neighbours)
         {
             const int bleed = crossSize + spacing;
-            const RECT main = DockWidgetAxisRect(stageBounds, vertical, trailing ? -bleed : mainStart,
+            const RECT main = DockWidgetAxisRect(band, vertical, trailing ? -bleed : mainStart,
                 trailing ? mainStart : barLength + bleed);
-            const RECT widgetIsland = DockWidgetAxisRect(stageBounds, vertical, trailing ? widgetEnd : 0,
-                trailing ? barLength : widgetEnd);
+            const RECT widgetIsland = DockWidgetAxisRect(band, vertical, trailing ? widgetEnd : first + margin,
+                trailing ? last - margin : widgetEnd);
             if (multiIsland)
             {
-                if (stage.wallpaper)
-                    widget_preview::DrawStage(context.Get(), stageBounds,
-                        {stage.lightTheme, false, 0.f, 0.f},
-                        {stage.canvasWidth, stage.canvasHeight, stage.offsetX, stage.offsetY}, stage.wallpaper);
                 drawPanel(widgetIsland);
                 drawPanel(main);
             }
@@ -1033,10 +1055,10 @@ DesktopApp::RenderWidgetMenuPreview(
                 drawPanel(combined);
             }
         }
-        else drawPanel(stageBounds);
+        else drawPanel(DockWidgetAxisRect(band, vertical, margin, barLength - margin));
         if (neighbours)
         {
-            const int cross = (crossSize - iconSize) / 2;
+            const int cross = margin + (crossSize - iconSize) / 2;
             const RECT iconBounds = vertical ? RECT{cross, 0, cross + iconSize, 0} : RECT{0, cross, 0, cross + iconSize};
             int axis = trailing ? mainStart - spacing - iconSize : mainStart + spacing;
             for (const auto& sample : icons)
@@ -1054,12 +1076,13 @@ DesktopApp::RenderWidgetMenuPreview(
         const RECT frame = DockWidgetAxisRect(content, vertical, start, start + std::max(1, measured));
         if (fit < 1.f)
             context->SetTransform(D2D1::Matrix3x2F::Scale(fit, fit, D2D1::Point2F(
-                vertical ? crossSize * .5f : static_cast<float>(start),
-                vertical ? static_cast<float>(start) : crossSize * .5f)));
+                vertical ? across * .5f : static_cast<float>(start),
+                vertical ? static_cast<float>(start) : across * .5f)));
         rendered = measured > 0 && (dockPreview
             ? previewEngine->RenderWidgetDock(data->id, context.Get(), frame, barMonitor, previewDpi, vertical, contentTheme)
             : previewEngine->RenderWidgetStatusBar(data->id, context.Get(), frame, barMonitor, previewDpi, contentTheme, merged));
         context->SetTransform(D2D1::Matrix3x2F::Identity());
+        if (!edgeAttached) context->PopAxisAlignedClip();
         if (rendered)
         {
             result.barTarget = targetBounds;
@@ -1861,8 +1884,10 @@ DesktopApp::BuildAddWidgetMenuPreview(
                 const bool vertical = geometry.vertical;
                 const bool visible = !IsRectEmpty(&barBounds);
                 const int across = vertical ? barBounds.right - barBounds.left : barBounds.bottom - barBounds.top;
-                const int thickness = std::max(1, visible ? across : geometry.fallbackThickness);
-                const int length = maximumBarLength;
+                const int margin = dock && !geometry.merged && !DockLayoutForMonitor(geometry.monitor).edgeAttached
+                    ? DockPreviewMargin(geometry.dpi) : 0;
+                const int thickness = std::max(1, visible ? across : geometry.fallbackThickness) + 2 * margin;
+                const int length = maximumBarLength + 2 * margin;
                 card.previewWidth = vertical ? thickness : length;
                 card.previewHeight = vertical ? length : thickness;
                 if (visible)

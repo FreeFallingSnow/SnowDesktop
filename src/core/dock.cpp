@@ -1640,7 +1640,7 @@ int DockContainer::WidgetPadding() const
 
 int DockContainer::WidgetGap() const
 {
-    return snowdesktop::DockWidgetIslandGap(ScaledSpacing(), IsVertical());
+    return snowdesktop::DockWidgetIslandGap(ScaledSpacing());
 }
 
 std::vector<snowdesktop::DockWidgetItem> DockContainer::GetWidgetItems(int thickness, unsigned dpi, bool vertical,

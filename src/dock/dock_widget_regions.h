@@ -23,9 +23,9 @@ inline int DockWidgetEndPadding(int padding)
     return padding + std::max(1, (padding + 1) / 2);
 }
 
-inline int DockWidgetIslandGap(int spacing, bool vertical)
+inline int DockWidgetIslandGap(int spacing)
 {
-    return vertical ? std::max(1, DockWidgetPadding(spacing) / 2) : std::max(4, spacing);
+    return std::max(4, spacing);
 }
 
 struct DockWidgetItem
