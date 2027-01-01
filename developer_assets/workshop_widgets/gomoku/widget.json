@@ -10,7 +10,7 @@
   "license": "MIT",
   "name": "Gomoku",
   "nameKey": "lua_widget.gomoku.name",
-  "version": "1.1.6",
+  "version": "1.1.7",
   "preview": "workshop-preview.png",
   "previewGallery": [
     "previews/zh-CN.png"

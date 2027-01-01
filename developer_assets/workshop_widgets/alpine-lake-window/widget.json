@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Alpine Lake Window",
   "nameKey": "lua_widget.alpine_lake_window.name",
-  "version": "1.8.3",
+  "version": "1.8.4",
   "description": "Look out through a wooden frame onto an alpine lake. Tap the water to make a fish jump.",
   "descriptionKey": "lua_widget.alpine_lake_window.description",
   "locales": {
@@ -171,5 +171,9 @@
       "path": "assets/window-elements.png"
     }
   },
-  "preview": "workshop-preview.png"
+  "preview": "workshop-preview.png",
+  "previewGallery": [
+    "previews/noon.png",
+    "previews/night.png"
+  ]
 }

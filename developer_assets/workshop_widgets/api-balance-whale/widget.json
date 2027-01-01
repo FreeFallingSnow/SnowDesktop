@@ -10,7 +10,7 @@
   "license": "MIT",
   "name": "Little Whale Balance Checker",
   "nameKey": "lua_widget.api_balance_whale.name",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "View API balances and key quotas in whale or data mode.",
   "descriptionKey": "lua_widget.api_balance_whale.description",
   "locales": {
@@ -937,10 +937,10 @@
   },
   "preview": "workshop-preview.png",
   "previewGallery": [
-    "previews/zh-CN.png",
-    "previews/en-size-compact.png",
+    "previews/en-mode-data.png",
     "previews/en-size-wide.png",
-    "previews/en-mode-data.png"
+    "previews/en-size-compact.png",
+    "previews/zh-CN.png"
   ],
   "requiredFeatures": [
     "settings.duration",

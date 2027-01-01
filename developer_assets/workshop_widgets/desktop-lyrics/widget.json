@@ -12,7 +12,7 @@
   "nameKey": "lua_widget.desktop_lyrics.name",
   "description": "Read-only lyrics synchronized to Windows SMTC, on a transparent background.",
   "descriptionKey": "lua_widget.desktop_lyrics.description",
-  "version": "1.1.29",
+  "version": "1.1.30",
   "locales": {
     "en-US": {
       "lua_widget.desktop_lyrics.dock_dots": "Show Dock lyric dots",
@@ -709,11 +709,11 @@
   "slots": {},
   "preview": "workshop-preview.png",
   "previewGallery": [
-    "previews/zh-CN.png",
-    "previews/en-size-short.png",
-    "previews/en-size-tall.png",
     "previews/zh-mode-dynamic.png",
     "previews/dock-horizontal.png",
-    "previews/zh-dock-vertical.png"
+    "previews/zh-dock-vertical.png",
+    "previews/en-size-short.png",
+    "previews/en-size-tall.png",
+    "previews/zh-CN.png"
   ]
 }

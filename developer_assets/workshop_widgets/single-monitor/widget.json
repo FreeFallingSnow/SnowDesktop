@@ -8,7 +8,7 @@
   "minHostVersion": "1.0.20.0",
   "author": "SnowDesktop Workshop Lab",
   "license": "GPL-3.0-only",
-  "version": "1.0.20",
+  "version": "1.0.21",
   "name": "Single Monitor",
   "nameKey": "monitor.name",
   "description": "A focused instrument for CPU, GPU, memory, VRAM, battery, disk, or network.",
@@ -824,13 +824,13 @@
   "optionalFeatures": [],
   "preview": "workshop-preview.png",
   "previewGallery": [
-    "previews/zh-CN.png",
     "previews/gpu.png",
     "previews/memory.png",
     "previews/vram.png",
-    "previews/battery.png",
     "previews/disk.png",
-    "previews/network.png"
+    "previews/zh-CN.png",
+    "previews/network.png",
+    "previews/battery.png"
   ],
   "creationPresets": [
     {

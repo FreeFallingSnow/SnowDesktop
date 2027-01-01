@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Moon Phase",
   "nameKey": "lua_widget.moon_phase.name",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "description": "See the current Moon, its phase, and today's date.",
   "descriptionKey": "lua_widget.moon_phase.description",
   "locales": {
@@ -403,6 +403,9 @@
   },
   "permissions": [],
   "preview": "workshop-preview.png",
+  "previewGallery": [
+    "previews/pure-moon.png"
+  ],
   "creationPresets": [
     {
       "id": "default",
