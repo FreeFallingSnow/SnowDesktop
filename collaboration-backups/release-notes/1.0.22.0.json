@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 411,
+  "revision": 428,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1356,13 +1356,28 @@
     },
     "b901b76637c84b623c78614836caa2b87e27cf29": {
       "subject": "chore(steam): 记录 internal-dev Build 27813865 发布 / Record internal-dev Build 27813865 publication"
+    },
+    "15944c96a32ad3a589eeb3729fe86f711776de4e": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r411 / Back up release notes v1.0.22.0 r411",
+      "ledgerBackup": true
+    },
+    "0a8a9f5f5b8eda6dd1a1c0fbebb6aeb06e260208": {
+      "subject": "chore(backup): 备份协作反馈 CF-060 r4 / Back up feedback CF-060 r4",
+      "ledgerBackup": true
+    },
+    "3e81216e15ecdd601d820b21d3e6d83063b74387": {
+      "subject": "docs(notes): 按分发范围区分内置与社区组件更新及验收依据 / Separate release notes and evidence for bundled and community widgets",
+      "task": "notes-widget-scope",
+      "batch": "a7c6337487494757ab619d94edc40c52",
+      "edit": 0,
+      "taskName": "修订媒体控制并核对本版公告中的社区组件改动及分发规则"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "b901b76637c84b623c78614836caa2b87e27cf29",
+      "target": "3e81216e15ecdd601d820b21d3e6d83063b74387",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1588,7 +1603,10 @@
         "896dee35c378c641454c879cd43dc60abe1f9bc6",
         "0a3540d0fd330a0ecf640f33a7c51a3c82886a27",
         "893d8cb114fd2791d937f5770c812412069a0d12",
-        "b901b76637c84b623c78614836caa2b87e27cf29"
+        "b901b76637c84b623c78614836caa2b87e27cf29",
+        "15944c96a32ad3a589eeb3729fe86f711776de4e",
+        "0a8a9f5f5b8eda6dd1a1c0fbebb6aeb06e260208",
+        "3e81216e15ecdd601d820b21d3e6d83063b74387"
       ],
       "prior": []
     }
@@ -1806,6 +1824,42 @@
         "utc": "2026-12-30T06:15:21.930096+00:00",
         "rev": 5,
         "changeAt": "c1d9197e0baf384e96f2f4ffae3290be30412d83"
+      },
+      {
+        "tasks": [
+          "task-1e9f37f8cd4f4e9ea77686488e49aa35",
+          "task-792cc313ba2c4cbe850035458bda6e8b",
+          "task-a2329df5122b4b7990fe49660f5b5464",
+          "task-f78353c80f4341b6a53cb3ae153a164b"
+        ],
+        "commits": [
+          "da096558a00d306741ee56978a93a7e377532ae7",
+          "2be8d3edd1985568fb04290d4dbd48047683745a",
+          "d51c8e63dd245a71300322010437e11378d800d4",
+          "086370f24f1dbffc1444c941efc7adb3cff3f0c3",
+          "c1d9197e0baf384e96f2f4ffae3290be30412d83",
+          "3e81216e15ecdd601d820b21d3e6d83063b74387"
+        ],
+        "at": "3e81216e15ecdd601d820b21d3e6d83063b74387",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "仅明确主程序和创意工坊组件的公告范围与证据归属，不改变产品行为。",
+        "evidence": "checked",
+        "proof": "沿用已有发布范围和看板验证。1.0.22.0 本机开发记录经 CLI、实际看板筛选及三种下载核对，旧测试段无空标题。 本次仅改跨会话维护规则，已核对链接、差异及实际查询。 复核本次规则及中英文预览。 本版 r426 已对照 16 笔涉及社区包的提交和 53 条可见更新，核对三种预览、历史修订及分发规则链接。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:34:06.325270+00:00",
+        "rev": 6,
+        "changeAt": "3e81216e15ecdd601d820b21d3e6d83063b74387"
       }
     ],
     "collaboration-feedback": [
@@ -6641,6 +6695,34 @@
         "action": "add",
         "utc": "2026-12-30T08:01:03.961768+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "55fe02b06b300781811d65d326b9e3e5d9b42d1e"
+        ],
+        "at": "55fe02b06b300781811d65d326b9e3e5d9b42d1e",
+        "changeAt": "55fe02b06b300781811d65d326b9e3e5d9b42d1e",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "403d491a856d5959d54943cb2a48ef36cd0b32fd",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed a brief gap at the right edge of System Monitor detail charts when the graph moved left before the next reading arrived.",
+        "enDetail": "",
+        "title": "修复了系统状态详情面板的曲线在新读数到来前先向左移动、右侧短暂留白的问题。",
+        "detail": "",
+        "reason": "保留原生详情面板修复的直接证据，移除独立社区组件和桌面图的回放结果。",
+        "evidence": "checked",
+        "proof": "原生「系统状态」详情面板在 40d0bf02 的 12 项预览通过。状态栏 CPU 详情在同一位置修前、修后各取 63 帧，曲线右端从 665–673 变为 673–674。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:27.855883+00:00",
+        "rev": 2
       }
     ],
     "sky-weather-status-details": [
@@ -6941,6 +7023,43 @@
         "action": "edit",
         "utc": "2026-12-31T14:56:03.785558+00:00",
         "rev": 8
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "c3443537e17767fd98afa035404ab1d3bd524f3b",
+          "dd71ae2aacbecfe7b9f4a1688eb929d6f2e7ceb5",
+          "f38e7185adc8c8a29b93a7cb0834ea8fa544d1f2",
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+          "649156b40de1b22004da2fb19bb0b555694392a5",
+          "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+          "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+          "0a3540d0fd330a0ecf640f33a7c51a3c82886a27"
+        ],
+        "at": "0a3540d0fd330a0ecf640f33a7c51a3c82886a27",
+        "changeAt": "78c88efda6bbcf72d4b87ef21c6e0f93bf505da8",
+        "state": "include",
+        "kind": "feature",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Choose Move or Map when dragging a widget onto a Dock or status bar that supports both options.",
+        "enDetail": "Preview the drop, then map to keep the original in place, move to relocate it, or cancel. Each bar can show the widget once. Drag a shortcut between bars to transfer it. Drag a Dock stack to the status bar to move its front widget without Ctrl if supported. Dropping a stack on the desktop removes Dock shortcuts and keeps status bar shortcuts. A rejected drop leaves the stack intact. Reordering preserves display choices. Add Widget places the widget directly on the bar. A desktop card appears only for shortcut-only widgets.",
+        "title": "把组件本体拖入支持两种放置方式的 Dock 或状态栏时，可以选择移动或映射。",
+        "detail": "松手后先在目标栏预览。选择映射会保留原处的组件，选择移动会移走本体，取消则撤掉预览。同一组件在每个栏位可以显示一次。将已有映射拖到另一栏会直接转移映射。将 Dock 堆叠拖到状态栏时，当前项支持单独放置就能直接拖出，无需按 Ctrl。拖回桌面时，Dock 里的映射会解除，本体会移到桌面并保留它在状态栏的映射。落点被占用且无法堆叠时，原有堆叠和映射保持不变。调整状态栏顺序不会改变组件在哪些屏幕上显示。在栏上选择「添加组件」时，组件会直接放在栏上。若它在该栏只支持映射，桌面也会出现一张卡片。",
+        "reason": "注明社区组件仅为宿主功能或公开接口的验证样例，保留原有公开范围。",
+        "evidence": "checked",
+        "proof": "社区「晴空天气」和「音乐控制」用作宿主拖放样例。177359f1 验证双栏与堆叠回桌面，917a9f7c 验证 Dock 临时显示、移动和映射、双向直接转移、免 Ctrl 拖天气至状态栏且音乐留在 Dock。状态栏预览空白问题经 70c89e2c 补验，150% 两次弹菜单前后均截图核对，取消回原位，映射后与预览一致。 本次 b7d6e549 实测融合栏添加双模式天气只在两屏状态栏出现，桌面无占位，移除后原组件布局一致。仅映射分支已走查。 536517b5 双屏私有输入验证状态栏重排保留两栏范围，堆叠拖向占位网格保留本体和映射，空位回桌面保留状态栏映射。3aff8325 验收 c11c2dfe 实测本机双屏将 Dock 本体拖到露出的 Windows 桌面，原生卡片落位，Dock 容器解除，状态栏两屏映射和位置保留，模式切换后原生位置不变。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:32.336926+00:00",
+        "rev": 9
       }
     ],
     "statusbar-mode-choice-api": [
@@ -7130,6 +7249,39 @@
         "action": "edit",
         "utc": "2026-12-31T14:00:03.486963+00:00",
         "rev": 6
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "dd71ae2aacbecfe7b9f4a1688eb929d6f2e7ceb5",
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "23e3687f0cbb437c92eeb7c98cc6606559b5526f",
+          "67e00ba01a3614c7dc5cf7398c64921d6560ca5c"
+        ],
+        "at": "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "changeAt": "67e00ba01a3614c7dc5cf7398c64921d6560ca5c",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget authors can offer Move and Map independently for the Dock and status bar.",
+        "enDetail": "Set dock.mode or statusBar.mode to 'both' and declare widget.dock.modeChoice or widget.statusBar.modeChoice, respectively, to offer Move or Map on drop. With 'both' or 'placement', Add Widget creates the widget directly on the bar. It also creates a desktop card only when statusBar.mode is 'shortcut'. Existing shortcuts transfer directly if the destination supports shortcuts and does not already display that instance.",
+        "title": "组件作者可以分别为 Dock 和状态栏提供移动或映射的选择。",
+        "detail": "将 dock.mode 或 statusBar.mode 设为 both，并分别声明 widget.dock.modeChoice 或 widget.statusBar.modeChoice，用户拖入已有组件时就能选择移动或映射。从栏上新建时，both 和 placement 都直接放置，只有 statusBar.mode 为 shortcut 才同时创建桌面卡片。已有映射跨栏时直接转移，目标栏需支持映射且未显示该实例。",
+        "reason": "注明社区组件仅为宿主功能或公开接口的验证样例，保留原有公开范围。",
+        "evidence": "checked",
+        "proof": "以社区「晴空天气」等组件验证宿主的栏位模式声明、转移与放置。已有 917a9f7c 双向转移和拖动选择证据。本次 b7d6e549 实测 both 从融合栏添加后仅有状态栏位置。核对模式解析、创建和提交，核对 snowwidget 文档和类型声明。仅映射分支为代码走查。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:33.258512+00:00",
+        "rev": 7
       }
     ],
     "statusbar-shortcut-removal-hint": [
@@ -7162,6 +7314,36 @@
         "action": "add",
         "utc": "2026-12-30T10:14:51.093423+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "d5801799c32422bc3783228572cae308ea46fae5",
+          "c3443537e17767fd98afa035404ab1d3bd524f3b"
+        ],
+        "at": "c3443537e17767fd98afa035404ab1d3bd524f3b",
+        "changeAt": "c3443537e17767fd98afa035404ab1d3bd524f3b",
+        "state": "include",
+        "kind": "fix",
+        "affectedBases": [
+          "d1c1133a8a20e95b7b7547d05298fa1084b1c722"
+        ],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed a misleading move hint when dragging a shortcut off the status bar.",
+        "enDetail": "The hint now tells you when dropping will remove only the shortcut. The desktop card stays in place.",
+        "title": "修正了从状态栏拖出映射时误显示「移动组件」的提示。",
+        "detail": "拖到会移除映射的位置时，提示会明确说明松手后仅移除状态栏映射。桌面卡片保留在原位。",
+        "reason": "注明社区组件仅为宿主功能或公开接口的验证样例，保留原有公开范围。",
+        "evidence": "checked",
+        "proof": "以社区「晴空天气」验证宿主拖出映射时的提示。在同一桌面落点对照移动组件与移除映射的截图及释放后的布局，核对通过。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:34.190045+00:00",
+        "rev": 2
       }
     ],
     "bar-display-presets": [
@@ -7308,6 +7490,37 @@
         "action": "edit",
         "utc": "2026-12-30T15:37:11.437339+00:00",
         "rev": 5
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "3064385a42d6bac01a8bbccdf03bbb6df381c81c",
+          "35de7b5bb1ceab9348f36e1f4bc3468ca7362fb1",
+          "cc5e4c84eb810c81136f88157c1e019b3f574c0c",
+          "810b3c0f1d7abbf607101000224eaad06f86b2cc",
+          "898b4d744cb1dff3cc9fffe466e6a4bf9ee2ceab",
+          "29733b65f63a8d1449880b4b1b8ca5501a977933"
+        ],
+        "at": "29733b65f63a8d1449880b4b1b8ca5501a977933",
+        "changeAt": "29733b65f63a8d1449880b4b1b8ca5501a977933",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "In Settings or the context menu, choose Always visible, Allow windows to cover the bar or Show only when summoned for the Dock, status bar or merged bar.",
+        "enDetail": "The merged bar follows the Dock. A separate status bar has its own display mode. In Layout presets, select a monitor to set the island Dock’s display mode or choose the position and shape of the Dock alongside the taskbar. From a secondary monitor’s context menu, apply a layout to its monitor group or to all monitors. Each group uses its own saved options.",
+        "title": "Dock、状态栏和融合栏可以在设置或右键菜单里切换「始终显示」「允许窗口覆盖」和「仅在唤起时显示」。",
+        "detail": "融合栏跟随 Dock，独立状态栏可单独设置。在「布局方案」里，选好屏幕后可为岛式 Dock 设置显示方式，或为搭配任务栏的 Dock 选择位置和栏体形式。从副屏右键切换布局时，可只改当前屏幕组，也可应用到所有屏幕。各屏保留自己的预设选项。",
+        "reason": "中文标题未变，恢复上一修订的对应英文标题以核对双语公告。",
+        "evidence": "checked",
+        "proof": "保留 cc5e4c84e 的分屏验证与 810b3c0f1 的菜单核对。1.0.22.0 Run 4308ecf2b7274e53a7933cd51be0c791 实测副屏仅末屏、所有屏幕、取消，双屏状态和还原均核对。五套布局可见项及屏幕切换经独立设置窗口核对。三屏、接受动画未实测。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:37.000487+00:00",
+        "rev": 6
       }
     ],
     "dock-stack-tip-order": [
@@ -7749,6 +7962,36 @@
         "action": "edit",
         "utc": "2026-12-30T15:21:56.284464+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "237746bcf440007d05b2cfc49e059b191ad39bfc",
+          "537afb147b857147e9814b2ea0965e402be0583a"
+        ],
+        "at": "537afb147b857147e9814b2ea0965e402be0583a",
+        "changeAt": "537afb147b857147e9814b2ea0965e402be0583a",
+        "state": "include",
+        "kind": "improvement",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget authors can size smaller popups for the status bar and Dock.",
+        "enDetail": "Check widget.bar.compactPanel for support. Each dimension accepts 1–720 logical pixels in status bar declarations or 1–900 for bar-anchored widget.openPanel calls. In-place navigation retains the original anchor and can restore compact dimensions on return.",
+        "title": "组件开发者可以为状态栏和 Dock 设计更小的弹窗。",
+        "detail": "通过 widget.bar.compactPanel 探测支持。状态栏声明的宽高范围为 1–720，栏上调用 widget.openPanel 时为 1–900，单位为逻辑像素。在同一弹窗内切页可以沿用原锚点，返回时可恢复小尺寸。",
+        "reason": "注明社区组件仅为宿主功能或公开接口的验证样例，保留原有公开范围。中文标题未变，恢复上一修订的对应英文标题以核对双语公告。",
+        "evidence": "checked",
+        "proof": "宿主状态栏预览验证直接声明 168×108 和覆盖 164×112。73f07303 用社区「音乐控制」验证宿主栏上弹窗切页和返回，125% 下原位恢复高度，分别为 233→525→233 和 233→165→233。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:31.438627+00:00",
+        "rev": 3
       }
     ],
     "feishu-series-upload": [
@@ -7926,6 +8169,36 @@
         "action": "edit",
         "utc": "2026-12-30T15:21:57.442261+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "cf12704d9af72386f98e0f035d043644b3a395c3",
+          "537afb147b857147e9814b2ea0965e402be0583a"
+        ],
+        "at": "537afb147b857147e9814b2ea0965e402be0583a",
+        "changeAt": "537afb147b857147e9814b2ea0965e402be0583a",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget authors can rotate circular artwork on the Dock and status bar.",
+        "enDetail": "Declare draw.imageFit.barSpin and use the final argument of draw.imageFit to set clockwise degrees per second. Set it to 0 to pause. Each bar surface supports one rotating image. Previews and reduced motion keep it still.",
+        "title": "组件作者可以让 Dock 和状态栏上的圆形封面旋转。",
+        "detail": "声明 draw.imageFit.barSpin 后，用 draw.imageFit 的最后一个参数设置每秒顺时针旋转的角度，设为 0 即可暂停。每个栏位表面支持一张旋转图片。开启减少动态效果或预览时保持静止。",
+        "reason": "注明社区组件仅为宿主功能或公开接口的验证样例，保留原有公开范围。",
+        "evidence": "checked",
+        "proof": "用社区「音乐控制」验证宿主 draw.imageFit.barSpin。73f07303 实机两帧封面角度不同，唱片外圈固定。预览使用静态角度，用户报告的细线观感另行处理。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:28.718593+00:00",
+        "rev": 3
       }
     ],
     "workshop-music-lyrics-idle": [
@@ -8286,6 +8559,35 @@
         "action": "add",
         "utc": "2026-12-30T16:05:38.836078+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "537afb147b857147e9814b2ea0965e402be0583a",
+          "14da04b943bc538a5a734d9f4c735d07e42cd706"
+        ],
+        "at": "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "changeAt": "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "The built-in Media Controls widget uses the Dock layout on a merged bar. Long track titles fade at the edges as they scroll out of view.",
+        "enDetail": "On a single-row status bar, the spacing on either side of the track title is now more even.",
+        "title": "内置「媒体控制」在融合栏中沿用 Dock 布局，长曲名滚动时在截断处渐隐。",
+        "detail": "单行状态栏中，曲名左右两侧的间距也更加均匀。",
+        "reason": "限定为内置「媒体控制」，分别说明单行间距和融合栏布局。社区组件的双屏对照仅作宿主接口证据。",
+        "evidence": "checked",
+        "proof": "内置「媒体控制」在 73f07303 有单行状态栏间距和 Dock 长曲名预览，在 0296c80f 有 Dock 长短曲名预览。复核 537afb147 的间距均分及裁剪渐隐、14da04b94 中 context.merged 的测量与绘制分支。融合栏按内置包源码核对，未以双屏样例替代内置包实机验收。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:30:01.309272+00:00",
+        "rev": 2
       }
     ],
     "statusbar-layout-context": [
@@ -8317,6 +8619,35 @@
         "action": "add",
         "utc": "2026-12-30T16:05:39.771548+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "14da04b943bc538a5a734d9f4c735d07e42cd706"
+        ],
+        "at": "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "changeAt": "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Status bar widgets can adjust their layout for a merged bar.",
+        "enDetail": "With widget.statusBar.merged, read context.merged during measurement and rendering to check whether the status bar and Dock share a bar on the current monitor.",
+        "title": "状态栏组件可以针对融合栏调整布局。",
+        "detail": "支持 widget.statusBar.merged 时，组件在测量和绘制时可读取 context.merged，判断当前屏幕的状态栏是否与 Dock 融合。",
+        "reason": "注明社区组件仅为宿主功能或公开接口的验证样例，保留原有公开范围。",
+        "evidence": "checked",
+        "proof": "0296c80f 用社区「音乐控制」验证宿主 context.merged。实机两屏同一实例同时呈现独立单行和融合双行样式，旧宿主拒绝未支持的能力。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:30.531823+00:00",
+        "rev": 2
       }
     ],
     "bar-marquee-status": [
@@ -8349,6 +8680,36 @@
         "action": "add",
         "utc": "2026-12-30T16:05:40.726625+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [
+          "music-bar-player-panel"
+        ],
+        "commits": [
+          "537afb147b857147e9814b2ea0965e402be0583a",
+          "14da04b943bc538a5a734d9f4c735d07e42cd706"
+        ],
+        "at": "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "changeAt": "14da04b943bc538a5a734d9f4c735d07e42cd706",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widgets can use native scrolling text on the status bar.",
+        "enDetail": "Declare draw.marqueeText.statusBar to use draw.marqueeText in statusBar.render. The Dock and status bar track their own scroll positions and fade text only at clipped edges.",
+        "title": "组件可以在状态栏上使用原生滚动文字。",
+        "detail": "声明 draw.marqueeText.statusBar 后，可在 statusBar.render 中调用 draw.marqueeText。Dock 和状态栏各自保留滚动位置，文字只在溢出的一侧渐隐。",
+        "reason": "注明社区组件仅为宿主功能或公开接口的验证样例，保留原有公开范围。",
+        "evidence": "checked",
+        "proof": "宿主为两屏状态栏与 Dock 分别缓存滚动帧。0296c80f 用社区「音乐控制」验证融合栏滚动时左缘渐隐。内置「媒体控制」的 Dock 长标题预览首帧右缘渐隐。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:29.650238+00:00",
+        "rev": 2
       }
     ],
     "resource-history-continuity": [
@@ -8560,6 +8921,37 @@
         "action": "edit",
         "utc": "2026-12-31T08:31:03.833000+00:00",
         "rev": 3
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "4333feca5cf6b18414b24e28d9308e3a444842e0",
+          "ce16e3844343f6490acbc332bdaf20db9c75d3fc",
+          "1fb8e31161650e95ff0ca45e6670a5ec34e00b5f",
+          "958fe40b78512c24eca0e601708bc358c650852e",
+          "a998768c7a8dc80dc96f4294dc0cfd8465888116"
+        ],
+        "at": "a998768c7a8dc80dc96f4294dc0cfd8465888116",
+        "changeAt": "a998768c7a8dc80dc96f4294dc0cfd8465888116",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget authors can look up Lua APIs, manifest fields and authoring commands in the target build by name or keyword.",
+        "enDetail": "Browse summaries in snowwidget docs, then look up usage, parameters and permissions. Guides link placement, Add Widget and preview options to the relevant APIs. Data topics also explain history support and the meaning and units of each series.",
+        "title": "开发组件时，可以按名称或关键词查询当前版本的 Lua 接口、清单字段和开发命令。",
+        "detail": "用 snowwidget docs 可以先浏览目录摘要，再查看用法、参数和权限。概览会从组件的放置位置、添加入口和预览方式引导到相关接口。数据源条目还说明历史采样支持、曲线含义和单位。",
+        "reason": "中文标题未变，恢复上一修订的对应英文标题以核对双语公告。",
+        "evidence": "checked",
+        "proof": "Release 59e5dff987494c148f00f66a464c6517 通过组件工具测试。核对七条概览的检索、详情、导出与引用。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:37.908646+00:00",
+        "rev": 4
       }
     ],
     "widget-api-doc-sync-rules": [
@@ -8746,6 +9138,38 @@
         "action": "edit",
         "utc": "2026-12-31T07:03:21.679002+00:00",
         "rev": 3
+      },
+      {
+        "tasks": [
+          "widget-review-fixes",
+          "widget-stack-by-placement"
+        ],
+        "commits": [
+          "b58935da99db384f6faa2bba22825c2c6b66cc6d",
+          "bce5859d98aa61849126457ab5f2f655100fc6ed"
+        ],
+        "at": "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "changeAt": "bce5859d98aa61849126457ab5f2f655100fc6ed",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "cf12704d9af72386f98e0f035d043644b3a395c3",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed an issue that prevented desktop widgets from stacking after their mappings were stacked in the Dock.",
+        "enDetail": "Moving a stack to the Dock keeps one copy of each member and leaves the other members of the old stack in place. Returning the stack to the desktop or dragging a member out with Ctrl keeps its status bar mapping. Removing a mapping affects only that bar. Deleting the original also removes its mappings.",
+        "title": "修复了映射在 Dock 组成堆叠后，桌面上的原组件无法再堆叠的问题。",
+        "detail": "把整组移入 Dock 时，已有映射的成员只保留一份，原堆叠中的其他组件不会消失。把这组组件放回桌面或按 Ctrl 拆出成员，仍会保留状态栏映射。移除映射只影响当前栏，删除本体会一并清理映射。",
+        "reason": "注明社区组件仅为宿主功能或公开接口的验证样例，保留原有公开范围。",
+        "evidence": "checked",
+        "proof": "以社区音乐和天气组件验证宿主对桌面与 Dock 堆叠的独立管理。67B76557 复现，1D0B617C 同一组源、目标和双方均已映射的三种组合复验通过。Release 045521f0 通过 12 项测试。私有输入验证桌面与 Dock 交叉组堆、整组移入和放回、Ctrl 拆出、单成员本体删除与移除映射。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:36.064515+00:00",
+        "rev": 4
       }
     ],
     "external-widget-boundary-rules": [
@@ -8836,6 +9260,34 @@
         "action": "add",
         "utc": "2026-12-31T06:57:04.722823+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "05ca0f68f241e24b32100718e08b0d4bc64a73b6"
+        ],
+        "at": "05ca0f68f241e24b32100718e08b0d4bc64a73b6",
+        "changeAt": "05ca0f68f241e24b32100718e08b0d4bc64a73b6",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "cf12704d9af72386f98e0f035d043644b3a395c3",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "A widget shared between desktop and Dock stacks keeps its desktop background image when the desktop repaints.",
+        "enDetail": "",
+        "title": "同一组件同时出现在桌面和 Dock 堆叠中时，桌面卡片的背景图不再因重绘而短暂消失。",
+        "detail": "",
+        "reason": "注明社区组件仅为宿主功能或公开接口的验证样例，保留原有公开范围。",
+        "evidence": "checked",
+        "proof": "用副屏上的社区天气组件验证宿主桌面和 Dock 共享堆叠时的图片管理。同一实例 9 秒追踪中错误清除图片需求由 11 次降为 0 次。原位 27 秒 60 fps 内置录屏复验，云层区域无暗帧。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:35.142949+00:00",
+        "rev": 2
       }
     ],
     "widget-skill-editions": [
@@ -8930,6 +9382,38 @@
         "action": "edit",
         "utc": "2026-12-31T08:31:05.109566+00:00",
         "rev": 3
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "ec4cc56b6f1d3795a1d9e95f6bd47bad85d6c209",
+          "7e21f99308c70573cb1cc7a35b85e3f987f064ee",
+          "5e1f440f3bf71997008ca45e4f5aa3f35bdb225f",
+          "958fe40b78512c24eca0e601708bc358c650852e",
+          "4325becf2356d890ebe4e528aedb539d405c77f7",
+          "a998768c7a8dc80dc96f4294dc0cfd8465888116"
+        ],
+        "at": "a998768c7a8dc80dc96f4294dc0cfd8465888116",
+        "changeAt": "a998768c7a8dc80dc96f4294dc0cfd8465888116",
+        "state": "include",
+        "kind": "improvement",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "The Basic widget authoring Skill now includes tools and guidance from widget creation through Steam Workshop publishing.",
+        "enDetail": "Both editions use the target build for API lookup and share development, troubleshooting, profiling, validation, packaging and publishing guidance. The assistant covers preview data, Workshop images and release readiness. Full also guides design research, user consultation and visual review using available tools. Existing users can update the Skill in the widget development tools.",
+        "title": "基础版组件开发 Skill 也提供了从创建组件到发布至 Steam 创意工坊的完整工具和指导。",
+        "detail": "两版按目标版本查询接口，共用开发、排障、性能评估、验证、打包和发布流程。助手会指导填写预览数据、准备工坊图片，并在交付时核对发布或更新条件。完整版还会根据可用工具和用户要求调研设计、确认方向、对照实际效果。已安装的用户可在组件开发工具中更新 Skill。",
+        "reason": "中文标题未变，恢复上一修订的对应英文标题以核对双语公告。",
+        "evidence": "checked",
+        "proof": "对照共同构建分发清单核对两版共用内容、设计目录与文档引用，检查 Bridge 只读配置。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T03:31:38.804094+00:00",
+        "rev": 4
       }
     ],
     "bar-marquee-monitor-damage": [
@@ -9268,6 +9752,34 @@
         "utc": "2026-12-31T14:02:00.063827+00:00",
         "rev": 1
       }
+    ],
+    "steam-internal-27813865": [
+      {
+        "tasks": [],
+        "commits": [
+          "b901b76637c84b623c78614836caa2b87e27cf29"
+        ],
+        "at": "b901b76637c84b623c78614836caa2b87e27cf29",
+        "changeAt": "b901b76637c84b623c78614836caa2b87e27cf29",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "仅记录 Steam 测试分支 Build 27813865 的发布及核验结果，未更改产品行为。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2026-12-31T15:09:21.179876+00:00",
+        "rev": 1
+      }
     ]
   },
   "checks": {
@@ -9353,7 +9865,7 @@
     }
   },
   "publications": [],
-  "updated": "2026-12-31T15:08:42.733001+00:00",
+  "updated": "2027-01-01T03:34:06.326777+00:00",
   "steam": {
     "builds": [
       {
