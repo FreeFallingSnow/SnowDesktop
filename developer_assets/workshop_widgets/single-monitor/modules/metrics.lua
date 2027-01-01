@@ -55,22 +55,26 @@ function M.gpu(value, selected)
     return best
 end
 
-function M.volume(value, selected)
-    local volumes = value and value.volumes or {}
-    if selected and selected ~= "" then
-        for _, item in ipairs(volumes) do
-            if item.id == selected then return item end
+local function readVolumes(out,volumes)
+    out.volumes={}
+    local used,total=0,0
+    for _,item in ipairs(volumes) do
+        local mount=item.mountPoint or ""
+        local name=item.displayName or ""
+        if name==mount or name==mount:gsub("[/\\]+$","") then name="" end
+        local volume={source=mount~="" and mount or name,label=mount~="" and name or ""}
+        if item.capacityAvailable and M.number(item.capacityBytes) and item.capacityBytes>0
+            and M.number(item.freeBytes) then
+            volume.total=item.capacityBytes
+            volume.used=math.max(0,volume.total-item.freeBytes)
+            volume.percent=M.ratio(volume.used,volume.total)
+            used,total=used+volume.used,total+volume.total
         end
-        return nil
+        out.volumes[#out.volumes+1]=volume
     end
-    local best
-    for _, item in ipairs(volumes) do
-        if item.capacityAvailable and M.number(item.capacityBytes) and item.capacityBytes > 0 and
-                item.kind == "fixed" and (not best or item.mountPoint < best.mountPoint) then
-            best = item
-        end
-    end
-    return best
+    if #out.volumes==0 then out.status="not_present";return end
+    if #out.volumes==1 then out.source=out.volumes[1].source end
+    out.used,out.total,out.percent=used,total,M.ratio(used,total)
 end
 
 function M.read(mode, snapshot, selected)
@@ -108,14 +112,8 @@ function M.read(mode, snapshot, selected)
         out.percent = M.percent(value.batteryPercent)
         out.charging, out.acPower, out.saver = value.charging, value.acPower, value.saver
     elseif mode == "disk" then
-        local item = M.volume(value, selected)
-        if not item then return { status = selected ~= "" and "device_missing" or "not_present" } end
-        out.source = item.mountPoint ~= "" and item.mountPoint or item.displayName
-        out.deviceId = item.id
-        if item.capacityAvailable and M.number(item.capacityBytes) and M.number(item.freeBytes) then
-            out.used, out.total = math.max(0, item.capacityBytes - item.freeBytes), item.capacityBytes
-            out.percent = M.ratio(out.used, out.total)
-        end
+        readVolumes(out,value.volumes or {})
+        return out
     elseif mode == "network" then
         out.download, out.upload = value.downloadBytesPerSecond, value.uploadBytesPerSecond
         out.connected = value.connected

@@ -18,7 +18,8 @@ local function copy()
         unavailable=l10n.tr("monitor.unavailable"), not_present=l10n.tr("monitor.not_present"),
         device_missing=l10n.tr("monitor.device_missing"), no_vram=l10n.tr("monitor.no_vram"), stale=l10n.tr("monitor.stale"),
         cpu_source=l10n.tr("monitor.processor"), memory_source=l10n.tr("monitor.physical"),
-        battery_source=l10n.tr("monitor.this_device"), network_source=l10n.tr("monitor.realtime_speed"),
+        battery_source=l10n.tr("monitor.this_device"), disk_source=l10n.tr("monitor.this_device"),
+        network_source=l10n.tr("monitor.realtime_speed"),
         disk_io_source=l10n.tr("monitor.realtime_io"),
         more_info=l10n.tr("monitor.more_info"), battery_details=l10n.tr("monitor.battery_details"),
         temperature=l10n.tr("monitor.temperature"), power=l10n.tr("monitor.power"), frequency=l10n.tr("monitor.frequency"),
@@ -51,6 +52,7 @@ local format = {
         return l10n.formatNumber(value,{maximumFractionDigits=digits})..separator..unit
     end,
     duration=function(seconds) return l10n.formatDuration(seconds*1000,{style="short"}) end,
+    bytes=function(value) return l10n.formatBytes(value,{base=1024,maximumFractionDigits=1}) end,
     capacity=function(used,total) return capacity(used,total,false) end,
     capacityReference=function(total) return capacity(total,total,true) end,
     rateParts=function(value)
@@ -66,9 +68,11 @@ local format = {
 -- battery_9, hard_drive and globe, all at the semantic 20-unit size.
 local glyphs={cpu=0xE4AC,gpu=0xE49D,memory=0xE9F3,vram=0xE9F3,battery=0xF1CD,disk=0xE6E3,network=0xF45A,disk_io=0xE6E3}
 local deviceGlyph=0xE4AA -- desktop_toolbox
+local function hasDevices(mode)
+    return mode=="gpu" or mode=="vram"
+end
 local function selected(mode)
-    if mode=="gpu" or mode=="vram" then return storage.get("gpuId") or "" end
-    if mode=="disk" then return storage.get("volumeId") or "" end
+    if hasDevices(mode) then return storage.get("gpuId") or "" end
     return ""
 end
 
@@ -113,29 +117,21 @@ local function sample(m)
         m.identity=identity
     end
     metrics.append(m.history,m.now,m.current)
-    local gpuMode=m.mode=="gpu" or m.mode=="vram"
+    local gpuMode=hasDevices(m.mode)
     local gpuHistory=gpuMode and m.current.deviceId
     if (m.handle and metrics.sharedHistory[m.mode] and (not gpuMode or gpuHistory)) then
         local points,reason=m.handle:history(gpuHistory and {adapterId=m.current.deviceId} or nil)
         if not reason then metrics.mergeHistory(m.history,m.now,m.mode,points) end
     end
     m.choices={}
-    if m.snapshot and m.snapshot.available then
+    if gpuMode and m.snapshot and m.snapshot.available then
         local c,value=copy(),m.snapshot.value or {}
-        if m.mode=="gpu" or m.mode=="vram" then
-            local names={}
-            for _,item in ipairs(value.adapters or {}) do names[item.name]=(names[item.name] or 0)+1 end
-            for i,item in ipairs(value.adapters or {}) do
-                if i>40 then break end
-                m.choices[#m.choices+1]={id=item.id,label=item.name..
-                    (names[item.name]>1 and (" · "..l10n.formatNumber(i)) or "")}
-            end
-        elseif m.mode=="disk" then
-            for i,item in ipairs(value.volumes or {}) do
-                if i>40 then break end
-                m.choices[#m.choices+1]={id=item.id,label=item.mountPoint..
-                    (item.displayName~="" and (" "..item.displayName) or "")}
-            end
+        local names={}
+        for _,item in ipairs(value.adapters or {}) do names[item.name]=(names[item.name] or 0)+1 end
+        for i,item in ipairs(value.adapters or {}) do
+            if i>40 then break end
+            m.choices[#m.choices+1]={id=item.id,label=item.name..
+                (names[item.name]>1 and (" · "..l10n.formatNumber(i)) or "")}
         end
         if #m.choices>0 then table.insert(m.choices,1,{id="",label=c.automatic}) end
     end
@@ -184,41 +180,70 @@ local function chooseMode(m,mode)
     reconcile(m);sample(m);widget.closePopover()
 end
 local function chooseDevice(m,id)
-    if type(id)~="string" or (m.mode~="gpu" and m.mode~="vram" and m.mode~="disk") then return end
-    local key=m.mode=="disk" and "volumeId" or "gpuId"
-    if storage.get(key)~=id then storage.set(key,id) end
+    if type(id)~="string" or not hasDevices(m.mode) then return end
+    if storage.get("gpuId")~=id then storage.set("gpuId",id) end
     reconcile(m);sample(m);widget.closePanel()
 end
 
-local function popover(_context,m)
-    local c,r,children=copy(),ui.metrics().layoutRowHeight,{}
-    for _,mode in ipairs(metrics.order) do
-        children[#children+1]=view.button({key="mode."..mode,label=c[mode],
-            height=r,width="fill",fontSize=r*0.46,textAlign="start",
-            padding={horizontal=r*0.38},bold=mode==m.mode,
-            style={foreground="textPrimary",cornerRadius=r*0.16},
-            action={id="mode."..mode},accessibility={label=c[mode]}})
-        if mode==m.mode and (mode=="gpu" or mode=="vram" or mode=="disk") then
-            children[#children+1]=view.button({key="device.open",label=c.device,height=r,width="fill",
-                textAlign="start",padding={left=r*0.95,right=r*0.38},fontSize=r*0.46,
-                style={foreground="textPrimary",cornerRadius=r*0.16},
-                action={id="device.open"},accessibility={label=c.device}})
-        elseif mode==m.mode and mode=="battery" and m.current.info then
-            children[#children+1]=view.button({key="battery.details",label=c.battery_details,height=r,width="fill",
-                textAlign="start",padding={left=r*0.95,right=r*0.38},fontSize=r*0.46,
-                style={foreground="textPrimary",cornerRadius=r*0.16},
-                action={id="battery.details"},accessibility={label=c.battery_details}})
-        end
-    end
+local function extraAction(m)
+    if hasDevices(m.mode) then return "device.open" end
+    if m.mode=="battery" and m.current.info then return "battery.details" end
+end
+
+-- Keep the same grid and action order when the selected metric changes.
+local columns=2
+local rowHeight,rowGap,edge=1.30,0.20,0.12
+local function selectorRows(m)
+    local rows=math.ceil(#metrics.order/columns)+(extraAction(m) and 1 or 0)
+    return rows*rowHeight+(rows-1)*rowGap+edge*2
+end
+
+local function popupScale(context)
+    -- Desktop popups take physical pixels. The grid span affects only the card.
+    return math.max(1,context.dpi.scaleX*context.accessibility.textScale)
+end
+
+local function choiceButton(key,label,active,r,action)
+    local name=active and ("✓  "..label) or label
+    return view.button({key=key,label=name,height=r*rowHeight,width="fill",fontSize=r*0.46,
+        textAlign="start",padding={horizontal=r*0.38,vertical=0},bold=active,selected=active,
+        textWrap="wrap",tooltip=label,
+        style={foreground=active and "accentText" or "textPrimary",background=active and "systemAccent" or nil,
+            borderWidth=0,cornerRadius=r*0.23},
+        action=action,accessibility={label=active and (label.." · "..l10n.tr("menu.status.current")) or label}})
+end
+
+local function popover(context,m)
+    local c,r,rows=copy(),ui.metrics().layoutRowHeight,{}
+    -- Fit the actual viewport, keeping scroll for constrained work areas and large text.
+    local fit=math.min((context.layoutSize.height-2)/selectorRows(m),context.layoutSize.width/10.8)
+    r=math.max(r*0.80,fit)
+    local extra=extraAction(m)
+    local count=#metrics.order+(extra and 1 or 0)
     local initial=1
-    for i,item in ipairs(children) do
-        if item.key=="mode."..m.mode then initial=i;break end
+    for i,mode in ipairs(metrics.order) do
+        if mode==m.mode then initial=i;break end
     end
-    -- Rotate the same cyclic traversal order so the first committed scene
-    -- focuses the current metric, before any opening-animation cache exists.
-    for i,item in ipairs(children) do item.tabIndex=(i-initial+#children)%#children+1 end
+    for start=1,#metrics.order,columns do
+        local cells={}
+        for i=start,math.min(start+columns-1,#metrics.order) do
+            local mode=metrics.order[i]
+            local key="mode."..mode
+            local button=choiceButton(key,c[mode],mode==m.mode,r,{id=key})
+            button.tabIndex=(i-initial+count)%count+1
+            cells[#cells+1]=button
+        end
+        rows[#rows+1]=view.row({key="selector.row."..start,width="fill",height=r*rowHeight,gap=r*rowGap,children=cells})
+    end
+    if extra then
+        local name=extra=="device.open" and c.device or c.battery_details
+        rows[#rows+1]=view.button({key=extra,label=name.."  ›",width="fill",height=r*rowHeight,
+            tabIndex=(count-initial)%count+1,fontSize=r*0.46,bold=true,textAlign="center",
+            style={foreground="textPrimary",cornerRadius=r*0.23,borderWidth=0,background="surfaceVariant"},
+            action={id=extra},accessibility={label=name}})
+    end
     return view.scroll({key="selector.scroll",width="fill",height="fill",children={
-        view.column({key="selector.root",width="fill",height="auto",padding=r*0.2,gap=r*0.13,children=children})}})
+        view.column({key="selector.root",width="fill",height="auto",padding=r*edge,gap=r*rowGap,children=rows})}})
 end
 local function panel(_context,m)
     local c,r,children=copy(),ui.metrics().layoutRowHeight,{}
@@ -243,10 +268,8 @@ local function panel(_context,m)
             width="fill",height=r*2,textWrap="wrap",fontSize=r*0.46,style={foreground="textSecondary"}})
     end
     for i,choice in ipairs(m.choices) do
-        children[#children+1]=view.button({key="device."..i,label=choice.label,width="fill",height=r,
-            fontSize=r*0.46,textAlign="start",bold=choice.id==selected(m.mode),padding={horizontal=r*0.35},
-            style={foreground="textPrimary",cornerRadius=r*0.16},
-            action={id="device.choose",value={id=choice.id,mode=m.mode}},accessibility={label=choice.label}})
+        children[#children+1]=choiceButton("device."..i,choice.label,choice.id==selected(m.mode),r,
+            {id="device.choose",value={id=choice.id,mode=m.mode}})
     end
     return view.scroll({key="devices.scroll",width="fill",height="fill",children={
         view.column({key="devices.list",width="fill",padding=r*0.2,gap=r*0.15,children=children})}})
@@ -254,20 +277,15 @@ end
 local function menu(_context,m,request)
     if request.id~="monitor.menu" then return nil end
     local c,items=copy(),{}
-    local function deviceGroup(mode)
-        if mode=="gpu" or mode=="vram" then return "gpu" end
-        if mode=="disk" then return "disk" end
-        return ""
-    end
-    local currentGroup=deviceGroup(m.mode)
+    local currentGroup=hasDevices(m.mode)
     for _,mode in ipairs(metrics.order) do
         local label=c[mode]
         if m.mode==mode then label=label.."\t"..l10n.tr("menu.status.current") end
         items[#items+1]={id="mode."..mode,label=label,
             icon=utf8.char(glyphs[mode]),iconFont="fluent",
-            keepOpen=deviceGroup(mode)==currentGroup}
+            keepOpen=hasDevices(mode)==currentGroup}
     end
-    if currentGroup~="" then
+    if currentGroup then
         local choices={}
         m.menuTargets={}
         for _,choice in ipairs(m.choices) do
@@ -292,15 +310,20 @@ local function event(context,m,value)
             (value.kind=="visibility" and value.visible) then reconcile(m);sample(m)
     elseif value.kind=="action" then
         if value.id=="selector.open" then
-            local extra=m.mode=="gpu" or m.mode=="vram" or m.mode=="disk" or (m.mode=="battery" and m.current.info)
-            local rows=extra and 8 or 7
-            widget.openPopover({anchorKey="monitor.selector",width=320,
-                height=rows*32+40,placement="bottomEnd"})
+            local scale=popupScale(context)
+            local width=math.min(720,math.ceil(352*scale))
+            local height=math.min(720,math.ceil((selectorRows(m)*28+32)*scale))
+            widget.openPopover({anchorKey="monitor.selector",width=width,height=height,placement="bottomEnd"})
         elseif value.id:sub(1,5)=="mode." then chooseMode(m,value.id:sub(6))
-        elseif value.id=="device.open" then
-            widget.closePopover();widget.openPanel({title=copy().device,width=440,height=360})
+        elseif value.id=="device.open" and hasDevices(m.mode) then
+            local height=math.min(480,math.max(280,math.ceil(#m.choices*42+88)))
+            local scale=popupScale(context)
+            widget.closePopover();widget.openPanel({title=copy().device,width=math.min(900,math.ceil(440*scale)),
+                height=math.min(900,math.ceil(height*scale))})
         elseif value.id=="battery.details" and m.mode=="battery" and m.current.info then
-            widget.closePopover();widget.openPanel({title=copy().battery_details,width=440,height=360})
+            local scale=popupScale(context)
+            widget.closePopover();widget.openPanel({title=copy().battery_details,width=math.min(900,math.ceil(440*scale)),
+                height=math.min(900,math.ceil(360*scale))})
         elseif value.id=="device.choose" and type(value.value)=="table" and value.value.mode==m.mode then
             chooseDevice(m,value.value.id)
         elseif value.id:sub(1,12)=="device.menu." and m.menuTargets[value.id]~=nil then
@@ -324,7 +347,7 @@ return widget.define({
     settings={fields={
         {key="metric",label=c.choose,type="select",default="cpu",options=metrics.order,optionLabels=labels,
             permissionByValue=metricPermissions,
-            agentDescription="Chooses the displayed metric. In the widget settings UI, selecting a metric with missing read permission requests only its scope and switches after approval."},
+            agentDescription="Chooses the displayed metric. Disk shows all mounted volumes together, with a dash for unavailable capacity. GPU and VRAM share the selected adapter. In the widget settings UI, selecting a metric with missing read permission requests only its scope and switches after approval."},
         {key="moreInfo",label=c.more_info,type="bool",default=true,
             permissionValueFrom="metric",permissionByValue=detailPermissions,
             agentDescription="Shows available temperature, power and frequency in CPU or GPU mode, and battery readings and the Battery Details entry in battery mode. Enabling this from the widget settings UI requests the current metric's read scope if missing. Disabling this restores the percentage layout and releases optional CPU and GPU telemetry subscriptions."},
