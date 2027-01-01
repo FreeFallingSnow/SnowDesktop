@@ -32,7 +32,7 @@ inline constexpr Command commands[] = {
         " [preview options]"},
     {"preview", "<package-directory> <output.png> [--columns N]"
         " [--rows N]"
-        " [--single] [--panel-only]"
+        " [--single] [--panel-only] [--dock-layout multi-island|single-island]"
         " [--cell-ratio default|W:H]"
         " [--dpi N]"
         " [--canvas-size N]"

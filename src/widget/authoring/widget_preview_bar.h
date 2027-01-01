@@ -1,7 +1,7 @@
 #pragma once
 
 #include "common/constants.h"
-#include "dock/dock_separator.h"
+#include "dock/dock_widget_regions.h"
 #include "resources/resource.h"
 #include "system/panel/system_panel_placement.h"
 
@@ -18,27 +18,27 @@ namespace snowdesktop::widget_authoring
 struct PreviewBarScene
 {
     int width = 0, height = 0;
-    RECT frame{}, slot{}, popup{};
+    RECT frame{}, mainFrame{}, slot{}, popup{};
     RECT browser{}, folder{};
-    POINT separator{};
 };
 
 inline PreviewBarScene LayoutPreviewBar(SIZE slot, SIZE popup, int margin,
-    bool status, bool vertical, float scale, bool decoration)
+    bool status, bool vertical, float scale, bool decoration, bool singleIsland)
 {
     PreviewBarScene scene;
     const bool island = decoration && !status;
-    const LONG spacing = std::lround(kDockSpacing * scale);
-    const LONG cross = island ? spacing / 2 : 0;
-    const LONG ends = status ? 3 * margin : cross + (cross + 1) / 2;
+    const int spacing = kDockSpacing;
+    const int cross = island ? DockWidgetPadding(spacing) : 0;
+    const LONG ends = status ? 3 * margin : island ? DockWidgetEndPadding(cross) : 0;
     const LONG thickness = vertical ? slot.cx : slot.cy;
-    const LONG icon = std::max(1L, thickness - spacing);
-    const LONG divider = std::lround(kDockSeparatorGap * scale * .5f);
-    const LONG prefix = island ? 2 * icon + spacing + 2 * divider : 0;
+    const LONG icon = std::max(1L, thickness + 2 * cross - 2 * spacing);
+    const LONG islandGap = island && !singleIsland ? DockWidgetIslandGap(spacing, vertical) : 0;
+    // Show two app slots at the native pitch. The main Dock extends past the crop.
+    const LONG neighbours = island ? 2 * (spacing + icon) + islandGap : 0;
     const LONG insetX = vertical ? cross : ends;
     const LONG insetY = vertical ? ends : cross;
-    const LONG frameWidth = slot.cx + 2 * insetX + (vertical ? 0 : prefix);
-    const LONG frameHeight = slot.cy + 2 * insetY + (vertical ? prefix : 0);
+    const LONG frameWidth = slot.cx + 2 * insetX + (vertical ? 0 : neighbours);
+    const LONG frameHeight = slot.cy + 2 * insetY + (vertical ? neighbours : 0);
     const bool hasPopup = popup.cx > 0 && popup.cy > 0;
     const LONG gap = hasPopup ? std::lround(kSystemPanelGap * scale) : 0;
     const LONG innerWidth = vertical ? frameWidth + gap + popup.cx : std::max(frameWidth, popup.cx);
@@ -49,27 +49,29 @@ inline PreviewBarScene LayoutPreviewBar(SIZE slot, SIZE popup, int margin,
     // Keep an unexpanded status strip flush with both edges as before.
     if (status && !hasPopup) scene.width = innerWidth;
     const LONG x = status ? 0 : margin + (vertical ? 0 :
-        std::max(0L, (innerWidth - frameWidth - prefix) / 2));
-    const LONG y = top + (vertical ? std::max(0L, (innerHeight - frameHeight - prefix) / 2) :
+        std::max(0L, (innerWidth - frameWidth) / 2));
+    const LONG y = top + (vertical ? std::max(0L, (innerHeight - frameHeight) / 2) :
         (status ? 0 : popup.cy + gap));
     scene.frame = {x, y, status ? scene.width : x + frameWidth, y + frameHeight};
-    const LONG slotX = status ? (scene.width - slot.cx) / 2 : x + insetX + (vertical ? 0 : prefix);
-    const LONG slotY = y + insetY + (vertical ? prefix : 0);
+    const LONG slotX = status ? (scene.width - slot.cx) / 2 : x + insetX;
+    const LONG slotY = y + insetY;
     scene.slot = {slotX, slotY, slotX + slot.cx, slotY + slot.cy};
     if (island)
     {
-        // The simulated main Dock continues beyond the cropped side.
-        // Extend the plate instead of rounding a false end at the crop.
-        if (vertical) scene.frame.top = -frameWidth;
-        else scene.frame.left = -frameHeight;
-        const LONG middle = (thickness - icon) / 2;
-        const LONG left = x + insetX + (vertical ? middle : 0);
-        const LONG upper = y + insetY + (vertical ? 0 : middle);
+        const int widgetEnd = DockWidgetAxisEnd(scene.slot, vertical) + ends;
+        const int mainStart = widgetEnd + islandGap;
+        const int crop = vertical ? scene.height : scene.width;
+        const int beyond = crop + (vertical ? frameWidth : frameHeight);
+        const int start = DockWidgetAxisStart(scene.frame, vertical);
+        scene.frame = DockWidgetAxisRect(scene.frame, vertical, start, singleIsland ? beyond : widgetEnd);
+        if (!singleIsland)
+            scene.mainFrame = DockWidgetAxisRect(scene.frame, vertical, mainStart, beyond);
+        const LONG middle = (thickness + 2 * cross - icon) / 2;
+        const LONG left = vertical ? x + middle : mainStart + spacing;
+        const LONG upper = vertical ? mainStart + spacing : y + middle;
         scene.browser = {left, upper, left + icon, upper + icon};
         scene.folder = scene.browser;
         OffsetRect(&scene.folder, vertical ? 0 : icon + spacing, vertical ? icon + spacing : 0);
-        scene.separator = {slotX + (vertical ? thickness / 2 : -divider),
-            slotY + (vertical ? -divider : thickness / 2)};
     }
     if (hasPopup)
     {
@@ -116,15 +118,12 @@ inline bool DrawDockSampleIcon(ID2D1DeviceContext5* context, int id, RECT bounds
     return true;
 }
 
-inline bool DrawDockNeighbours(ID2D1DeviceContext* context, const PreviewBarScene& scene,
-    bool vertical, bool light)
+inline bool DrawDockNeighbours(ID2D1DeviceContext* context, const PreviewBarScene& scene)
 {
     Microsoft::WRL::ComPtr<ID2D1DeviceContext5> svg;
     if (FAILED(context->QueryInterface(IID_PPV_ARGS(&svg))) ||
         !DrawDockSampleIcon(svg.Get(), IDR_ICON_PREVIEW_BROWSER, scene.browser) ||
         !DrawDockSampleIcon(svg.Get(), IDR_ICON_PREVIEW_FOLDER, scene.folder)) return false;
-    DrawDockSeparator(context, static_cast<float>(scene.separator.x),
-        static_cast<float>(scene.separator.y), vertical, light, 1.f);
     return true;
 }
 } // namespace snowdesktop::widget_authoring

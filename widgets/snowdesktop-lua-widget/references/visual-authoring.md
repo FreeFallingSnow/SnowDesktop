@@ -15,7 +15,7 @@ Read the target command's accepted options and use a new output path outside the
 
 Open every returned image at native size. Compare narrower and wider grid cells at the same span. Check how text wraps, what disappears and whether controls stay inside the component. Distinguish the outer wallpaper from usable content space. Use the reported placement when checking a hover target.
 
-For bar widgets, inspect all images returned for the requested surface, including both Dock orientations and standalone and merged status bar layouts. Check the material, glyph alignment, contrast, disabled states and edge clipping. Compare with a content-only render for the same allocation. Use a single image only when isolating a specific case.
+For bar widgets, inspect all images returned for the requested surface, including both orientations for separate and joined Dock islands and both standalone and merged status bar layouts. Check the material, glyph alignment, contrast, disabled states and edge clipping. Compare with a content-only render for the same allocation. Use a single image only when isolating a specific case.
 
 Request the panel preview and inspect it together with its opening bar. Follow the opening item across orientations and modes. Check the gap, alignment, title, close button, inner gutter and first and last controls. Distinguish sample Dock neighbours from the component. Isolate a panel only to check a specific detail. For panels configured by a live opening action, verify the resulting options in the running host. Fix the defect and re-render the failing case.
 

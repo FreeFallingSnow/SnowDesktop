@@ -449,12 +449,10 @@ void WriteOpener(std::ostream& output, const PreviewOpener& opener)
         << ",\"width\":" << opener.width << ",\"height\":" << opener.height << '}';
 }
 
-void DrawPreviewBar(ID2D1DeviceContext* context, const RECT& frame, bool status,
+void DrawPreviewPlate(ID2D1DeviceContext* context, const RECT& frame, bool status,
     const PreviewRenderResult& result, const ResolvedPreviewStyle& style, float scale,
     const widget_preview::Wallpaper* wallpaper)
 {
-    widget_preview::DrawStage(context, {0, 0, result.width, result.height},
-        {style.lightStage, false, 0.f, 0.f}, {}, wallpaper);
     auto fill = style;
     if (status) fill.material = StatusBarFillAppearance(style.material);
     fill.theme = ThemeFromAppearance(fill.material);
@@ -469,6 +467,17 @@ void DrawPreviewBar(ID2D1DeviceContext* context, const RECT& frame, bool status,
         DrawStatusBarEdge(context, frame, style.material, scale, DockPosition::Top);
     else
         DrawHostEdgeHighlight(context, fill, frame, 1.f, nullptr);
+}
+
+void DrawPreviewBar(ID2D1DeviceContext* context, const PreviewBarScene& scene, bool status,
+    const PreviewRenderResult& result, const ResolvedPreviewStyle& style, float scale,
+    const widget_preview::Wallpaper* wallpaper)
+{
+    widget_preview::DrawStage(context, {0, 0, result.width, result.height},
+        {style.lightStage, false, 0.f, 0.f}, {}, wallpaper);
+    DrawPreviewPlate(context, scene.frame, status, result, style, scale, wallpaper);
+    if (!IsRectEmpty(&scene.mainFrame))
+        DrawPreviewPlate(context, scene.mainFrame, false, result, style, scale, wallpaper);
 }
 
 bool DrawPanelHeader(ID2D1DeviceContext* context, IDWriteFactory* factory,
@@ -591,17 +600,26 @@ PreviewRenderResult RenderComparison(PreviewRenderRequest request)
         request.merged = !request.merged;
         append(request.merged ? L"merged.png" : L"standalone.png");
     }
-    else if (request.surface == "dock-panel" || request.surface == "dock-panel-vertical")
-    {
-        const bool vertical = request.surface == "dock-panel";
-        request.surface = vertical ? "dock-panel-vertical" : "dock-panel";
-        append(vertical ? L"dock-panel-vertical.png" : L"dock-panel-horizontal.png");
-    }
     else
     {
-        const bool vertical = request.surface == "dock-horizontal";
-        request.surface = vertical ? "dock-vertical" : "dock-horizontal";
-        append(vertical ? L"dock-vertical.png" : L"dock-horizontal.png");
+        const bool popup = request.surface == "dock-panel" || request.surface == "dock-panel-vertical";
+        const bool firstVertical = request.surface == "dock-vertical" || request.surface == "dock-panel-vertical";
+        const auto dockView = [&](bool vertical, bool addLayoutSuffix) {
+            if (!primary.ok) return;
+            request.surface = popup ? (vertical ? "dock-panel-vertical" : "dock-panel")
+                                    : (vertical ? "dock-vertical" : "dock-horizontal");
+            std::wstring name = popup ? L"dock-panel-" : L"dock-";
+            name += vertical ? L"vertical" : L"horizontal";
+            if (addLayoutSuffix) name += L"-single-island";
+            append(name + L".png");
+        };
+        dockView(!firstVertical, false);
+        if (!request.singleIsland.has_value())
+        {
+            request.singleIsland = true;
+            dockView(firstVertical, true);
+            dockView(!firstVertical, true);
+        }
     }
     return primary;
 }
@@ -626,7 +644,7 @@ void WritePreviewReview(std::ostream& output, const PreviewRenderResult& result)
             else if (image.surface == "status-bar" || image.surface == "status-panel")
                 guidance << (image.merged ? "merged" : "standalone");
             else
-                guidance << image.surface;
+                guidance << image.surface << (image.singleIsland.value_or(false) ? " single-island" : " multi-island");
         }
         guidance << "). ";
         if (result.surface == "desktop")
@@ -710,6 +728,8 @@ std::string PreviewRenderResult::ToJson() const
                 output << ",\"cellRatio\":\"" << image.ratio->width << ':' << image.ratio->height
                     << "\",\"cellWidth\":" << image.cellWidth << ",\"cellHeight\":" << image.cellHeight;
             if (image.barThickness) output << ",\"barThickness\":" << image.barThickness;
+            if (image.singleIsland.has_value())
+                output << ",\"dockLayout\":\"" << (*image.singleIsland ? "single-island" : "multi-island") << '"';
             if (image.opener) WriteOpener(output, *image.opener);
             if (image.surface == "status-bar" || image.surface == "status-panel") output << ",\"merged\":" << (image.merged ? "true" : "false");
             output << '}';
@@ -719,6 +739,8 @@ std::string PreviewRenderResult::ToJson() const
     if (surface != "desktop")
         output << ",\"surface\":" << JsonString(surface)
                << ",\"barThickness\":" << barThickness;
+    if (singleIsland.has_value())
+        output << ",\"dockLayout\":\"" << (*singleIsland ? "single-island" : "multi-island") << '"';
     if (opener) WriteOpener(output, *opener);
     if (surface == "status-bar" || surface == "status-panel") output << ",\"merged\":" << (merged ? "true" : "false");
     if (panelLayout)
@@ -776,7 +798,9 @@ PreviewRenderResult RenderWidgetPreview(
     const bool bar = status || dock;
     const bool hover = request.hoverX >= 0 && request.hoverY >= 0;
     const bool barHover = hover && bar;
-    if ((!desktop && !bar && !panel) ||
+    const bool framedDock = (dock || (dockPanel && withOpener)) && !request.canvasSize && !request.contentOnly;
+    if (framedDock) result.singleIsland = request.singleIsland.value_or(false);
+    if ((request.singleIsland.has_value() && !framedDock) || (!desktop && !bar && !panel) ||
         (request.panelOnly && !(statusPanel || dockPanel)) ||
         (!bar && !withOpener && request.barThickness != 0) ||
         (request.merged && !status && !(statusPanel && withOpener)) ||
@@ -794,7 +818,7 @@ PreviewRenderResult RenderWidgetPreview(
     }
     if (bar || withOpener)
         result.barThickness = request.barThickness != 0 ? request.barThickness :
-            ((status || statusPanel) && !request.merged ? 28 : 40);
+            (status || statusPanel ? (request.merged ? 40 : 28) : 60);
 
     if (request.contentOnly && !request.backgroundImage.empty())
     {
@@ -1131,7 +1155,7 @@ PreviewRenderResult RenderWidgetPreview(
                     return result;
                 }
                 openerScene = LayoutPreviewBar({width, height}, {result.componentWidth, result.componentHeight},
-                    result.padding, statusPanel, vertical, dpiScale, true);
+                    result.padding, statusPanel, vertical, dpiScale, true, request.singleIsland.value_or(false));
                 result.opener = PreviewOpener{statusPanel ? "status-bar" : vertical ? "dock-vertical" : "dock-horizontal",
                     static_cast<int>(openerScene.slot.left), static_cast<int>(openerScene.slot.top), width, height};
             }
@@ -1220,11 +1244,11 @@ PreviewRenderResult RenderWidgetPreview(
             const auto* wallpaper = background.pixels.empty() ? nullptr : &background;
             if (withOpener)
             {
-                DrawPreviewBar(context.Get(), openerScene.frame, statusPanel, result, resolvedStyle, dpiScale, wallpaper);
+                DrawPreviewBar(context.Get(), openerScene, statusPanel, result, resolvedStyle, dpiScale, wallpaper);
                 const bool drawn = statusPanel
                     ? engine.RenderWidgetStatusBar(kPreviewWidgetId, context.Get(), openerScene.slot,
                         nullptr, request.dpi, result.contentTheme, request.merged)
-                    : DrawDockNeighbours(context.Get(), openerScene, vertical, result.contentTheme == 1) &&
+                    : DrawDockNeighbours(context.Get(), openerScene) &&
                         engine.RenderWidgetDock(kPreviewWidgetId, context.Get(), openerScene.slot,
                             nullptr, request.dpi, vertical, result.contentTheme);
                 if (!drawn)
@@ -1393,7 +1417,8 @@ PreviewRenderResult RenderWidgetPreview(
                 tooltip.height = static_cast<int>(std::ceil(measured.height));
             }
             barScene = LayoutPreviewBar({result.componentWidth, result.componentHeight},
-                {tooltip.width, tooltip.height}, result.padding, status, vertical, dpiScale, !request.contentOnly);
+                {tooltip.width, tooltip.height}, result.padding, status, vertical, dpiScale, !request.contentOnly,
+                request.singleIsland.value_or(false));
             result.width = barScene.width;
             result.height = barScene.height;
             result.placementX = barScene.slot.left;
@@ -1415,10 +1440,10 @@ PreviewRenderResult RenderWidgetPreview(
             context->BeginDraw();
             context->Clear(D2D1::ColorF(0.f, 0.f, 0.f, 0.f));
             if (!request.contentOnly)
-                DrawPreviewBar(context.Get(), barScene.frame, status, result, resolvedStyle, dpiScale,
+                DrawPreviewBar(context.Get(), barScene, status, result, resolvedStyle, dpiScale,
                     background.pixels.empty() ? nullptr : &background);
             if (dock && !request.contentOnly &&
-                !DrawDockNeighbours(context.Get(), barScene, vertical, result.contentTheme == 1))
+                !DrawDockNeighbours(context.Get(), barScene))
             {
                 (void)context->EndDraw();
                 result.stage = "graphics.dock";
@@ -1568,6 +1593,7 @@ PreviewRenderResult RenderWidgetPreview(
         image.componentHeight = result.componentHeight;
         image.barThickness = result.barThickness;
         image.merged = result.merged;
+        image.singleIsland = result.singleIsland;
         image.opener = result.opener;
         if (desktop)
         {
@@ -1675,6 +1701,11 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
                 result.stage = "performance.arguments"; result.error = "invalid performance evaluation option";
                 WriteResultFile(resultPath, result); releaseArguments(); return 2;
             }
+            continue;
+        }
+        if (pair == L"@preview.dockLayout=multi-island" || pair == L"@preview.dockLayout=single-island")
+        {
+            request.singleIsland = pair == L"@preview.dockLayout=single-island";
             continue;
         }
         if (pair == L"@preview.panelOnly=1")

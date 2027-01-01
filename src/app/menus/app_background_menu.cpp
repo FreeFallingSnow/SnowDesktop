@@ -14,7 +14,6 @@
 #include "widget/view/widget_outline.h"
 #include "common/utils.h"
 #include "desktop/desktop_source.h"
-#include "dock/dock_separator.h"
 #include "dock/dock_widget_regions.h"
 #include "dock/merged_dock_presentation.h"
 #include "system/status_bar/status_bar_monitor_visibility.h"
@@ -987,7 +986,7 @@ DesktopApp::RenderWidgetMenuPreview(
         const int spacing = std::max(1, static_cast<int>(std::lround(
             kDockSpacing * ResolveDockScale(dockLayout, merged))));
         const int inset = std::min(barLength / 4, std::max(1, dockPreview
-            ? crossPadding + (crossPadding + 1) / 2 : static_cast<int>(std::lround(8.f * scale))));
+            ? DockWidgetEndPadding(crossPadding) : static_cast<int>(std::lround(8.f * scale))));
         const int available = std::max(1, barLength - 2 * inset);
         const int length = std::clamp(measured, 1, available);
         const auto& icons = scene->Items();
@@ -997,32 +996,49 @@ DesktopApp::RenderWidgetMenuPreview(
             ClampMergedDockIconScale(dockLayout.mergedIconScale))) : crossSize - 2 * spacing);
         const int iconStep = iconSize + spacing;
         const int freeLength = available - length;
-        const bool neighbours = (dockPreview || merged) && !icons.empty() && freeLength >= iconStep;
+        const bool multiIsland = dockPreview && !edgeAttached && !dockLayout.singleIsland;
+        const int islandGap = multiIsland ? DockWidgetIslandGap(spacing, vertical) : 0;
+        const bool neighbours = (dockPreview || merged) && !icons.empty() &&
+            freeLength >= islandGap + spacing + iconSize / 2;
         const int start = neighbours ? (trailing ? barLength - inset - length : inset) : (barLength - length) / 2;
         RECT content = stageBounds;
         InflateRect(&content, vertical ? -crossPadding : 0, vertical ? 0 : -crossPadding);
         const RECT targetBounds = DockWidgetAxisRect(content, vertical, start, start + length);
 
-        // Draw a single material across the widget and the visible part of
-        // the main Dock. Move its cut end beyond the render target, including
-        // the corner, outline and highlight. The actual end keeps its radius.
-        RECT panel = stageBounds;
+        // The widget region touches the main Dock in single-island mode.
+        // In multi-island mode the gap exposes the same backing wallpaper.
+        const int direction = trailing ? -1 : 1;
+        const int widgetEnd = trailing ? start - inset : start + length + inset;
+        const int mainStart = widgetEnd + direction * islandGap;
         if (!edgeAttached && neighbours)
         {
             const int bleed = crossSize + spacing;
-            panel = DockWidgetAxisRect(stageBounds, vertical, trailing ? -bleed : 0,
-                trailing ? barLength : barLength + bleed);
+            const RECT main = DockWidgetAxisRect(stageBounds, vertical, trailing ? -bleed : mainStart,
+                trailing ? mainStart : barLength + bleed);
+            const RECT widgetIsland = DockWidgetAxisRect(stageBounds, vertical, trailing ? widgetEnd : 0,
+                trailing ? barLength : widgetEnd);
+            if (multiIsland)
+            {
+                if (stage.wallpaper)
+                    widget_preview::DrawStage(context.Get(), stageBounds,
+                        {stage.lightTheme, false, 0.f, 0.f},
+                        {stage.canvasWidth, stage.canvasHeight, stage.offsetX, stage.offsetY}, stage.wallpaper);
+                drawPanel(widgetIsland);
+                drawPanel(main);
+            }
+            else
+            {
+                RECT combined{};
+                UnionRect(&combined, &main, &widgetIsland);
+                drawPanel(combined);
+            }
         }
-        drawPanel(panel);
+        else drawPanel(stageBounds);
         if (neighbours)
         {
-            const int direction = trailing ? -1 : 1;
-            const int divider = (trailing ? start : start + length) + direction * spacing;
-            DrawDockSeparator(context.Get(), vertical ? crossSize * 0.5f : static_cast<float>(divider),
-                vertical ? static_cast<float>(divider) : crossSize * 0.5f, vertical, contentTheme == 1, 1.f);
             const int cross = (crossSize - iconSize) / 2;
             const RECT iconBounds = vertical ? RECT{cross, 0, cross + iconSize, 0} : RECT{0, cross, 0, cross + iconSize};
-            int axis = trailing ? divider - spacing - iconSize : divider + spacing;
+            int axis = trailing ? mainStart - spacing - iconSize : mainStart + spacing;
             for (const auto& sample : icons)
             {
                 if (axis >= barLength || axis + iconSize <= 0) break;
@@ -1221,7 +1237,7 @@ DesktopApp::BuildAddWidgetMenuPreview(
         geometry.vertical = position == DockPosition::Left || position == DockPosition::Right;
         const float scale = ResolveDockScale(dockLayout, false);
         const int spacing = std::max(1, static_cast<int>(std::lround(kDockSpacing * scale)));
-        geometry.padding = std::max(1, spacing / 2);
+        geometry.padding = snowdesktop::DockWidgetPadding(spacing);
         const int icon = barPage ? GetDockPageItemIconSize(*barPage) : MulDiv(kIconSize, static_cast<int>(geometry.dpi), 96);
         geometry.fallbackThickness = std::max(1, static_cast<int>(std::lround(icon * scale))) + 2 * spacing;
         return geometry;
@@ -1874,7 +1890,9 @@ DesktopApp::BuildAddWidgetMenuPreview(
                 card.cacheKey += (dock ? L":dock:" : L":status-bar:") +
                     std::to_wstring(card.previewWidth) + L"x" + std::to_wstring(card.previewHeight) +
                     L":" + std::to_wstring(geometry.padding) + L":" + std::to_wstring(geometry.dpi) +
-                    (geometry.merged ? L":merged" : L"");
+                    (geometry.merged ? L":merged" : L"") +
+                    (vertical ? L":vertical" : L":horizontal") +
+                    (dock && DockLayoutForMonitor(geometry.monitor).singleIsland ? L":single" : L"");
                 card.render = [this, scene, rootId, storage = variant.storage, geometry](
                     int width, int height, UINT, const snowdesktop::component_preview::StagePlacement& stage,
                     const snowdesktop::component_preview::ApplySettings& settings, bool hovered) {

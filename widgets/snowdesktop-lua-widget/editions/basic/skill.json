@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "snowdesktop-lua-widget",
-  "revision": 9,
+  "revision": 10,
   "hostVersion": "1.0.20.0",
   "edition": "basic"
 }

@@ -11,6 +11,23 @@
 
 namespace snowdesktop
 {
+// Dock spacing is already in device pixels. Use the same insets and island
+// gaps for live widgets, menu cards and off-screen widget previews.
+inline int DockWidgetPadding(int spacing)
+{
+    return std::max(1, spacing / 2);
+}
+
+inline int DockWidgetEndPadding(int padding)
+{
+    return padding + std::max(1, (padding + 1) / 2);
+}
+
+inline int DockWidgetIslandGap(int spacing, bool vertical)
+{
+    return vertical ? std::max(1, DockWidgetPadding(spacing) / 2) : std::max(4, spacing);
+}
+
 struct DockWidgetItem
 {
     std::wstring id;

@@ -88,11 +88,6 @@ std::optional<std::array<POINT, 4>> DockIconHoverBridge(
         {after.left, after.bottom}, {before.right, before.bottom}}};
 }
 
-int WidgetRegionEndPadding(int itemGap)
-{
-    return itemGap + std::max(1, (itemGap + 1) / 2);
-}
-
 float ThumbnailSlotUnits(float iconFraction)
 {
     return 1.0f + iconFraction *
@@ -1640,13 +1635,12 @@ unsigned DockContainer::WidgetDpi() const
 
 int DockContainer::WidgetPadding() const
 {
-    return std::max(1, ScaledSpacing() / 2);
+    return snowdesktop::DockWidgetPadding(ScaledSpacing());
 }
 
 int DockContainer::WidgetGap() const
 {
-    if (IsVertical()) return std::max(1, WidgetPadding() / 2);
-    return std::max(4, ScaledSpacing());
+    return snowdesktop::DockWidgetIslandGap(ScaledSpacing(), IsVertical());
 }
 
 std::vector<snowdesktop::DockWidgetItem> DockContainer::GetWidgetItems(int thickness, unsigned dpi, bool vertical,
@@ -1717,7 +1711,7 @@ RECT DockContainer::BoundsForRunningUnits(float runningUnits, bool withInsertion
             const int axisLength = vertical ? areaHeight : areaWidth;
             const int gap = WidgetGap();
             const int itemGap = WidgetPadding();
-            const int endPadding = WidgetRegionEndPadding(itemGap);
+            const int endPadding = snowdesktop::DockWidgetEndPadding(itemGap);
             const auto desired = snowdesktop::DockWidgetRegionLengths(widgets, endPadding, itemGap, axisLength);
             const int minimumMiddle = std::min(desiredLength, std::min(axisLength, slotLength + spacing));
             if (singleIsland)
@@ -3037,7 +3031,7 @@ std::array<snowdesktop::DockWidgetRegion, 2> DockContainer::LayoutWidgetRegions(
     if (widgets.empty()) return regions;
 
     const int padding = WidgetPadding();
-    const int endPadding = WidgetRegionEndPadding(padding);
+    const int endPadding = snowdesktop::DockWidgetEndPadding(padding);
     const int gap = WidgetGap();
     const auto extent = DockWidgetRegionLengths(widgets, endPadding, padding,
         std::numeric_limits<int>::max() / 4);
@@ -3187,7 +3181,7 @@ std::optional<snowdesktop::DockWidgetPlacementHit> DockContainer::WidgetDropTarg
         // The resting items and main Dock keep their normal hit precedence above.
         const int first = DockWidgetAxisStart(visible, vertical);
         const int last = DockWidgetAxisEnd(visible, vertical);
-        const int bridge = WidgetGap() + WidgetRegionEndPadding(WidgetPadding());
+        const int bridge = WidgetGap() + snowdesktop::DockWidgetEndPadding(WidgetPadding());
         int hitFirst = first;
         int hitLast = last;
         const auto extend = [&](RECT resting) {
