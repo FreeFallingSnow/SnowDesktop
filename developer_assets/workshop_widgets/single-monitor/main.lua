@@ -8,6 +8,7 @@ local function copy()
         battery=l10n.tr("monitor.battery"), disk=l10n.tr("monitor.disk"), network=l10n.tr("monitor.network"),
         disk_io=l10n.tr("monitor.disk_io"), read=l10n.tr("monitor.read"), write=l10n.tr("monitor.write"),
         choose=l10n.tr("monitor.choose"), device=l10n.tr("monitor.device"), automatic=l10n.tr("monitor.automatic"),
+        back=l10n.tr("monitor.back"),
         history=l10n.tr("monitor.history"),
         used=l10n.tr("monitor.used"), available=l10n.tr("monitor.available"),
         dedicated=l10n.tr("monitor.dedicated"),
@@ -80,6 +81,7 @@ local function reconcile(m)
     local mode=metrics.mode(storage.get("metric"))
     local source=metrics.sources[mode]
     local permitted=widget.hasPermission(source.permission)
+    if m.mode~=mode then m.detailsOpen=false end
     m.mode=mode
     if m.topic~=source.topic or not permitted then
         if m.handle then m.handle:unsubscribe();m.handle=nil end
@@ -182,7 +184,7 @@ end
 local function chooseDevice(m,id)
     if type(id)~="string" or not hasDevices(m.mode) then return end
     if storage.get("gpuId")~=id then storage.set("gpuId",id) end
-    reconcile(m);sample(m);widget.closePanel()
+    reconcile(m);sample(m)
 end
 
 local function extraAction(m)
@@ -204,8 +206,7 @@ local function popupScale(context)
 end
 
 local function choiceButton(key,label,active,r,action)
-    local name=active and ("✓  "..label) or label
-    return view.button({key=key,label=name,height=r*rowHeight,width="fill",fontSize=r*0.46,
+    return view.button({key=key,label=label,height=r*rowHeight,width="fill",fontSize=r*0.46,
         textAlign="start",padding={horizontal=r*0.38,vertical=0},bold=active,selected=active,
         textWrap="wrap",tooltip=label,
         style={foreground=active and "accentText" or "textPrimary",background=active and "systemAccent" or nil,
@@ -213,11 +214,8 @@ local function choiceButton(key,label,active,r,action)
         action=action,accessibility={label=active and (label.." · "..l10n.tr("menu.status.current")) or label}})
 end
 
-local function popover(context,m)
-    local c,r,rows=copy(),ui.metrics().layoutRowHeight,{}
-    -- Fit the actual viewport, keeping scroll for constrained work areas and large text.
-    local fit=math.min((context.layoutSize.height-2)/selectorRows(m),context.layoutSize.width/10.8)
-    r=math.max(r*0.80,fit)
+local function selector(m,c,r)
+    local rows={}
     local extra=extraAction(m)
     local count=#metrics.order+(extra and 1 or 0)
     local initial=1
@@ -245,34 +243,54 @@ local function popover(context,m)
     return view.scroll({key="selector.scroll",width="fill",height="fill",children={
         view.column({key="selector.root",width="fill",height="auto",padding=r*edge,gap=r*rowGap,children=rows})}})
 end
-local function panel(_context,m)
-    local c,r,children=copy(),ui.metrics().layoutRowHeight,{}
-    if m.mode=="battery" then
+local function details(m,c,r)
+    local battery=m.mode=="battery"
+    local title=battery and c.battery_details or c.device
+    local children={}
+    if battery then
         for i,item in ipairs(instruments.batteryRows(m.current.info,c,format,true)) do
             children[#children+1]=view.row({key="battery.detail."..i,width="fill",height=r,gap=r*0.25,children={
-                view.text({key="battery.label."..i,text=item.label,width="fill",height=r,fontSize=r*0.42,
-                    style={foreground="textSecondary"}}),
-                view.text({key="battery.value."..i,text=item.value,width="auto",height=r,fontSize=r*0.45,
-                    bold=true,style={foreground="textPrimary"}}),
+                view.text({key="battery.label."..i,text=item.label,width="fill",height=r,fontSize=r*0.4,
+                    textWrap="wrap",style={foreground="textSecondary"}}),
+                view.text({key="battery.value."..i,text=item.value,width=r*3.7,height=r,fontSize=r*0.44,
+                    flexShrink=0,textAlign="end",textWrap="wrap",bold=true,style={foreground="textPrimary"}}),
             }})
         end
         if #children==0 then
             children[1]=view.text({key="battery.empty",text=c.unavailable,width="fill",height=r,
                 fontSize=r*0.42,style={foreground="textSecondary"}})
         end
-        return view.scroll({key="battery.scroll",width="fill",height="fill",children={
-            view.column({key="battery.list",width="fill",padding=r*0.35,gap=r*0.13,children=children})}})
-    end
-    if #m.choices==0 then
+    elseif #m.choices==0 then
         children[1]=view.text({key="devices.empty",text=c[m.current.status] or c.unavailable,
             width="fill",height=r*2,textWrap="wrap",fontSize=r*0.46,style={foreground="textSecondary"}})
+    else
+        local current=selected(m.mode)
+        for i,choice in ipairs(m.choices) do
+            local button=choiceButton("device."..i,choice.label,choice.id==current,r,
+                {id="device.choose",value={id=choice.id,mode=m.mode}})
+            button.tabIndex=i+1
+            children[i]=button
+        end
     end
-    for i,choice in ipairs(m.choices) do
-        children[#children+1]=choiceButton("device."..i,choice.label,choice.id==selected(m.mode),r,
-            {id="device.choose",value={id=choice.id,mode=m.mode}})
-    end
-    return view.scroll({key="devices.scroll",width="fill",height="fill",children={
-        view.column({key="devices.list",width="fill",padding=r*0.2,gap=r*0.15,children=children})}})
+    local header=view.row({key="details.header",width="fill",height=r*rowHeight,flexShrink=0,gap=r*0.4,children={
+        view.button({key="selector.back",label=utf8.char(0x2039).."  "..c.back,tabIndex=1,width=r*2.8,height="fill",
+            fontSize=r*0.46,textAlign="center",padding=0,flexShrink=0,
+            style={foreground="textPrimary",background="surfaceVariant",borderWidth=0,cornerRadius=r*0.23},
+            action={id="selector.back"},accessibility={label=c.back}}),
+        view.text({key="details.title",text=title,width="fill",height="fill",fontSize=r*0.5,bold=true,
+            textWrap="wrap",style={foreground="textPrimary"}}),
+    }})
+    local list=view.column({key="details.list",width="fill",height="auto",gap=r*0.15,
+        padding={horizontal=battery and r*0.26 or 0,vertical=0},children=children})
+    return view.column({key="details.root",width="fill",height="fill",padding=r*edge,gap=r*rowGap,children={
+        header,view.scroll({key="details.scroll",width="fill",height="fill",children={list}})}})
+end
+local function popover(context,m)
+    -- Both pages use the original viewport. Only the list below the back button scrolls.
+    local fit=math.min((context.layoutSize.height-2)/selectorRows(m),context.layoutSize.width/10.8)
+    local r=math.max(ui.metrics().layoutRowHeight*0.80,fit)
+    if m.detailsOpen then return details(m,copy(),r) end
+    return selector(m,copy(),r)
 end
 local function menu(_context,m,request)
     if request.id~="monitor.menu" then return nil end
@@ -298,7 +316,8 @@ local function menu(_context,m,request)
         if #choices>0 then
             items[#items+1]={label=c.device,children=choices,icon=utf8.char(deviceGlyph),iconFont="fluent"}
         else
-            items[#items+1]={id="device.open",label=c.device,icon=utf8.char(deviceGlyph),iconFont="fluent"}
+            items[#items+1]={id="device.empty",label=c.device.."\t"..(c[m.current.status] or c.unavailable),
+                enabled=false,icon=utf8.char(deviceGlyph),iconFont="fluent"}
         end
     end
     return ui.menu(items)
@@ -308,24 +327,24 @@ local function event(context,m,value)
     if value.kind=="schedule" and value.id=="monitor.sample" then reconcile(m);sample(m)
     elseif value.kind=="settings.changed" or value.kind=="environment" or value.kind=="data.change" or
             (value.kind=="visibility" and value.visible) then reconcile(m);sample(m)
+    elseif value.kind=="popover" and value.action=="closed" then m.detailsOpen=false
     elseif value.kind=="action" then
         if value.id=="selector.open" then
+            m.detailsOpen=false
             local scale=popupScale(context)
             local width=math.min(720,math.ceil(352*scale))
             local height=math.min(720,math.ceil((selectorRows(m)*28+32)*scale))
             widget.openPopover({anchorKey="monitor.selector",width=width,height=height,placement="bottomEnd"})
         elseif value.id:sub(1,5)=="mode." then chooseMode(m,value.id:sub(6))
-        elseif value.id=="device.open" and hasDevices(m.mode) then
-            local height=math.min(480,math.max(280,math.ceil(#m.choices*42+88)))
-            local scale=popupScale(context)
-            widget.closePopover();widget.openPanel({title=copy().device,width=math.min(900,math.ceil(440*scale)),
-                height=math.min(900,math.ceil(height*scale))})
-        elseif value.id=="battery.details" and m.mode=="battery" and m.current.info then
-            local scale=popupScale(context)
-            widget.closePopover();widget.openPanel({title=copy().battery_details,width=math.min(900,math.ceil(440*scale)),
-                height=math.min(900,math.ceil(360*scale))})
-        elseif value.id=="device.choose" and type(value.value)=="table" and value.value.mode==m.mode then
+        elseif value.id=="selector.back" then
+            m.detailsOpen=false
+            widget.invalidate()
+        elseif value.id==extraAction(m) then
+            m.detailsOpen=true
+            widget.invalidate()
+        elseif value.id=="device.choose" and m.detailsOpen and type(value.value)=="table" and value.value.mode==m.mode then
             chooseDevice(m,value.value.id)
+            widget.closePopover()
         elseif value.id:sub(1,12)=="device.menu." and m.menuTargets[value.id]~=nil then
             local target=m.menuTargets[value.id]
             if target.mode==m.mode then chooseDevice(m,target.id) end
@@ -352,7 +371,7 @@ return widget.define({
             permissionValueFrom="metric",permissionByValue=detailPermissions,
             agentDescription="Shows available temperature, power and frequency in CPU or GPU mode, and battery readings and the Battery Details entry in battery mode. Enabling this from the widget settings UI requests the current metric's read scope if missing. Disabling this restores the percentage layout and releases optional CPU and GPU telemetry subscriptions."},
     }},
-    setup=setup,render=render,popover=popover,panel=panel,menu=menu,event=event,
+    setup=setup,render=render,popover=popover,menu=menu,event=event,
     dispose=function(_context,m)
         if m.handle then m.handle:unsubscribe() end
         if m.detailHandle then m.detailHandle:unsubscribe() end

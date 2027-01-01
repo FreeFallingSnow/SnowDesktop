@@ -8,7 +8,7 @@
   "minHostVersion": "1.0.20.0",
   "author": "SnowDesktop Workshop Lab",
   "license": "GPL-3.0-only",
-  "version": "1.0.23",
+  "version": "1.0.24",
   "name": "Single Monitor",
   "nameKey": "monitor.name",
   "description": "A focused instrument for CPU, GPU, memory, VRAM, battery, disk, or network.",
@@ -16,6 +16,7 @@
   "locales": {
     "zh-CN": {
       "menu.status.current": "当前",
+      "monitor.back": "返回",
       "monitor.name": "单项系统监控",
       "monitor.description": "专注显示 CPU、GPU、内存、显存、电池、磁盘或网络。",
       "monitor.cpu": "CPU",
@@ -73,6 +74,7 @@
     },
     "zh-TW": {
       "menu.status.current": "目前",
+      "monitor.back": "返回",
       "monitor.name": "單項系統監控",
       "monitor.description": "專注顯示 CPU、GPU、記憶體、顯示記憶體、電池、磁碟或網路。",
       "monitor.cpu": "CPU",
@@ -130,6 +132,7 @@
     },
     "en-US": {
       "menu.status.current": "Current",
+      "monitor.back": "Back",
       "monitor.name": "Single Monitor",
       "monitor.description": "A focused instrument for CPU, GPU, memory, VRAM, battery, disk, or network.",
       "monitor.cpu": "CPU",
@@ -187,6 +190,7 @@
     },
     "de-DE": {
       "menu.status.current": "Aktuell",
+      "monitor.back": "Zurück",
       "monitor.name": "Einzelmonitor",
       "monitor.description": "Zeigt gezielt CPU, GPU, Arbeitsspeicher, Grafikspeicher, Akku, Laufwerk oder Netzwerk an.",
       "monitor.cpu": "CPU",
@@ -244,6 +248,7 @@
     },
     "fr-FR": {
       "menu.status.current": "Actuel",
+      "monitor.back": "Retour",
       "monitor.name": "Moniteur individuel",
       "monitor.description": "Affiche au choix le processeur, le GPU, la mémoire, la VRAM, la batterie, le disque ou le réseau.",
       "monitor.cpu": "CPU",
@@ -301,6 +306,7 @@
     },
     "ja-JP": {
       "menu.status.current": "現在",
+      "monitor.back": "戻る",
       "monitor.name": "単項目システムモニター",
       "monitor.description": "CPU、GPU、メモリ、VRAM、バッテリー、ディスク、ネットワークのいずれかを表示します。",
       "monitor.cpu": "CPU",
@@ -358,6 +364,7 @@
     },
     "ko-KR": {
       "menu.status.current": "현재",
+      "monitor.back": "뒤로",
       "monitor.name": "단일 시스템 모니터",
       "monitor.description": "CPU, GPU, 메모리, VRAM, 배터리, 디스크 또는 네트워크 중 하나를 표시합니다.",
       "monitor.cpu": "CPU",
@@ -415,6 +422,7 @@
     },
     "es-ES": {
       "menu.status.current": "Actual",
+      "monitor.back": "Volver",
       "monitor.name": "Monitor individual",
       "monitor.description": "Muestra CPU, GPU, memoria, VRAM, batería, disco o red de forma individual.",
       "monitor.cpu": "CPU",
@@ -472,6 +480,7 @@
     },
     "es-419": {
       "menu.status.current": "Actual",
+      "monitor.back": "Volver",
       "monitor.name": "Monitor individual",
       "monitor.description": "Muestra CPU, GPU, memoria, VRAM, batería, disco o red de forma individual.",
       "monitor.cpu": "CPU",
@@ -529,6 +538,7 @@
     },
     "pt-BR": {
       "menu.status.current": "Atual",
+      "monitor.back": "Voltar",
       "monitor.name": "Monitor individual",
       "monitor.description": "Exibe CPU, GPU, memória, VRAM, bateria, disco ou rede individualmente.",
       "monitor.cpu": "CPU",
@@ -586,6 +596,7 @@
     },
     "ru-RU": {
       "menu.status.current": "Текущее",
+      "monitor.back": "Назад",
       "monitor.name": "Монитор одного показателя",
       "monitor.description": "Отдельный индикатор процессора, видеокарты, памяти, видеопамяти, аккумулятора, диска или сети.",
       "monitor.cpu": "CPU",
@@ -643,6 +654,7 @@
     },
     "pl-PL": {
       "menu.status.current": "Aktualności",
+      "monitor.back": "Wstecz",
       "monitor.name": "Monitor pojedynczego parametru",
       "monitor.description": "Osobny wskaźnik procesora, grafiki, pamięci, VRAM, baterii, dysku lub sieci.",
       "monitor.cpu": "CPU",
@@ -700,6 +712,7 @@
     },
     "tr-TR": {
       "menu.status.current": "Güncel",
+      "monitor.back": "Geri",
       "monitor.name": "Tek Ölçüm İzleyicisi",
       "monitor.description": "CPU, GPU, bellek, VRAM, pil, disk veya ağ için tek bir gösterge.",
       "monitor.cpu": "CPU",
@@ -791,8 +804,6 @@
     "interaction.contextMenu.submenu",
     "widget.popover",
     "view.surface.popover",
-    "widget.panel",
-    "view.surface.panel",
     "view.tree.core",
     "view.theme.tokens",
     "view.keyboardNavigation.basic",
