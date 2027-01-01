@@ -10,13 +10,10 @@
   "license": "GPL-3.0-only",
   "name": "Wooden Fish",
   "nameKey": "lua_widget.wooden_fish.name",
-  "version": "1.0.27",
+  "version": "1.0.28",
   "description": "A calming wooden fish counter with tactile visual feedback.",
   "descriptionKey": "lua_widget.wooden_fish.description",
   "preview": "workshop-preview.png",
-  "previewGallery": [
-    "previews/zh-CN.png"
-  ],
   "locales": {
     "zh-CN": {
       "menu.status.on": "开",

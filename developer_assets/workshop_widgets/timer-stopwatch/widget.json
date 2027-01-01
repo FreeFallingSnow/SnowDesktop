@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Timer & Stopwatch",
   "nameKey": "timer.name",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "Countdown presets, custom durations and a stopwatch.",
   "descriptionKey": "timer.description",
   "locales": {
@@ -354,7 +354,6 @@
   },
   "preview": "workshop-preview.png",
   "previewGallery": [
-    "previews/en-mode-stopwatch.png",
-    "previews/zh-CN.png"
+    "previews/en-mode-stopwatch.png"
   ]
 }

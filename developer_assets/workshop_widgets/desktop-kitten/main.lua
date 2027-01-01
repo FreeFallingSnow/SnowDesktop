@@ -74,6 +74,9 @@ local function floating(ctx, model)
     elseif ctx.floatingId ~= petId then
         return
     end
+    if ctx.preview and not model.away then
+        model={away=true, pose=kitten.seatedPreview}
+    end
     local w=model.wand
     if w and w.cover then
         local b=w.cover

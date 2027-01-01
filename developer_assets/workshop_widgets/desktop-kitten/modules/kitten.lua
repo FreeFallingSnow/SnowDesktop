@@ -1,10 +1,18 @@
 local hunt=module.require("modules/pursuit.lua")
 local gait=module.require("modules/gait.lua")
 local clips = module.require("modules/clips.lua")
-local actor = assert(animation.create(resource.rive("marmalade"), {
-    artboard = "Marmalade", animation = "Movement", width = 360, height = 300,
-}))
+local function player()
+    return assert(animation.create(resource.rive("marmalade"), {
+        artboard = "Marmalade", animation = "Movement", width = 360, height = 300,
+    }))
+end
+local actor = player()
 local kitten = {}
+-- Floating previews skip the release action. Keep the bed timeline untouched.
+if widget.context().preview then
+    kitten.seatedPreview = player()
+    assert(kitten.seatedPreview:seek(clips.sit.start))
+end
 local lastSample
 
 -- A single pose is shared by the bed and the floating surface. Only event
@@ -29,7 +37,7 @@ end
 
 function kitten.draw(c,m)
     if m.hunt then return gait.draw(c,m.hunt) end
-    draw.animation(actor, c.x, c.y, 240*c.scale, 200*c.scale, 1)
+    draw.animation(m.pose or actor, c.x, c.y, 240*c.scale, 200*c.scale, 1)
 end
 
 function kitten.hearts(c, model)
