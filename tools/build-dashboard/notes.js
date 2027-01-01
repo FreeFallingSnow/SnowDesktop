@@ -4,7 +4,7 @@ const sections = {feature: "新功能", improvement: "优化", fix: "Bug 修复"
 const kinds = {...sections, internal: "内部调整"};
 const states = {include: "纳入", hold: "暂缓", ignore: "忽略", withdraw: "已撤回", merged: "已合并"};
 const evidence = {pending: "未单列验证", checked: "已核对", user: "用户实测", failed: "验证失败"};
-const channels = {development: "全版开发记录", steam: "Steam 手选范围", github: "GitHub 正式版",
+const channels = {development: "整个分支", since: "上次公开发版至今", steam: "Steam 手选范围", github: "GitHub 正式版",
   test: "测试版到测试版", candidate: "正式版到测试版", public: "正式版到正式版", review: "本次 CSV"};
 const pane = $("notesPane");
 const modes = ["public", "test", "candidate", "review"];
@@ -15,6 +15,11 @@ function selectRange(mode, value) {
   const items = segments(mode);
   $("rangeLabel").hidden = !items.length;
   options("segment", items.map(o => [o.value, o.label.split(" · ").pop()]), value);
+}
+function changeRange(mode, segment) {
+  $("channel").value = mode;
+  selectRange(mode, segment);
+  refresh(true);
 }
 const labels = {add: "新增", edit: "修订", absorb: "合入", merge: "合并"};
 let data, tab = "entries", gen = 0, sourceIndex = new Map();
@@ -148,13 +153,22 @@ function renderRecords() {
 
 function preview() {
   const format = $("format").value, text = data.drafts[format];
+  const since = data.segment === "since-public";
+  for (const button of $("previewRanges").children) {
+    const branch = button.dataset.range === "development";
+    button.setAttribute("aria-pressed", String(branch ? data.channel === "development" : since));
+    button.disabled = !branch && !data.steam.sincePublic;
+  }
+  $("baselineNotice").hidden = data.steam.sincePublic;
   $("copy").disabled = $("download").disabled = !text;
-  $("warning").textContent = "仅供审阅 · " + (data.pending ? data.pending + " 笔提交待整理 · " : "") +
-    (data.channel === "development" ? "当前显示开发范围，发布前请核对渠道。" : "请核对用户实际收到的内容。");
+  const range = since ? "仅含 Steam 正式版 Build " + data.steam.latest.build + " 之后已登记的提交。"
+    : data.channel === "development" ? "按整个分支预览，可能包含已发布的内容。" : data.label || channels[data.channel];
+  $("warning").textContent = "仅供审阅 · " + (data.pending ? data.pending + " 笔提交待整理 · " : "") + range;
   const box = $("draft");
   box.replaceChildren();
   if (!text) {
-    box.append(el("p", data.drafts.zh ? "请补齐以下译文后再导出双语稿。" : "当前范围内还没有纳入公告的条目。"));
+    box.append(el("p", data.drafts.zh ? "请补齐以下译文后再导出双语稿。" :
+      since && !data.commits.length ? "上次公开发版后还没有新的提交。" : "当前范围内还没有纳入公告的条目。"));
     for (const row of data.rows) {
       const fields = missingFields(row);
       if (fields.length) box.append(el("p", row.id + " · r" + row.rev + " · " + fields.join("、") + " · " + row.title));
@@ -172,7 +186,7 @@ function preview() {
 }
 
 function render() {
-  $("scope").textContent = (data.label || "开发中") + " · " + data.base.slice(0, 10) + "（不含）→ " +
+  $("scope").textContent = (data.label || channels[data.channel]) + " · " + data.base.slice(0, 10) + "（不含）→ " +
     data.target.slice(0, 10) + "（含）";
   $("scope").title = data.base + " → " + data.target + " · 最近变更 " + when(data.updated);
   const status = $("steamStatus"), steam = data.steam || {};
@@ -193,9 +207,7 @@ function render() {
     item.title = when(p.time * 1000) + " · " + p.source;
     item.disabled = !segments("public").some(s => s.value === "public-" + p.build);
     item.onclick = () => {
-      $("channel").value = "public";
-      selectRange("public", "public-" + p.build);
-      refresh(true);
+      changeRange("public", "public-" + p.build);
       $("scope").scrollIntoView({block:"nearest"});
     };
     status.append(item);
@@ -236,15 +248,15 @@ function render() {
 async function get(path) {
   const response = await fetch("/api/notes" + path, {cache:"no-store"});
   if (response.status === 404 && path.includes("/steam/")) {
-    $("channel").value = "development";
-    selectRange("development");
-    throw new Error("这段发布范围已变更，请刷新后重新选择。");
+    throw new Error("这段发布范围已变更，请重新选择比较范围。");
   }
   if (!response.ok) throw new Error("无法读取更新记录，请检查协作服务或版本范围。");
   return response.json();
 }
 async function refresh(manual = false) {
   const request = ++gen;
+  const actions = $("preview").querySelector(".tools");
+  if (manual) actions.inert = true;
   try {
     const info = await get("");
     if (request !== gen) return;
@@ -255,7 +267,7 @@ async function refresh(manual = false) {
     if (!info.versions.length) throw new Error("当前还没有记录。请在主仓库执行 scripts\\build.bat notes sync。");
     const selected = $("version").value;
     const mode = data && data.version === selected ? $("channel").value : "development";
-    const segment = modes.includes(mode) ? $("segment").value : "";
+    const segment = mode === "since" ? "since-public" : modes.includes(mode) ? $("segment").value : "";
     const result = await get("/" + selected + "/" + (segment ? "steam/" + segment : mode));
     if (request !== gen) return;
     const changed = !data || result.revision !== data.revision || result.version !== data.version ||
@@ -266,7 +278,8 @@ async function refresh(manual = false) {
     if (!changed && !manual) return;
     data = result;
     sourceIndex = new Map(data.commits.map(c => [c.sha, c]));
-    const available = [...data.channels, ...modes.filter(k => segments(k).length)];
+    const available = ["development", ...(data.steam.sincePublic ? ["since"] : []),
+      ...data.channels.filter(c => c !== "development"), ...modes.filter(k => segments(k).length)];
     options("channel", available.map(c => [c, channels[c]]), mode);
     selectRange(mode, segment);
     render();
@@ -276,12 +289,17 @@ async function refresh(manual = false) {
     $("content").hidden = true;
     $("error").hidden = false;
     $("error").textContent = err.message;
+  } finally {
+    if (request === gen) actions.inert = false;
   }
 }
 
 $("refresh").onclick = () => refresh(true);
 $("version").onchange = $("segment").onchange = () => refresh(true);
-$("channel").onchange = () => { selectRange($("channel").value); refresh(true); };
+$("channel").onchange = () => changeRange($("channel").value);
+for (const button of $("previewRanges").children) button.onclick = () => {
+  if ($("channel").value !== button.dataset.range) changeRange(button.dataset.range);
+};
 $("search").oninput = $("filter").onchange = renderRecords;
 $("format").onchange = preview;
 for (const btn of $("tabs").children) btn.onclick = () => go(btn.dataset.tab);

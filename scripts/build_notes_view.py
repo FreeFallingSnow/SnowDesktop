@@ -50,16 +50,43 @@ def reachable(parents, start):
     return seen
 
 
+def steam_window(book, segment):
+    """Resolve the moving draft from the same indexed history as the branch view."""
+    info = book.get("steam", {})
+    if segment != "since-public":
+        return info.get("windows", {}).get(segment)
+    latest = info.get("latest") or {}
+    base = latest.get("source")
+    if not base:
+        return None
+    dev = book["ranges"]["development"]
+    scope = dict(base=base, target=dev["target"], baseBuild=latest["build"])
+    if base == dev["base"] or (base in info.get("parents", {}) and base in dev["commits"]):
+        return scope
+    # A previous release branch may have been squashed. Only use a verified mapping.
+    bridge = info.get("publicBridge")
+    if bridge and bridge["base"] == base and bridge["mappedBase"] == dev["base"]:
+        return dict(scope, **bridge)
+    return None
+
+
 def steam_scope(book, segment):
     info = book["steam"]
-    scope = info["windows"][segment]
-    end = reachable(info["parents"], scope["target"])
+    scope = steam_window(book, segment)
+    dev = book["ranges"]["development"]
+    # Quiet commit indexing appends to development without rebuilding the Steam graph.
+    # Its full sequence already represents all ancestors of the current tip in this cycle.
+    if segment == "since-public":
+        end = set(dev["commits"])
+        label = "上次公开发版至今 · Build " + scope["baseBuild"] + " → 分支最新提交"
+    else:
+        end = reachable(info["parents"], scope["target"])
+        label = STEAM_KINDS[scope["kind"]] + " · " + scope["baseBuild"] + " → " + scope["build"]
     before = reachable(info["parents"], scope["base"])
     tail = info["tail"]
     offset = scope.get("tailStart", len(tail))
     active = end - before
-    commits = tail[offset:] + [s for s in book["ranges"]["development"]["commits"] if s in active]
-    label = STEAM_KINDS[scope["kind"]] + " · " + scope["baseBuild"] + " → " + scope["build"]
+    commits = tail[offset:] + [s for s in dev["commits"] if s in active]
     return dict(scope, label=label, commits=commits, prior=tail[:offset] + sorted(before))
 
 
@@ -77,6 +104,7 @@ def steam_summary(book):
         history.append(dict(build=p["build"], source=b["source"], time=p["time"],
                             recorded=bool(p.get("publication"))))
     return dict(options=options, history=history, warnings=info.get("warnings", []),
+                sincePublic=steam_window(book, "since-public") is not None,
                 latest=info.get("latest"), lastTest=info.get("lastTest"), review=info.get("review"))
 
 

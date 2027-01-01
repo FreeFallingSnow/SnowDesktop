@@ -1147,7 +1147,7 @@ def notes_data(store, route):
     if not model.VERSION.fullmatch(version) or channel not in model.CHANNELS:
         return None
     book = read_json(folder, version + ".json")
-    if not book or (segment and (channel != "steam" or segment not in book.get("steam", {}).get("windows", {}))):
+    if not book or (segment and (channel != "steam" or model.steam_window(book, segment) is None)):
         return None
     if not segment and channel not in book["ranges"]:
         return None
@@ -1200,7 +1200,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path in ("/api/feedback", "/api/feedback/revision"):
                 data = feedback_data(self.server.store, path)
             elif path == "/api/notes" or re.fullmatch(
-                    r"/api/notes/[0-9.]{7,19}/[a-z]+(?:/(?:test|candidate|public|review)-[0-9]{1,20})?", path):
+                    r"/api/notes/[0-9.]{7,19}/[a-z]+(?:/(?:since-public|(?:test|candidate|public|review)-[0-9]{1,20}))?", path):
                 data = notes_data(self.server.store, path)
                 if data is None:
                     return self.send(404, b'{"error":"Unknown notes range"}')

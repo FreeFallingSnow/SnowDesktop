@@ -211,3 +211,6 @@ def index_steam(book, root, git, read, safe, index_sources, observation, build):
     book["steam"] = dict(builds=builds, promotions=promotions, windows=windows, parents=parents,
                          latest=endpoint(latest), lastTest=endpoint(tests[-1]) if tests else None, review=review,
                          tail=tail, warnings=sorted(set(warnings)), branch=branch)
+    if latest and latest.get("source") in mapped:
+        base = latest["source"]
+        book["steam"]["publicBridge"] = dict(base=base, mappedBase=dev["base"], tailStart=mapped[base])

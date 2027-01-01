@@ -81,6 +81,11 @@
       </div>
       <div id="records"></div>
       <div id="preview" hidden>
+       <div id="previewRanges" role="group" aria-label="公告预览范围">
+        <button type="button" data-range="development">整个分支</button>
+        <button type="button" data-range="since" aria-describedby="baselineNotice">上次公开发版至今</button>
+       </div>
+       <p id="baselineNotice" hidden>还没有可用的 Steam 公开发版基线，请先核对正式版和发行源码。</p>
        <div class="tools">
         <select id="format" aria-label="导出格式"><option value="zh">中文审阅稿</option><option value="steam">Steam 中文正文</option><option value="github">GitHub 中英双语</option></select>
         <button type="button" id="copy">复制</button><button class="primary" type="button" id="download">下载草稿</button>

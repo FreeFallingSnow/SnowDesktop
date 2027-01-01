@@ -11,7 +11,7 @@ import time
 sys.dont_write_bytecode = True
 from build_wait_tasks import atomic, lease, utc, HEX, TASK
 from build_ledger_backup import backup, is_backup_commit, ledger_path
-from build_notes_view import CHANNELS, EVIDENCE, KINDS, STATES, VERSION, project, steam_summary
+from build_notes_view import CHANNELS, EVIDENCE, KINDS, STATES, VERSION, project, steam_summary, steam_window
 from build_notes_steam import index_steam
 from build_notes_receipts import refresh_public, upload_receipt
 
@@ -129,7 +129,7 @@ def sync(book, args, observation=None):
         capture(book, "development", base, head)
     else:
         check(old["target"] == head, "HEAD diverged. Review history before using sync --base")
-    if not args.quiet or not old or (args.receipt and any(
+    if not args.quiet or not old or args.base or (args.receipt and any(
             book["sources"][s]["subject"].startswith("chore(steam): 记录 ")
             for s in book["ranges"]["development"]["commits"][len(old["commits"]):])):
         index_steam(book, ROOT, git, read, safe, index_sources, observation, args.build)
@@ -441,7 +441,7 @@ def main():
             print(json.dumps(backup(path, book, required=True)))
             return
         if segment:
-            check(segment in book.get("steam", {}).get("windows", {}), "Unknown Steam segment; sync and check Build IDs")
+            check(steam_window(book, segment) is not None, "Unknown Steam segment; sync and check Build IDs")
         if action in ("list", "export"):
             check(segment or args.channel in book["ranges"], "Set the reviewed channel range first")
             output(project(book, args.channel, segment), args)

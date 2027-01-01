@@ -752,6 +752,7 @@ scripts\build.bat feedback backup
 
 ```bat
 scripts\build.bat notes sync --public --build BUILD_ID
+scripts\build.bat notes list --channel steam --segment since-public --full
 scripts\build.bat notes list --channel steam --segment test-BUILD_ID --full
 scripts\build.bat notes list --channel steam --segment public-BUILD_ID --full
 scripts\build.bat notes export --channel steam --segment review-BUILD_ID --format steam
@@ -759,6 +760,7 @@ scripts\build.bat notes export --channel steam --segment review-BUILD_ID --forma
 
 - `sync --public` 通过 SteamCMD 匿名刷新 App 信息，原始回查留在本版 `steampipe/receipts/public-<Build>/`。可指定 `--steamcmd 路径`，客户端处理遵循[恢复规则](../.agents/rules/delivery.md#steamcmd-客户端恢复)。普通看板刷新和日常提交只读本地记录，不登录 Steam。暂不确定目标时先省略 `--build` 查看最新记录，再核实发行目标。
 - 核对 `steam.latest`、`lastTest`、`history` 和 `warnings`。历史中的 `recorded` 表示查到独立 public 生效提交。带 `--build` 时按返回的 `steam.review` 取稿。拟发布目标用 `review-编号` 对当前正式版，目标已转正用 `public-编号` 对上次正式版。回查失败或未返回有效区间时，先对照 Steamworks 历史补齐证据。离线期间多次转正、回退、同一 Build 重复生效不能只靠当前快照恢复。
+- `since-public` 从最近一次核实的 Steam 正式版源码之后预览到当前分支最新已登记提交。此范围随登记更新，可供审阅和导出，不能用于归档已发布的公告。跨版本首次使用时可用 `notes sync` 核对源码衔接。
 - `test-编号` 比较两次相邻测试源码，`candidate-编号` 比较测试发布时的正式版与本次测试。起点不含，终点包含。跨版本时核对压缩前后完整 Git 树，保留上版 Steam 目标之后尚未进入 Steam 的提交。记录中的源码以打包时内容为准。每次整理需再核对最终差异、实际载荷和事实依据。
 - SteamPipe 成功上传后自动索引本次回执，按 SetLive、Build、Depot 清单、打包快照和 Git 文件内容匹配发行源码。预览不登记。失败只重试 `notes sync --upload 上传日志文件名` 或补齐发行记录再同步，勿重复上传。实际生效仍按[发布登记](../.agents/rules/delivery.md#每次-steam-生效的-git-记录)保存，完成后运行 `notes sync`。已核对的正式公告可用 `notes shipped steam --segment public-编号 --rev N --proof "依据"` 另行归档。
 - 旧版用 `notes sync --version A.B.C.0` 从本地同名版本分支、发布记录与历史回查重建，无需切换检出。整理、查询或归档旧版也加 `--version`。不会根据提交标题编造玩家文案。

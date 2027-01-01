@@ -34,6 +34,11 @@ body:has(#fixture:not([hidden])) #notesPane{max-height:calc(100dvh - 40px)}
 #notesPane nav button{border:0;padding:10px 0 11px;color:var(--sub);border-radius:0;border-bottom:2px solid transparent;font-size:14px}
 #notesPane nav button[aria-pressed=true]{box-shadow:inset 0 -2px var(--accent);font-weight:550;color:var(--accent)}
 #notesPane :is(#filters,#preview){padding:17px 0}
+#previewRanges{display:inline-flex;max-width:100%;gap:3px;padding:3px;margin-bottom:12px;background:#edf2f8;border-radius:9px}
+#notesPane #previewRanges button{border:1px solid transparent;background:transparent;color:var(--sub);padding:5px 12px}
+#notesPane #previewRanges button:hover:not(:disabled){color:var(--accent)}
+#notesPane #previewRanges button[aria-pressed=true]{background:#fff;color:var(--accent);border-color:#d4e1f6;font-weight:550;box-shadow:0 1px 3px #273c5a12}
+#notesPane #baselineNotice{font-size:13px;margin-bottom:12px}
 #notesPane #search{flex:1;min-width:128px}
 #notesPane details{border-top:1px solid var(--line)}
 #notesPane summary{display:block;list-style:none;position:relative;padding:16px 30px 16px 8px;font-weight:400}
