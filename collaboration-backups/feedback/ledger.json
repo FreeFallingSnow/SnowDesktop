@@ -2214,6 +2214,23 @@
       "rev": 4,
       "action": "update",
       "utc": "2027-01-01T03:30:47.514072+00:00"
+    },
+    {
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "open",
+      "title": "整版更新日志逐条修订和核对基线需要反复启动同一入口",
+      "summary": "notes edit 和 notes baseline 每次接受一个条目。全版审阅时即使已逐条核对，仍须为每条分别执行入口、读取和保存版本记录。",
+      "next": "评估提供一次提交多条显式编辑和基线核对的入口，逐条保留修订校验、适用范围、失败定位与原历史。",
+      "proof": "1.0.22.0 修订 517 至 532 对同一测试段逐项执行 16 次 notes baseline。scripts/build_notes.py 的 edit 与 baseline 均要求单个条目名和修订号。CF-061 已解决历史基线可补录的问题。",
+      "impact": "同一轮核对反复启动进程，产生中间修订和额外回执。",
+      "source": "observed",
+      "task": "notes-review-scope",
+      "batch": "87826425d28745be8fe8ef8500d9051e",
+      "id": "CF-070",
+      "rev": 1,
+      "action": "add",
+      "utc": "2027-01-01T03:53:18.306458+00:00"
     }
   ]
 }
