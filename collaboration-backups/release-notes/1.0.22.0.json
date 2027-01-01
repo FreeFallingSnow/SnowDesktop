@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 568,
+  "revision": 578,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1484,13 +1484,40 @@
     },
     "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2": {
       "subject": "fix(widget): 放大并排布局中的处理器和显卡百分比 / Enlarge CPU and GPU percentages beside telemetry"
+    },
+    "ae399bb45470a31bd3a884d8415d9e66bc2077cb": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r568 / Back up release notes v1.0.22.0 r568",
+      "ledgerBackup": true
+    },
+    "6894bc04054a9fc550edd67ef6496bea0b1542df": {
+      "subject": "fix(popup): 防止组件弹窗旁的堆叠指示贴边时跨屏闪烁 / Prevent cross-monitor flashes as stack indicators move beside widget popups",
+      "task": "monitor-large-figure",
+      "batch": "bb94d543339142b6aeff5c0061ad4f3e",
+      "edit": 0,
+      "taskName": "放大单项监控主读数并排查设备弹窗触发堆叠指示跨屏闪烁"
+    },
+    "a436e751f84cd481b42f19609dcc7639938e132a": {
+      "subject": "feat(widget): 单项监控在原弹窗切换设备与电池详情 / Navigate device and battery pages inside the Single Monitor popover"
+    },
+    "ced36361064645cd086194aacf3cfbf9f45dffd5": {
+      "subject": "fix(widget): 单项监控详情滚动条贴近弹窗边缘 / Align the Single Monitor detail scrollbar with the popover edge"
+    },
+    "bda481991ba09db553ef52517259e934f98b8830": {
+      "subject": "fix(widget): 为四个仅保留主图的组件声明空图库 / Declare empty galleries for four cover-only widgets"
+    },
+    "fe274cf7acce8309535d0bfa99edc345687c51e1": {
+      "subject": "fix(dock): 拖拽期间继续播放图标退出动画 / Keep Dock icon exits animating during drags",
+      "task": "dock-exit-drag",
+      "batch": "91de1ca735e947afaa49ee46c1aeb24b",
+      "edit": 0,
+      "taskName": "修复 Dock 拖拽期间图标退出动画卡住"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2",
+      "target": "fe274cf7acce8309535d0bfa99edc345687c51e1",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1740,7 +1767,13 @@
         "d9230f79fec8b4486fd4e327bb6ae4c65a6b7b0c",
         "4368eb756d21aac415ba58d0897afb3176f37856",
         "724e998f94013f080100f8763b9ceea707f80e83",
-        "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2"
+        "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2",
+        "ae399bb45470a31bd3a884d8415d9e66bc2077cb",
+        "6894bc04054a9fc550edd67ef6496bea0b1542df",
+        "a436e751f84cd481b42f19609dcc7639938e132a",
+        "ced36361064645cd086194aacf3cfbf9f45dffd5",
+        "bda481991ba09db553ef52517259e934f98b8830",
+        "fe274cf7acce8309535d0bfa99edc345687c51e1"
       ],
       "prior": []
     }
@@ -12952,6 +12985,39 @@
         "action": "edit",
         "utc": "2027-01-01T11:09:16.851194+00:00",
         "rev": 4
+      },
+      {
+        "tasks": [
+          "kitten-floating-preview",
+          "workshop-refresh-release"
+        ],
+        "commits": [
+          "95a9ef9d413a7b6adeee02e60b29d744c9e5bfed",
+          "9cc4149c86f61c51a9beb97218c16b5c10f1960f",
+          "9e093184785148f43c425e4bb98834bcb70b9187",
+          "724e998f94013f080100f8763b9ceea707f80e83",
+          "bda481991ba09db553ef52517259e934f98b8830"
+        ],
+        "at": "bda481991ba09db553ef52517259e934f98b8830",
+        "changeAt": "bda481991ba09db553ef52517259e934f98b8830",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "工坊官方社区组件图片与图库清单独立发布，不随主应用分发。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T15:25:47.507867+00:00",
+        "rev": 5
       }
     ],
     "widget-add-bar-context": [
@@ -13239,6 +13305,130 @@
         "action": "add",
         "utc": "2027-01-01T11:09:17.857791+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [
+          "kitten-floating-preview",
+          "monitor-large-figure"
+        ],
+        "commits": [
+          "4368eb756d21aac415ba58d0897afb3176f37856",
+          "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2"
+        ],
+        "at": "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2",
+        "changeAt": "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "单项监控 1.0.23 的字号与主封面在社区包交付，不进入应用更新公告。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T14:53:14.593465+00:00",
+        "rev": 2
+      },
+      {
+        "tasks": [
+          "kitten-floating-preview",
+          "monitor-large-figure"
+        ],
+        "commits": [
+          "4368eb756d21aac415ba58d0897afb3176f37856",
+          "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2",
+          "a436e751f84cd481b42f19609dcc7639938e132a"
+        ],
+        "at": "a436e751f84cd481b42f19609dcc7639938e132a",
+        "changeAt": "a436e751f84cd481b42f19609dcc7639938e132a",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "单项监控 1.0.24 的主读数和弹窗导航只随官方社区组件发布，独立于宿主公告。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T15:15:41.468061+00:00",
+        "rev": 3
+      },
+      {
+        "tasks": [
+          "kitten-floating-preview",
+          "monitor-large-figure",
+          "workshop-refresh-release"
+        ],
+        "commits": [
+          "4368eb756d21aac415ba58d0897afb3176f37856",
+          "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2",
+          "a436e751f84cd481b42f19609dcc7639938e132a",
+          "ced36361064645cd086194aacf3cfbf9f45dffd5"
+        ],
+        "at": "ced36361064645cd086194aacf3cfbf9f45dffd5",
+        "changeAt": "ced36361064645cd086194aacf3cfbf9f45dffd5",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "单项监控 1.0.25 的详情滚动条随官方社区组件发布，不随主应用分发。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T15:22:35.208050+00:00",
+        "rev": 4
+      }
+    ],
+    "widget-popup-stack-seam": [
+      {
+        "tasks": [
+          "monitor-large-figure"
+        ],
+        "commits": [
+          "6894bc04054a9fc550edd67ef6496bea0b1542df"
+        ],
+        "at": "6894bc04054a9fc550edd67ef6496bea0b1542df",
+        "changeAt": "6894bc04054a9fc550edd67ef6496bea0b1542df",
+        "state": "include",
+        "kind": "fix",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed a flash on the other monitor when a widget popup pushes the stack indicator to the edge of the screen.",
+        "enDetail": "",
+        "title": "修复组件弹窗把堆叠圆点挤到屏幕边缘时，另一块屏幕上会闪过弹窗的问题。",
+        "detail": "",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "运行 7fb88a1285aa437f8ea5f32c716df660 双屏设备选择面板，核对指示位置与两次 270 帧录制。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T15:03:10.234742+00:00",
+        "rev": 1
       }
     ]
   },
@@ -13325,7 +13515,7 @@
     }
   },
   "publications": [],
-  "updated": "2027-01-01T14:53:11.716299+00:00",
+  "updated": "2027-01-01T15:37:12.740642+00:00",
   "steam": {
     "builds": [
       {
