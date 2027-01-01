@@ -4676,6 +4676,82 @@ void StatusBar::ObserveForeground(HWND foreground, DWORD eventTime)
     // Reconcile it even when the observed fullscreen HWND did not change.
     NotifyWindowObservations();
 }
+std::optional<StatusBar::WidgetPreview> StatusBar::PrepareWidgetPreview(
+    HMONITOR monitor, WidgetBarPosition position, int extent, int cropWidth) const
+{
+    if (extent <= 0 || cropWidth <= 0 || impl_->removingWindows) return {};
+    for (const auto& [id, window] : impl_->windows)
+    {
+        (void)id;
+        if (!window || window->monitor != monitor || window->failed || !window->positioned) continue;
+        const auto screen = window->placedBounds;
+        const LONG width = screen.right - screen.left, height = screen.bottom - screen.top;
+        if (width <= 0 || height <= 0) return {};
+        const float scale = window->TrayScale();
+        const bool merged = window->mergedDockHeight > 0;
+        const bool search = window->dockQuickSearch;
+        const bool clockRight = impl_->settings.timeNotificationRightAligned;
+        auto text = impl_->text;
+        StatusBarDrawResources resources;
+        if (FAILED(resources.PrepareText(text.Get(), scale))) return {};
+
+        // Reuse the drop layout on a private copy. In particular, revealing
+        // the new item must not scroll the live bar or change its hit targets.
+        auto items = window->items;
+        auto layout = window->contentLayout;
+        layout.previewingOrder = true;
+        BarWidgetDropTarget pending;
+        pending.position = position;
+        pending.requestedExtent = extent;
+        pending.index = items.size();
+        InsertStatusBarWidgetDropPreview(items, pending, {});
+        ApplyStatusBarAppNameOrder(items, impl_->settings.foregroundAppNameBefore,
+            impl_->settings.foregroundAppNameAfter, merged && search);
+        const auto gap = std::find_if(items.begin(), items.end(), [](const auto& item) {
+            return item.key == kStatusBarWidgetDropPreviewKey;
+        });
+        const auto arrange = [&] {
+            return ArrangeStatusBarContent(text.Get(), resources.format.Get(), resources.readoutDigitAdvance,
+                items, width, height, scale, merged, clockRight, layout, search, nullptr);
+        };
+        if (gap == items.end() || FAILED(arrange())) return {};
+        auto& lane = position == WidgetBarPosition::StatusTrailing ? layout.statusRight :
+            position == WidgetBarPosition::DockTrailing ? layout.dockRight : layout.left;
+        if (lane.Reveal(gap->contentBounds) && FAILED(arrange())) return {};
+        const RECT slot = gap->contentBounds;
+        if (IsRectEmpty(&slot)) return {};
+
+        // Only move the viewport. Never squeeze a monitor's worth of icons
+        // into the preview. Near an end, take the extra context on the other side.
+        const LONG left = std::clamp((slot.left + slot.right - cropWidth) / 2, 0L,
+            std::max(0L, width - cropWidth));
+        const RECT crop{left, 0, left + cropWidth, height};
+        WidgetPreview result;
+        result.slot = slot;
+        OffsetRect(&result.slot, -left, 0);
+        if (merged && IntersectRect(&result.dock, &crop, &layout.dockContent))
+        {
+            result.dock = layout.dockContent;
+            OffsetRect(&result.dock, -left, 0);
+        }
+        result.screenBounds = crop;
+        OffsetRect(&result.screenBounds, screen.left, screen.top);
+        result.draw = [items = std::move(items), layout = std::move(layout), text, width, height,
+            scale, merged, search, clockRight, crop, appearance = window->appearance,
+            palette = window->retainedPalette.value_or(StatusBarPalette{})](ID2D1DeviceContext* context, RECT band) mutable {
+            D2D1_MATRIX_3X2_F saved{};
+            context->GetTransform(&saved);
+            context->SetTransform(D2D1::Matrix3x2F::Translation(
+                static_cast<float>(band.left - crop.left), static_cast<float>(band.top)));
+            DrawStatusBarContent(context, text.Get(), items, width, height, scale, appearance, palette,
+                {}, false, 0, merged, clockRight, &layout, search, &crop);
+            context->SetTransform(saved);
+        };
+        return result;
+    }
+    return {};
+}
+
 PersonalizationSettings StatusBar::AppearanceForMonitor(HMONITOR monitor) const
 {
     for (const auto& [id, window] : impl_->windows)

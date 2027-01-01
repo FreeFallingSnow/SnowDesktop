@@ -131,6 +131,7 @@ public:
     void DrawChrome(ID2D1DeviceContext* context, POINT mousePt) override;
     void DrawContents(ID2D1DeviceContext* context) override;
     void DrawContents(ID2D1DeviceContext* context, const RECT* damage);
+    void DrawMainPreview(ID2D1DeviceContext* context, RECT destination, bool trailing);
     RECT GetBounds() const override;
     BarStyle GetInsertionStyle() const override;
     std::vector<Item*> GetSelectedItems() const override;
@@ -285,6 +286,7 @@ public:
 
 private:
     RECT GetMainInteractiveBounds(bool withInsertion = true) const;
+    void DrawContents(ID2D1DeviceContext* context, const RECT* damage, bool preview);
     unsigned WidgetDpi() const;
     int WidgetPadding() const;
     int WidgetGap() const;

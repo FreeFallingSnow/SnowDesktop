@@ -36,7 +36,6 @@
 #include "shell/shell_new_menu.h"
 #include "navigation/search_match.h"
 #include "widget/preview/widget_preview_stage.h"
-#include "widget/preview/widget_preview_status_bar.h"
 #include "widget/runtime/widget_menu_catalogue.h"
 #include "widget/packages/widget_package_image_cache.h"
 #include "shell/shell_extension_catalogue.h"
@@ -401,37 +400,6 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
 
     const size_t pageCount = LuaWidgetMenuPageCount(luaWidgets.size());
     page = std::min(page, pageCount - 1);
-    // The last page may have just one row. Keep both arrows above the
-    // varying results so the next click cannot fall outside the popup.
-    if (pageCount > 1)
-    {
-        Item previous;
-        previous.command = kContextAddLuaWidgetPreviousPage;
-        previous.glyph = L"\uF15B";
-        previous.enabled = page > 0;
-        previous.inlineAction = true;
-        previous.inlineGroup = inlineGroup;
-        items.push_back(std::move(previous));
-
-        Item status;
-        status.command = kContextAddLuaWidgetPageStatus;
-        status.label = _LFW("app.menu.lua_widgets_page",
-            std::to_wstring(page + 1), std::to_wstring(pageCount));
-        status.enabled = false;
-        status.inlineAction = true;
-        status.inlineGroup = inlineGroup;
-        items.push_back(std::move(status));
-
-        Item next;
-        next.command = kContextAddLuaWidgetNextPage;
-        next.glyph = L"\uF181";
-        next.enabled = page + 1 < pageCount;
-        next.inlineAction = true;
-        next.inlineGroup = inlineGroup;
-        items.push_back(std::move(next));
-        ++inlineGroup;
-        items.push_back({ 0, L"", L"", false, false, true });
-    }
     const size_t first = page * kLuaWidgetMenuPageSize;
     const size_t last = std::min(
         luaWidgets.size(), first + kLuaWidgetMenuPageSize);
@@ -456,6 +424,37 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
         items.push_back(std::move(preview));
     }
 
+    if (pageCount > 1)
+    {
+        items.push_back({ 0, L"", L"", false, false, true });
+        // A short last page keeps the same footer and scroll range. The
+        // reserved space has no commands, focus stops or hit targets.
+        items.back().spaceBeforeRows = static_cast<int>(kLuaWidgetMenuPageSize - (last - first));
+        Item previous;
+        previous.command = kContextAddLuaWidgetPreviousPage;
+        previous.glyph = L"\uF15B";
+        previous.enabled = page > 0;
+        previous.inlineAction = true;
+        previous.inlineGroup = inlineGroup;
+        items.push_back(std::move(previous));
+
+        Item status;
+        status.command = kContextAddLuaWidgetPageStatus;
+        status.label = _LFW("app.menu.lua_widgets_page",
+            std::to_wstring(page + 1), std::to_wstring(pageCount));
+        status.enabled = false;
+        status.inlineAction = true;
+        status.inlineGroup = inlineGroup;
+        items.push_back(std::move(status));
+
+        Item next;
+        next.command = kContextAddLuaWidgetNextPage;
+        next.glyph = L"\uF181";
+        next.enabled = page + 1 < pageCount;
+        next.inlineAction = true;
+        next.inlineGroup = inlineGroup;
+        items.push_back(std::move(next));
+    }
     appendWorkshopAction();
     return items;
 }
@@ -959,6 +958,7 @@ DesktopApp::RenderWidgetMenuPreview(
         const float scale = static_cast<float>(previewDpi) / USER_DEFAULT_SCREEN_DPI;
         const float statusScale = scale * (merged ? 1.f : statusLayout.scale);
         const float effectScale = strip ? statusScale : 1.f;
+        int wallpaperX = stage.offsetX;
         const auto drawPanel = [&](RECT panel) {
             if (IsRectEmpty(&panel)) return;
             const LONG shortSide = std::min(panel.right - panel.left, panel.bottom - panel.top);
@@ -973,7 +973,7 @@ DesktopApp::RenderWidgetMenuPreview(
                     if (clip) context->PushLayer(D2D1::LayerParameters(ToD2DRect(panel), clip.Get()), nullptr);
                     snowdesktop::widget_preview::DrawStage(context.Get(), panel,
                         {fill.contentTheme == 1, fill.glassEnabled, fill.glassBlurRadius, radius},
-                        {stage.canvasWidth, stage.canvasHeight, stage.offsetX + static_cast<int>(panel.left),
+                        {stage.canvasWidth, stage.canvasHeight, wallpaperX + static_cast<int>(panel.left),
                             stage.offsetY + static_cast<int>(panel.top)},
                         stage.wallpaper);
                     if (clip) context->PopLayer();
@@ -996,7 +996,7 @@ DesktopApp::RenderWidgetMenuPreview(
         const int measured = dockPreview
             ? previewEngine->MeasureWidgetDock(data->id, barMonitor, previewDpi, thickness, vertical)
             : presentation && !presentation->statusContent
-                ? static_cast<int>(std::ceil(28.f * scale))
+                ? static_cast<int>(std::ceil(28.f * statusScale))
                 : previewEngine->MeasureWidgetStatusBar(data->id, barMonitor, previewDpi, thickness, merged);
         const int spacing = std::max(1, static_cast<int>(std::lround(
             kDockSpacing * ResolveDockScale(dockLayout, merged))));
@@ -1004,7 +1004,28 @@ DesktopApp::RenderWidgetMenuPreview(
             ? DockWidgetEndPadding(crossPadding) : static_cast<int>(std::lround(8.f * scale))));
         const int available = std::max(1, barLength - 2 * (margin + inset));
         const int length = std::clamp(measured, 1, available);
-        const auto& icons = scene->Items();
+        DockContainer* liveDock = nullptr;
+        if (dockPreview || merged)
+            for (const auto& container : containers_)
+            {
+                auto* candidate = dynamic_cast<DockContainer*>(container.get());
+                if (candidate && candidate->GetMonitor() == barMonitor)
+                {
+                    liveDock = candidate;
+                    break;
+                }
+            }
+        // Reflow a copy at monitor width before cropping. Nothing on the
+        // live surface is moved, scrolled or registered as a new widget.
+        const auto liveStrip = strip && statusBar_
+            ? statusBar_->PrepareWidgetPreview(barMonitor, barPosition, length, barLength)
+            : std::nullopt;
+        if (liveStrip && stage.wallpaper)
+        {
+            MONITORINFO info{sizeof(info)};
+            if (GetMonitorInfoW(barMonitor, &info))
+                wallpaperX += liveStrip->screenBounds.left - info.rcMonitor.left;
+        }
         const bool trailing = IsTrailingWidgetPosition(barPosition);
         const int iconSize = std::max(1, merged ? static_cast<int>(std::lround(
             (crossSize - 2 * MergedDockVerticalPadding(crossSize, spacing)) *
@@ -1013,7 +1034,7 @@ DesktopApp::RenderWidgetMenuPreview(
         const int freeLength = available - length;
         const bool multiIsland = dockPreview && !edgeAttached && !dockLayout.singleIsland;
         const int islandGap = multiIsland ? DockWidgetIslandGap(spacing) : 0;
-        const bool neighbours = dockPreview && !icons.empty() &&
+        const bool neighbours = dockPreview && !liveStrip && liveDock &&
             freeLength >= islandGap + spacing + iconSize / 2;
         // Keep the real pitch and center a viewport that cuts through an app,
         // not the gap between app icons. Preserve a gutter on all closed ends.
@@ -1023,8 +1044,9 @@ DesktopApp::RenderWidgetMenuPreview(
             ? (remaining - reveal) % iconStep : 0;
         const int first = trim / 2;
         const int last = barLength - (trim - first);
-        const int start = neighbours ? (trailing ? last - margin - inset - length : first + margin + inset)
-                                     : (barLength - length) / 2;
+        const int start = liveStrip ? std::clamp<int>(liveStrip->slot.left, 0, barLength - length) :
+            neighbours ? (trailing ? last - margin - inset - length : first + margin + inset)
+                       : (barLength - length) / 2;
         RECT band = stageBounds;
         InflateRect(&band, vertical ? -margin : 0, vertical ? 0 : -margin);
         if (strip)
@@ -1046,7 +1068,7 @@ DesktopApp::RenderWidgetMenuPreview(
             const RECT viewport = DockWidgetAxisRect(stageBounds, vertical, first, last);
             context->PushAxisAlignedClip(ToD2DRect(viewport), D2D1_ANTIALIAS_MODE_ALIASED);
             widget_preview::DrawStage(context.Get(), stageBounds, {stage.lightTheme, false, 0.f, 0.f},
-                {stage.canvasWidth, stage.canvasHeight, stage.offsetX, stage.offsetY}, stage.wallpaper);
+                {stage.canvasWidth, stage.canvasHeight, wallpaperX, stage.offsetY}, stage.wallpaper);
         }
         if (!edgeAttached && neighbours)
         {
@@ -1068,22 +1090,23 @@ DesktopApp::RenderWidgetMenuPreview(
             }
         }
         else drawPanel(DockWidgetAxisRect(band, vertical, margin, barLength - margin));
-        if (!dockPreview)
-            widget_preview::DrawStatusNeighbours(context.Get(), dwriteFactory_.Get(), band,
-                targetBounds, statusScale, barAppearance, merged);
-        if (neighbours)
+        if (liveStrip)
         {
-            const int cross = (vertical ? band.left : band.top) + (crossSize - iconSize) / 2;
-            const RECT iconBounds = vertical ? RECT{cross, 0, cross + iconSize, 0} : RECT{0, cross, 0, cross + iconSize};
-            int axis = trailing ? mainStart - spacing - iconSize : mainStart + spacing;
-            for (const auto& sample : icons)
+            context->PushAxisAlignedClip(ToD2DRect(band), D2D1_ANTIALIAS_MODE_ALIASED);
+            liveStrip->draw(context.Get(), band);
+            if (liveDock && !IsRectEmpty(&liveStrip->dock))
             {
-                if (axis >= barLength || axis + iconSize <= 0) break;
-                if (const auto* item = scene->FindDesktopItem(sample.key))
-                    DrawIconBitmap(context.Get(), GetTargetIconBitmap(context.Get(), item->iconBitmap, item->layoutKey),
-                        DockWidgetAxisRect(iconBounds, vertical, axis, axis + iconSize));
-                axis += direction * iconStep;
+                auto main = liveStrip->dock;
+                OffsetRect(&main, band.left, band.top);
+                liveDock->DrawMainPreview(context.Get(), main, trailing);
             }
+            context->PopAxisAlignedClip();
+        }
+        else if (neighbours)
+        {
+            const RECT main = DockWidgetAxisRect(band, vertical, trailing ? first : mainStart,
+                trailing ? mainStart : last);
+            liveDock->DrawMainPreview(context.Get(), main, trailing);
         }
         // Very long labels still get the allocation used by the Lua size
         // callback. Scale the complete item uniformly instead of cutting it.
@@ -1854,9 +1877,7 @@ DesktopApp::BuildAddWidgetMenuPreview(
         if (barTarget && &variant != &variants.front()) continue;
         for (const auto& preset : presets)
         {
-            const bool needsDockIcons = barTarget ? snowdesktop::IsDockWidgetPosition(*barTarget)
-                : barPresentation && barPresentation->dock;
-            auto scene = makeScene(needsDockIcons);
+            auto scene = makeScene();
             DesktopWidget root;
             root.type = DesktopWidgetType::LuaScript;
             root.packageId = packageId;
@@ -1916,7 +1937,7 @@ DesktopApp::BuildAddWidgetMenuPreview(
                     const auto origin = [](LONG axisCenter, LONG size, LONG first, LONG last) {
                         return std::clamp(axisCenter - size / 2, first, std::max(first, last - size));
                     };
-                    const LONG left = origin(vertical ? center.x : focus.x, card.previewWidth,
+                    const LONG left = strip ? geometry.screen.left : origin(vertical ? center.x : focus.x, card.previewWidth,
                         geometry.screen.left, geometry.screen.right);
                     const LONG top = origin(vertical ? focus.y : center.y, card.previewHeight,
                         geometry.screen.top, geometry.screen.bottom);

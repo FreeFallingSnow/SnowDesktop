@@ -5124,17 +5124,43 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context)
 
 void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage)
 {
-    if (titleMarqueeWindow_ && (!app_ || WindowTitleAtPoint(app_->lastMousePoint_) != titleMarqueeWindow_))
+    DrawContents(context, damage, false);
+}
+
+void DockContainer::DrawMainPreview(ID2D1DeviceContext* context, RECT destination, bool trailing)
+{
+    if (!context || !app_ || IsRectEmpty(&destination)) return;
+    const RECT source = EdgeChromeBounds(GetBounds());
+    if (IsRectEmpty(&source)) return;
+    const bool vertical = IsVertical();
+    const auto dx = vertical ? (destination.left + destination.right - source.left - source.right) / 2 :
+        trailing ? destination.right - source.right : destination.left - source.left;
+    const auto dy = !vertical ? (destination.top + destination.bottom - source.top - source.bottom) / 2 :
+        trailing ? destination.bottom - source.bottom : destination.top - source.top;
+    D2D1_MATRIX_3X2_F saved{};
+    context->GetTransform(&saved);
+    context->PushAxisAlignedClip(D2D1::RectF(static_cast<float>(destination.left), static_cast<float>(destination.top),
+        static_cast<float>(destination.right), static_cast<float>(destination.bottom)), D2D1_ANTIALIAS_MODE_ALIASED);
+    context->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(dx), static_cast<float>(dy)));
+    DrawContents(context, nullptr, true);
+    context->SetTransform(saved);
+    context->PopAxisAlignedClip();
+}
+
+void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage, bool preview)
+{
+    if (!preview && titleMarqueeWindow_ && (!app_ || WindowTitleAtPoint(app_->lastMousePoint_) != titleMarqueeWindow_))
     {
         titleMarqueeWindow_ = nullptr;
         titleMarqueeAnimating_ = false;
     }
-    if (app_ && !windowTitleLayouts_.empty() && !IsTitleTransitioning())
+    if (!preview && app_ && !windowTitleLayouts_.empty() && !IsTitleTransitioning())
         std::erase_if(windowTitleLayouts_, [this](const auto& entry) {
             return !app_->dockTaskWindowTitles_.contains(entry.first);
         });
     if (!context || !app_) return;
-    snowdesktop::SystemIconPlaceholderDemand::Paint placeholderPaint(app_->systemIconDemand_,
+    std::optional<snowdesktop::SystemIconPlaceholderDemand::Paint> placeholderPaint;
+    if (!preview) placeholderPaint.emplace(app_->systemIconDemand_,
         snowdesktop::SystemIconPlaceholderDemand::Host::Dock, this);
     const auto& slots = GetSlots();
     const size_t fixedCount = SortableEntryCount();
@@ -5155,7 +5181,7 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage
     const bool lt = app_->CurrentDockAppearance(monitor).contentTheme == 1;
     const auto& layout = GetMagnificationLayout();
     const POINT pointer = app_->lastMousePoint_;
-    const RECT magnificationFocus = ResolveMagnificationFocusRect(pointer, layout);
+    const RECT magnificationFocus = preview ? RECT{} : ResolveMagnificationFocusRect(pointer, layout);
     auto isFocused = [&](const RECT& rect) {
         return !IsRectEmpty(&magnificationFocus) &&
             EqualRect(&rect, &magnificationFocus) != FALSE;
@@ -5616,6 +5642,7 @@ void DockContainer::DrawContents(ID2D1DeviceContext* context, const RECT* damage
         drawSearch();
         drawPendingFiles(true);
     }
+    if (preview) return;
     DrawWidgetRegions(context, damage);
     if (const auto focused = FocusedKeyboardTarget())
     {

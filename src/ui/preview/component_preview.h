@@ -253,7 +253,7 @@ private:
     void StartHoverTimer(UINT delay);
     std::wstring ModelIdentity(const Model& model) const;
     void ApplyWindowAppearance();
-    POINT ResolvePosition(const RECT& menuBounds, UINT dpi, int placementHeight) const;
+    POINT ResolvePosition(const RECT& menuBounds, UINT dpi) const;
     static LRESULT CALLBACK WindowProc(
         HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
 

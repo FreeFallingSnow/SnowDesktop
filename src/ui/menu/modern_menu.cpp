@@ -1876,6 +1876,7 @@ private:
         {
             const int index = regularIndices[position];
             const Item& item = (*popup.items)[index];
+            contentTop += item.spaceBeforeRows * metrics_.rowHeight;
             if (item.inlineAction)
             {
                 size_t runEnd = position;

@@ -103,6 +103,8 @@ struct Item
     /** The main command in an inline row keeps the regular label and checkmark layout. */
     bool inlinePrimary = false;
     InlineContent inlineContent = InlineContent::Default;
+    // Optional non-interactive space before a row, in normal row heights.
+    int spaceBeforeRows = 0;
     friend bool operator==(const Item&, const Item&) = default;
 };
 

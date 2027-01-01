@@ -210,6 +210,15 @@ public:
         std::wstring_view sourceId, BarWidgetDropCapabilities allowed, const WidgetDropMeasure& measure = {}) const;
     void SetWidgetDropPreview(const BarWidgetDropTarget* target, std::wstring_view sourceId = {},
         BarWidgetDropCapabilities guides = {});
+    // One synchronous, monitor-local preview. The slot and Dock are relative
+    // to the cropped strip, while screenBounds locates its wallpaper.
+    struct WidgetPreview
+    {
+        RECT slot{}, dock{}, screenBounds{};
+        std::function<void(ID2D1DeviceContext*, RECT)> draw;
+    };
+    std::optional<WidgetPreview> PrepareWidgetPreview(HMONITOR monitor, WidgetBarPosition position,
+        int extent, int cropWidth) const;
     // Actual panel visibility, not the last click; monitor-local and UI-thread only.
     void SetTrayExpanded(HMONITOR monitor, bool expanded);
     std::optional<RECT> MergedDockArea(HMONITOR monitor) const;
