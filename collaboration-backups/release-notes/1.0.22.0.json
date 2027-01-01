@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 578,
+  "revision": 588,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1511,13 +1511,52 @@
       "batch": "91de1ca735e947afaa49ee46c1aeb24b",
       "edit": 0,
       "taskName": "修复 Dock 拖拽期间图标退出动画卡住"
+    },
+    "c9a0d6929772fb37fb75bf11dc31090f604baa65": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r578 / Back up release notes v1.0.22.0 r578",
+      "ledgerBackup": true
+    },
+    "e45d7d4fd8256ffb9eaca9e23a31c4ca17d1ffbb": {
+      "subject": "perf(widget): 减少局部刷新时的共享提交和输入法采样引起的窗口扫描 / Reduce shared commits on local refreshes and window scans caused by input method sampling",
+      "task": "idle-cost-270101",
+      "batch": "2d9478da1e2e431c952f66d02a3dc32f",
+      "edit": 0,
+      "taskName": "降低有声静置时的宿主调度与绘制开销并实测降幅"
+    },
+    "6f26897841c9cf62c46e4bf1eb230c4b1f36b6f4": {
+      "subject": "perf(widget): 缩小动态组件重绘范围并按歌词动作安排刷新 / Limit animated widget damage and pace lyric refreshes by motion",
+      "task": "audio-parity-270102",
+      "batch": "2e1cb5a164654c26912249c49f72aaa2",
+      "edit": 0,
+      "taskName": "降低播放音乐相对暂停时的桌面与 Dock 额外开销"
+    },
+    "d280871945e85d9097ac2096188feaf77a5cb61c": {
+      "subject": "perf(widget): 合并同帧的数据刷新与栏位动效重绘 / Coalesce bar animation repaints with same-frame data refreshes",
+      "task": "audio-parity-270102",
+      "batch": "47c4b34765724b4d8e187d971773c896",
+      "edit": 0,
+      "taskName": "降低播放音乐相对暂停时的桌面与 Dock 额外开销"
+    },
+    "ee781ef28acef7fe119c7b7a58a12e2af071f024": {
+      "subject": "perf(widget): 复用不同尺寸的 Dock 歌词排版 / Reuse lyric layouts across Dock sizes",
+      "task": "playback-smooth-270102",
+      "batch": "9a124a97378a43af8d5625068360d6c7",
+      "edit": 0,
+      "taskName": "保持音乐动效和流畅度并减少播放重绘开销"
+    },
+    "58ea2fe93eae4b4139923d7f74604409cf75ca3d": {
+      "subject": "perf(render): 复用桌面滚动图层并缩减闲置合成缓冲 / Reuse desktop marquee layers and trim idle composition buffers",
+      "task": "idle-efficiency-270102",
+      "batch": "c25b39d8b7524234951da832f0a796a4",
+      "edit": 0,
+      "taskName": "保留全部动效与流畅度并降低双屏静载 CPU GPU 内存和显存"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "fe274cf7acce8309535d0bfa99edc345687c51e1",
+      "target": "58ea2fe93eae4b4139923d7f74604409cf75ca3d",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1773,7 +1812,13 @@
         "a436e751f84cd481b42f19609dcc7639938e132a",
         "ced36361064645cd086194aacf3cfbf9f45dffd5",
         "bda481991ba09db553ef52517259e934f98b8830",
-        "fe274cf7acce8309535d0bfa99edc345687c51e1"
+        "fe274cf7acce8309535d0bfa99edc345687c51e1",
+        "c9a0d6929772fb37fb75bf11dc31090f604baa65",
+        "e45d7d4fd8256ffb9eaca9e23a31c4ca17d1ffbb",
+        "6f26897841c9cf62c46e4bf1eb230c4b1f36b6f4",
+        "d280871945e85d9097ac2096188feaf77a5cb61c",
+        "ee781ef28acef7fe119c7b7a58a12e2af071f024",
+        "58ea2fe93eae4b4139923d7f74604409cf75ca3d"
       ],
       "prior": []
     }
@@ -13430,6 +13475,147 @@
         "utc": "2027-01-01T15:03:10.234742+00:00",
         "rev": 1
       }
+    ],
+    "dock-exit-drag": [
+      {
+        "tasks": [],
+        "commits": [
+          "fe274cf7acce8309535d0bfa99edc345687c51e1"
+        ],
+        "at": "fe274cf7acce8309535d0bfa99edc345687c51e1",
+        "changeAt": "fe274cf7acce8309535d0bfa99edc345687c51e1",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "b547d08eb3de80391a9f428d55e2604f97e3951a",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Starting a drag no longer freezes the exit animation of a disappearing Dock icon.",
+        "enDetail": "",
+        "title": "Dock 图标正在消失时，开始拖拽不会再让退出动画卡住。",
+        "detail": "",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "旧版拖住时退出槽位至 602 ms 仍为 60 px。新版拖动运行图标或固定图标时，195 ms、209 ms 采样均已移除，按钮和拖拽预览仍有效；定向检查 9/9。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T15:37:25.739087+00:00",
+        "rev": 1
+      }
+    ],
+    "local-audio-widget-refresh": [
+      {
+        "tasks": [],
+        "commits": [
+          "e45d7d4fd8256ffb9eaca9e23a31c4ca17d1ffbb"
+        ],
+        "at": "e45d7d4fd8256ffb9eaca9e23a31c4ca17d1ffbb",
+        "changeAt": "e45d7d4fd8256ffb9eaca9e23a31c4ca17d1ffbb",
+        "state": "hold",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "A standalone refresh of the desktop audio spectrum takes less time to render.",
+        "enDetail": "",
+        "title": "桌面音频频谱单独刷新时，绘制一次所需的时间缩短了。",
+        "detail": "",
+        "reason": "暂缓公开。工作负载存在差异，仅证实局部刷新和内部窗口观察的开销变化，尚无整体占用改善或玩家可感知差异的同场景证据。",
+        "evidence": "checked",
+        "proof": "双屏实机两轮 18 秒追踪，单个音频组件绘制时平均呈现耗时从 1.656 降至 1.279 毫秒。按相同重绘面积加权，1.666 降至 1.275 毫秒。输入法采样线程的 158 个内部事件已过滤。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T16:16:14.033939+00:00",
+        "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "e45d7d4fd8256ffb9eaca9e23a31c4ca17d1ffbb",
+          "6f26897841c9cf62c46e4bf1eb230c4b1f36b6f4"
+        ],
+        "at": "6f26897841c9cf62c46e4bf1eb230c4b1f36b6f4",
+        "changeAt": "6f26897841c9cf62c46e4bf1eb230c4b1f36b6f4",
+        "state": "hold",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Animated desktop widgets redraw less of the unchanged area.",
+        "enDetail": "",
+        "title": "桌面组件播放动画时，减少了画面未变化区域的重绘。",
+        "detail": "",
+        "reason": "归并通用宿主的局部更新工作，保持暂缓。社区歌词独有调整留给工坊，主程序不写组件更新或未核实的整体降幅。",
+        "evidence": "checked",
+        "proof": "宿主双屏实测。前一轮单个音频组件绘制时共享提交率从 418/418 降至 1/449。本轮用社区桌面歌词 1.1.32 验证通用宿主，14 秒 824 次绘制均使用局部更新，平均 138525 像素。社区版 1.1.33 单独调整刷新节奏，未计入宿主结论。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T16:48:58.797364+00:00",
+        "rev": 2
+      }
+    ],
+    "bar-data-refresh-coalescing": [
+      {
+        "tasks": [],
+        "commits": [
+          "d280871945e85d9097ac2096188feaf77a5cb61c"
+        ],
+        "at": "d280871945e85d9097ac2096188feaf77a5cb61c",
+        "changeAt": "d280871945e85d9097ac2096188feaf77a5cb61c",
+        "state": "hold",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Dock and status bar widgets avoid redundant redraws of scrolling text and rotating covers during data updates.",
+        "enDetail": "",
+        "title": "Dock 和状态栏组件更新数据时，减少了滚动文字和旋转封面的重复绘制。",
+        "detail": "",
+        "reason": "有宿主路径追踪，玩家对流畅度的感受未验，暂缓公告。",
+        "evidence": "checked",
+        "proof": "同一音乐片段的双屏追踪各 14 秒。音乐控制组件 Dock 绘制结束后 8 毫秒内的相邻回放从 359 降至 6，仍有 450 次原生回放。状态栏分支由代码核对。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T17:01:04.749784+00:00",
+        "rev": 1
+      }
+    ],
+    "dock-text-size-cache": [
+      {
+        "tasks": [],
+        "commits": [
+          "ee781ef28acef7fe119c7b7a58a12e2af071f024"
+        ],
+        "at": "ee781ef28acef7fe119c7b7a58a12e2af071f024",
+        "changeAt": "ee781ef28acef7fe119c7b7a58a12e2af071f024",
+        "state": "hold",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Docks of different sizes can reuse their own text layouts when showing the same lyrics on multiple displays.",
+        "enDetail": "",
+        "title": "在多块屏幕上显示同一句歌词时，不同尺寸的 Dock 可以复用各自的文字排版。",
+        "detail": "",
+        "reason": "社区组件尚未发布，实屏观感待确认。",
+        "evidence": "checked",
+        "proof": "同曲双屏各约 14 秒，歌词 Dock 回调合计 289.83 毫秒降至 77.27 和 82.56 毫秒。现有定时和逐字高亮保留，横竖预览一致。适用社区桌面歌词 1.1.34 及本地宿主。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T17:21:35.715951+00:00",
+        "rev": 1
+      }
     ]
   },
   "checks": {
@@ -13515,7 +13701,7 @@
     }
   },
   "publications": [],
-  "updated": "2027-01-01T15:37:12.740642+00:00",
+  "updated": "2027-01-01T17:58:45.661206+00:00",
   "steam": {
     "builds": [
       {
