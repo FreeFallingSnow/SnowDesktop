@@ -2196,6 +2196,24 @@
       "rev": 1,
       "action": "add",
       "utc": "2026-12-31T15:07:55.300961+00:00"
+    },
+    {
+      "title": "更新日志缺译时不能直接定位条目，待核对为零仍需逐项查找",
+      "area": "看板与适配器",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "缺译定位有效。开发稿 r412 有四条只改详情后缺 enTitle，标题未变，双语预览为空，仍需逐条恢复标题。",
+      "next": "",
+      "proof": "notes list --full 的 missingTranslations 指向 bar-display-presets r5、widget-api-docs r3、widget-bar-compact-panel r2、widget-skill-editions r3。中文标题逐字等于各自上一修订。scripts/build_notes.py 236–239 会同时清空两处译文。",
+      "impact": "需核对历史并补回四个英文标题才能预览双语稿。",
+      "check": "可评估按实际变动的中文字段清除对应译文，保留缺译提示及不完整时的导出限制。",
+      "source": "observed",
+      "task": "notes-widget-scope",
+      "batch": "a7c6337487494757ab619d94edc40c52",
+      "id": "CF-060",
+      "rev": 4,
+      "action": "update",
+      "utc": "2027-01-01T03:30:47.514072+00:00"
     }
   ]
 }
