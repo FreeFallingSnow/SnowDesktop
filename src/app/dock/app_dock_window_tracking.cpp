@@ -819,11 +819,9 @@ void DesktopApp::RefreshDockRunningWindows(
         snowdesktop::performance::Value("dock", "running.discovery_deferred", {}, 1);
         return;
     }
-    // Dock slots own the DockEntryItem/DockRunningItem wrappers retained by a
-    // DragSession. The OLE nested loop continues to dispatch maintenance
-    // timers after capture and mouseDown_ are cleared, so rebuilding the
-    // running-app model here would invalidate those source pointers before
-    // native hand-back or synchronous drop completion.
+    // Keep discovery from replacing the running model during a gesture,
+    // including the OLE nested loop after capture and mouseDown_ are cleared.
+    // Existing presentations continue to animate in AdvanceDockRunningAnimations.
     if (mouseDown_ || snowdesktop::drag_input_rules::ShouldDeferModelReload(
             dragSession_.HasContext(),
             dragDropController_.IsTransportActive()))
@@ -2164,12 +2162,6 @@ std::wstring DesktopApp::GetDockWindowAppUserModelIdAsync(HWND window, bool* pen
 bool DesktopApp::AdvanceDockRunningAnimations(double nowMilliseconds)
 {
     snowdesktop::performance::Scope performanceScope("dock", "running.animation");
-    // Item wrappers may also be retained between button down and the drag
-    // threshold. Rebuilding animated slots in that interval invalidates them.
-    if (mouseDown_ || snowdesktop::drag_input_rules::ShouldDeferModelReload(
-            dragSession_.HasContext(), dragDropController_.IsTransportActive()))
-        return true;
-
     RECT desktopDirty{};
     bool hasDesktopDock = false;
     for (const auto& container : containers_)
@@ -2304,9 +2296,13 @@ bool DesktopApp::AdvanceDockRunningAnimations(double nowMilliseconds)
     std::erase_if(dockUnpinnedRunningApps_, [](const auto& app) { return app.presence.IsHidden(); });
     if (!changed) return keep;
     InvalidateDockContainers();
-    // Persistent hosts reconcile their own glass. Only a desktop-owned Dock
-    // can change the desktop backdrop geometry during the running animation.
-    InvalidateDragStaticScene(hasDesktopDock);
+    // BuildSlots retains the source wrappers, but the target slot can move
+    // under a stationary pointer as the gap closes.
+    if (dragSession_.IsActive() && dynamic_cast<DockContainer*>(dragSession_.TargetContainer()))
+        ResolveCurrentDragTargetAt(dragSession_.CurrentPoint());
+    // Persistent hosts repaint their own scene without evicting the desktop
+    // drag cache on every frame.
+    if (hasDesktopDock) InvalidateDragStaticScene();
     for (const auto& container : containers_)
         if (auto* dock = dynamic_cast<DockContainer*>(container.get()))
         {

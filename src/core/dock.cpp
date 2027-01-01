@@ -612,7 +612,7 @@ struct DockContainer::PresentationMotion
     };
     std::unordered_map<std::wstring, Group> groups;
     std::unordered_map<std::wstring, snowdesktop::dock_running_animation::Presence> runningMonitorPresence;
-    std::unique_ptr<Item> retiredPressedItem;
+    std::vector<std::unique_ptr<Item>> retiredInputItems;
     std::uint64_t layoutRevision = 0;
     LONG widestItemExtra = 0, titleExtra = 0;
     HoverMotion hover;
@@ -4082,21 +4082,25 @@ std::vector<std::unique_ptr<Slot>> DockContainer::BuildSlots()
     std::vector<std::unique_ptr<Slot>> slots;
     const size_t count = ModelEntryCount();
     auto& transitions = *presentationMotion_;
-    auto& retiredPressedItem = transitions.retiredPressedItem;
-    const Item* pressed = app_ && app_->dockPressedContainer_ == this ? app_->mouseDownHit_ : nullptr;
-    if (retiredPressedItem.get() != pressed) retiredPressedItem.reset();
-    if (pressed && !retiredPressedItem)
+    // A press can become a multi-item drag between layout frames. Its source
+    // pointers survive through OLE hand-back and synchronous drop completion.
+    auto& retired = transitions.retiredInputItems;
+    const Item* pressed = app_ ? app_->mouseDownHit_ : nullptr;
+    const auto* dragged = app_ && app_->dragSession_.Source() == this
+        ? &app_->dragSession_.Items() : nullptr;
+    const auto inUse = [&](const Item* item) {
+        return item == pressed || (dragged && std::ranges::find(*dragged, item) != dragged->end());
+    };
+    std::erase_if(retired, [&](const auto& item) { return !inUse(item.get()); });
+    if (pressed || dragged)
     {
-        // Slot refreshes can run between pointer messages. Keep the one
-        // wrapper that the in-flight press still references until it ends.
-        const auto retain = [&](auto first, auto last) {
-            const auto found = std::find_if(first, last, [&](const auto& item) { return item.get() == pressed; });
-            if (found != last) retiredPressedItem = std::move(*found);
+        const auto retain = [&](auto& items, size_t first = 0) {
+            for (size_t i = first; i < items.size(); ++i)
+                if (inUse(items[i].get())) retired.push_back(std::move(items[i]));
         };
-        retain(runningItems_.begin(), runningItems_.end());
-        if (!retiredPressedItem) retain(frequentItems_.begin(), frequentItems_.end());
-        if (!retiredPressedItem && count < entryItems_.size())
-            retain(entryItems_.begin() + static_cast<std::ptrdiff_t>(count), entryItems_.end());
+        retain(runningItems_);
+        retain(frequentItems_);
+        retain(entryItems_, count);
     }
     if (magnificationLayout_) magnificationLayout_->slotGeneration = 0;
     runningItems_.clear();
