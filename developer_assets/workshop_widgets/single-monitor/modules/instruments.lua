@@ -231,10 +231,14 @@ local function details(rows,x,y,w,h,s,p)
 end
 
 local function percentage(reading,format,x,y,w,h,size,p,align)
-    -- Fit the full range at a common scale, independent of live digits and pixel rounding.
+    -- The side-by-side layout reserves a column for telemetry. Fit 0–99% to
+    -- one size there, and reserve three digits only when rounding shows 100%.
+    local value=format.percent(reading.percent)
+    local full=format.percent(100)
+    local reference=align=="start" and value~=full and format.percent(88) or full
     local unit=size/100
-    local fixed=font(format.percent(100),100,w/unit,h/unit,true)*unit
-    text(x,y,w,h,format.percent(reading.percent),fixed,p.text,true,align or "center")
+    local fixed=font(reference,100,w/unit,h/unit,true)*unit
+    text(x,y,w,h,value,fixed,p.text,true,align or "center")
 end
 
 local function batteryState(reading,c)
