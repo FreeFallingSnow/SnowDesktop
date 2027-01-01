@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 558,
+  "revision": 568,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1453,13 +1453,44 @@
     },
     "0a775122ee71fdc9910571d57cca8ce8836674f0": {
       "subject": "chore(steam): 记录 public Build 27813865 发布 / Record public Build 27813865 publication"
+    },
+    "e9d46cf3cb6c06b359aeb0631b96d402efe580d0": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r558 / Back up release notes v1.0.22.0 r558",
+      "ledgerBackup": true
+    },
+    "a1ca2a340f4447ace583300a2ef4656d18c34571": {
+      "subject": "fix(menu): 添加组件翻页后保持右键菜单打开 / Keep the Add Widget menu open after page navigation",
+      "task": "widget-preview-page-pointer",
+      "batch": "4b536b4aace048bf80c5a1d9ccd19260",
+      "edit": 0,
+      "taskName": "保留原翻页位置防误关，按实际状态栏和 Dock 局部渲染组件预览"
+    },
+    "3eb451ddcb92d98dce623079df4f6000827c70f5": {
+      "subject": "feat(collaboration): 公告预览可切换整个分支和上次公开发版至今 / Switch announcement previews between the branch and changes since the last public release",
+      "task": "notes-preview-branch-public-0101",
+      "batch": "a43dcd6cc3b54fc09b9d973d4a2ca5f8",
+      "edit": 0,
+      "taskName": "为公告预览提供分支和上次公开发版至今两个默认视图"
+    },
+    "d9230f79fec8b4486fd4e327bb6ae4c65a6b7b0c": {
+      "subject": "chore(backup): 备份协作反馈 CF-071 r1 / Back up feedback CF-071 r1",
+      "ledgerBackup": true
+    },
+    "4368eb756d21aac415ba58d0897afb3176f37856": {
+      "subject": "feat(widget): 单项监控按比例排布读数并列出所有磁盘卷 / Reflow Single Monitor readings by aspect ratio and show all volumes"
+    },
+    "724e998f94013f080100f8763b9ceea707f80e83": {
+      "subject": "fix(widget): 修正小猫离窝预览并精简社区组件附图 / Correct the kitten preview and trim redundant community widget images"
+    },
+    "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2": {
+      "subject": "fix(widget): 放大并排布局中的处理器和显卡百分比 / Enlarge CPU and GPU percentages beside telemetry"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "0a775122ee71fdc9910571d57cca8ce8836674f0",
+      "target": "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1702,7 +1733,14 @@
         "9e093184785148f43c425e4bb98834bcb70b9187",
         "9749023124d2644f8193e2ba2cc0f5a2b79a2121",
         "46d7ccbb351027366723ce3f6be008642cc4166f",
-        "0a775122ee71fdc9910571d57cca8ce8836674f0"
+        "0a775122ee71fdc9910571d57cca8ce8836674f0",
+        "e9d46cf3cb6c06b359aeb0631b96d402efe580d0",
+        "a1ca2a340f4447ace583300a2ef4656d18c34571",
+        "3eb451ddcb92d98dce623079df4f6000827c70f5",
+        "d9230f79fec8b4486fd4e327bb6ae4c65a6b7b0c",
+        "4368eb756d21aac415ba58d0897afb3176f37856",
+        "724e998f94013f080100f8763b9ceea707f80e83",
+        "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2"
       ],
       "prior": []
     }
@@ -1993,6 +2031,44 @@
         "utc": "2027-01-01T03:55:16.469723+00:00",
         "rev": 7,
         "changeAt": "d814a31324cedd9da6c7ea20ee284041b3e1ba42"
+      },
+      {
+        "tasks": [
+          "task-1e9f37f8cd4f4e9ea77686488e49aa35",
+          "task-792cc313ba2c4cbe850035458bda6e8b",
+          "task-a2329df5122b4b7990fe49660f5b5464",
+          "task-f78353c80f4341b6a53cb3ae153a164b"
+        ],
+        "commits": [
+          "da096558a00d306741ee56978a93a7e377532ae7",
+          "2be8d3edd1985568fb04290d4dbd48047683745a",
+          "d51c8e63dd245a71300322010437e11378d800d4",
+          "086370f24f1dbffc1444c941efc7adb3cff3f0c3",
+          "c1d9197e0baf384e96f2f4ffae3290be30412d83",
+          "3e81216e15ecdd601d820b21d3e6d83063b74387",
+          "d814a31324cedd9da6c7ea20ee284041b3e1ba42",
+          "3eb451ddcb92d98dce623079df4f6000827c70f5"
+        ],
+        "at": "3eb451ddcb92d98dce623079df4f6000827c70f5",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "协作看板的公告预览提供整个分支和上次公开发版至今两个范围，属于内部开发和发版工具。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T10:29:35.326309+00:00",
+        "rev": 8,
+        "changeAt": "3eb451ddcb92d98dce623079df4f6000827c70f5"
       }
     ],
     "collaboration-feedback": [
@@ -11997,6 +12073,41 @@
         "action": "edit",
         "utc": "2027-01-01T09:37:39.552945+00:00",
         "rev": 7
+      },
+      {
+        "tasks": [
+          "widget-preview-review-hints"
+        ],
+        "commits": [
+          "06892308a6d6842d22e0c5481ad3d6173617c35f",
+          "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+          "19457701edf000821fffcd7ca8a9e208951b81d4",
+          "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+          "0b87700a2c551b98946d121be5240c78aac63fe6",
+          "484194cea3cd12e900ddf07719c0addc007d9da5",
+          "9749023124d2644f8193e2ba2cc0f5a2b79a2121"
+        ],
+        "at": "9749023124d2644f8193e2ba2cc0f5a2b79a2121",
+        "changeAt": "9749023124d2644f8193e2ba2cc0f5a2b79a2121",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Compare three desktop grid ratios, four Dock views or both standalone and merged status bars in one preview.",
+        "enDetail": "Set --cell-ratio for desktop cells or use --single --padding 0 for a tight crop. Both dock and dock-panel show both orientations and island layouts. Filter with --dock-layout multi-island or single-island and read dockLayout in the result. Dock slots default to 60 DIP. Use --bar-thickness 40 for the old size. Popups include their bar and report opener bounds. Choose an orientation or --merged for the primary view, --single for one image, or --panel-only for an isolated popup. The review field suggests text, spacing and crop checks. Offline status previews use sample system icons.",
+        "title": "一次预览可对比三种桌面网格比例、四种 Dock 组合，或独立与融合两种状态栏布局。",
+        "detail": "用 --cell-ratio 指定桌面单格宽高比，--single --padding 0 可恢复紧凑裁剪。dock 和 dock-panel 默认展示横竖两种方向的多岛和单岛布局，--dock-layout 可选 multi-island 或 single-island，dockLayout 标明岛型。Dock 槽厚度默认 60 DIP，--bar-thickness 40 可沿用原尺寸。弹窗与入口同图，opener 标明入口位置。指定方向或用 --merged 选择主图，--single 只输出主图，--panel-only 单独导出弹窗。review 提示逐图检查文字、间距和裁剪。 离线状态栏预览使用示例系统图标。",
+        "reason": "补充开发工具离线导图的状态栏图标来源。",
+        "evidence": "checked",
+        "proof": "snowwidget revision 47 docs --check 无问题，核对 command/preview 及 120 DPI 两种状态栏、两种弹窗和纯内容导图。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T10:28:04.652286+00:00",
+        "rev": 8
       }
     ],
     "panel-scale-media-gap": [
@@ -12810,6 +12921,37 @@
         "action": "edit",
         "utc": "2027-01-01T09:37:43.142179+00:00",
         "rev": 3
+      },
+      {
+        "tasks": [
+          "kitten-floating-preview"
+        ],
+        "commits": [
+          "95a9ef9d413a7b6adeee02e60b29d744c9e5bfed",
+          "9cc4149c86f61c51a9beb97218c16b5c10f1960f",
+          "9e093184785148f43c425e4bb98834bcb70b9187",
+          "724e998f94013f080100f8763b9ceea707f80e83"
+        ],
+        "at": "724e998f94013f080100f8763b9ceea707f80e83",
+        "changeAt": "724e998f94013f080100f8763b9ceea707f80e83",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "官方社区配图补换、去重及桌面小猫预览更新跟随社区包发布，不进入软件公告。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T11:09:16.851194+00:00",
+        "rev": 4
       }
     ],
     "widget-add-bar-context": [
@@ -12894,6 +13036,36 @@
         "action": "edit",
         "utc": "2027-01-01T09:38:18.791782+00:00",
         "rev": 3
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+          "0b87700a2c551b98946d121be5240c78aac63fe6",
+          "484194cea3cd12e900ddf07719c0addc007d9da5",
+          "9749023124d2644f8193e2ba2cc0f5a2b79a2121",
+          "46d7ccbb351027366723ce3f6be008642cc4166f"
+        ],
+        "at": "46d7ccbb351027366723ce3f6be008642cc4166f",
+        "changeAt": "46d7ccbb351027366723ce3f6be008642cc4166f",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Preview a new widget alongside the status bar items and Dock icons on the current display.",
+        "enDetail": "The preview crops the bar around the complete widget, with a blue triangle pointing to it. It keeps the current single-island or multi-island Dock layout and shows the desktop-facing edge of the status bar.",
+        "title": "添加组件时，可以在预览里看到当前屏幕上的状态栏项目和 Dock 图标。",
+        "detail": "预览只截取待添加组件附近的一段，蓝色三角指向组件。Dock 沿用当前屏幕的单岛或多岛布局，状态栏保留朝向桌面的边缘。",
+        "reason": "核对软件内预览使用当前屏幕的真实栏位，补充横向取景与 Dock 实际图标。",
+        "evidence": "checked",
+        "proof": "实机检查两屏独立和融合栏的 Magpie 以及音乐控制旁的真实 Dock 图标。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T10:28:03.706408+00:00",
+        "rev": 4
       }
     ],
     "workshop-overview-pager": [
@@ -13010,6 +13182,64 @@
         "utc": "2027-01-01T10:20:38.372203+00:00",
         "rev": 1
       }
+    ],
+    "widget-menu-page-click": [
+      {
+        "tasks": [],
+        "commits": [
+          "a1ca2a340f4447ace583300a2ef4656d18c34571"
+        ],
+        "at": "a1ca2a340f4447ace583300a2ef4656d18c34571",
+        "changeAt": "a1ca2a340f4447ace583300a2ef4656d18c34571",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "The Add Widget menu stays open when paging to a shorter last page leaves the pointer outside the menu.",
+        "enDetail": "",
+        "title": "在「添加组件」列表中翻页时，即使末页变短、鼠标落到菜单外，右键菜单也会保持打开。",
+        "detail": "",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "桌面、Dock 和融合栏末页分别缩短 80、200、240 像素，鼠标留在原位时菜单和上一页仍可用。另行在外部点击正常关闭。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T10:28:05.525654+00:00",
+        "rev": 1
+      }
+    ],
+    "workshop-single-monitor-layout": [
+      {
+        "tasks": [
+          "kitten-floating-preview"
+        ],
+        "commits": [
+          "4368eb756d21aac415ba58d0897afb3176f37856"
+        ],
+        "at": "4368eb756d21aac415ba58d0897afb3176f37856",
+        "changeAt": "4368eb756d21aac415ba58d0897afb3176f37856",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "单项系统监控 1.0.22 的读数布局、多卷展示、指标选择面板和配图属于社区包，留给组件工坊说明。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T11:09:17.857791+00:00",
+        "rev": 1
+      }
     ]
   },
   "checks": {
@@ -13095,7 +13325,7 @@
     }
   },
   "publications": [],
-  "updated": "2027-01-01T10:20:38.376208+00:00",
+  "updated": "2027-01-01T14:53:11.716299+00:00",
   "steam": {
     "builds": [
       {
