@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 546,
+  "revision": 558,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1425,13 +1425,41 @@
       "batch": "8b9156e513474c61a97d4006fe4ef975",
       "edit": 0,
       "taskName": "还原 Dock 预览与多岛间距，修复遮挡时换边后显示异常"
+    },
+    "bb7a504edc87054dc42c149428d6a9cb42dd4e87": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r546 / Back up release notes v1.0.22.0 r546",
+      "ledgerBackup": true
+    },
+    "9e093184785148f43c425e4bb98834bcb70b9187": {
+      "subject": "chore(widget): 用实际岛型更新横竖 Dock 配图 / Refresh horizontal and vertical previews with native Dock layouts",
+      "task": "widget-bar-popup-context",
+      "batch": "4fb88efdf3bd40e494617c037efca77b",
+      "edit": 0,
+      "taskName": "还原 Dock 预览与多岛间距，修复遮挡时换边后显示异常"
+    },
+    "9749023124d2644f8193e2ba2cc0f5a2b79a2121": {
+      "subject": "try(widget): 组件分页与栏位预览编译通过，待验证 / Widget paging and bar previews build passed, validation pending",
+      "task": "widget-preview-page-pointer",
+      "batch": "10afa71c505c46ca8a08de89bcb265b0",
+      "edit": 0,
+      "taskName": "保留原翻页位置防误关，按实际状态栏和 Dock 局部渲染组件预览"
+    },
+    "46d7ccbb351027366723ce3f6be008642cc4166f": {
+      "subject": "try(widget): 实际栏位渲染及分页处理编译通过，待验证 / Live bar rendering and paging build passed, validation pending",
+      "task": "widget-preview-page-pointer",
+      "batch": "76b685ed93a64cd0ae0f37ef241186d3",
+      "edit": 0,
+      "taskName": "保留原翻页位置防误关，按实际状态栏和 Dock 局部渲染组件预览"
+    },
+    "0a775122ee71fdc9910571d57cca8ce8836674f0": {
+      "subject": "chore(steam): 记录 public Build 27813865 发布 / Record public Build 27813865 publication"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "484194cea3cd12e900ddf07719c0addc007d9da5",
+      "target": "0a775122ee71fdc9910571d57cca8ce8836674f0",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1669,7 +1697,12 @@
         "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
         "9cc4149c86f61c51a9beb97218c16b5c10f1960f",
         "0b87700a2c551b98946d121be5240c78aac63fe6",
-        "484194cea3cd12e900ddf07719c0addc007d9da5"
+        "484194cea3cd12e900ddf07719c0addc007d9da5",
+        "bb7a504edc87054dc42c149428d6a9cb42dd4e87",
+        "9e093184785148f43c425e4bb98834bcb70b9187",
+        "9749023124d2644f8193e2ba2cc0f5a2b79a2121",
+        "46d7ccbb351027366723ce3f6be008642cc4166f",
+        "0a775122ee71fdc9910571d57cca8ce8836674f0"
       ],
       "prior": []
     }
@@ -11930,6 +11963,40 @@
         "action": "edit",
         "utc": "2027-01-01T08:47:26.814599+00:00",
         "rev": 6
+      },
+      {
+        "tasks": [
+          "widget-preview-review-hints"
+        ],
+        "commits": [
+          "06892308a6d6842d22e0c5481ad3d6173617c35f",
+          "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+          "19457701edf000821fffcd7ca8a9e208951b81d4",
+          "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+          "0b87700a2c551b98946d121be5240c78aac63fe6",
+          "484194cea3cd12e900ddf07719c0addc007d9da5"
+        ],
+        "at": "484194cea3cd12e900ddf07719c0addc007d9da5",
+        "changeAt": "484194cea3cd12e900ddf07719c0addc007d9da5",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Compare three desktop grid ratios, four Dock views or both standalone and merged status bars in one preview.",
+        "enDetail": "Set --cell-ratio for desktop cells or use --single --padding 0 for a tight crop. Both dock and dock-panel show both orientations and island layouts. Filter with --dock-layout multi-island or single-island and read dockLayout in the result. Dock slots default to 60 DIP. Use --bar-thickness 40 for the old size. Popups include their bar and report opener bounds. Choose an orientation or --merged for the primary view, --single for one image, or --panel-only for an isolated popup. The review field suggests text, spacing and crop checks.",
+        "title": "一次预览可对比三种桌面网格比例、四种 Dock 组合，或独立与融合两种状态栏布局。",
+        "detail": "用 --cell-ratio 指定桌面单格宽高比，--single --padding 0 可恢复紧凑裁剪。dock 和 dock-panel 默认展示横竖两种方向的多岛和单岛布局，--dock-layout 可选 multi-island 或 single-island，dockLayout 标明岛型。Dock 槽厚度默认 60 DIP，--bar-thickness 40 可沿用原尺寸。弹窗与入口同图，opener 标明入口位置。指定方向或用 --merged 选择主图，--single 只输出主图，--panel-only 单独导出弹窗。review 提示逐图检查文字、间距和裁剪。",
+        "reason": "补充四种 Dock 输出、岛型筛选和原尺寸用法",
+        "evidence": "checked",
+        "proof": "实测四种 Dock 组合、定向筛选和弹窗入口，核对两种状态栏和桌面比例。docs --check 与 command/preview 核对通过。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T09:37:39.552945+00:00",
+        "rev": 7
       }
     ],
     "panel-scale-media-gap": [
@@ -12715,6 +12782,34 @@
         "action": "edit",
         "utc": "2027-01-01T09:27:38.741412+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "95a9ef9d413a7b6adeee02e60b29d744c9e5bfed",
+          "9cc4149c86f61c51a9beb97218c16b5c10f1960f",
+          "9e093184785148f43c425e4bb98834bcb70b9187"
+        ],
+        "at": "9e093184785148f43c425e4bb98834bcb70b9187",
+        "changeAt": "9e093184785148f43c425e4bb98834bcb70b9187",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "补充五个社区包与六个内置包的横竖 Dock 配图和社区包补丁版本，仅更新素材，与软件行为分开记录。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T09:37:43.142179+00:00",
+        "rev": 3
       }
     ],
     "widget-add-bar-context": [
@@ -12743,6 +12838,62 @@
         "action": "add",
         "utc": "2027-01-01T08:47:28.995217+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+          "0b87700a2c551b98946d121be5240c78aac63fe6",
+          "484194cea3cd12e900ddf07719c0addc007d9da5"
+        ],
+        "at": "484194cea3cd12e900ddf07719c0addc007d9da5",
+        "changeAt": "484194cea3cd12e900ddf07719c0addc007d9da5",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "The preview keeps the widget in view. It matches the single-island or multi-island Dock layout on the current display, leaves space around the widget and shows part of the next app icon where the Dock continues.",
+        "title": "在 Dock 或状态栏添加组件时，预览图旁的蓝色三角会指向要添加的组件。",
+        "detail": "预览优先显示组件本身。Dock 预览跟随当前屏幕的单岛或多岛布局，完整保留组件侧的圆角和背景，在主 Dock 一端露出下一个图标的一部分。",
+        "reason": "补充菜单按当前岛型还原、底板边缘留白和延伸图标",
+        "evidence": "checked",
+        "proof": "通过软件内置接口检查横竖音乐控制和状态栏预览。核对多岛间距、三角位置、留白与延伸侧图标，另检查单岛导出图。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T09:37:40.411411+00:00",
+        "rev": 2
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+          "0b87700a2c551b98946d121be5240c78aac63fe6",
+          "484194cea3cd12e900ddf07719c0addc007d9da5"
+        ],
+        "at": "484194cea3cd12e900ddf07719c0addc007d9da5",
+        "changeAt": "484194cea3cd12e900ddf07719c0addc007d9da5",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "A blue triangle points to the widget when adding it to the Dock or status bar.",
+        "enDetail": "The preview keeps the widget in view. It matches the single-island or multi-island Dock layout on the current display, leaves space around the widget and shows part of the next app icon where the Dock continues.",
+        "title": "在 Dock 或状态栏添加组件时，预览图旁的蓝色三角会指向要添加的组件。",
+        "detail": "预览优先显示组件本身。Dock 预览跟随当前屏幕的单岛或多岛布局，完整保留组件侧的圆角和背景，在主 Dock 一端露出下一个图标的一部分。",
+        "reason": "补齐修订说明时重置的英文标题",
+        "evidence": "checked",
+        "proof": "通过软件内置接口检查横竖音乐控制和状态栏预览。核对多岛间距、三角位置、留白与延伸侧图标，另检查单岛导出图。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T09:38:18.791782+00:00",
+        "rev": 3
       }
     ],
     "workshop-overview-pager": [
@@ -12770,6 +12921,93 @@
         "reviewedFailures": [],
         "action": "add",
         "utc": "2027-01-01T08:47:30.061979+00:00",
+        "rev": 1
+      }
+    ],
+    "dock-island-gap": [
+      {
+        "tasks": [],
+        "commits": [
+          "484194cea3cd12e900ddf07719c0addc007d9da5"
+        ],
+        "at": "484194cea3cd12e900ddf07719c0addc007d9da5",
+        "changeAt": "484194cea3cd12e900ddf07719c0addc007d9da5",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Multi-island Docks now have the same gap on all four screen edges.",
+        "enDetail": "At the default scale, islands are 12 pixels apart in both orientations.",
+        "title": "多岛 Dock 在屏幕左右两侧的岛间距与顶部、底部一致。",
+        "detail": "默认缩放下，横向和纵向都留出 12 像素间距。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "实机检查左侧 Dock 的两个岛之间有 12 像素，核对两方向共用间距与渲染输出。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T09:37:41.305445+00:00",
+        "rev": 1
+      }
+    ],
+    "occluded-widget-relayout": [
+      {
+        "tasks": [],
+        "commits": [
+          "484194cea3cd12e900ddf07719c0addc007d9da5"
+        ],
+        "at": "484194cea3cd12e900ddf07719c0addc007d9da5",
+        "changeAt": "484194cea3cd12e900ddf07719c0addc007d9da5",
+        "state": "include",
+        "kind": "fix",
+        "affectedBases": [
+          "d1c1133a8a20e95b7b7547d05298fa1084b1c722"
+        ],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed desktop widgets sometimes leaving a stale image behind when moving the Dock while a window covered the desktop.",
+        "enDetail": "",
+        "title": "修复了窗口遮挡桌面时，移动 Dock 可能在原位置留下桌面组件残影的问题。",
+        "detail": "",
+        "reason": "核对 1.0.21.0 的桌面布局与遮挡处理，位置变化仍保留旧合成帧，且新区域被挡时跳过绘制。",
+        "evidence": "checked",
+        "proof": "保持遮挡窗口不动，分别检查 Dock 换边和文件组从距顶 52 像素移到 148 像素。原位置随布局清空，旧版本间歇性原图未稳定复现。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T09:37:42.224529+00:00",
+        "rev": 1
+      }
+    ],
+    "steam-public-27813865": [
+      {
+        "tasks": [],
+        "commits": [
+          "0a775122ee71fdc9910571d57cca8ce8836674f0"
+        ],
+        "at": "0a775122ee71fdc9910571d57cca8ce8836674f0",
+        "changeAt": "0a775122ee71fdc9910571d57cca8ce8836674f0",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "仅登记用户将既有测试 Build 27813865 提升到 public 的生效时间与正式版比较基线，未更改产品行为。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T10:20:38.372203+00:00",
         "rev": 1
       }
     ]
@@ -12857,7 +13095,7 @@
     }
   },
   "publications": [],
-  "updated": "2027-01-01T09:30:19.982046+00:00",
+  "updated": "2027-01-01T10:20:38.376208+00:00",
   "steam": {
     "builds": [
       {
@@ -13190,6 +13428,14 @@
         "proof": "steamcmd-public-app-info.log",
         "recorded": "readback",
         "publication": "c02c710c48284a70f992331c18b53299cb97e691"
+      },
+      {
+        "build": "27813865",
+        "manifest": "750545311558489969",
+        "time": 1798778109,
+        "proof": "app-info-20270101T101854720273Z.log",
+        "recorded": "readback",
+        "publication": "0a775122ee71fdc9910571d57cca8ce8836674f0"
       }
     ],
     "windows": {
@@ -13235,19 +13481,49 @@
         "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
         "tailStart": 0
       },
-      "review-27813865": {
+      "public-27813865": {
         "base": "e95c08cc78c9c9535c655a5758be9560b03e2abb",
         "target": "896dee35c378c641454c879cd43dc60abe1f9bc6",
         "baseBuild": "27728210",
         "build": "27813865",
-        "kind": "review",
-        "time": 1798729562,
+        "kind": "public",
+        "time": 1798778109,
         "manifest": "750545311558489969",
         "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
         "tailStart": 0
       }
     },
     "parents": {
+      "0a775122ee71fdc9910571d57cca8ce8836674f0": [
+        "46d7ccbb351027366723ce3f6be008642cc4166f"
+      ],
+      "46d7ccbb351027366723ce3f6be008642cc4166f": [
+        "9749023124d2644f8193e2ba2cc0f5a2b79a2121"
+      ],
+      "9749023124d2644f8193e2ba2cc0f5a2b79a2121": [
+        "9e093184785148f43c425e4bb98834bcb70b9187"
+      ],
+      "9e093184785148f43c425e4bb98834bcb70b9187": [
+        "bb7a504edc87054dc42c149428d6a9cb42dd4e87"
+      ],
+      "bb7a504edc87054dc42c149428d6a9cb42dd4e87": [
+        "484194cea3cd12e900ddf07719c0addc007d9da5"
+      ],
+      "484194cea3cd12e900ddf07719c0addc007d9da5": [
+        "0b87700a2c551b98946d121be5240c78aac63fe6"
+      ],
+      "0b87700a2c551b98946d121be5240c78aac63fe6": [
+        "9cc4149c86f61c51a9beb97218c16b5c10f1960f"
+      ],
+      "9cc4149c86f61c51a9beb97218c16b5c10f1960f": [
+        "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782"
+      ],
+      "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782": [
+        "95a9ef9d413a7b6adeee02e60b29d744c9e5bfed"
+      ],
+      "95a9ef9d413a7b6adeee02e60b29d744c9e5bfed": [
+        "7adefbcc35835e60dcf8b5ddd6ca0a5834b2498e"
+      ],
       "7adefbcc35835e60dcf8b5ddd6ca0a5834b2498e": [
         "d814a31324cedd9da6c7ea20ee284041b3e1ba42"
       ],
@@ -13943,10 +14219,10 @@
       ]
     },
     "latest": {
-      "build": "27728210",
-      "source": "e95c08cc78c9c9535c655a5758be9560b03e2abb",
-      "time": 1798451300,
-      "manifest": "7622433529349167032"
+      "build": "27813865",
+      "source": "896dee35c378c641454c879cd43dc60abe1f9bc6",
+      "time": 1798778109,
+      "manifest": "750545311558489969"
     },
     "lastTest": {
       "build": "27813865",
@@ -13954,7 +14230,7 @@
       "time": 1798729562,
       "manifest": "750545311558489969"
     },
-    "review": "review-27813865",
+    "review": "public-27813865",
     "tail": [
       "fb9bf1bac78a5f06c14aaa9c63e2604e1c1f5226",
       "dcaf5eccd0f4803d00ed4d8cc56d9adbece63985",
