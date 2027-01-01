@@ -1876,7 +1876,6 @@ private:
         {
             const int index = regularIndices[position];
             const Item& item = (*popup.items)[index];
-            contentTop += item.spaceBeforeRows * metrics_.rowHeight;
             if (item.inlineAction)
             {
                 size_t runEnd = position;
@@ -2392,12 +2391,24 @@ private:
             return;
         }
         const RECT rect = ItemScreenRect(popup, index);
+        // A paging callback can replace the vector containing item. Treat the
+        // release as internal navigation before touching the menu tree. A
+        // shorter page can generate leave/move messages at the same pointer
+        // position. Resume cascade hover only on actual movement, without
+        // intercepting a subsequent outside press or changing popup geometry.
+        const bool keepOpen = item.keepOpenOnActivate;
+        if (keepOpen)
+        {
+            RequirePointerMovementForHover();
+            if (!keyboard) popup.hoveredItem = -1;
+            activeDepth_ = popup.depth;
+        }
         // Release and access-key activation can select a row before the
         // pointer's next move. Companion commands need this row's geometry.
         if (options_.onCommand)
             ReportHoveredItem(popup, index, keyboard);
-        if (options_.onCommand &&
-            options_.onCommand(command, rootItems_))
+        const bool handled = options_.onCommand && options_.onCommand(command, rootItems_);
+        if (handled || keepOpen)
         {
             if (!done_) RefreshAfterCommand(popup, command, keyboard);
             return;

@@ -427,11 +427,9 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
     if (pageCount > 1)
     {
         items.push_back({ 0, L"", L"", false, false, true });
-        // A short last page keeps the same footer and scroll range. The
-        // reserved space has no commands, focus stops or hit targets.
-        items.back().spaceBeforeRows = static_cast<int>(kLuaWidgetMenuPageSize - (last - first));
         Item previous;
         previous.command = kContextAddLuaWidgetPreviousPage;
+        previous.keepOpenOnActivate = true;
         previous.glyph = L"\uF15B";
         previous.enabled = page > 0;
         previous.inlineAction = true;
@@ -449,6 +447,7 @@ std::vector<snowdesktop::modern_menu::Item> BuildAddWidgetMenuItems(
 
         Item next;
         next.command = kContextAddLuaWidgetNextPage;
+        next.keepOpenOnActivate = true;
         next.glyph = L"\uF181";
         next.enabled = page + 1 < pageCount;
         next.inlineAction = true;
