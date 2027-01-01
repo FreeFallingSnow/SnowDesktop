@@ -272,7 +272,10 @@ local function details(m,c,r)
             children[i]=button
         end
     end
-    local header=view.row({key="details.header",width="fill",height=r*rowHeight,flexShrink=0,gap=r*0.4,children={
+    -- A full-width scroll viewport lets the host put its track at the popup edge.
+    local inset=r*edge
+    local header=view.row({key="details.header",width="fill",height=r*rowHeight,flexShrink=0,
+        padding={horizontal=inset},gap=r*0.4,children={
         view.button({key="selector.back",label=utf8.char(0x2039).."  "..c.back,tabIndex=1,width=r*2.8,height="fill",
             fontSize=r*0.46,textAlign="center",padding=0,flexShrink=0,
             style={foreground="textPrimary",background="surfaceVariant",borderWidth=0,cornerRadius=r*0.23},
@@ -281,8 +284,8 @@ local function details(m,c,r)
             textWrap="wrap",style={foreground="textPrimary"}}),
     }})
     local list=view.column({key="details.list",width="fill",height="auto",gap=r*0.15,
-        padding={horizontal=battery and r*0.26 or 0,vertical=0},children=children})
-    return view.column({key="details.root",width="fill",height="fill",padding=r*edge,gap=r*rowGap,children={
+        padding={horizontal=inset+(battery and r*0.26 or 0)},children=children})
+    return view.column({key="details.root",width="fill",height="fill",padding={vertical=inset},gap=r*rowGap,children={
         header,view.scroll({key="details.scroll",width="fill",height="fill",children={list}})}})
 end
 local function popover(context,m)
