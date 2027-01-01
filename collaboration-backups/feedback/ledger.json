@@ -2231,6 +2231,21 @@
       "rev": 1,
       "action": "add",
       "utc": "2027-01-01T03:53:18.306458+00:00"
+    },
+    {
+      "area": "编译与复用",
+      "priority": "P2",
+      "status": "open",
+      "title": "独立组件验证难以辨别 Release 测试程序与候选中的可复用版本",
+      "summary": "激活 Run dc7a40357aa44a529f63ebfba4717150。直接执行 .build/Release/tests/SnowDesktopLocalizationContractTests.exe 报 widget-template/widget.json: missing widget locale de-DE 等 12 条。现行源码 1318 行只接受模板 en-US，核对已有候选测试和依赖源码哈希一致后，候选同名测试检查相同工作区通过。",
+      "next": "在独立组件校验入口指明匹配源码的现有测试程序路径与有效性，避免使用陈旧测试。",
+      "impact": "需额外定位和比对测试程序，并重跑旧程序误报的用例",
+      "source": "observed",
+      "task": "kitten-floating-preview",
+      "id": "CF-071",
+      "rev": 1,
+      "action": "add",
+      "utc": "2027-01-01T11:04:10.466319+00:00"
     }
   ]
 }
