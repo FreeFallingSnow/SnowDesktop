@@ -82,8 +82,12 @@ function M.view(_context,m)
     local function get(index)return geometry(m,index,p.font,p.width,translate,roman,estimate,dynamicMode)end
     local now=time.monotonic();local media=clock.position(m.clock,now)-number("offset",0)-(m.client.offset or 0)
     local index=clock.index(lines,media);local target=math.max(1,index)
+    local following=lines[index+1]
+    m.sampleAt=now
+    m.nextCue=following and now+(following.start-media)/math.max(1,m.clock.rate or 1) or nil
+    m.sampleDelay=80
     if dynamicMode then
-        m.scrollIndex=nil;m.shift=nil;m.lastDraw=nil
+        m.scrollIndex=nil;m.shift=nil;m.lastDraw=nil;m.snap=nil
         local start,finish
         if index==0 then start=0;finish=get(1).singingStart
         else
@@ -121,6 +125,8 @@ function M.view(_context,m)
     end
     shift=plan.focus(shift,0,elapsed,reset)
     if math.abs(shift)<0.01 then shift=0 end
+    if shift~=0 then m.sampleDelay=0
+    elseif index>0 and #get(index).words>0 then m.sampleDelay=32 end
     m.scrollIndex=target;m.shift=shift;m.snap=nil;m.lastDraw=now
     local function paintLine(i,center)
         local line,g=lines[i],get(i);local top=center-g.height/2

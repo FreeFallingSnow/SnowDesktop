@@ -425,7 +425,7 @@ bool DesktopApp::FlushPendingCompositionCommit()
         if (!desktopBackdropCompositor_.CommitSrgbContent() && IsWindow(hwnd_))
         {
             for (auto& [id, item] : desktopWidgetCompositionItems_)
-                item.precomposedPaint = {};
+                item.DiscardPaintHistory();
             InvalidateRect(hwnd_, nullptr, FALSE);
         }
     }

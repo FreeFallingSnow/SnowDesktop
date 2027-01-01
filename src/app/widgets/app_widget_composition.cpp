@@ -14,6 +14,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <utility>
 
 namespace
 {
@@ -23,6 +25,24 @@ constexpr UINT kMaximumWidgetSurfaceDimension =
 bool SameRect(const RECT& left, const RECT& right)
 {
     return EqualRect(&left, &right) != FALSE;
+}
+
+// The retained recorder translates client coordinates to the surface origin.
+// Include antialiased edges and clamp before converting unbounded D2D values.
+std::optional<RECT> RecordedWidgetInk(ID2D1DeviceContext* context,
+    ID2D1CommandList* commands, UINT width, UINT height)
+{
+    D2D1_RECT_F ink{};
+    if (FAILED(context->GetImageLocalBounds(commands, &ink)) ||
+        !std::isfinite(ink.left) || !std::isfinite(ink.top) ||
+        !std::isfinite(ink.right) || !std::isfinite(ink.bottom))
+        return std::nullopt;
+    if (ink.left >= ink.right || ink.top >= ink.bottom) return RECT{};
+    const auto pixel = [](float edge, UINT extent) {
+        return static_cast<LONG>(std::clamp(edge, 0.f, static_cast<float>(extent)));
+    };
+    return RECT{pixel(std::floor(ink.left) - 2.f, width), pixel(std::floor(ink.top) - 2.f, height),
+        pixel(std::ceil(ink.right) + 2.f, width), pixel(std::ceil(ink.bottom) + 2.f, height)};
 }
 
 void MergeWidgetDamage(std::unordered_map<std::wstring, std::optional<RECT>>& updates,
@@ -525,7 +545,7 @@ bool DesktopApp::PresentQueuedDesktopWidgetComposition(bool passivePointerFrame,
             presented = desktopBackdropCompositor_.CommitSrgbContent();
             if (!presented)
                 for (auto& [_, item] : desktopWidgetCompositionItems_)
-                    item.precomposedPaint = {};
+                    item.DiscardPaintHistory();
         }
         else
         {
@@ -753,6 +773,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             IsPointOccludedByLuaWidgetPanel(interactionPoint) ||
             (!ownsInlinePreview && IsPointOccludedByOpenPopup(interactionPoint))
             ? POINT{LONG_MIN, LONG_MIN} : interactionPoint;
+        const auto previousInk = std::exchange(item.commandInk, std::nullopt);
         RECT dirty{};
         if (damage && luaWidget && widgetEngine_ && item.surface && item.contentVisible &&
             item.presentingSrgb && !item.backdropOutline &&
@@ -804,7 +825,8 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             // Retain the full path for a surface that rejects regional draws.
             item.marqueeDamageUnavailable = true;
         }
-        if (!item.surface || item.width != width || item.height != height)
+        const bool replaceSurface = !item.surface || item.width != width || item.height != height;
+        if (replaceSurface)
         {
             requireSharedFrame();
             ComPtr<IDCompositionSurface> surface;
@@ -824,20 +846,21 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             item.width = width;
             item.height = height;
             item.marqueeDamageUnavailable = false;
-            item.precomposedPaint = {};
+            item.DiscardPaintHistory();
             snowdesktop::performance::Value(
                 "widget.composition", "surface_created", widgetId, 1);
         }
 
         const auto sceneKey = item.BackdropOwnerKey();
-        const bool hasLocalBase = luaWidget && !boundsChanged && item.contentVisible &&
-            item.presentingSrgb && item.renderedContentId == contentId && item.precomposedPaint.revision != 0 &&
+        const bool retained = luaWidget && !replaceSurface && !boundsChanged && item.contentVisible &&
+            item.presentingSrgb && item.renderedContentId == contentId &&
             desktopBackdropCompositor_.HasSrgbContent(sceneKey);
+        const bool hasLocalBase = retained && item.precomposedPaint.revision != 0;
         ComPtr<ID2D1DeviceContext> context;
         ComPtr<ID2D1CommandList> commands;
         // This visual already has a transparent DComp surface. Record a Lua
         // refresh without opening and clearing that whole scratch allocation.
-        if (hasLocalBase)
+        if (retained)
         {
             if (!item.precomposedRecorder)
                 (void)d2dDevice_->CreateDeviceContext(
@@ -1010,20 +1033,34 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
         auto* recorded = commands ? commands.Get() : scene->Scene();
         bool preparedScene = false;
         bool patchedScene = false;
+        std::optional<RECT> commandInk;
         if (SUCCEEDED(sceneResult))
         {
             const auto localDamage = hasLocalBase && desktopBackdropCompositor_.MatchesSrgbImageSpin(sceneKey, spin)
                 ? paint.DamageFrom(item.precomposedPaint) : std::nullopt;
             RECT patch{};
-            if (localDamage && IntersectRect(&patch, &*localDamage, &contentFrame) &&
-                !SameRect(patch, contentFrame))
-            {
+            bool patchReady = localDamage && IntersectRect(&patch, &*localDamage, &contentFrame) &&
+                !SameRect(patch, contentFrame);
+            if (patchReady)
                 OffsetRect(&patch, -surfaceLeft, -surfaceTop);
+            else if (commands && !spin && !marquees && !paint.revision &&
+                !item.hoverRollOpening && !item.hoverFade && !item.backdropOutline && !paint.outline)
+            {
+                // A changing transform cannot use a value-only view diff. The
+                // union clears pixels vacated since the previous full recording.
+                // Prime on a normal publication and never carry across a resize,
+                // a different owner or an independently composed image/marquee.
+                commandInk = RecordedWidgetInk(context.Get(), commands.Get(), width, height);
+                patchReady = commandInk && previousInk && UnionRect(&patch, &*previousInk, &*commandInk);
+            }
+            if (patchReady)
+            {
                 const POINT origin{updateOffset.x + patch.left, updateOffset.y + patch.top};
                 patchedScene = SUCCEEDED(desktopBackdropCompositor_.UpdateSrgbScene(sceneKey, patch, recorded, origin));
                 preparedScene = patchedScene;
                 if (preparedScene)
-                    snowdesktop::performance::Value("widget.composition", "local_refresh_damage_pixels", contentId,
+                    snowdesktop::performance::Value("widget.composition",
+                        commandInk ? "command_damage_pixels" : "local_refresh_damage_pixels", contentId,
                         static_cast<double>(patch.right - patch.left) * (patch.bottom - patch.top));
             }
             if (!preparedScene)
@@ -1071,6 +1108,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
         {
             item.iconBackdrops.DiscardDraw();
             item.precomposedPaint = std::move(paint);
+            item.commandInk = commandInk;
             continue;
         }
         requireSharedFrame();
@@ -1189,6 +1227,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             if (luaWidget)
             {
                 item.renderedContentId = contentId;
+                item.commandInk = commandInk;
                 item.precomposedPaint = paint.revision != 0 && paint.appearance
                     ? std::move(paint) : snowdesktop::widget_runtime::WidgetSurfacePaint{};
             }
@@ -1267,7 +1306,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
         (void)RetireRenderedSurface(widgetSurfaceRenderer_.get(), item);
         item.surface.Reset();
         item.precomposedRecorder.Reset();
-        item.precomposedPaint = {};
+        item.DiscardPaintHistory();
         item.width = 0;
         item.height = 0;
         pendingDesktopWidgetCompositions_.insert_or_assign(failure.widgetId, std::nullopt);

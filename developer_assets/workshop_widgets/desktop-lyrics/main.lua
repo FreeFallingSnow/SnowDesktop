@@ -27,11 +27,29 @@ local function frames(m)
     local visual=not m.reducedMotion and m.status=="ready" and m.clock and m.clock.playing and #m.client.lines>0
     local decoding=m.client.decodeJob and m.client.enabled
     local run=not m.preview and m.mediaValid~=false and m.visible~=false and (visual or decoding)
-    if run and not m.framePending then m.framePending=animation.requestFrame(FRAME)==true
-    elseif not run and m.framePending then animation.cancelFrame(FRAME);m.framePending=false end
+    if not run then
+        if m.framePending then animation.cancelFrame(FRAME);m.framePending=false end
+        m.sampleAt=nil
+        return
+    end
+    -- The desktop and Dock share one clock. Only use a recent desktop hint:
+    -- a Dock-only placement still needs to advance its own highlight.
+    local now=time.monotonic()
+    local delay=0
+    if not decoding and not m.snap then
+        if m.sampleAt and now-m.sampleAt<200 then
+            delay=math.floor((m.sampleDelay or 0)/math.max(1,m.clock.rate or 1))
+            if m.nextCue then
+                delay=math.min(delay,math.max(0,math.floor((m.nextCue-now)/2)))
+            end
+        else delay=32 end
+    end
+    if not m.framePending or now+delay<(m.frameDue or 0) then
+        if animation.requestFrame(FRAME,delay) then m.framePending=true;m.frameDue=now+delay end
+    end
 end
 local function clientChanged(m,previous)
-    if previous~=m.client.lines then m.snap=true;m.focus=nil;m.textCache=nil end
+    if previous~=m.client.lines then m.snap=true;m.focus=nil;m.textCache=nil;m.sampleAt=nil end
     if m.mediaValid and m.clock then m.status=m.client.state end
 end
 local function refresh(context,m)

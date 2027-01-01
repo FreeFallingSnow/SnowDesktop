@@ -92,6 +92,13 @@ struct DesktopWidgetCompositionItem
     Microsoft::WRL::ComPtr<IDCompositionVisual2> renderedVisual;
     std::wstring renderedContentId;
     snowdesktop::widget_runtime::WidgetSurfacePaint precomposedPaint;
+    // Surface-local ink of the last complete, directly replayable command list.
+    std::optional<RECT> commandInk;
+    void DiscardPaintHistory()
+    {
+        precomposedPaint = {};
+        commandInk.reset();
+    }
     Microsoft::WRL::ComPtr<ID2D1DeviceContext> precomposedRecorder;
     bool renderedVisualAttached = false;
     bool renderFailed = false;

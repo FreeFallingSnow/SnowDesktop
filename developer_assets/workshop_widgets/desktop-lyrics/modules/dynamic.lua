@@ -224,6 +224,7 @@ function M.interlude(m,start,finish,media,width,height,font,primary,accent,descr
     local span=math.max(1,(finish-start)/6)
     for i=1,6 do
         local at=start+(i-1)*span
+        if media>=at-100 and media<at+250 then m.sampleDelay=32 end
         local progress=clamp((media-at)/span)
         local entered=media>=at
         local after=ease((media-at-span)/500)
@@ -263,10 +264,19 @@ function M.scene(m,g,line,media,width,height,p,primary,accent)
     local breath=reduced and 0 or p.font*0.20*math.sin((media-line.start)/7000*math.pi*2)
     local top=(height-page.height-prepared.subtitleHeight)/2+breath
     local lineAlpha=reduced and 1 or 0.2+0.8*ease((media-page.start)/260)
+    -- Preserve fast entrances. Once words settle, sample the slower drift
+    -- less often. Poses always use the media clock, never the frame count.
+    m.sampleDelay=media<page.start+260 and 24 or 64
     local glowBudget=72
     for _,row in ipairs(page.rows) do
         local previousAngle
         for _,piece in ipairs(row.pieces) do
+            local entrance=math.max(piece.start-150,page.start)
+            if media>=entrance-100 and media<entrance+160 then
+                m.sampleDelay=math.min(m.sampleDelay,24)
+            elseif media>=entrance and media<piece.finish+500 then
+                m.sampleDelay=math.min(m.sampleDelay,40)
+            end
             local value=pose(piece,media,page.start,reduced,row.angle,previousAngle);previousAngle=value.rotate
             if reduced or value.elapsed>=0 then
                 local y=piece.anchorY+value.y*p.font;local roomY=math.max(0,row.height/2-value.ey)
