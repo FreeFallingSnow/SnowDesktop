@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 534,
+  "revision": 546,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1386,13 +1386,52 @@
       "batch": "87826425d28745be8fe8ef8500d9051e",
       "edit": 0,
       "taskName": "审查并修订本版全部中英文更新条目，加强首句、分条与证据规则"
+    },
+    "7adefbcc35835e60dcf8b5ddd6ca0a5834b2498e": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r534 / Back up release notes v1.0.22.0 r534",
+      "ledgerBackup": true
+    },
+    "95a9ef9d413a7b6adeee02e60b29d744c9e5bfed": {
+      "subject": "chore(widget): 重做 Magpie 预览并补齐 11 个组件的栏位图集 / Refresh Magpie previews and add bar images for 11 widgets",
+      "task": "magpie-preview-refresh",
+      "batch": "190d7eb6ca254878ac1b01c44fb94613",
+      "edit": 0,
+      "taskName": "重做 Magpie 预览图并补齐现有组件新增栏位的预览"
+    },
+    "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782": {
+      "subject": "feat(widget): 在预览中展示栏位上下文并支持概览翻页 / Show bar context in widget previews and page through overview images",
+      "task": "widget-bar-popup-context",
+      "batch": "7376b8d15340499ebf3437bcd1556206",
+      "edit": 0,
+      "taskName": "改善栏位弹窗、主 Dock、添加菜单预览和工坊图片浏览，审查全部社区图集"
+    },
+    "9cc4149c86f61c51a9beb97218c16b5c10f1960f": {
+      "subject": "chore(widget): 更新社区组件封面与栏位预览图 / Refresh community covers and bar widget galleries",
+      "task": "widget-bar-popup-context",
+      "batch": "0caaee888734499ea3d11e3061f0cc76",
+      "edit": 0,
+      "taskName": "改善栏位弹窗、主 Dock、添加菜单预览和工坊图片浏览，审查全部社区图集"
+    },
+    "0b87700a2c551b98946d121be5240c78aac63fe6": {
+      "subject": "fix(widget): 按多岛和单岛布局绘制 Dock 预览 / Render the separate and joined Dock layouts in previews",
+      "task": "widget-bar-popup-context",
+      "batch": "ee8ab17283e7470ebc2f8b3aa369fb2e",
+      "edit": 0,
+      "taskName": "还原多岛与单岛 Dock、组件弹窗和管理工具预览"
+    },
+    "484194cea3cd12e900ddf07719c0addc007d9da5": {
+      "subject": "fix(dock): 统一岛间距并清除遮挡换位后残留的组件画面 / Match island gaps and retire stale widget surfaces after occluded layout changes",
+      "task": "widget-bar-popup-context",
+      "batch": "8b9156e513474c61a97d4006fe4ef975",
+      "edit": 0,
+      "taskName": "还原 Dock 预览与多岛间距，修复遮挡时换边后显示异常"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "d814a31324cedd9da6c7ea20ee284041b3e1ba42",
+      "target": "484194cea3cd12e900ddf07719c0addc007d9da5",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1624,7 +1663,13 @@
         "3e81216e15ecdd601d820b21d3e6d83063b74387",
         "7654eaefbd6d1a458b8711f9014dcb9877821731",
         "b9ab82fbaafbf894aa66cf76a0cddc1df239dad7",
-        "d814a31324cedd9da6c7ea20ee284041b3e1ba42"
+        "d814a31324cedd9da6c7ea20ee284041b3e1ba42",
+        "7adefbcc35835e60dcf8b5ddd6ca0a5834b2498e",
+        "95a9ef9d413a7b6adeee02e60b29d744c9e5bfed",
+        "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+        "9cc4149c86f61c51a9beb97218c16b5c10f1960f",
+        "0b87700a2c551b98946d121be5240c78aac63fe6",
+        "484194cea3cd12e900ddf07719c0addc007d9da5"
       ],
       "prior": []
     }
@@ -11853,6 +11898,38 @@
         "action": "edit",
         "utc": "2027-01-01T03:47:11.069995+00:00",
         "rev": 5
+      },
+      {
+        "tasks": [
+          "widget-preview-review-hints"
+        ],
+        "commits": [
+          "06892308a6d6842d22e0c5481ad3d6173617c35f",
+          "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+          "19457701edf000821fffcd7ca8a9e208951b81d4",
+          "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782"
+        ],
+        "at": "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+        "changeAt": "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Set the desktop cell ratio with --cell-ratio or restore a tight crop with --single --padding 0. Use --surface dock to include the main Dock. Both status-panel and dock-panel show the opener with the popup and report its bounds in opener. Choose an orientation or use --merged to set the primary layout. Use --single for one image or --panel-only for an isolated popup. The review field suggests checks for text, spacing and clipping in each image.",
+        "title": "一次组件预览可对比三种桌面网格比例、横竖两种 Dock 布局，或独立与融合两种状态栏布局。",
+        "detail": "用 --cell-ratio 指定桌面单格宽高比，--single --padding 0 可恢复紧凑裁剪。--surface dock 会显示一段主 Dock。--surface status-panel 和 --surface dock-panel 会把弹窗和入口放在同一张图上，opener 标明入口位置。指定方向或用 --merged 选择主图，--single 只输出主图，--panel-only 单独导出弹窗。review 提示逐图检查文字、间距和裁剪。",
+        "reason": "补充主 Dock、弹窗同图与单独导出行为，保留网格和成组输出说明",
+        "evidence": "checked",
+        "proof": "已实测横竖 Dock 与两种状态栏弹窗、入口坐标、单图及单独弹窗，核对内置说明。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T08:47:26.814599+00:00",
+        "rev": 6
       }
     ],
     "panel-scale-media-gap": [
@@ -12006,6 +12083,38 @@
         "action": "edit",
         "utc": "2027-01-01T03:45:31.780587+00:00",
         "rev": 3
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "9a78cc839ec04bf7a63e947c9e51e7542a9ea6d4",
+          "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782"
+        ],
+        "at": "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+        "changeAt": "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+        "state": "include",
+        "kind": "fix",
+        "section": "widget-api",
+        "introduced": "a79ef2f0fab4d0ec38a24bfac9641e048f4c21cf",
+        "affectedBases": [
+          "e95c08cc78c9c9535c655a5758be9560b03e2abb"
+        ],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed missing titles and close buttons in status bar widget previews where content ran up against the popup’s rounded corners.",
+        "enDetail": "Previews honor the declared header and padding. The panelLayout field gives the position and size of the content area.",
+        "title": "修复了状态栏组件弹窗预览中标题和关闭按钮缺失、内容紧贴圆角的问题。",
+        "detail": "预览按组件声明预留标题和内边距。结果中的 panelLayout 会给出内容区域的位置和大小。",
+        "reason": "保留既有弹窗修复，确认上下文预览沿用标题与内距",
+        "evidence": "checked",
+        "proof": "待办弹窗与入口同图，独立模式与前版哈希相同。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T08:47:27.898930+00:00",
+        "rev": 4
       }
     ],
     "taskbar-xaml-lifetime": [
@@ -12552,6 +12661,117 @@
         "utc": "2027-01-01T03:49:54.431601+00:00",
         "rev": 1
       }
+    ],
+    "widget-gallery-refresh": [
+      {
+        "tasks": [],
+        "commits": [
+          "95a9ef9d413a7b6adeee02e60b29d744c9e5bfed"
+        ],
+        "at": "95a9ef9d413a7b6adeee02e60b29d744c9e5bfed",
+        "changeAt": "95a9ef9d413a7b6adeee02e60b29d744c9e5bfed",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "仅补内置组件包的静态图集资源，不改变主程序或添加组件时的实时预览。社区图集和版本由各自工坊条目分发。",
+        "evidence": "checked",
+        "proof": "6 个内置包 quality 及资源哈希检查通过。5 个社区包 quality、新装和旧包升级检查通过。localization_contract 1/1。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T08:09:27.976860+00:00",
+        "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "95a9ef9d413a7b6adeee02e60b29d744c9e5bfed",
+          "9cc4149c86f61c51a9beb97218c16b5c10f1960f"
+        ],
+        "at": "9cc4149c86f61c51a9beb97218c16b5c10f1960f",
+        "changeAt": "9cc4149c86f61c51a9beb97218c16b5c10f1960f",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "仅更新图片、画廊排序及社区包补丁版本，管理器操作另有条目",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T09:27:38.741412+00:00",
+        "rev": 2
+      }
+    ],
+    "widget-add-bar-context": [
+      {
+        "tasks": [],
+        "commits": [
+          "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782"
+        ],
+        "at": "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+        "changeAt": "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "When adding a widget to the Dock or status bar, a blue triangle beside the preview points to the widget.",
+        "enDetail": "The preview reserves space for the widget first and shows a short section of the bar so its labels and controls stay visible.",
+        "title": "在 Dock 或状态栏添加组件时，预览图旁的蓝色三角会指向要添加的组件。",
+        "detail": "预览优先显示组件本身，只在旁边展示一段栏位，方便看清文字和按钮。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "实机检查音乐控制、番茄钟和 Magpie 的 Dock 或融合栏预览，并核对桌面预览。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T08:47:28.995217+00:00",
+        "rev": 1
+      }
+    ],
+    "workshop-overview-pager": [
+      {
+        "tasks": [],
+        "commits": [
+          "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782"
+        ],
+        "at": "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+        "changeAt": "8b7e7b861a0d75c2be22a47ac4ee8e54ab458782",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Browse the cover and gallery directly from the project overview in Workshop Manager.",
+        "enDetail": "The current page and image count appear below each centered image. Portrait and landscape images both fit in full.",
+        "title": "创意工坊创作者管理器的项目概览可以直接翻看封面和附图。",
+        "detail": "图片下方显示当前页和总张数，横图和竖图都会居中完整显示。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "管理器实机翻看 1/3 到 3/3，核对横竖图与两端按钮状态。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-01T08:47:30.061979+00:00",
+        "rev": 1
+      }
     ]
   },
   "checks": {
@@ -12637,7 +12857,7 @@
     }
   },
   "publications": [],
-  "updated": "2027-01-01T03:55:16.471723+00:00",
+  "updated": "2027-01-01T09:30:19.982046+00:00",
   "steam": {
     "builds": [
       {
@@ -13014,9 +13234,41 @@
         "manifest": "750545311558489969",
         "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
         "tailStart": 0
+      },
+      "review-27813865": {
+        "base": "e95c08cc78c9c9535c655a5758be9560b03e2abb",
+        "target": "896dee35c378c641454c879cd43dc60abe1f9bc6",
+        "baseBuild": "27728210",
+        "build": "27813865",
+        "kind": "review",
+        "time": 1798729562,
+        "manifest": "750545311558489969",
+        "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
+        "tailStart": 0
       }
     },
     "parents": {
+      "7adefbcc35835e60dcf8b5ddd6ca0a5834b2498e": [
+        "d814a31324cedd9da6c7ea20ee284041b3e1ba42"
+      ],
+      "d814a31324cedd9da6c7ea20ee284041b3e1ba42": [
+        "b9ab82fbaafbf894aa66cf76a0cddc1df239dad7"
+      ],
+      "b9ab82fbaafbf894aa66cf76a0cddc1df239dad7": [
+        "7654eaefbd6d1a458b8711f9014dcb9877821731"
+      ],
+      "7654eaefbd6d1a458b8711f9014dcb9877821731": [
+        "3e81216e15ecdd601d820b21d3e6d83063b74387"
+      ],
+      "3e81216e15ecdd601d820b21d3e6d83063b74387": [
+        "0a8a9f5f5b8eda6dd1a1c0fbebb6aeb06e260208"
+      ],
+      "0a8a9f5f5b8eda6dd1a1c0fbebb6aeb06e260208": [
+        "15944c96a32ad3a589eeb3729fe86f711776de4e"
+      ],
+      "15944c96a32ad3a589eeb3729fe86f711776de4e": [
+        "b901b76637c84b623c78614836caa2b87e27cf29"
+      ],
       "b901b76637c84b623c78614836caa2b87e27cf29": [
         "893d8cb114fd2791d937f5770c812412069a0d12"
       ],
@@ -13702,7 +13954,7 @@
       "time": 1798729562,
       "manifest": "750545311558489969"
     },
-    "review": null,
+    "review": "review-27813865",
     "tail": [
       "fb9bf1bac78a5f06c14aaa9c63e2604e1c1f5226",
       "dcaf5eccd0f4803d00ed4d8cc56d9adbece63985",
