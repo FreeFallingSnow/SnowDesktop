@@ -456,7 +456,7 @@ int RunPreviewHost(const std::filesystem::path& host,
     std::wstring_view appearance,
     std::wstring_view dataState,
     const std::filesystem::path& backgroundImage,
-    int canvasSize, int padding, std::wstring_view cellRatio, bool merged, bool compareBars,
+    int canvasSize, int padding, std::wstring_view cellRatio, bool merged, bool compareBars, bool panelOnly,
     bool contentOnly, std::wstring_view surface, const std::wstring& floatingId,
     std::optional<int> cornerRadius, int barThickness, bool customTime,
     const std::vector<std::wstring>& storage, bool profiling = false,
@@ -494,6 +494,7 @@ int RunPreviewHost(const std::filesystem::path& host,
         append(L"@preview.cellRatio=" + std::wstring(cellRatio));
     if (merged) append(L"@preview.merged=1");
     if (compareBars) append(L"@preview.compareBars=1");
+    if (panelOnly) append(L"@preview.panelOnly=1");
     if (contentOnly) append(L"@preview.contentOnly=1");
     if (surface != L"desktop")
     {
@@ -568,12 +569,15 @@ int RunPreviewHost(const std::filesystem::path& host,
         const auto* actualMerged = parsed ? value.Find("merged") : nullptr;
         const auto* actualPadding = parsed ? value.Find("padding") : nullptr;
         const auto* panelLayout = parsed ? value.Find("panelLayout") : nullptr;
-        const bool popup = surface == L"status-panel" || surface == L"dock-panel" ||
+        const auto* opener = parsed ? value.Find("opener") : nullptr;
+        const bool barPanel = surface == L"status-panel" || surface == L"dock-panel" || surface == L"dock-panel-vertical";
+        const bool popup = barPanel ||
             surface == L"panel" || surface == L"dialog" || surface == L"popover";
         if ((!cellRatio.empty() && (!variants || !variants->IsArray() ||
                 variants->array.size() != (cellRatio == L"compare" ? 3u : 1u))) ||
             (compareBars && (!variants || !variants->IsArray() || variants->array.size() != 2)) ||
             (popup && (!panelLayout || !panelLayout->IsObject())) ||
+            (barPanel && !panelOnly && !contentOnly && !canvasSize && (!opener || !opener->IsObject())) ||
             (merged && (!actualMerged || !actualMerged->IsBoolean() || !actualMerged->boolean)) ||
             (padding > 0 && !canvasSize && (!actualPadding || !actualPadding->IsNumber() ||
                 actualPadding->number != padding)))
@@ -766,9 +770,9 @@ int wmain(int argc, wchar_t** argv)
         std::cout << "],"
                "\"gpuDiagnostics\":{\"schemaVersion\":1,\"format\":\"jsonl\"},"
                "\"performanceProfile\":{\"schemaVersion\":1,\"backend\":\"perfetto\",\"processRole\":\"widget-preview\",\"maxSeconds\":60,\"workloads\":[\"idle\",\"redraw\"],\"moduleFiltering\":true,\"inputSampling\":true,\"modules\":[\"resource\",\"lua\",\"task\",\"frame\",\"input\",\"dock\",\"popup\",\"layout\",\"render\",\"icon\",\"cache\"]},"
-               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\",\"floating\",\"panel\",\"dialog\",\"popover\"],\"floatingId\":true,\"cornerRadius\":true,\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"panelDimensions\":true,\"timeMs\":true,"
+               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\",\"dock-panel-vertical\",\"floating\",\"panel\",\"dialog\",\"popover\"],\"floatingId\":true,\"cornerRadius\":true,\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"panelDimensions\":true,\"timeMs\":true,"
                "\"cellRatio\":true,\"defaultCellRatios\":[\"92:116\",\"3:5\",\"1:1\"],\"paddingDip\":16,\"barFrame\":true,\"mergedStatusBar\":true,"
-               "\"single\":true,\"surfaceAliases\":{\"dock\":\"dock-horizontal\"},\"barVariants\":true,\"panelLayout\":true,\"review\":true},"
+               "\"single\":true,\"surfaceAliases\":{\"dock\":\"dock-horizontal\"},\"barVariants\":true,\"panelLayout\":true,\"barPanelContext\":true,\"panelOnly\":true,\"dockNeighbours\":true,\"review\":true},"
                "\"nativePreview\":{\"resultVersion\":2,"
                "\"contentOnly\":true,"
                "\"settings\":[\"listMode\",\"scrollContainerMode\","
@@ -1182,7 +1186,7 @@ int wmain(int argc, wchar_t** argv)
         int barThickness = 0;
         int hoverX = -1, hoverY = -1;
         int panelWidth = 0, panelHeight = 0;
-        bool paddingSpecified = false, merged = false, single = false;
+        bool paddingSpecified = false, merged = false, single = false, panelOnly = false;
         std::wstring cellRatio;
         std::optional<int> cornerRadius;
         std::optional<std::wstring> timeMs;
@@ -1249,6 +1253,7 @@ int wmain(int argc, wchar_t** argv)
             if (profiling && option == L"--offline") { profileOffline = true; continue; }
             if (option == L"--merged") { merged = true; continue; }
             if (option == L"--single") { single = true; continue; }
+            if (option == L"--panel-only") { panelOnly = true; continue; }
             if ((option == L"--columns" || option == L"--rows" || option == L"--cell-ratio" ||
                     option == L"--dpi" || option == L"--canvas-size" ||
                     option == L"--padding" || option == L"--storage" ||
@@ -1405,7 +1410,8 @@ int wmain(int argc, wchar_t** argv)
                 if (surface != L"desktop" && surface != L"status-bar" &&
                     surface != L"panel" && surface != L"dialog" && surface != L"popover" &&
                     surface != L"status-panel" && surface != L"dock-horizontal" &&
-                    surface != L"dock-vertical" && surface != L"dock-panel" && surface != L"floating")
+                    surface != L"dock-vertical" && surface != L"dock-panel" &&
+                    surface != L"dock-panel-vertical" && surface != L"floating")
                 {
                     std::cerr << "{\"ok\":false,\"error\":\"unknown preview surface\"}\n";
                     return 2;
@@ -1458,7 +1464,15 @@ int wmain(int argc, wchar_t** argv)
             std::cerr << "{\"ok\":false,\"error\":\"floating previews require --floating-id (1 to 128 UTF-8 bytes)\"}\n";
             return 2;
         }
-        if ((profiling && surface != L"desktop") || (barThickness > 0 && !bar))
+        const bool dockPanel = surface == L"dock-panel" || surface == L"dock-panel-vertical";
+        const bool barPanel = dockPanel || surface == L"status-panel";
+        const bool withOpener = barPanel && !panelOnly && !contentOnly && !canvasSize;
+        if (panelOnly && !barPanel)
+        {
+            std::cerr << "{\"ok\":false,\"error\":\"--panel-only requires a bar panel preview\"}\n";
+            return 2;
+        }
+        if ((profiling && surface != L"desktop") || (barThickness > 0 && !bar && !withOpener))
         {
             std::cerr << "{\"ok\":false,\"error\":\"bar thickness requires a status bar or Dock preview, and profile uses the desktop surface\"}\n";
             return 2;
@@ -1470,7 +1484,7 @@ int wmain(int argc, wchar_t** argv)
             std::cerr << "{\"ok\":false,\"error\":\"hover needs both coordinates and a desktop or bar preview without square canvas on bars\"}\n";
             return 2;
         }
-        const bool customPanel = surface == L"dock-panel" || surface == L"floating" ||
+        const bool customPanel = dockPanel || surface == L"floating" ||
             surface == L"panel" || surface == L"dialog" || surface == L"popover";
         if (cornerRadius && ((!customPanel && surface != L"status-panel") || contentOnly))
         {
@@ -1497,9 +1511,10 @@ int wmain(int argc, wchar_t** argv)
             std::cerr << "{\"ok\":false,\"stage\":\"request.size\",\"error\":\"preview size is outside the component manifest bounds\"}\n";
             return 2;
         }
-        if ((!cellRatio.empty() && surface != L"desktop") || (merged && surface != L"status-bar"))
+        if ((!cellRatio.empty() && surface != L"desktop") || (merged && surface != L"status-bar" &&
+                !(surface == L"status-panel" && withOpener)))
         {
-            std::cerr << "{\"ok\":false,\"error\":\"--cell-ratio requires desktop and --merged requires status-bar\"}\n";
+            std::cerr << "{\"ok\":false,\"error\":\"--cell-ratio requires desktop and --merged requires status-bar or a status-panel with its bar\"}\n";
             return 2;
         }
         const bool compare = !single && !canvasSize && !profiling && !contentOnly && hoverX < 0;
@@ -1551,7 +1566,7 @@ int wmain(int argc, wchar_t** argv)
         }
         return RunPreviewHost(*host, source, output,
             columns, rows, dpi, locale, theme, appearance,
-            dataState, backgroundImage, canvasSize, padding, cellRatio, merged, bar && compare,
+            dataState, backgroundImage, canvasSize, padding, cellRatio, merged, (bar || withOpener) && compare, panelOnly,
             contentOnly, surface, floatingId, cornerRadius, barThickness, timeMs.has_value(), storage, profiling, profileModules,
             static_cast<unsigned>(profileInputSampleEvery));
     }

@@ -28,6 +28,7 @@ struct PreviewRenderRequest
     std::string floatingId;
     int barThickness = 0;
     bool merged = false;
+    bool panelOnly = false;
     std::optional<int> panelCornerRadius;
     int panelWidth = 0;
     int panelHeight = 0;
@@ -54,6 +55,12 @@ struct PreviewTooltip
     int height = 0;
 };
 
+struct PreviewOpener
+{
+    std::string surface;
+    int x, y, width, height;
+};
+
 struct PreviewImage
 {
     std::filesystem::path output;
@@ -65,6 +72,7 @@ struct PreviewImage
     int cellWidth = 0, cellHeight = 0;
     int barThickness = 0;
     bool merged = false;
+    std::optional<PreviewOpener> opener;
 };
 
 struct PreviewPanelLayout
@@ -108,6 +116,7 @@ struct PreviewRenderResult
     bool contentOnly = false;
 
     std::vector<PreviewImage> variants;
+    std::optional<PreviewOpener> opener;
     std::optional<PreviewPanelLayout> panelLayout;
     std::optional<PreviewTooltip> tooltip;
     std::optional<std::int64_t> timeMs;

@@ -17,7 +17,7 @@ Open every returned image at native size. Compare narrower and wider grid cells 
 
 For bar widgets, inspect all images returned for the requested surface, including both Dock orientations and standalone and merged status bar layouts. Check the material, glyph alignment, contrast, disabled states and edge clipping. Compare with a content-only render for the same allocation. Use a single image only when isolating a specific case.
 
-Open the panel preview separately. Check the title, close button, inner gutter and first and last controls against the actual panel options. Keep the panel's content area distinct from the wallpaper margin. For panels configured by a live opening action, verify the resulting options in the running host. Fix the defect and re-render the failing case.
+Request the panel preview and inspect it together with its opening bar. Follow the opening item across orientations and modes. Check the gap, alignment, title, close button, inner gutter and first and last controls. Distinguish sample Dock neighbours from the component. Isolate a panel only to check a specific detail. For panels configured by a live opening action, verify the resulting options in the running host. Fix the defect and re-render the failing case.
 
 If the target cannot reproduce a surface, label any substitute as an approximation. Check focus, routing, live data, permission prompts and actual interactions in the running host. Record the distinction in the result.
 

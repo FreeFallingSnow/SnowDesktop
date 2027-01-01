@@ -1,4 +1,5 @@
 #include "widget_author_preview.h"
+#include "widget_preview_bar.h"
 
 #include "common/constants.h"
 #include "common/json_value.h"
@@ -441,34 +442,11 @@ void DrawHostEdgeHighlight(ID2D1DeviceContext* context,
         resolved.material.edgeLight, snowdesktop::widget_preview::HighlightEdge::All, true);
 }
 
-// The Lua allocation is a foreground slot. Keep the bar's insets, outer
-// wallpaper and any tooltip outside that slot, even for a vertical Dock.
-RECT LayoutPreviewBar(PreviewRenderResult& result, PreviewTooltip& tip,
-    bool status, bool vertical, bool hover, float scale)
+void WriteOpener(std::ostream& output, const PreviewOpener& opener)
 {
-    const int margin = result.padding;
-    const int cross = !status && margin ? std::max(1, static_cast<int>(std::lround(kDockSpacing * scale)) / 2) : 0;
-    // The status strip continues to the edges of the sample. A Dock island
-    // has the same end padding as the widget region in the Add Widget menu.
-    const int ends = status ? 3 * margin : (cross ? cross + std::max(1, (cross + 1) / 2) : 0);
-    const int insetX = vertical ? cross : ends;
-    const int insetY = vertical ? ends : cross;
-    const int frameWidth = result.componentWidth + 2 * insetX;
-    const int frameHeight = result.componentHeight + 2 * insetY;
-    const int gap = hover ? static_cast<int>(std::ceil(6.f * scale)) : 0;
-    const int side = status ? 0 : margin;
-    const int innerWidth = vertical ? frameWidth + gap + tip.width : std::max(frameWidth, tip.width);
-    const int innerHeight = vertical ? std::max(frameHeight, tip.height) : frameHeight + gap + tip.height;
-    result.width = innerWidth + 2 * side;
-    result.height = innerHeight + side + margin;
-    const int x = side + (vertical ? 0 : (innerWidth - frameWidth) / 2);
-    const int y = side + (vertical ? (innerHeight - frameHeight) / 2 : (status ? 0 : tip.height + gap));
-    result.placementX = x + insetX;
-    result.placementY = y + insetY;
-    tip.x = side + (vertical ? frameWidth + gap : (innerWidth - tip.width) / 2);
-    tip.y = side + (vertical ? (innerHeight - tip.height) / 2 : (status ? frameHeight + gap : 0));
-    if (status) return {0, 0, result.width, frameHeight};
-    return {x, y, x + frameWidth, y + frameHeight};
+    output << ",\"opener\":{\"surface\":" << JsonString(opener.surface)
+        << ",\"x\":" << opener.x << ",\"y\":" << opener.y
+        << ",\"width\":" << opener.width << ",\"height\":" << opener.height << '}';
 }
 
 void DrawPreviewBar(ID2D1DeviceContext* context, const RECT& frame, bool status,
@@ -608,10 +586,16 @@ PreviewRenderResult RenderComparison(PreviewRenderRequest request)
             append(L"1x1.png");
         }
     }
-    else if (request.surface == "status-bar")
+    else if (request.surface == "status-bar" || request.surface == "status-panel")
     {
         request.merged = !request.merged;
         append(request.merged ? L"merged.png" : L"standalone.png");
+    }
+    else if (request.surface == "dock-panel" || request.surface == "dock-panel-vertical")
+    {
+        const bool vertical = request.surface == "dock-panel";
+        request.surface = vertical ? "dock-panel-vertical" : "dock-panel";
+        append(vertical ? L"dock-panel-vertical.png" : L"dock-panel-horizontal.png");
     }
     else
     {
@@ -626,7 +610,7 @@ void WritePreviewReview(std::ostream& output, const PreviewRenderResult& result)
 {
     if (!result.ok || result.performance) return;
 
-    // Desktop and bar variants include the primary PNG. Other surfaces only report output.
+    // Grouped results include the primary PNG.
     const auto& images = result.variants;
     const auto count = images.empty() ? 1u : images.size();
     std::ostringstream guidance;
@@ -639,7 +623,7 @@ void WritePreviewReview(std::ostream& output, const PreviewRenderResult& result)
             const auto& image = images[index];
             if (image.ratio)
                 guidance << image.ratio->width << ':' << image.ratio->height;
-            else if (image.surface == "status-bar")
+            else if (image.surface == "status-bar" || image.surface == "status-panel")
                 guidance << (image.merged ? "merged" : "standalone");
             else
                 guidance << image.surface;
@@ -647,6 +631,8 @@ void WritePreviewReview(std::ostream& output, const PreviewRenderResult& result)
         guidance << "). ";
         if (result.surface == "desktop")
             guidance << "Compare text wrapping, spacing and clipping across grid ratios.";
+        else if (result.opener)
+            guidance << "Check each popup against its opener, including the gap, alignment, header and content edges.";
         else
             guidance << "Compare label visibility, control spacing and clipping in each bar layout.";
     }
@@ -659,6 +645,8 @@ void WritePreviewReview(std::ostream& output, const PreviewRenderResult& result)
             guidance << "Check the crop, margins and readability at the exported size.";
         else if (result.contentOnly)
             guidance << "Check the isolated content for clipping and alignment.";
+        else if (result.opener)
+            guidance << "Check the popup and its opening bar together for spacing, alignment and clipping.";
         else if (result.panelLayout)
         {
             if (result.panelLayout->showHeader) guidance << "Check the header and close button. ";
@@ -722,7 +710,8 @@ std::string PreviewRenderResult::ToJson() const
                 output << ",\"cellRatio\":\"" << image.ratio->width << ':' << image.ratio->height
                     << "\",\"cellWidth\":" << image.cellWidth << ",\"cellHeight\":" << image.cellHeight;
             if (image.barThickness) output << ",\"barThickness\":" << image.barThickness;
-            if (image.surface == "status-bar") output << ",\"merged\":" << (image.merged ? "true" : "false");
+            if (image.opener) WriteOpener(output, *image.opener);
+            if (image.surface == "status-bar" || image.surface == "status-panel") output << ",\"merged\":" << (image.merged ? "true" : "false");
             output << '}';
         }
         output << ']';
@@ -730,7 +719,8 @@ std::string PreviewRenderResult::ToJson() const
     if (surface != "desktop")
         output << ",\"surface\":" << JsonString(surface)
                << ",\"barThickness\":" << barThickness;
-    if (surface == "status-bar") output << ",\"merged\":" << (merged ? "true" : "false");
+    if (opener) WriteOpener(output, *opener);
+    if (surface == "status-bar" || surface == "status-panel") output << ",\"merged\":" << (merged ? "true" : "false");
     if (panelLayout)
         output << ",\"panelLayout\":{\"showHeader\":" << (panelLayout->showHeader ? "true" : "false")
             << ",\"x\":" << panelLayout->x << ",\"y\":" << panelLayout->y
@@ -772,20 +762,24 @@ PreviewRenderResult RenderWidgetPreview(
     const bool desktop = request.surface == "desktop";
     const bool status = request.surface == "status-bar";
     const bool statusPanel = request.surface == "status-panel";
-    const bool dockPanel = request.surface == "dock-panel";
+    const bool dockPanel = request.surface == "dock-panel" || request.surface == "dock-panel-vertical";
+    const bool withOpener = (statusPanel || dockPanel) && !request.panelOnly &&
+        !request.contentOnly && !request.canvasSize;
     const bool floating = request.surface == "floating";
     const bool standalone = request.surface == "panel" || request.surface == "dialog" ||
         request.surface == "popover";
     const bool panel = standalone || statusPanel || dockPanel || floating;
     int panelRadius = widget_api::kPanelCornerRadius;
     result.requestedCornerRadius = request.panelCornerRadius;
-    const bool vertical = request.surface == "dock-vertical";
-    const bool dock = vertical || request.surface == "dock-horizontal";
+    const bool vertical = request.surface == "dock-vertical" || request.surface == "dock-panel-vertical";
+    const bool dock = request.surface == "dock-vertical" || request.surface == "dock-horizontal";
     const bool bar = status || dock;
     const bool hover = request.hoverX >= 0 && request.hoverY >= 0;
     const bool barHover = hover && bar;
     if ((!desktop && !bar && !panel) ||
-        (!bar && request.barThickness != 0) || (request.merged && !status) ||
+        (request.panelOnly && !(statusPanel || dockPanel)) ||
+        (!bar && !withOpener && request.barThickness != 0) ||
+        (request.merged && !status && !(statusPanel && withOpener)) ||
         (request.barThickness != 0 && (request.barThickness < 16 || request.barThickness > 192)) ||
         (!desktop && request.profile) || (panel && hover) ||
         (barHover && request.canvasSize > 0) ||
@@ -798,8 +792,9 @@ PreviewRenderResult RenderWidgetPreview(
         result.error = "invalid surface, bar thickness, or preview-only options";
         return result;
     }
-    if (bar)
-        result.barThickness = request.barThickness != 0 ? request.barThickness : (status && !request.merged ? 28 : 40);
+    if (bar || withOpener)
+        result.barThickness = request.barThickness != 0 ? request.barThickness :
+            ((status || statusPanel) && !request.merged ? 28 : 40);
 
     if (request.contentOnly && !request.backgroundImage.empty())
     {
@@ -942,6 +937,7 @@ PreviewRenderResult RenderWidgetPreview(
     ComPtr<ID2D1Bitmap1> target;
     ComPtr<ID2D1Bitmap1> componentTarget;
     HRESULT graphicsResult = S_OK;
+    PreviewBarScene openerScene;
     const auto prepareFrame = [&]() {
         const int inset = !request.canvasSize && !bar ? request.padding : 0;
         if (result.componentWidth <= 0 || result.componentHeight <= 0 ||
@@ -977,6 +973,19 @@ PreviewRenderResult RenderWidgetPreview(
             result.placementHeight = result.componentHeight;
         }
 
+        if (withOpener)
+        {
+            result.width = openerScene.width;
+            result.height = openerScene.height;
+            result.placementX = openerScene.popup.left;
+            result.placementY = openerScene.popup.top;
+            if (result.width > 8192 || result.height > 8192)
+            {
+                result.stage = "request.pixels";
+                result.error = "combined bar and popup exceed the renderer limit";
+                return false;
+            }
+        }
         bitmapSize = D2D1::SizeU(
             static_cast<UINT32>(result.width), static_cast<UINT32>(result.height));
         graphicsResult = context->CreateBitmap(bitmapSize,
@@ -1091,7 +1100,7 @@ PreviewRenderResult RenderWidgetPreview(
         if (dockPanel)
         {
             popup.title = presentation->title;
-            popup.barPopupEdge = DockPosition::Bottom;
+            popup.barPopupEdge = vertical ? DockPosition::Left : DockPosition::Bottom;
             popup.statusBarDpi = request.dpi;
             result.componentWidth = request.panelWidth > 0 ? request.panelWidth : 420;
             result.componentHeight = request.panelHeight > 0 ? request.panelHeight : 436;
@@ -1103,14 +1112,34 @@ PreviewRenderResult RenderWidgetPreview(
             result.componentWidth = popup.LayoutPixels(popup.width);
             result.componentHeight = popup.LayoutPixels(popup.height);
         }
-        else
+        if (bar || withOpener)
         {
-            const int length = status && !presentation->statusContent
-                ? static_cast<int>(std::ceil(28.f * dpiScale)) : status
+            const bool onStatus = status || statusPanel;
+            const int length = onStatus && !presentation->statusContent
+                ? static_cast<int>(std::ceil(28.f * dpiScale)) : onStatus
                 ? engine.MeasureWidgetStatusBar(kPreviewWidgetId, nullptr, request.dpi, thicknessPx, request.merged)
                 : engine.MeasureWidgetDock(kPreviewWidgetId, nullptr, request.dpi, thicknessPx, vertical);
-            result.componentWidth = vertical ? thicknessPx : length;
-            result.componentHeight = vertical ? length : thicknessPx;
+            const int width = vertical ? thicknessPx : length;
+            const int height = vertical ? length : thicknessPx;
+            if (withOpener)
+            {
+                if (length < 1 || length > 8192)
+                {
+                    result.stage = "request.opener";
+                    result.error = "cannot measure the opening bar item";
+                    engine.Shutdown();
+                    return result;
+                }
+                openerScene = LayoutPreviewBar({width, height}, {result.componentWidth, result.componentHeight},
+                    result.padding, statusPanel, vertical, dpiScale, true);
+                result.opener = PreviewOpener{statusPanel ? "status-bar" : vertical ? "dock-vertical" : "dock-horizontal",
+                    static_cast<int>(openerScene.slot.left), static_cast<int>(openerScene.slot.top), width, height};
+            }
+            else
+            {
+                result.componentWidth = width;
+                result.componentHeight = height;
+            }
         }
     }
     if (!desktop && !prepareFrame())
@@ -1189,10 +1218,25 @@ PreviewRenderResult RenderWidgetPreview(
         if (request.canvasSize == 0 && !request.contentOnly && !bar)
         {
             const auto* wallpaper = background.pixels.empty() ? nullptr : &background;
-            if (request.padding > 0)
+            if (withOpener)
+            {
+                DrawPreviewBar(context.Get(), openerScene.frame, statusPanel, result, resolvedStyle, dpiScale, wallpaper);
+                const bool drawn = statusPanel
+                    ? engine.RenderWidgetStatusBar(kPreviewWidgetId, context.Get(), openerScene.slot,
+                        nullptr, request.dpi, result.contentTheme, request.merged)
+                    : DrawDockNeighbours(context.Get(), openerScene, vertical, result.contentTheme == 1) &&
+                        engine.RenderWidgetDock(kPreviewWidgetId, context.Get(), openerScene.slot,
+                            nullptr, request.dpi, vertical, result.contentTheme);
+                if (!drawn)
+                {
+                    (void)context->EndDraw();
+                    return E_FAIL;
+                }
+            }
+            else if (request.padding > 0)
                 widget_preview::DrawStage(context.Get(), {0, 0, result.width, result.height},
                     {resolvedStyle.lightStage, false, 0.f, 0.f}, {}, wallpaper);
-            if (!request.padding || resolvedStyle.material.glassEnabled)
+            if ((!withOpener && !request.padding) || resolvedStyle.material.glassEnabled)
                 widget_preview::DrawStage(context.Get(), componentBounds,
                     {resolvedStyle.lightStage, resolvedStyle.material.glassEnabled,
                         resolvedStyle.material.glassBlurRadius, radius},
@@ -1340,7 +1384,7 @@ PreviewRenderResult RenderWidgetPreview(
             }
         }
         ComPtr<ID2D1Bitmap1> combined;
-        RECT barBounds{};
+        PreviewBarScene barScene;
         if (SUCCEEDED(graphicsResult))
         {
             if (barHover)
@@ -1348,7 +1392,14 @@ PreviewRenderResult RenderWidgetPreview(
                 tooltip.width = static_cast<int>(std::ceil(measured.width));
                 tooltip.height = static_cast<int>(std::ceil(measured.height));
             }
-            barBounds = LayoutPreviewBar(result, tooltip, status, vertical, barHover, dpiScale);
+            barScene = LayoutPreviewBar({result.componentWidth, result.componentHeight},
+                {tooltip.width, tooltip.height}, result.padding, status, vertical, dpiScale, !request.contentOnly);
+            result.width = barScene.width;
+            result.height = barScene.height;
+            result.placementX = barScene.slot.left;
+            result.placementY = barScene.slot.top;
+            tooltip.x = barScene.popup.left;
+            tooltip.y = barScene.popup.top;
             if (result.width > 8192 || result.height > 8192)
                 graphicsResult = E_INVALIDARG;
             else
@@ -1364,8 +1415,18 @@ PreviewRenderResult RenderWidgetPreview(
             context->BeginDraw();
             context->Clear(D2D1::ColorF(0.f, 0.f, 0.f, 0.f));
             if (!request.contentOnly)
-                DrawPreviewBar(context.Get(), barBounds, status, result, resolvedStyle, dpiScale,
+                DrawPreviewBar(context.Get(), barScene.frame, status, result, resolvedStyle, dpiScale,
                     background.pixels.empty() ? nullptr : &background);
+            if (dock && !request.contentOnly &&
+                !DrawDockNeighbours(context.Get(), barScene, vertical, result.contentTheme == 1))
+            {
+                (void)context->EndDraw();
+                result.stage = "graphics.dock";
+                result.error = "cannot render the embedded Dock preview icons";
+                engine.Shutdown();
+                context->SetTarget(nullptr);
+                return result;
+            }
             context->DrawBitmap(target.Get(),
                 D2D1::RectF(static_cast<float>(result.placementX), static_cast<float>(result.placementY),
                     static_cast<float>(result.placementX + result.componentWidth),
@@ -1494,7 +1555,7 @@ PreviewRenderResult RenderWidgetPreview(
     }
     result.ok = true;
     result.stage = "complete";
-    if (desktop || bar)
+    if (desktop || bar || withOpener)
     {
         PreviewImage image;
         image.output = request.outputPng;
@@ -1507,6 +1568,7 @@ PreviewRenderResult RenderWidgetPreview(
         image.componentHeight = result.componentHeight;
         image.barThickness = result.barThickness;
         image.merged = result.merged;
+        image.opener = result.opener;
         if (desktop)
         {
             image.ratio = ratio;
@@ -1613,6 +1675,11 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
                 result.stage = "performance.arguments"; result.error = "invalid performance evaluation option";
                 WriteResultFile(resultPath, result); releaseArguments(); return 2;
             }
+            continue;
+        }
+        if (pair == L"@preview.panelOnly=1")
+        {
+            request.panelOnly = true;
             continue;
         }
         if (pair == L"@preview.compareBars=1")
@@ -1781,9 +1848,10 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
         return 2;
     }
     const bool bar = request.surface == "status-bar" || request.surface == "dock-horizontal" ||
-        request.surface == "dock-vertical";
+        request.surface == "dock-vertical" || request.surface == "dock-panel" ||
+        request.surface == "dock-panel-vertical" || request.surface == "status-panel";
     if (((compareGrids || request.cellRatio) && request.surface != "desktop") ||
-        (compareBars && !bar) || (compareGrids && request.cellRatio) ||
+        (compareBars && (!bar || request.panelOnly)) || (compareGrids && request.cellRatio) ||
         ((compareGrids || compareBars) &&
             (request.profile || request.canvasSize || request.contentOnly || request.hoverX >= 0)))
     {

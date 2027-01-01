@@ -1255,6 +1255,7 @@ bool Window::RenderCurrent(bool playEntrance)
     const int padding = Scale(16, dpi_);
     const int gap = Scale(8, dpi_);
     const int previewInset = barPreview ? 0 : Scale(8, dpi_);
+    const int pointerSpace = barPreview && card.previewWidth >= card.previewHeight ? Scale(10, dpi_) : 0;
     const int titleHeight = Scale(24, dpi_);
     const int pagerHeight = model_.cards.size() > 1 ? Scale(28, dpi_) : 0;
     const int optionHeight = Scale(30, dpi_);
@@ -1325,7 +1326,7 @@ bool Window::RenderCurrent(bool playEntrance)
     height_ = padding + titleHeight +
         (introductionHeight ? Scale(4, dpi_) + introductionHeight : 0) +
         (resizeHintHeight ? Scale(2, dpi_) + resizeHintHeight : 0) +
-        gap + previewInset + previewHeight + previewInset +
+        gap + pointerSpace + previewInset + previewHeight + previewInset +
         externalControlsHeight + padding;
     const POINT destination = ResolvePosition(anchor_.popupScreenRect, dpi_);
 
@@ -1391,7 +1392,7 @@ bool Window::RenderCurrent(bool playEntrance)
         cursorY = resizeHintRect.bottom;
     }
     cursorY += gap;
-    const int cardTop = cursorY;
+    const int cardTop = cursorY + pointerSpace;
     const int previewLeft = (width_ - previewWidth) / 2;
     previewRect_ = { previewLeft, cardTop + previewInset,
         previewLeft + previewWidth, cardTop + previewInset + previewHeight };
@@ -1519,6 +1520,31 @@ bool Window::RenderCurrent(bool playEntrance)
         }
     }
     DrawBitmap(dc, rendered, previewRect_);
+    if (barPreview && !IsRectEmpty(&rendered.barTarget))
+    {
+        // Point at the measured item without tinting its foreground or glass.
+        GdiFlush();
+        const auto& slot = rendered.barTarget;
+        const bool vertical = rendered.verticalBar;
+        const int center = vertical ? previewRect_.top + (slot.top + slot.bottom) / 2 :
+            previewRect_.left + (slot.left + slot.right) / 2;
+        const int tip = (vertical ? previewRect_.left : previewRect_.top) - Scale(3, dpi_);
+        const int depth = Scale(7, dpi_);
+        for (int row = 0; row < depth; ++row)
+        {
+            const float half = (row + .5f) * .9f;
+            for (int col = -row - 1; col <= row + 1; ++col)
+            {
+                const float coverage = std::clamp(half + .5f - std::abs(static_cast<float>(col)), 0.f, 1.f);
+                const int x = vertical ? tip - row : center + col;
+                const int y = vertical ? center + col : tip - row;
+                if (x < 0 || y < 0 || x >= width_ || y >= height_) continue;
+                const auto index = static_cast<size_t>(y) * width_ + x;
+                BlendRgb(pixels[index], lightTheme_ ? RGB(0, 95, 184) : RGB(117, 190, 255), coverage);
+                controlCoverage[index] = coverage;
+            }
+        }
+    }
     if (!barPreview)
         RoundedOutline(pixels, width_, height_, cardRect_, cardRadius,
             menu_icon::ResolvePalette(lightStage).separator);

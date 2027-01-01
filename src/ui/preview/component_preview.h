@@ -40,6 +40,9 @@ struct Bitmap
     int height = 0;
     /// Premultiplied BGRA pixels, stored top-down.
     std::vector<std::uint32_t> pixels;
+    // The menu paints its pointer outside the cached component bitmap.
+    RECT barTarget{};
+    bool verticalBar = false;
 };
 
 struct WallpaperBackdropCaptureResult

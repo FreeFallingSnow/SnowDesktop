@@ -1671,19 +1671,27 @@ private:
     }
 
     void RenderImage(const std::vector<DisplayPreview>& images, std::size_t index,
-        float maximumWidth = 180.0f, float maximumHeight = 140.0f)
+        float maximumWidth = 180.0f, float maximumHeight = 140.0f, bool center = false)
     {
         const auto& image = images[index];
         const auto texture = ImageTexture(image);
         if (texture.view)
         {
-            const float scale = std::min(std::min(maximumWidth * gDpiScale,
-                ImGui::GetContentRegionAvail().x) / texture.width,
-                maximumHeight * gDpiScale / texture.height);
+            const auto available = ImGui::GetContentRegionAvail();
+            const float height = center ? std::min(available.y, maximumHeight * gDpiScale) : maximumHeight * gDpiScale;
+            const float scale = std::min(std::min(maximumWidth * gDpiScale, available.x) / texture.width,
+                height / texture.height);
+            if (center)
+            {
+                const auto cursor = ImGui::GetCursorPos();
+                ImGui::SetCursorPos(ImVec2(cursor.x + (available.x - texture.width * scale) * .5f,
+                    cursor.y + (available.y - texture.height * scale) * .5f));
+            }
             ImGui::Image(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<std::uintptr_t>(texture.view))),
                 ImVec2(texture.width * scale, texture.height * scale));
             if (ImGui::IsItemClicked())
             { viewerImages_ = images; viewerIndex_ = index; openImageViewer_ = true; }
+            if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         }
         else
         {
@@ -1798,7 +1806,7 @@ private:
     {
         ImGui::BeginChild("image-frame", ImVec2(0, 152.0f * gDpiScale), 0,
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        RenderImage(images, index, 200.0f, 148.0f);
+        RenderImage(images, index, 200.0f, 148.0f, true);
         ImGui::EndChild();
         const auto title = images[index].path.empty() ? images[index].title :
             WideToUtf8(images[index].path.filename().wstring());
@@ -1899,9 +1907,50 @@ private:
     void RenderProjectPreviewUnlocked(const WorkshopProject& project)
     {
         const auto images = ProjectImages(project);
-        if (images.empty()) return;
-        RenderImage(images, 0, 220.0f, 220.0f);
-        if (images.size() > 1) ImGui::Text("%zu", images.size());
+        if (overviewProject_ != project.localId)
+        {
+            overviewProject_ = project.localId;
+            overviewImage_.clear();
+        }
+        if (images.empty()) { overviewImage_.clear(); return; }
+        const auto current = std::find_if(images.begin(), images.end(),
+            [&](const DisplayPreview& image) { return image.path == overviewImage_; });
+        const auto index = current == images.end() ? size_t{0} : static_cast<size_t>(current - images.begin());
+        overviewImage_ = images[index].path;
+
+        // A fixed viewport keeps the controls still when switching from a
+        // square cover to a portrait panel or a narrow strip.
+        const float side = std::min(220.f * gDpiScale, ImGui::GetContentRegionAvail().x);
+        if (side <= 0.f) return;
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+        if (ImGui::BeginChild("overview-image", ImVec2(side, side), 0,
+                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+            RenderImage(images, index, 220.f, 220.f, true);
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+        if (images.size() == 1) return;
+
+        const std::string page = std::to_string(index + 1) + " / " + std::to_string(images.size());
+        const float gap = ImGui::GetStyle().ItemSpacing.x;
+        const float width = 2.f * (ImGui::GetFrameHeight() + gap) + ImGui::CalcTextSize(page.c_str()).x;
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (side - width) * .5f));
+        const auto step = [&](ImGuiDir direction, const char* label, bool enabled)
+        {
+            ImGui::BeginDisabled(!enabled);
+            const bool clicked = ImGui::ArrowButton(direction == ImGuiDir_Left ? "##prev-image" : "##next-image",
+                direction);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", label);
+            ImGui::EndDisabled();
+            return clicked && enabled;
+        };
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+        if (step(ImGuiDir_Left, T("上一张", "Previous image"), index > 0)) overviewImage_ = images[index - 1].path;
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(page.c_str());
+        ImGui::SameLine();
+        if (step(ImGuiDir_Right, T("下一张", "Next image"), index + 1 < images.size())) overviewImage_ = images[index + 1].path;
+        ImGui::PopStyleColor();
     }
 
     void RenderProjectOverviewUnlocked(WorkshopProject& project)
@@ -3294,6 +3343,8 @@ private:
     ManagerProjectDrafts drafts_;
     std::map<std::string, ManagerLocalPreviews> localPreviews_;
     std::map<std::uint64_t, WorkshopPreviewUpdate> remotePreviewDrafts_;
+    std::string overviewProject_;
+    std::filesystem::path overviewImage_;
     std::vector<DisplayPreview> viewerImages_;
     std::size_t viewerIndex_ = 0;
     bool openImageViewer_ = false;

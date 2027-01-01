@@ -1,0 +1,130 @@
+#pragma once
+
+#include "common/constants.h"
+#include "dock/dock_separator.h"
+#include "resources/resource.h"
+#include "system/panel/system_panel_placement.h"
+
+#include <d2d1_3.h>
+#include <objidl.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <cmath>
+
+namespace snowdesktop::widget_authoring
+{
+// The component owns only the slot. The host owns the island, neighbours
+// and popup placement, all in the same physical pixel coordinate system.
+struct PreviewBarScene
+{
+    int width = 0, height = 0;
+    RECT frame{}, slot{}, popup{};
+    RECT browser{}, folder{};
+    POINT separator{};
+};
+
+inline PreviewBarScene LayoutPreviewBar(SIZE slot, SIZE popup, int margin,
+    bool status, bool vertical, float scale, bool decoration)
+{
+    PreviewBarScene scene;
+    const bool island = decoration && !status;
+    const LONG spacing = std::lround(kDockSpacing * scale);
+    const LONG cross = island ? spacing / 2 : 0;
+    const LONG ends = status ? 3 * margin : cross + (cross + 1) / 2;
+    const LONG thickness = vertical ? slot.cx : slot.cy;
+    const LONG icon = std::max(1L, thickness - spacing);
+    const LONG divider = std::lround(kDockSeparatorGap * scale * .5f);
+    const LONG prefix = island ? 2 * icon + spacing + 2 * divider : 0;
+    const LONG insetX = vertical ? cross : ends;
+    const LONG insetY = vertical ? ends : cross;
+    const LONG frameWidth = slot.cx + 2 * insetX + (vertical ? 0 : prefix);
+    const LONG frameHeight = slot.cy + 2 * insetY + (vertical ? prefix : 0);
+    const bool hasPopup = popup.cx > 0 && popup.cy > 0;
+    const LONG gap = hasPopup ? std::lround(kSystemPanelGap * scale) : 0;
+    const LONG innerWidth = vertical ? frameWidth + gap + popup.cx : std::max(frameWidth, popup.cx);
+    const LONG innerHeight = vertical ? std::max(frameHeight, popup.cy) : frameHeight + gap + popup.cy;
+    const LONG top = status ? 0 : margin;
+    scene.width = innerWidth + 2 * margin;
+    scene.height = innerHeight + top + margin;
+    // Keep an unexpanded status strip flush with both edges as before.
+    if (status && !hasPopup) scene.width = innerWidth;
+    const LONG x = status ? 0 : margin + (vertical ? 0 :
+        std::max(0L, (innerWidth - frameWidth - prefix) / 2));
+    const LONG y = top + (vertical ? std::max(0L, (innerHeight - frameHeight - prefix) / 2) :
+        (status ? 0 : popup.cy + gap));
+    scene.frame = {x, y, status ? scene.width : x + frameWidth, y + frameHeight};
+    const LONG slotX = status ? (scene.width - slot.cx) / 2 : x + insetX + (vertical ? 0 : prefix);
+    const LONG slotY = y + insetY + (vertical ? prefix : 0);
+    scene.slot = {slotX, slotY, slotX + slot.cx, slotY + slot.cy};
+    if (island)
+    {
+        // The simulated main Dock continues beyond the cropped side.
+        // Extend the plate instead of rounding a false end at the crop.
+        if (vertical) scene.frame.top = -frameWidth;
+        else scene.frame.left = -frameHeight;
+        const LONG middle = (thickness - icon) / 2;
+        const LONG left = x + insetX + (vertical ? middle : 0);
+        const LONG upper = y + insetY + (vertical ? 0 : middle);
+        scene.browser = {left, upper, left + icon, upper + icon};
+        scene.folder = scene.browser;
+        OffsetRect(&scene.folder, vertical ? 0 : icon + spacing, vertical ? icon + spacing : 0);
+        scene.separator = {slotX + (vertical ? thickness / 2 : -divider),
+            slotY + (vertical ? -divider : thickness / 2)};
+    }
+    if (hasPopup)
+    {
+        const auto edge = status ? DockPosition::Top : vertical ? DockPosition::Left : DockPosition::Bottom;
+        const RECT work{margin, top, scene.width - margin, scene.height - margin};
+        // Anchor along the item and clear the full thickness of its bar.
+        RECT anchor = scene.slot;
+        if (vertical) anchor.right = scene.frame.right;
+        else if (!status) anchor.top = scene.frame.top;
+        scene.popup = PlaceSystemPanel(anchor, popup, work, edge, scale, SystemPanelAlignment::IconCenter);
+    }
+    return scene;
+}
+
+// Use the two application samples embedded in SnowDesktop. Never inspect
+// installed apps, pinned items or the developer's live Dock.
+inline bool DrawDockSampleIcon(ID2D1DeviceContext5* context, int id, RECT bounds)
+{
+    using Microsoft::WRL::ComPtr;
+    const auto module = GetModuleHandleW(nullptr);
+    const auto resource = FindResourceW(module, MAKEINTRESOURCEW(id), RT_RCDATA);
+    const auto size = resource ? SizeofResource(module, resource) : 0;
+    const auto memory = resource ? LoadResource(module, resource) : nullptr;
+    const auto bytes = memory ? LockResource(memory) : nullptr;
+    ComPtr<IStream> stream;
+    ULONG written = 0;
+    if (!bytes || !size || FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &stream)) ||
+        FAILED(stream->Write(bytes, size, &written)) || written != size ||
+        FAILED(stream->Seek({}, STREAM_SEEK_SET, nullptr))) return false;
+    const float side = static_cast<float>(bounds.right - bounds.left);
+    ComPtr<ID2D1SvgDocument> svg;
+    if (FAILED(context->CreateSvgDocument(stream.Get(), D2D1::SizeF(side, side), &svg))) return false;
+    ComPtr<ID2D1SvgElement> root;
+    svg->GetRoot(&root);
+    const D2D1_SVG_LENGTH length{side, D2D1_SVG_LENGTH_UNITS_NUMBER};
+    if (!root || FAILED(root->SetAttributeValue(L"width", length)) ||
+        FAILED(root->SetAttributeValue(L"height", length))) return false;
+    D2D1_MATRIX_3X2_F previous;
+    context->GetTransform(&previous);
+    context->SetTransform(D2D1::Matrix3x2F::Translation(
+        static_cast<float>(bounds.left), static_cast<float>(bounds.top)));
+    context->DrawSvgDocument(svg.Get());
+    context->SetTransform(previous);
+    return true;
+}
+
+inline bool DrawDockNeighbours(ID2D1DeviceContext* context, const PreviewBarScene& scene,
+    bool vertical, bool light)
+{
+    Microsoft::WRL::ComPtr<ID2D1DeviceContext5> svg;
+    if (FAILED(context->QueryInterface(IID_PPV_ARGS(&svg))) ||
+        !DrawDockSampleIcon(svg.Get(), IDR_ICON_PREVIEW_BROWSER, scene.browser) ||
+        !DrawDockSampleIcon(svg.Get(), IDR_ICON_PREVIEW_FOLDER, scene.folder)) return false;
+    DrawDockSeparator(context, static_cast<float>(scene.separator.x),
+        static_cast<float>(scene.separator.y), vertical, light, 1.f);
+    return true;
+}
+} // namespace snowdesktop::widget_authoring
