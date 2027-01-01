@@ -14,6 +14,11 @@
   "description": "See which desktop pages are on each display and switch pages on the last display.",
   "descriptionKey": "lua_widget.page_indicator.description",
   "preview": "preview.png",
+  "previewGallery": [
+    "previews/dock-horizontal.png",
+    "previews/dock-vertical.png",
+    "previews/zh-status-tooltip.png"
+  ],
   "locales": {
     "en-US": {
       "lua_widget.page_indicator.name": "Page Indicator",

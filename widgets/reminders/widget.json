@@ -437,7 +437,11 @@
   },
   "preview": "preview.png",
   "previewGallery": [
-    "previews/zh-CN.png"
+    "previews/zh-CN.png",
+    "previews/status-panel.png",
+    "previews/dock-horizontal.png",
+    "previews/dock-vertical.png",
+    "previews/zh-status-tooltip.png"
   ],
   "defaultSize": {
     "columns": 2,

@@ -13,7 +13,13 @@
   "descriptionKey": "dash.description",
   "version": "1.0.0",
   "preview": "preview.png",
-  "previewGallery": ["previews/zh-CN.png"],
+  "previewGallery": [
+    "previews/zh-CN.png",
+    "previews/dock-horizontal.png",
+    "previews/dock-vertical.png",
+    "previews/status-bar.png",
+    "previews/status-merged.png"
+  ],
   "instanceMode": "single",
   "settingsPageIcon": "performance",
   "settingsPageInNavigation": false,

@@ -277,7 +277,12 @@
   },
   "preview": "preview.png",
   "previewGallery": [
-    "previews/zh-CN.png"
+    "previews/zh-CN.png",
+    "previews/status-panel.png",
+    "previews/dock-horizontal.png",
+    "previews/dock-vertical.png",
+    "previews/status-bar.png",
+    "previews/status-merged.png"
   ],
   "defaultSize": {
     "rows": 1,
