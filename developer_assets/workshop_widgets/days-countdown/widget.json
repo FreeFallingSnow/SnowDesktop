@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Days Countdown",
   "nameKey": "countdown.name",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "description": "Count days to or since a linked calendar event.",
   "descriptionKey": "countdown.description",
   "locales": {
@@ -461,5 +461,6 @@
   "optionalPermissions": [
     "calendar.write"
   ],
-  "preview": "workshop-preview.png"
+  "preview": "workshop-preview.png",
+  "previewGallery": []
 }

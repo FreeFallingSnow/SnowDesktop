@@ -10,8 +10,9 @@
   "license": "MIT",
   "name": "Gomoku",
   "nameKey": "lua_widget.gomoku.name",
-  "version": "1.1.8",
+  "version": "1.1.9",
   "preview": "workshop-preview.png",
+  "previewGallery": [],
   "description": "Play local, AI or Steam Gomoku with two rule sets and preset reactions.",
   "descriptionKey": "lua_widget.gomoku.description",
   "locales": {
