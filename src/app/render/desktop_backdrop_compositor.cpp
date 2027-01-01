@@ -890,6 +890,7 @@ struct DesktopBackdropCompositor::Impl
             SIZE size{};
         };
         Buffer active, candidate;
+        ULONGLONG spareSince = 0;
         wuc::CompositionSurfaceBrush sceneBrush{nullptr};
         wuc::CompositionEffectBrush sceneEffect{nullptr};
         PreparedMarquees marquees;
@@ -913,6 +914,7 @@ struct DesktopBackdropCompositor::Impl
     bool srgbRootOnPopup = false;
     bool popupPresentationViewport = false;
     std::unordered_map<std::uintptr_t, SrgbContent> srgbContent;
+    ULONGLONG lastBufferTrim = 0;
     std::vector<std::uintptr_t> srgbContentOrder;
     bool srgbContentOrderDirty = false;
     bool srgbContentCommitPending = false;
@@ -4539,11 +4541,13 @@ DesktopBackdropCompositor::PreparedImageSpin DesktopBackdropCompositor::PrepareS
     }
 }
 
-bool DesktopBackdropCompositor::MatchesSrgbImageSpin(std::uintptr_t key, const PreparedImageSpin& spin) const noexcept
+bool DesktopBackdropCompositor::MatchesSrgbLayers(std::uintptr_t key, const PreparedImageSpin& spin,
+    const PreparedMarquees& marquees) const noexcept
 {
     const auto item = impl_->srgbContent.find(key);
-    if (item == impl_->srgbContent.end()) return !spin;
-    return item->second.spin == spin && (!spin || !spin->clock->paused || spin->image.degreesPerSecond == 0.f);
+    if (item == impl_->srgbContent.end()) return !spin && !marquees;
+    return item->second.marquees == marquees && (!marquees || !marquees->paused) &&
+        item->second.spin == spin && (!spin || !spin->clock->paused || spin->image.degreesPerSecond == 0.f);
 }
 
 bool DesktopBackdropCompositor::PauseSrgbImageSpin(std::uintptr_t key)
@@ -4774,6 +4778,7 @@ bool DesktopBackdropCompositor::PublishSrgbContent(std::uintptr_t key, float opa
         frame.marquees = std::move(marquees);
         frame.spin = std::move(spin);
         std::swap(frame.active, frame.candidate);
+        frame.spareSince = frame.candidate.surface ? GetTickCount64() : 0;
         frame.activeFrame = frame.stagedFrame;
         frame.staged = false;
         frame.retirement.reset();
@@ -4803,6 +4808,40 @@ bool DesktopBackdropCompositor::PublishSrgbContent(std::uintptr_t key, float opa
             InvalidateRect(impl_->srgbContentWindow, nullptr, FALSE);
         return false;
     }
+}
+
+void DesktopBackdropCompositor::TrimIdleSrgbBuffers()
+{
+    if (impl_->srgbContent.empty() || impl_->collectingFrame || impl_->frameCommitPending ||
+        impl_->srgbContentCommitPending || impl_->srgbPublicationFailed)
+        return;
+
+    // Only a full publication needs the second buffer. Damage updates draw
+    // directly into active, so they should not keep an unused spare alive.
+    constexpr DWORD idleMs = 15000;
+    const auto now = GetTickCount64();
+    if (now - impl_->lastBufferTrim < 5000) return;
+    impl_->lastBufferTrim = now;
+    std::vector<wuc::CompositionDrawingSurface> retired;
+    double bytes = 0;
+    unsigned scrolling = 0;
+    for (auto& [key, frame] : impl_->srgbContent)
+    {
+        if (frame.marquees && !frame.marquees->paused) ++scrolling;
+        if (frame.staged || frame.retirement || !frame.candidate.surface ||
+            !frame.spareSince || now - frame.spareSince < idleMs)
+            continue;
+        const auto size = frame.candidate.size;
+        bytes += 4.0 * size.cx * size.cy;
+        retired.push_back(std::move(frame.candidate.surface));
+        frame.spareSince = 0;
+    }
+    snowdesktop::performance::Value("composition.srgb", "running_marquee_scenes", {}, scrolling);
+    if (retired.empty()) return;
+    snowdesktop::performance::Value("composition.srgb", "spare_bytes_released_estimate", {}, bytes);
+    // Release outside the scene map walk. Leave recently used device caches hot.
+    retired.clear();
+    if (impl_->maskDrawDevice) impl_->maskDrawDevice->ClearResources(idleMs);
 }
 
 bool DesktopBackdropCompositor::HasSrgbContent(std::uintptr_t key) const noexcept

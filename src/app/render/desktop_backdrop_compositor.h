@@ -228,7 +228,8 @@ public:
     using PreparedImageSpin = std::shared_ptr<SrgbImageSpinScene>;
     PreparedImageSpin PrepareSrgbImageSpin(HWND window, std::uintptr_t key, ID2D1Device* device,
         const RECT& clientFrame, const snowdesktop::widget_runtime::WidgetImageSpin& image);
-    bool MatchesSrgbImageSpin(std::uintptr_t key, const PreparedImageSpin& spin) const noexcept;
+    bool MatchesSrgbLayers(std::uintptr_t key, const PreparedImageSpin& spin,
+        const PreparedMarquees& marquees) const noexcept;
     bool PauseSrgbImageSpin(std::uintptr_t key);
     bool StageSrgbSceneFrame(HWND window, std::uintptr_t key, const RECT& clientFrame,
         ID2D1Device* device, const SrgbSceneDraw& draw);
@@ -246,6 +247,7 @@ public:
     bool PublishSrgbContent(std::uintptr_t key, float opacity = 1.0f,
         PreparedMarquees marquees = {}, PreparedImageSpin spin = {});
     bool HasSrgbContent(std::uintptr_t key) const noexcept;
+    void TrimIdleSrgbBuffers();
     // Keep the DirectComposition surface attached. Retire its old highlight
     // visual after DirectComposition accepts the ordinary highlight replacement.
     HRESULT SetDirectContentForSrgb(std::uintptr_t key, bool srgbPublished,

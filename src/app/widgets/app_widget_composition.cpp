@@ -783,7 +783,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
             desktopBackdropCompositor_.HasSrgbContent(item.BackdropOwnerKey()) &&
             widgetEngine_->CanReplayDesktopMarqueeFrame(contentId, bounds,
                 widgetData->gridSpan.columns, widgetData->gridSpan.rows, d2dDevice_.Get()) &&
-            desktopBackdropCompositor_.MatchesSrgbImageSpin(item.BackdropOwnerKey(), {}))
+            desktopBackdropCompositor_.MatchesSrgbLayers(item.BackdropOwnerKey(), {}, {}))
         {
             snowdesktop::performance::Scope updateScope("widget.composition", "marquee.damage", contentId);
             RECT surfaceDamage = dirty;
@@ -830,8 +830,11 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
         {
             requireSharedFrame();
             ComPtr<IDCompositionSurface> surface;
+            // This attachment is always transparent. The D2D command list
+            // records the full scene independently, and the sRGB visual owns
+            // its pixels. Keep logical bounds for input, clips and animation.
             HRESULT hr = dcompDevice_->CreateSurface(
-                width, height,
+                1, 1,
                 DXGI_FORMAT_B8G8R8A8_UNORM,
                 DXGI_ALPHA_MODE_PREMULTIPLIED,
                 &surface);
@@ -858,8 +861,7 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
         const bool hasLocalBase = retained && item.precomposedPaint.revision != 0;
         ComPtr<ID2D1DeviceContext> context;
         ComPtr<ID2D1CommandList> commands;
-        // This visual already has a transparent DComp surface. Record a Lua
-        // refresh without opening and clearing that whole scratch allocation.
+        // A retained Lua refresh can bypass the transparent attachment.
         if (retained)
         {
             if (!item.precomposedRecorder)
@@ -951,9 +953,8 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
                 };
                 paint.imageSpinCapture = &capture;
                 output.engine->SetDesktopImageSpinOutput(&cover);
-            }
-            if (output.engine && !commands && item.visible && !item.occluded)
-            {
+                // Both recording paths feed the same scene. Keep a running
+                // marquee in composition across content-only re-recordings.
                 output.engine->SetNativeMarqueeSyncCallback([&](const std::wstring& owner,
                     const std::vector<snowdesktop::widget_runtime::NativeMarqueeText>& labels, bool reducedMotion) {
                     if (paint.outline || reducedMotion || owner != contentId)
@@ -1036,14 +1037,16 @@ bool DesktopApp::FlushPendingDesktopWidgetComposition(bool yieldToPopupResize, b
         std::optional<RECT> commandInk;
         if (SUCCEEDED(sceneResult))
         {
-            const auto localDamage = hasLocalBase && desktopBackdropCompositor_.MatchesSrgbImageSpin(sceneKey, spin)
+            // A pixel patch cannot bind, remove or resume a child visual.
+            const bool layersMatch = retained && desktopBackdropCompositor_.MatchesSrgbLayers(sceneKey, spin, marquees);
+            const auto localDamage = hasLocalBase && layersMatch
                 ? paint.DamageFrom(item.precomposedPaint) : std::nullopt;
             RECT patch{};
             bool patchReady = localDamage && IntersectRect(&patch, &*localDamage, &contentFrame) &&
                 !SameRect(patch, contentFrame);
             if (patchReady)
                 OffsetRect(&patch, -surfaceLeft, -surfaceTop);
-            else if (commands && !spin && !marquees && !paint.revision &&
+            else if (commands && layersMatch && !spin && !marquees && !paint.revision &&
                 !item.hoverRollOpening && !item.hoverFade && !item.backdropOutline && !paint.outline)
             {
                 // A changing transform cannot use a value-only view diff. The
@@ -1747,11 +1750,14 @@ std::uint64_t DesktopApp::GetDesktopWidgetSurfaceBytes(
 
 void DesktopApp::TrimHiddenDesktopWidgetSurfaces()
 {
-    if (!hiddenWidgetSurfaceMaintenancePending_ || !dcompDevice_ ||
+    if (!dcompDevice_ ||
         snowdesktop::widget_composition_layer_rules::ShouldDeferWidgetSurfaceDraw(
             compositionPaintInProgress_, IsAnyPersistentDockHostPainting(),
             floatingPopupCompositionPaintInProgress_))
         return;
+
+    desktopBackdropCompositor_.TrimIdleSrgbBuffers();
+    if (!hiddenWidgetSurfaceMaintenancePending_) return;
 
     namespace retention = snowdesktop::widget_surface_retention;
     std::vector<std::wstring> owners;
