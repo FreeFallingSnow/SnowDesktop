@@ -75,10 +75,10 @@ RECT ContainingOutputBounds(const RECT& screenContent)
 
 bool ReserveFullPopupOutput(bool hasCollection, const LuaWidgetPanelRequest* panel)
 {
-    // A stack indicator can move to either edge while a bar panel stays
-    // open. Keep one origin from the first frame, even for the indicator
-    // alone: HWND movement and composition offsets cannot commit together.
-    return !hasCollection && (!panel || (panel->barPopupEdge && !panel->modal));
+    // Any nonmodal widget panel can push the stack indicator to a monitor
+    // edge. Reserve the same output before and after it appears: HWND moves
+    // and composition offsets cannot commit together.
+    return !hasCollection && (!panel || !panel->modal);
 }
 
 RECT ResolveFloatingPopupWindowFrame(const RECT& desktop, RECT content, const RECT& indicator,
