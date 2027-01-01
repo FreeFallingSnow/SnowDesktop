@@ -76,7 +76,13 @@ void WidgetEngine::OnWidgetTimer(const std::wstring& widgetId, UINT_PTR timerId)
         const bool desktopMarqueeFrame = !reducedMotion &&
             widget.desktopVisible && AdvanceNativeMarqueeSurface(
                 widget.desktopMarquee, now);
-        if (!reducedMotion && widget.barVisible && invalidateCallback_)
+        // A data refresh below invalidates the complete bar for this widget.
+        // Its capture advances both marquee offsets and image rotation from
+        // lastAdvance. A separate monitor repaint would replay that same frame.
+        // Keep standalone ticks and nested/forwarded surface requests intact.
+        const bool dataRedrawsBars = dataRefreshFrame && !widget.IsInstanceOwner() &&
+            !IsPanelSurface(CurrentWidgetSurface(d2dState_)) && !(d2dState_ && d2dState_->barSurface);
+        if (!reducedMotion && widget.barVisible && invalidateCallback_ && !dataRedrawsBars)
         {
             const auto advanceBar = [&](auto& frames, const char* surface) {
                 for (auto& [monitor, bar] : frames)
