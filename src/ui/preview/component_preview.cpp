@@ -1254,21 +1254,26 @@ bool Window::RenderCurrent(bool playEntrance)
     const bool barPreview = card.applySettings.barPosition != WidgetBarPosition::Desktop;
     const int padding = Scale(16, dpi_);
     const int gap = Scale(8, dpi_);
-    const int previewInset = barPreview ? 0 : Scale(8, dpi_);
-    const int pointerSpace = barPreview && card.previewWidth >= card.previewHeight ? Scale(10, dpi_) : 0;
+    const auto insetFor = [&](const Card& page) {
+        return page.applySettings.barPosition == WidgetBarPosition::Desktop ? Scale(8, dpi_) : 0;
+    };
+    const auto pointerSpaceFor = [&](const Card& page) {
+        return page.applySettings.barPosition != WidgetBarPosition::Desktop &&
+            page.previewWidth >= page.previewHeight ? Scale(10, dpi_) : 0;
+    };
+    const int previewInset = insetFor(card);
     const int titleHeight = Scale(24, dpi_);
     const int pagerHeight = model_.cards.size() > 1 ? Scale(28, dpi_) : 0;
     const int optionHeight = Scale(30, dpi_);
     const int controlMargin = Scale(4, dpi_);
-    const size_t visibleOptionCount = static_cast<size_t>(
-        std::count_if(card.options.begin(), card.options.end(),
-            [&](const Option& option) {
-                return IsOptionVisible(card, option);
-            }));
     const int previewWidth = std::max(1, card.previewWidth);
     const int previewHeight = std::max(1, card.previewHeight);
-    width_ = std::max(Scale(360, dpi_),
-        previewWidth + (padding + previewInset) * 2);
+    // Place the pager against one shared header. Use the widest card for
+    // horizontal placement and the tallest for work-area clamping only.
+    // The visible window still ends immediately after the current controls.
+    width_ = Scale(360, dpi_);
+    for (const auto& page : model_.cards)
+        width_ = std::max(width_, page.previewWidth + (padding + insetFor(page)) * 2);
 
     HFONT titleFont = CreateFontW(-Scale(17, dpi_), 0, 0, 0, FW_SEMIBOLD,
         FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
@@ -1293,42 +1298,42 @@ bool Window::RenderCurrent(bool playEntrance)
         model_.introduction, textWidth, DT_LEFT | DT_WORDBREAK);
     const int resizeHintHeight = MeasureTextHeight(measureDc, bodyFont,
         model_.resizeHint, textWidth, DT_LEFT | DT_SINGLELINE);
-    const bool hasCardHeader = HasVisibleText(card.title) ||
-        HasVisibleText(card.sizeLabel);
-    const bool hasDescription = HasVisibleText(card.description);
     const auto& applyLabel = card.applyLabel.empty() ? model_.applyLabel : card.applyLabel;
     const bool hasApplyButton = HasVisibleText(applyLabel);
-    const int cardHeaderHeight = hasCardHeader ? Scale(21, dpi_) : 0;
-    const int descriptionHeight = MeasureTextHeight(measureDc, bodyFont,
-        card.description, textWidth,
-        DT_LEFT | DT_WORDBREAK);
-    const int applyButtonHeight = hasApplyButton ? Scale(32, dpi_) : 0;
-    if (measureDc) DeleteDC(measureDc);
-
-    int metadataHeight = 0;
-    if (hasCardHeader || hasDescription)
-    {
-        if (hasCardHeader)
-            metadataHeight += cardHeaderHeight;
-        if (hasDescription)
-        {
-            if (hasCardHeader) metadataHeight += Scale(2, dpi_);
-            metadataHeight += descriptionHeight;
-        }
-    }
-    const int externalControlsHeight =
-        (pagerHeight ? gap + pagerHeight : 0) +
-        (metadataHeight ? gap + metadataHeight : 0) +
-        (visibleOptionCount ? gap +
-            static_cast<int>(visibleOptionCount) * optionHeight +
-            static_cast<int>(visibleOptionCount - 1) * controlMargin : 0) +
-        (hasApplyButton ? gap + applyButtonHeight : 0);
-    height_ = padding + titleHeight +
+    const int applyButtonHeight = Scale(32, dpi_);
+    const int cardHeaderHeight = Scale(21, dpi_);
+    const int headerHeight = padding + titleHeight +
         (introductionHeight ? Scale(4, dpi_) + introductionHeight : 0) +
         (resizeHintHeight ? Scale(2, dpi_) + resizeHintHeight : 0) +
-        gap + pointerSpace + previewInset + previewHeight + previewInset +
-        externalControlsHeight + padding;
-    const POINT destination = ResolvePosition(anchor_.popupScreenRect, dpi_);
+        (pagerHeight ? gap + pagerHeight : 0);
+    struct PageLayout
+    {
+        int height, metadata, description;
+        bool hasHeader, hasDescription;
+    };
+    const auto measurePage = [&](const Card& page) {
+        const bool header = HasVisibleText(page.title) || HasVisibleText(page.sizeLabel);
+        const bool description = HasVisibleText(page.description);
+        const int text = MeasureTextHeight(measureDc, bodyFont, page.description, textWidth, DT_LEFT | DT_WORDBREAK);
+        const int metadata = (header ? cardHeaderHeight : 0) +
+            (header && description ? Scale(2, dpi_) : 0) + (description ? text : 0);
+        const auto options = static_cast<int>(std::count_if(page.options.begin(), page.options.end(),
+            [&](const Option& option) { return IsOptionVisible(page, option); }));
+        const bool apply = HasVisibleText(page.applyLabel.empty() ? model_.applyLabel : page.applyLabel);
+        const int height = headerHeight + gap + std::max(1, page.previewHeight) +
+            pointerSpaceFor(page) + 2 * insetFor(page) +
+            (metadata ? gap + metadata : 0) +
+            (options ? gap + options * optionHeight + (options - 1) * controlMargin : 0) +
+            (apply ? gap + applyButtonHeight : 0) + padding;
+        return PageLayout{height, metadata, text, header, description};
+    };
+    const auto [pageHeight, metadataHeight, descriptionHeight, hasCardHeader, hasDescription] = measurePage(card);
+    height_ = pageHeight;
+    int placementHeight = height_;
+    for (const auto& page : model_.cards)
+        if (&page != &card) placementHeight = std::max(placementHeight, measurePage(page).height);
+    if (measureDc) DeleteDC(measureDc);
+    const POINT destination = ResolvePosition(anchor_.popupScreenRect, dpi_, placementHeight);
 
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(info.bmiHeader);
@@ -1391,8 +1396,42 @@ bool Window::RenderCurrent(bool playEntrance)
             DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
         cursorY = resizeHintRect.bottom;
     }
+    previousButton_ = {};
+    nextButton_ = {};
+    previousGlyphRect_ = {};
+    nextGlyphRect_ = {};
+    pagerRect_ = {};
+    if (pagerHeight)
+    {
+        cursorY += gap;
+        pagerRect_ = { padding, cursorY,
+            width_ - padding, cursorY + pagerHeight };
+        const int buttonWidth = Scale(42, dpi_);
+        previousButton_ = pagerRect_;
+        previousButton_.right = previousButton_.left + buttonWidth;
+        nextButton_ = pagerRect_;
+        nextButton_.left = nextButton_.right - buttonWidth;
+        RECT statusRect{ previousButton_.right, pagerRect_.top,
+            nextButton_.left, pagerRect_.bottom };
+        RoundedBox(pixels, width_, height_, previousButton_, Scale(6, dpi_),
+            palette.hoverBackground, palette.separator, controlCoverage.data());
+        RoundedBox(pixels, width_, height_, nextButton_, Scale(6, dpi_),
+            palette.hoverBackground, palette.separator, controlCoverage.data());
+        DrawCenteredGlyph(dc, glyphFont,
+            currentCard_ > 0 ? palette.text : palette.disabledText,
+            L'\u2039', previousButton_, previousGlyphRect_);
+        DrawCenteredText(dc, bodyFont, palette.text,
+            std::to_wstring(currentCard_ + 1) + L" / " +
+                std::to_wstring(model_.cards.size()), statusRect);
+        DrawCenteredGlyph(dc, glyphFont,
+            currentCard_ + 1 < model_.cards.size()
+                ? palette.text : palette.disabledText,
+            L'\u203a', nextButton_, nextGlyphRect_);
+        cursorY = pagerRect_.bottom;
+    }
+
     cursorY += gap;
-    const int cardTop = cursorY + pointerSpace;
+    const int cardTop = cursorY + pointerSpaceFor(card);
     const int previewLeft = (width_ - previewWidth) / 2;
     previewRect_ = { previewLeft, cardTop + previewInset,
         previewLeft + previewWidth, cardTop + previewInset + previewHeight };
@@ -1550,40 +1589,6 @@ bool Window::RenderCurrent(bool playEntrance)
             menu_icon::ResolvePalette(lightStage).separator);
 
     int controlsY = cardRect_.bottom;
-    previousButton_ = {};
-    nextButton_ = {};
-    previousGlyphRect_ = {};
-    nextGlyphRect_ = {};
-    pagerRect_ = {};
-    if (pagerHeight)
-    {
-        controlsY += gap;
-        pagerRect_ = { padding, controlsY,
-            width_ - padding, controlsY + pagerHeight };
-        const int buttonWidth = Scale(42, dpi_);
-        previousButton_ = pagerRect_;
-        previousButton_.right = previousButton_.left + buttonWidth;
-        nextButton_ = pagerRect_;
-        nextButton_.left = nextButton_.right - buttonWidth;
-        RECT statusRect{ previousButton_.right, pagerRect_.top,
-            nextButton_.left, pagerRect_.bottom };
-        RoundedBox(pixels, width_, height_, previousButton_, Scale(6, dpi_),
-            palette.hoverBackground, palette.separator, controlCoverage.data());
-        RoundedBox(pixels, width_, height_, nextButton_, Scale(6, dpi_),
-            palette.hoverBackground, palette.separator, controlCoverage.data());
-        DrawCenteredGlyph(dc, glyphFont,
-            currentCard_ > 0 ? palette.text : palette.disabledText,
-            L'\u2039', previousButton_, previousGlyphRect_);
-        DrawCenteredText(dc, bodyFont, palette.text,
-            std::to_wstring(currentCard_ + 1) + L" / " +
-                std::to_wstring(model_.cards.size()), statusRect);
-        DrawCenteredGlyph(dc, glyphFont,
-            currentCard_ + 1 < model_.cards.size()
-                ? palette.text : palette.disabledText,
-            L'\u203a', nextButton_, nextGlyphRect_);
-        controlsY = pagerRect_.bottom;
-    }
-
     metadataRect_ = {};
     if (metadataHeight)
     {
@@ -1906,7 +1911,7 @@ void Window::ApplyWindowAppearance()
     }
 }
 
-POINT Window::ResolvePosition(const RECT& menuBounds, UINT dpi) const
+POINT Window::ResolvePosition(const RECT& menuBounds, UINT dpi, int placementHeight) const
 {
     const int overlap = Scale(modern_menu::kSubmenuOverlapDip, dpi);
     const int panelPadding = Scale(menuPanelPaddingDip_, dpi);
@@ -1933,7 +1938,7 @@ POINT Window::ResolvePosition(const RECT& menuBounds, UINT dpi) const
     const int top = std::clamp(anchorTop + static_cast<int>(remainingSlideY),
         static_cast<int>(info.rcWork.top),
         std::max(static_cast<int>(info.rcWork.top),
-            static_cast<int>(info.rcWork.bottom) - height_));
+            static_cast<int>(info.rcWork.bottom) - placementHeight));
     return { left, top };
 }
 

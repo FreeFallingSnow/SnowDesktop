@@ -469,13 +469,15 @@ void DrawPreviewPlate(ID2D1DeviceContext* context, const RECT& frame, bool statu
         DrawHostEdgeHighlight(context, fill, frame, 1.f, nullptr);
 }
 
-void DrawPreviewBar(ID2D1DeviceContext* context, const PreviewBarScene& scene, bool status,
+void DrawPreviewBar(ID2D1DeviceContext* context, IDWriteFactory* text, const PreviewBarScene& scene, bool status, bool merged,
     const PreviewRenderResult& result, const ResolvedPreviewStyle& style, float scale,
     const widget_preview::Wallpaper* wallpaper)
 {
     widget_preview::DrawStage(context, {0, 0, result.width, result.height},
         {style.lightStage, false, 0.f, 0.f}, {}, wallpaper);
     DrawPreviewPlate(context, scene.frame, status, result, style, scale, wallpaper);
+    if (status)
+        widget_preview::DrawStatusNeighbours(context, text, scene.frame, scene.slot, scale, style.material, merged);
     if (!IsRectEmpty(&scene.mainFrame))
         DrawPreviewPlate(context, scene.mainFrame, false, result, style, scale, wallpaper);
 }
@@ -1244,7 +1246,8 @@ PreviewRenderResult RenderWidgetPreview(
             const auto* wallpaper = background.pixels.empty() ? nullptr : &background;
             if (withOpener)
             {
-                DrawPreviewBar(context.Get(), openerScene, statusPanel, result, resolvedStyle, dpiScale, wallpaper);
+                DrawPreviewBar(context.Get(), dwrite.Get(), openerScene, statusPanel, request.merged,
+                    result, resolvedStyle, dpiScale, wallpaper);
                 const bool drawn = statusPanel
                     ? engine.RenderWidgetStatusBar(kPreviewWidgetId, context.Get(), openerScene.slot,
                         nullptr, request.dpi, result.contentTheme, request.merged)
@@ -1440,7 +1443,7 @@ PreviewRenderResult RenderWidgetPreview(
             context->BeginDraw();
             context->Clear(D2D1::ColorF(0.f, 0.f, 0.f, 0.f));
             if (!request.contentOnly)
-                DrawPreviewBar(context.Get(), barScene, status, result, resolvedStyle, dpiScale,
+                DrawPreviewBar(context.Get(), dwrite.Get(), barScene, status, request.merged, result, resolvedStyle, dpiScale,
                     background.pixels.empty() ? nullptr : &background);
             if (dock && !request.contentOnly &&
                 !DrawDockNeighbours(context.Get(), barScene))

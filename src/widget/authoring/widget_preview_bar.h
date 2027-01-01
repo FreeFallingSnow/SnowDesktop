@@ -4,6 +4,7 @@
 #include "dock/dock_widget_regions.h"
 #include "resources/resource.h"
 #include "system/panel/system_panel_placement.h"
+#include "widget/preview/widget_preview_status_bar.h"
 
 #include <d2d1_3.h>
 #include <objidl.h>
@@ -29,7 +30,8 @@ inline PreviewBarScene LayoutPreviewBar(SIZE slot, SIZE popup, int margin,
     const bool island = decoration && !status;
     const int spacing = kDockSpacing;
     const int cross = island ? DockWidgetPadding(spacing) : 0;
-    const LONG ends = status ? 3 * margin : island ? DockWidgetEndPadding(cross) : 0;
+    const LONG ends = status && decoration ? std::max<LONG>(3 * margin, widget_preview::StatusPreviewSideWidth(scale))
+        : island ? DockWidgetEndPadding(cross) : 0;
     const LONG thickness = vertical ? slot.cx : slot.cy;
     const LONG icon = std::max(1L, thickness + 2 * cross - 2 * spacing);
     const LONG islandGap = island && !singleIsland ? DockWidgetIslandGap(spacing) : 0;
