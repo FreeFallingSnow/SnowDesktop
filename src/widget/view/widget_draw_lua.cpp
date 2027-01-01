@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <optional>
 #include <span>
 #include <string>
@@ -243,9 +244,16 @@ int lua_DrawText(lua_State* L)
             }
             return created;
         };
-        layout = !styled && CurrentWidgetSurface(s) == "dock" ?
-            s->textLayoutCache.Resolve(s->currentWidgetId, "dock.text", text, format, options,
-                std::wstring_view(wtext.data(), wtext.size() - 1), {}, create) : create();
+        if (!styled && CurrentWidgetSurface(s) == "dock")
+        {
+            // Alternating Dock sizes must not evict each other's layout for
+            // the same label. Keep the slot short for fractional DPI values.
+            // Resolve still checks the exact format and unrounded dimensions.
+            const auto slot = std::format("dock/{:.2f}x{:.2f}@{:.2f}", options.width, options.height, size);
+            layout = s->textLayoutCache.Resolve(s->currentWidgetId, slot, text, format, options,
+                std::wstring_view(wtext.data(), wtext.size() - 1), {}, create);
+        }
+        else layout = create();
         if (layout)
         {
             D2D1_RECT_F ink{};

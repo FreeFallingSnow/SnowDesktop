@@ -8,6 +8,7 @@ local M = {}
 local DOT_INSET = 19 -- Logical pixels reserved at each end when three dots fit.
 local MIN_FIXED_EXTENT = 48
 local MAX_FIXED_EXTENT = 480
+local MAX_LAYOUT_VARIANTS = 4
 
 local function dockContent(m)
     local timeline = (m.preview or m.mediaValid) and m.clock
@@ -54,9 +55,17 @@ local function textLayout(m, label, line, font, width, vertical)
     local fill = not vertical and DockSettings.isAdaptive()
     local key = vertical and "vertical" or "horizontal"
     m.dockLyrics = m.dockLyrics or {}
-    local entry = m.dockLyrics[key]
-    if entry and entry.label == label and entry.line == line and entry.font == font and
-        entry.width == width and entry.estimate == estimate and entry.fill == fill then return entry.layout end
+    -- One model can paint several Docks in turn. Keep only the current line,
+    -- with a bounded set of sizes for different slot widths and DPI scales.
+    local variants = m.dockLyrics[key]
+    if not variants or variants.label ~= label or variants.line ~= line or
+        variants.estimate ~= estimate or variants.fill ~= fill then
+        variants = {label = label, line = line, estimate = estimate, fill = fill}
+        m.dockLyrics[key] = variants
+    end
+    for _, entry in ipairs(variants) do
+        if entry.font == font and entry.width == width then return entry.layout end
+    end
 
     local block = vertical and Text.vertical(label, font) or Text.wrap(label, font, width, draw.measureText, fill)
     if line then
@@ -81,16 +90,23 @@ local function textLayout(m, label, line, font, width, vertical)
             row.font, row.width, row.inkHeight = glyph.font, glyph.width, glyph.height
         end
     end
-    m.dockLyrics[key] = {label = label, line = line, font = font, width = width, estimate = estimate, fill = fill, layout = block}
+    if #variants >= MAX_LAYOUT_VARIANTS then table.remove(variants, 1) end
+    variants[#variants + 1] = {font = font, width = width, layout = block}
     return block
 end
 
 local function singleLineWidth(m, label, font)
-    local cached = m.dockSingleLine
-    if cached and cached.label == label and cached.font == font then return cached.width end
-    local visibleText = label:match("^%s*(.-)%s*$")
-    local width = math.ceil(draw.measureText(visibleText, font, 0, true).width)
-    m.dockSingleLine = {label = label, font = font, width = width}
+    local widths = m.dockSingleLine
+    if not widths or widths.label ~= label then
+        widths = {label = label, visibleText = label:match("^%s*(.-)%s*$")}
+        m.dockSingleLine = widths
+    end
+    for _, entry in ipairs(widths) do
+        if entry.font == font then return entry.width end
+    end
+    local width = math.ceil(draw.measureText(widths.visibleText, font, 0, true).width)
+    if #widths >= MAX_LAYOUT_VARIANTS then table.remove(widths, 1) end
+    widths[#widths + 1] = {font = font, width = width}
     return width
 end
 
