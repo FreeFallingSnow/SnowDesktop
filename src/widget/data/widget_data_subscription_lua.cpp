@@ -586,9 +586,15 @@ static void PushDataSnapshotEnvelope(lua_State* state,
         lua_Integer diskIndex = 1;
         for (const auto& disk : disks)
         {
-            lua_createtable(state, 0, 6);
+            lua_createtable(state, 0, 8);
             setString("id", disk.id);
             setString("name", disk.name);
+            if (!disk.model.empty()) setString("model", disk.model);
+            if (disk.capacityBytes)
+            {
+                lua_pushinteger(state, static_cast<lua_Integer>(*disk.capacityBytes));
+                lua_setfield(state, -2, "capacityBytes");
+            }
             optionalNumber("readBytesPerSecond", disk.readBytesPerSecond);
             optionalNumber("writeBytesPerSecond", disk.writeBytesPerSecond);
             optionalNumber("busyPercent", disk.busyPercent);
@@ -909,7 +915,8 @@ static int lua_DataSubscriptionHistory(lua_State* state)
 {
     auto* handle = CheckDataSubscriptionHandle(state, 1);
     std::string error;
-    std::string adapterId;
+    std::string deviceId, metric;
+    std::string_view deviceKey;
     WidgetHistoryWindow window;
     window.anchorLatest = false;
     if (!lua_isnoneornil(state, 2))
@@ -917,19 +924,24 @@ static int lua_DataSubscriptionHistory(lua_State* state)
         if (!lua_istable(state, 2)) error = "invalidHistoryOptions";
         else
         {
-            lua_getfield(state, 2, "adapterId");
-            if (!lua_isnil(state, -1))
+            for (const char* key : {"adapterId", "diskId", "interfaceId", "volumeId", "metric"})
             {
-                if (lua_type(state, -1) != LUA_TSTRING) error = "invalidHistoryOptions";
-                else
+                lua_getfield(state, 2, key);
+                if (!lua_isnil(state, -1))
                 {
                     std::size_t length = 0;
-                    const char* id = lua_tolstring(state, -1, &length);
-                    if (length == 0 || length > 1024) error = "invalidHistoryOptions";
-                    else adapterId.assign(id, length);
+                    const char* text = lua_type(state, -1) == LUA_TSTRING ? lua_tolstring(state, -1, &length) : nullptr;
+                    if (!text || !length || length > 1024) error = "invalidHistoryOptions";
+                    else if (std::string_view(key) == "metric") metric.assign(text, length);
+                    else if (!deviceKey.empty()) error = "invalidHistoryOptions";
+                    else
+                    {
+                        deviceKey = key;
+                        deviceId.assign(text, length);
+                    }
                 }
+                lua_pop(state, 1);
             }
-            lua_pop(state, 1);
             lua_getfield(state, 2, "anchor");
             if (!lua_isnil(state, -1))
             {
@@ -956,7 +968,7 @@ static int lua_DataSubscriptionHistory(lua_State* state)
     {
         if (handle->engine && handle->id != 0)
             points = handle->engine->RuntimeGetDataHistory(
-                handle->id, error, adapterId, handle->includeGpuDetails, window);
+                handle->id, error, {deviceKey, deviceId, metric}, handle->includeGpuDetails, window);
         else error = "unsubscribed";
     }
     lua_createtable(state, static_cast<int>(points.size()), 0);

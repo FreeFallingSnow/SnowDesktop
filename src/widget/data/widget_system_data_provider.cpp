@@ -1838,7 +1838,38 @@ void ReadDiskCounters(void* counter, const auto& consume)
     }
 }
 
-std::optional<double> ReadDiskTemperature(std::wstring_view instance)
+// Read display metadata through the same query-only handle as the sensor.
+// A physical disk may host several volumes. Never infer its size from drive letters.
+void ReadDiskIdentity(HANDLE device, std::string& model, std::optional<std::uint64_t>& capacity)
+{
+    DWORD bytes = 0;
+    DISK_GEOMETRY_EX geometry{};
+    if (DeviceIoControl(device, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, nullptr, 0, &geometry, sizeof(geometry),
+            &bytes, nullptr) && bytes >= offsetof(DISK_GEOMETRY_EX, Data) && geometry.DiskSize.QuadPart > 0)
+        capacity = static_cast<std::uint64_t>(geometry.DiskSize.QuadPart);
+    STORAGE_PROPERTY_QUERY query{};
+    query.PropertyId = StorageDeviceProperty;
+    query.QueryType = PropertyStandardQuery;
+    alignas(STORAGE_DEVICE_DESCRIPTOR) std::array<std::byte, 4096> buffer{};
+    if (!DeviceIoControl(device, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query),
+            buffer.data(), static_cast<DWORD>(buffer.size()), &bytes, nullptr) ||
+        bytes < offsetof(STORAGE_DEVICE_DESCRIPTOR, RawDeviceProperties)) return;
+    const auto& descriptor = *reinterpret_cast<const STORAGE_DEVICE_DESCRIPTOR*>(buffer.data());
+    const auto limit = std::min<std::size_t>({bytes, descriptor.Size, buffer.size()});
+    const auto offset = descriptor.ProductIdOffset;
+    if (offset < offsetof(STORAGE_DEVICE_DESCRIPTOR, RawDeviceProperties) || offset >= limit) return;
+    auto product = std::string_view(reinterpret_cast<const char*>(buffer.data() + offset), limit - offset);
+    const auto end = product.find('\0');
+    if (end == product.npos) return;
+    product = product.substr(0, end);
+    while (!product.empty() && product.front() == ' ') product.remove_prefix(1);
+    while (!product.empty() && product.back() == ' ') product.remove_suffix(1);
+    if (std::all_of(product.begin(), product.end(), [](unsigned char c) { return c >= 32 && c < 127; }))
+        model.assign(product);
+}
+
+std::optional<double> ReadDiskTemperature(std::wstring_view instance, bool refreshIdentity,
+    std::string& model, std::optional<std::uint64_t>& capacity)
 {
     const auto end = instance.find_first_not_of(L"0123456789");
     if (instance.empty() || end == 0 || (end != instance.npos && instance[end] != L' '))
@@ -1847,6 +1878,8 @@ std::optional<double> ReadDiskTemperature(std::wstring_view instance)
     const auto device = CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE,
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (device == INVALID_HANDLE_VALUE) return std::nullopt;
+    struct HandleCloser { HANDLE value; ~HandleCloser() { CloseHandle(value); } } closer{device};
+    if (refreshIdentity) ReadDiskIdentity(device, model, capacity);
     STORAGE_PROPERTY_QUERY query{};
     query.PropertyId = StorageDeviceTemperatureProperty;
     query.QueryType = PropertyStandardQuery;
@@ -1854,7 +1887,6 @@ std::optional<double> ReadDiskTemperature(std::wstring_view instance)
     DWORD bytes = 0;
     const bool read = DeviceIoControl(device, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query),
         buffer.data(), static_cast<DWORD>(buffer.size()), &bytes, nullptr) != FALSE;
-    CloseHandle(device);
     constexpr auto headerBytes = offsetof(STORAGE_TEMPERATURE_DATA_DESCRIPTOR, TemperatureInfo);
     if (!read || bytes < headerBytes) return std::nullopt;
     const auto* result = reinterpret_cast<const STORAGE_TEMPERATURE_DATA_DESCRIPTOR*>(buffer.data());
@@ -1940,7 +1972,7 @@ void WidgetSystemDataProvider::CloseStorageIoQuery()
     }
     storagePerDiskReadCounter_ = nullptr;
     storagePerDiskWriteCounter_ = nullptr;
-    storageTemperatures_.clear();
+    diskMetadata_.clear();
     nextStorageTemperatureSample_ = {};
     storageIoResourcesActive_.store(false);
 }
@@ -2003,20 +2035,32 @@ WidgetStorageIoDataSnapshot WidgetSystemDataProvider::SampleStorageIo()
             disks[std::wstring(name)].writeBytesPerSecond = static_cast<std::uint64_t>(value);
     });
     const auto now = Clock::now();
-    if (now >= nextStorageTemperatureSample_)
+    std::erase_if(diskMetadata_, [&](const auto& item) { return !disks.contains(item.first); });
+    snapshot.temperaturesSampled = now >= nextStorageTemperatureSample_ ||
+        std::any_of(disks.begin(), disks.end(), [&](const auto& item) { return !diskMetadata_.contains(item.first); });
+    if (snapshot.temperaturesSampled)
     {
-        storageTemperatures_.clear();
-        for (const auto& [name, disk] : disks)
-            storageTemperatures_.emplace(name, ReadDiskTemperature(name));
+        for (const auto& entry : disks)
+        {
+            auto& metadata = diskMetadata_[entry.first];
+            const bool refresh = now >= metadata.refresh;
+            if (refresh)
+            {
+                metadata = {};
+                metadata.refresh = now + std::chrono::minutes(1);
+            }
+            metadata.temperature = ReadDiskTemperature(entry.first, refresh, metadata.model, metadata.capacityBytes);
+        }
         nextStorageTemperatureSample_ = now + std::chrono::seconds(10);
     }
     for (auto& [name, disk] : disks)
     {
         disk.name = WideToUtf8(name.c_str());
         disk.id = disk.name.substr(0, disk.name.find_first_not_of("0123456789"));
-        if (const auto temperature = storageTemperatures_.find(name);
-            temperature != storageTemperatures_.end())
-            disk.temperatureCelsius = temperature->second;
+        const auto& metadata = diskMetadata_.at(name);
+        disk.temperatureCelsius = metadata.temperature;
+        disk.model = metadata.model;
+        disk.capacityBytes = metadata.capacityBytes;
         snapshot.disks.push_back(std::move(disk));
     }
     const auto busyPercent = busy.BusyPercent();
@@ -2375,6 +2419,8 @@ void WidgetSystemDataProvider::PublishCpuTelemetry(WidgetCpuTelemetryDataSnapsho
     if (!schedules_.contains(std::string(CpuTelemetryTopic))) return;
     resourceHistory_.Append(CpuTelemetryTopic, {}, {snapshot.timestampMs,
         snapshot.metrics.packagePowerWatts, snapshot.metrics.temperatureCelsius});
+    resourceHistory_.Append(CpuTelemetryTopic, {}, {snapshot.timestampMs,
+        snapshot.metrics.frequencyMHz, {}}, HistorySeries::Clock);
     cpuTelemetry_ = std::move(snapshot);
     changedTopics_.insert(std::string(CpuTelemetryTopic));
 }
@@ -2386,6 +2432,13 @@ void WidgetSystemDataProvider::PublishMemory(
     if (!schedules_.contains(std::string(MemoryTopic))) return;
     resourceHistory_.Append(MemoryTopic, {}, {snapshot.timestampMs,
         snapshot.available && snapshot.totalBytes ? std::optional<double>(100. * snapshot.usedBytes / snapshot.totalBytes) : std::nullopt, {}});
+    if (snapshot.available)
+    {
+        resourceHistory_.Append(MemoryTopic, {}, {snapshot.timestampMs, static_cast<double>(snapshot.usedBytes),
+            static_cast<double>(snapshot.freeBytes)}, HistorySeries::Bytes);
+        resourceHistory_.Append(MemoryTopic, {}, {snapshot.timestampMs, static_cast<double>(snapshot.commitUsedBytes),
+            static_cast<double>(snapshot.commitAvailableBytes)}, HistorySeries::Commit);
+    }
     snapshot = StabilizeWidgetDataEnvelope(std::move(snapshot), memory_,
         semanticDebouncers_[std::string(MemoryTopic)]);
     snapshot.revision = memory_ ? memory_->revision + 1 : 1;
@@ -2426,6 +2479,12 @@ void WidgetSystemDataProvider::PublishPower(
     if (!schedules_.contains(std::string(PowerTopic))) return;
     resourceHistory_.Append(PowerTopic, {}, {snapshot.timestampMs,
         snapshot.available ? std::optional<double>(snapshot.batteryPercent) : std::nullopt, {}});
+    const auto& pack = snapshot.battery;
+    resourceHistory_.Append(PowerTopic, {}, {snapshot.timestampMs, pack.temperatureCelsius, {}}, HistorySeries::Thermal);
+    resourceHistory_.Append(PowerTopic, {}, {snapshot.timestampMs, pack.powerWatts, pack.currentAmps}, HistorySeries::Electrical);
+    resourceHistory_.Append(PowerTopic, {}, {snapshot.timestampMs, pack.voltageVolts,
+        pack.remainingMilliwattHours ? std::optional<double>(static_cast<double>(*pack.remainingMilliwattHours)) : std::nullopt},
+        HistorySeries::Capacity);
     snapshot = StabilizeWidgetDataEnvelope(std::move(snapshot), power_,
         semanticDebouncers_[std::string(PowerTopic)]);
     snapshot.revision = power_ ? power_->revision + 1 : 1;
@@ -2453,6 +2512,15 @@ void WidgetSystemDataProvider::PublishNetworkTraffic(
     resourceHistory_.Append(NetworkTrafficTopic, {}, {snapshot.timestampMs,
         valid ? std::optional<double>(static_cast<double>(snapshot.downloadBytesPerSecond)) : std::nullopt,
         valid ? std::optional<double>(static_cast<double>(snapshot.uploadBytesPerSecond)) : std::nullopt});
+    std::vector<std::string> identities;
+    for (const auto& item : snapshot.interfaces)
+    {
+        const auto& id = identities.emplace_back(std::to_string(item.luid));
+        resourceHistory_.Append(NetworkTrafficTopic, id, {snapshot.timestampMs,
+            item.downloadBytesPerSecond ? std::optional<double>(static_cast<double>(*item.downloadBytesPerSecond)) : std::nullopt,
+            item.uploadBytesPerSecond ? std::optional<double>(static_cast<double>(*item.uploadBytesPerSecond)) : std::nullopt});
+    }
+    if (snapshot.available) resourceHistory_.Retain(NetworkTrafficTopic, identities);
     snapshot = StabilizeWidgetDataEnvelope(std::move(snapshot),
         networkTraffic_,
         semanticDebouncers_[std::string(NetworkTrafficTopic)]);
@@ -2475,6 +2543,14 @@ void WidgetSystemDataProvider::PublishGpu(
             adapter.dedicatedUsageAvailable && !snapshot.warmingUp && adapter.dedicatedMemoryBytes &&
                 adapter.dedicatedUsedBytes <= adapter.dedicatedMemoryBytes
                 ? std::optional<double>(100. * adapter.dedicatedUsedBytes / adapter.dedicatedMemoryBytes) : std::nullopt});
+        // Recording a published sample must never call ReadTemperature() and renew demand.
+        resourceHistory_.Append(GpuTopic, adapter.id, {snapshot.timestampMs,
+            adapter.temperatureCelsius, {}}, HistorySeries::Thermal);
+        resourceHistory_.Append(GpuTopic, adapter.id, {snapshot.timestampMs,
+            adapter.dedicatedUsageAvailable && !snapshot.warmingUp
+                ? std::optional<double>(static_cast<double>(adapter.dedicatedUsedBytes)) : std::nullopt,
+            adapter.sharedUsageAvailable && !snapshot.warmingUp
+                ? std::optional<double>(static_cast<double>(adapter.sharedUsedBytes)) : std::nullopt}, HistorySeries::Bytes);
     }
     resourceHistory_.Retain(GpuTopic, identities);
     // Detailed consumers must see this sample's validity, including the first
@@ -2510,13 +2586,20 @@ void WidgetSystemDataProvider::PublishStorageVolumes(
     std::scoped_lock lock(mutex_);
     if (!schedules_.contains(std::string(StorageVolumesTopic))) return;
     double capacity = 0., used = 0.;
+    std::vector<std::string> identities;
     for (const auto& volume : snapshot.volumes)
     {
         if (!snapshot.available || !volume.capacityAvailable || !volume.capacityBytes ||
             volume.freeBytes > volume.capacityBytes) continue;
+        identities.push_back(volume.id);
+        resourceHistory_.Append(StorageVolumesTopic, volume.id, {snapshot.timestampMs,
+            100. * static_cast<double>(volume.capacityBytes - volume.freeBytes) / static_cast<double>(volume.capacityBytes), {}});
+        resourceHistory_.Append(StorageVolumesTopic, volume.id, {snapshot.timestampMs,
+            static_cast<double>(volume.freeBytes), static_cast<double>(volume.capacityBytes)}, HistorySeries::Bytes);
         capacity += static_cast<double>(volume.capacityBytes);
         used += static_cast<double>(volume.capacityBytes - volume.freeBytes);
     }
+    if (snapshot.available) resourceHistory_.Retain(StorageVolumesTopic, identities);
     resourceHistory_.Append(StorageVolumesTopic, {}, {snapshot.timestampMs,
         capacity > 0. ? std::optional<double>(100. * used / capacity) : std::nullopt, {}});
     snapshot = StabilizeWidgetDataEnvelope(std::move(snapshot),
@@ -2536,6 +2619,21 @@ void WidgetSystemDataProvider::PublishStorageIo(
     resourceHistory_.Append(StorageIoTopic, {}, {snapshot.timestampMs,
         valid ? std::optional<double>(static_cast<double>(snapshot.readBytesPerSecond)) : std::nullopt,
         valid ? std::optional<double>(static_cast<double>(snapshot.writeBytesPerSecond)) : std::nullopt});
+    resourceHistory_.Append(StorageIoTopic, {}, {snapshot.timestampMs,
+        valid ? std::optional<double>(snapshot.busyPercent) : std::nullopt, {}}, HistorySeries::Busy);
+    std::vector<std::string> identities;
+    for (const auto& disk : snapshot.disks)
+    {
+        identities.push_back(disk.id);
+        resourceHistory_.Append(StorageIoTopic, disk.id, {snapshot.timestampMs,
+            disk.readBytesPerSecond ? std::optional<double>(static_cast<double>(*disk.readBytesPerSecond)) : std::nullopt,
+            disk.writeBytesPerSecond ? std::optional<double>(static_cast<double>(*disk.writeBytesPerSecond)) : std::nullopt});
+        resourceHistory_.Append(StorageIoTopic, disk.id, {snapshot.timestampMs, disk.busyPercent, {}}, HistorySeries::Busy);
+        if (snapshot.temperaturesSampled)
+            resourceHistory_.Append(StorageIoTopic, disk.id, {snapshot.timestampMs,
+                disk.temperatureCelsius, {}}, HistorySeries::Thermal);
+    }
+    if (valid) resourceHistory_.Retain(StorageIoTopic, identities);
     snapshot = StabilizeWidgetDataEnvelope(std::move(snapshot), storageIo_,
         semanticDebouncers_[std::string(StorageIoTopic)]);
     snapshot.revision = storageIo_ ? storageIo_->revision + 1 : 1;

@@ -189,6 +189,10 @@ LuaWidgetDataSnapshot BuildPreviewDataSnapshot(const DataSubscriptionSnapshot& b
         result.storageIo.writeBytesPerSecond = 4ull * 1024 * 1024;
         result.storageIo.busyPercent = 27.5;
         result.storageIo.timestampMs = timestampNow;
+        result.storageIo.disks = {
+            {"0", "0 C:", 12ull * 1024 * 1024, 3ull * 1024 * 1024, 27.5, 43.0, "NVMe SSD 1TB", 1000204886016ull},
+            {"1", "1 E:", 6ull * 1024 * 1024, 1ull * 1024 * 1024, 8.0, 38.0, "Portable SSD", 64000000000ull}
+        };
     }
     else if (result.topic == "system.display.topology")
     {

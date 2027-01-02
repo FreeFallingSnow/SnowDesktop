@@ -100,7 +100,19 @@ void WriteHistory(std::ostream& output, std::string_view topic)
     WriteJsonString(output, history->value);
     output << ",\"secondary\":";
     WriteNullableString(output, history->secondary);
-    output << '}';
+    output << ",\"deviceKey\":";
+    WriteNullableString(output, history->deviceKey);
+    output << ",\"metricFeature\":\"data.subscription.history.metrics\",\"metrics\":[";
+    bool first = true;
+    for (const auto& metric : history->metrics)
+    {
+        if (!first) output << ',';
+        first = false;
+        output << "{\"name\":";
+        WriteJsonString(output, metric.name);
+        output << ",\"deviceOnly\":" << (metric.deviceOnly || history->requiresAdapterId ? "true" : "false") << '}';
+    }
+    output << "]}";
 }
 
 void WriteDataTopic(std::ostream& output,

@@ -744,7 +744,7 @@ bool WidgetEngine::RuntimeUnsubscribeData(
 
 std::vector<snowdesktop::widget_runtime::WidgetResourcePoint>
 WidgetEngine::RuntimeGetDataHistory(std::uint64_t subscriptionId, std::string& error,
-    std::string_view adapterId, bool includeGpuDetails,
+    const snowdesktop::widget_runtime::WidgetHistoryQuery& query, bool includeGpuDetails,
     snowdesktop::widget_runtime::WidgetHistoryWindow window) const
 {
     error.clear();
@@ -759,8 +759,25 @@ WidgetEngine::RuntimeGetDataHistory(std::uint64_t subscriptionId, std::string& e
         return {};
     }
     if (!widgetSystemDataProvider_) { error = "providerUnavailable"; return {}; }
+    if (!query.deviceKey.empty() && (!history->deviceKey || query.deviceKey != history->deviceKey))
+    {
+        error = "invalidHistoryOptions";
+        return {};
+    }
+    if (!query.metric.empty())
+    {
+        for (const auto& candidate : history->metrics)
+            if (query.metric == candidate.name) { window.metric = &candidate; break; }
+        if (!window.metric) { error = "invalidHistoryOptions"; return {}; }
+        if (window.metric->deviceOnly && query.deviceId.empty())
+        {
+            error = "deviceRequired";
+            return {};
+        }
+    }
     if (history->requiresAdapterId)
     {
+        const auto adapterId = query.deviceId;
         if (history->requiresIncludeDetails && !includeGpuDetails) { error = "detailsRequired"; return {}; }
         if (adapterId.empty()) { error = "adapterRequired"; return {}; }
         const auto snapshot = widgetSystemDataProvider_->Gpu(true);
@@ -781,8 +798,29 @@ WidgetEngine::RuntimeGetDataHistory(std::uint64_t subscriptionId, std::string& e
         error = "adapterNotFound";
         return {};
     }
-    if (!adapterId.empty()) { error = "invalidHistoryOptions"; return {}; }
-    return widgetSystemDataProvider_->ResourceHistory(binding->topic, {}, window);
+    if (!query.deviceId.empty())
+    {
+        bool found = false;
+        if (query.deviceKey == "interfaceId")
+        {
+            const auto traffic = widgetSystemDataProvider_->NetworkTraffic();
+            found = traffic && std::ranges::any_of(traffic->interfaces,
+                [&](const auto& entry) { return std::to_string(entry.luid) == query.deviceId; });
+        }
+        else if (query.deviceKey == "diskId")
+        {
+            const auto io = widgetSystemDataProvider_->StorageIo();
+            found = io && std::ranges::any_of(io->disks, [&](const auto& disk) { return disk.id == query.deviceId; });
+        }
+        else if (query.deviceKey == "volumeId")
+        {
+            const auto volumes = widgetSystemDataProvider_->StorageVolumes();
+            found = volumes && std::ranges::any_of(volumes->volumes,
+                [&](const auto& volume) { return volume.id == query.deviceId; });
+        }
+        if (!found) { error = "deviceNotFound"; return {}; }
+    }
+    return widgetSystemDataProvider_->ResourceHistory(binding->topic, query.deviceId, window);
 }
 
 std::optional<LuaWidgetDataSnapshot>

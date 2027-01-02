@@ -1,13 +1,15 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace snowdesktop::widget_runtime
@@ -19,6 +21,24 @@ struct WidgetResourcePoint
     bool operator==(const WidgetResourcePoint&) const = default;
 };
 
+// Each stream stores at most two co-sampled channels. Selecting a named metric
+// projects one channel to value without duplicating the default history.
+enum class HistorySeries { Default, Thermal, Electrical, Capacity, Bytes, Commit, Clock, Busy };
+struct WidgetHistoryMetric
+{
+    const char* name;
+    HistorySeries series = HistorySeries::Default;
+    bool secondary = false;
+    bool deviceOnly = false;
+};
+
+struct WidgetHistoryQuery
+{
+    std::string_view deviceKey;
+    std::string_view deviceId;
+    std::string_view metric;
+};
+
 // Native readers anchor to the latest sample. Lua may instead use the read
 // time and can request one real predecessor for clipping a line at the edge.
 struct WidgetHistoryWindow
@@ -26,6 +46,7 @@ struct WidgetHistoryWindow
     std::int64_t asOfMs = 0;
     bool anchorLatest = true;
     bool includePrevious = false;
+    const WidgetHistoryMetric* metric = nullptr;
 };
 
 // The Lua read path and the authoring CLI resolve the same stream. Channel
@@ -34,7 +55,9 @@ struct WidgetResourceHistoryContract
 {
     std::string_view topic;
     const char* value;
-    const char* secondary = nullptr;
+    const char* secondary;
+    std::span<const WidgetHistoryMetric> metrics;
+    const char* deviceKey = nullptr;
     bool requiresAdapterId = false;
     bool requiresIncludeDetails = false;
     const char* topicHistoryFeature = nullptr;
@@ -42,16 +65,37 @@ struct WidgetResourceHistoryContract
 
 inline const WidgetResourceHistoryContract* FindResourceHistoryContract(std::string_view topic) noexcept
 {
+    using S = HistorySeries;
+    static constexpr WidgetHistoryMetric cpu[] = {{"usagePercent"}};
+    static constexpr WidgetHistoryMetric cpuInfo[] = {
+        {"packagePowerWatts"}, {"temperatureCelsius", S::Default, true}, {"frequencyMHz", S::Clock}};
+    static constexpr WidgetHistoryMetric memory[] = {
+        {"usagePercent"}, {"usedBytes", S::Bytes}, {"freeBytes", S::Bytes, true},
+        {"commitUsedBytes", S::Commit}, {"commitAvailableBytes", S::Commit, true}};
+    static constexpr WidgetHistoryMetric gpu[] = {
+        {"usagePercent"}, {"dedicatedMemoryUsedPercent", S::Default, true},
+        {"temperatureCelsius", S::Thermal}, {"dedicatedUsedBytes", S::Bytes}, {"sharedUsedBytes", S::Bytes, true}};
+    static constexpr WidgetHistoryMetric gpuInfo[] = {{"powerWatts"}, {"frequencyMHz", S::Default, true}};
+    static constexpr WidgetHistoryMetric traffic[] = {{"downloadBytesPerSecond"}, {"uploadBytesPerSecond", S::Default, true}};
+    static constexpr WidgetHistoryMetric io[] = {
+        {"readBytesPerSecond"}, {"writeBytesPerSecond", S::Default, true},
+        {"busyPercent", S::Busy}, {"temperatureCelsius", S::Thermal, false, true}};
+    static constexpr WidgetHistoryMetric volumes[] = {
+        {"usedCapacityPercent"}, {"freeBytes", S::Bytes, false, true}, {"capacityBytes", S::Bytes, true, true}};
+    static constexpr WidgetHistoryMetric power[] = {
+        {"batteryPercent"}, {"temperatureCelsius", S::Thermal},
+        {"powerWatts", S::Electrical}, {"currentAmps", S::Electrical, true},
+        {"voltageVolts", S::Capacity}, {"remainingMilliwattHours", S::Capacity, true}};
     static constexpr WidgetResourceHistoryContract streams[] = {
-        {"system.cpu", "cpuUsagePercent"},
-        {"system.cpu.telemetry", "packagePowerWatts", "temperatureCelsius"},
-        {"system.memory", "physicalMemoryUsedPercent", nullptr, false, false, "data.system.memory.history"},
-        {"system.gpu", "gpuUsagePercent", "dedicatedMemoryUsedPercent", true, true, "data.system.gpu.history"},
-        {"system.gpu.telemetry", "powerWatts", "frequencyMHz", true},
-        {"system.network.traffic", "aggregateDownloadBytesPerSecond", "aggregateUploadBytesPerSecond"},
-        {"system.storage.io", "aggregateReadBytesPerSecond", "aggregateWriteBytesPerSecond"},
-        {"system.storage.volumes", "aggregateUsedCapacityPercent"},
-        {"system.power", "batteryPercent"},
+        {"system.cpu", "cpuUsagePercent", nullptr, cpu},
+        {"system.cpu.telemetry", "packagePowerWatts", "temperatureCelsius", cpuInfo},
+        {"system.memory", "physicalMemoryUsedPercent", nullptr, memory, nullptr, false, false, "data.system.memory.history"},
+        {"system.gpu", "gpuUsagePercent", "dedicatedMemoryUsedPercent", gpu, "adapterId", true, true, "data.system.gpu.history"},
+        {"system.gpu.telemetry", "powerWatts", "frequencyMHz", gpuInfo, "adapterId", true},
+        {"system.network.traffic", "aggregateDownloadBytesPerSecond", "aggregateUploadBytesPerSecond", traffic, "interfaceId"},
+        {"system.storage.io", "aggregateReadBytesPerSecond", "aggregateWriteBytesPerSecond", io, "diskId"},
+        {"system.storage.volumes", "aggregateUsedCapacityPercent", nullptr, volumes, "volumeId"},
+        {"system.power", "batteryPercent", nullptr, power},
     };
     for (const auto& stream : streams)
         if (stream.topic == topic) return &stream;
@@ -65,25 +109,38 @@ public:
     static constexpr std::int64_t WindowMs = 60000;
     static constexpr std::int64_t BucketMs = 1000;
     static constexpr std::size_t MaxPoints = WindowMs / BucketMs + 1;
-    void Append(std::string_view topic, std::string_view identity, WidgetResourcePoint point)
+    void Append(std::string_view topic, std::string_view identity, WidgetResourcePoint point,
+        HistorySeries series = HistorySeries::Default)
     {
         if (point.timestampMs <= 0) return;
-        for (auto* value : {&point.primary, &point.secondary})
-            if (*value && (!std::isfinite(**value) || **value < 0)) value->reset();
-        auto& stream = streams_[Key(topic, identity)];
+        const bool signedValues = series == HistorySeries::Thermal || series == HistorySeries::Electrical;
+        const auto sanitize = [](auto& value, bool allowNegative) {
+            if (value && (!std::isfinite(*value) || (!allowNegative && *value < 0))) value.reset();
+        };
+        sanitize(point.primary, signedValues);
+        sanitize(point.secondary, signedValues || (topic == "system.cpu.telemetry" && series == HistorySeries::Default));
+        Key key{std::string(topic), std::string(identity), series};
+        // Never allocate extra curves for unsupported or idle sensors.
+        const auto found = streams_.find(key);
+        if (found == streams_.end() && series != HistorySeries::Default && !point.primary && !point.secondary)
+            return;
+        auto& stream = found == streams_.end() ? streams_[std::move(key)] : found->second;
         if (!stream.empty() && point.timestampMs < stream.back().timestampMs) stream.clear();
         if (!stream.empty() && point.timestampMs / BucketMs == stream.back().timestampMs / BucketMs) stream.back() = point;
         else stream.push_back(point);
         const auto start = point.timestampMs - WindowMs;
         // Keep at most one sample before the window, never from a prior long outage.
-        while (stream.size() > 1 && (stream[1].timestampMs < start ||
-            stream.front().timestampMs < start - WindowMs || stream.size() > MaxPoints + 1))
-            stream.pop_front();
+        auto first = stream.begin();
+        while (first + 1 != stream.end() && (first[1].timestampMs < start ||
+            first->timestampMs < start - WindowMs || stream.end() - first > static_cast<std::ptrdiff_t>(MaxPoints + 1)))
+            ++first;
+        stream.erase(stream.begin(), first);
     }
     std::vector<WidgetResourcePoint> Read(std::string_view topic, std::string_view identity = {},
         WidgetHistoryWindow window = {}) const
     {
-        const auto found = streams_.find(Key(topic, identity));
+        const auto found = streams_.find({std::string(topic), std::string(identity),
+            window.metric ? window.metric->series : HistorySeries::Default});
         if (found == streams_.end()) return {};
         const auto& stream = found->second;
         auto end = stream.end();
@@ -96,24 +153,36 @@ public:
         auto first = stream.begin();
         while (first != end && first->timestampMs < finish - WindowMs) ++first;
         if (window.includePrevious && first != stream.begin() && first != end) --first;
-        return {first, end};
+        std::vector<WidgetResourcePoint> result(first, end);
+        if (window.metric)
+        {
+            for (auto& point : result)
+            {
+                if (window.metric->secondary) point.primary = point.secondary;
+                point.secondary.reset();
+            }
+        }
+        return result;
     }
     void Clear(std::string_view topic)
     {
-        const auto prefix = Key(topic, {});
-        std::erase_if(streams_, [&](const auto& item) { return item.first.starts_with(prefix); });
+        std::erase_if(streams_, [&](const auto& item) { return item.first.topic == topic; });
     }
     void Retain(std::string_view topic, const std::vector<std::string>& identities)
     {
-        const auto prefix = Key(topic, {});
         std::erase_if(streams_, [&](const auto& item) {
-            return item.first.starts_with(prefix) && std::find(identities.begin(), identities.end(),
-                item.first.substr(prefix.size())) == identities.end();
+            return item.first.topic == topic && !item.first.identity.empty() &&
+                std::find(identities.begin(), identities.end(), item.first.identity) == identities.end();
         });
     }
     void Clear() { streams_.clear(); }
 private:
-    static std::string Key(std::string_view topic, std::string_view identity) { return std::string(topic) + '\n' + std::string(identity); }
-    std::map<std::string, std::deque<WidgetResourcePoint>> streams_;
+    struct Key
+    {
+        std::string topic, identity;
+        HistorySeries series;
+        auto operator<=>(const Key&) const = default;
+    };
+    std::map<Key, std::vector<WidgetResourcePoint>> streams_;
 };
 }

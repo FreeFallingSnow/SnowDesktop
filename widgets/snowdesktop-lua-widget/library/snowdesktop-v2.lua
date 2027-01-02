@@ -1599,7 +1599,7 @@ function animation.cancelFrame(id) end
 ---@field name string
 
 ---@class SnowCpuTelemetryDataValue
----@field temperatureCelsius? number Highest available processor-domain reading from a compatible Intel platform driver.
+---@field temperatureCelsius? number CPU sensor reading from a supported platform driver or the temperature helper.
 ---@field frequencyMHz? number CPU frequency reported by the Windows processor counter in megahertz.
 ---@field packagePowerWatts? number Total power for the CPU package counters reported by Windows, in watts.
 
@@ -1637,7 +1637,7 @@ function animation.cancelFrame(id) end
 ---@field sharedUsageAvailable? boolean With includeDetails: whether sharedUsedBytes is valid independently of dedicated memory.
 ---@field engines? SnowGpuEngineDataValue[] With includeDetails: valid engine intervals, empty when usage is unavailable or warming up.
 ---@field aliasIds? string[] With includeDetails and data.system.gpu.identity (host 1.0.8.0): other opaque IDs proven to represent this same single physical GPU during the current shared sampler lifetime. Excludes id; may be empty. Match id first, then aliasIds. No PnP path or persistent hardware ID is exposed.
----@field temperatureCelsius? number With includeDetails and data.system.gpu.temperature: the display driver's main sensor for this physical GPU, when available.
+---@field temperatureCelsius? number With includeDetails and data.system.gpu.temperature: read the selected GPU's temperature to request sampling. Driver or helper results arrive in later snapshots.
 
 ---@class SnowGpuEngineDataValue
 ---@field physicalIndex integer Physical GPU index within this adapter.
@@ -1721,6 +1721,8 @@ function animation.cancelFrame(id) end
 ---@class SnowPhysicalDiskDataValue
 ---@field id string Windows disk index for the current topology. May be reassigned after removal or a restart.
 ---@field name string Windows disk counter display name.
+---@field model? string Physical disk product name reported by Windows. Display only. Requires data.system.storage.io.identity.
+---@field capacityBytes? integer Physical device size in bytes, independent of mounted volumes. Requires data.system.storage.io.identity.
 ---@field readBytesPerSecond? integer
 ---@field writeBytesPerSecond? integer
 ---@field busyPercent? number Percentage of non-idle time (0-100).
@@ -2049,13 +2051,17 @@ function animation.cancelFrame(id) end
 ---@class SnowDataHistoryPoint
 ---@field timestamp integer Unix epoch milliseconds.
 ---@field ageMs integer Sample age when read. See the topic's shared history window in snowwidget docs.
----@field value? number Primary reading. Query the topic for its meaning and units. Nil marks missing data.
+---@field value? number Selected metric or primary reading. Query the topic for its units. Nil marks missing data.
 ---@field secondary? number Optional second reading. Query the topic before plotting a second series.
 
 ---@class SnowDataHistoryOptions
 ---@field anchor? "now"|"latest" End the window at read time (default) or the latest sample. Requires data.subscription.history.window.
 ---@field includePrevious? boolean Include at most one extra real point before the window for clipping. Defaults to false. Requires data.subscription.history.window.
----@field adapterId? string Use the selected adapter ID only when the topic's history requires one.
+---@field adapterId? string Required for GPU history. Use the ID from the selected adapter.
+---@field diskId? string Current physical disk ID from system.storage.io. Requires data.subscription.history.devices.
+---@field interfaceId? string Current network interface ID from system.network.traffic. Requires data.subscription.history.devices.
+---@field volumeId? string Current volume ID from system.storage.volumes. Requires data.subscription.history.devices.
+---@field metric? string Read one named metric in value, omitting secondary. See topic docs for names and selectors. Requires data.subscription.history.metrics. For temperatureCelsius also check data.subscription.history.temperature.
 
 ---@class SnowDataSubscription<T>
 ---@field value fun(self: SnowDataSubscription<T>): SnowDataSnapshot<T>

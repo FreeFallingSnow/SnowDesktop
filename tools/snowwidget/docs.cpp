@@ -199,6 +199,21 @@ std::string DescribeHistory(const JsonValue& history)
     text += "\n  " + Format(Field(history, "maxPoints")) + " points max, window " +
         Format(Field(history, "windowMs")) + " ms, bucket " + Format(Field(history, "bucketMs")) +
         " ms. Preserve missing values as gaps. Empty preview or cold cache is normal.\n";
+    const auto& key = Field(history, "deviceKey");
+    if (key.IsString() && !Field(history, "requiresAdapterId").boolean)
+        text += "  data.subscription.history.devices: pass " + key.string +
+            " from the current snapshot for this device only. Omit it for aggregate history.\n";
+    const auto& metrics = Field(history, "metrics");
+    if (!metrics.array.empty())
+    {
+        text += "  data.subscription.history.metrics: metric selects one channel in value (no secondary). Choices";
+        for (const auto& channel : metrics.array)
+        {
+            text += " " + Field(channel, "name").string;
+            if (Field(channel, "deviceOnly").boolean && key.IsString()) text += "(" + key.string + ")";
+        }
+        text += ".\n";
+    }
     const auto& window = Field(history, "windowFeature");
     if (window.IsString())
         text += "  " + window.string + ": anchor=\"now\" (default) or \"latest\". "

@@ -209,6 +209,8 @@ struct WidgetPhysicalDiskDataSnapshot
     std::optional<std::uint64_t> writeBytesPerSecond;
     std::optional<double> busyPercent;
     std::optional<double> temperatureCelsius;
+    std::string model;
+    std::optional<std::uint64_t> capacityBytes;
 };
 
 struct WidgetStorageIoDataSnapshot
@@ -222,6 +224,7 @@ struct WidgetStorageIoDataSnapshot
     std::uint64_t revision = 0;
     std::string error;
     std::vector<WidgetPhysicalDiskDataSnapshot> disks;
+    bool temperaturesSampled = false; // Internal. Do not turn cached readings into new history points.
 };
 
 struct WidgetDisplayRectDataSnapshot
@@ -580,6 +583,13 @@ private:
     void* storagePerDiskReadCounter_ = nullptr;
     void* storagePerDiskWriteCounter_ = nullptr;
     Clock::time_point nextStorageTemperatureSample_{};
-    std::unordered_map<std::wstring, std::optional<double>> storageTemperatures_;
+    struct DiskMetadata
+    {
+        std::string model;
+        std::optional<std::uint64_t> capacityBytes;
+        std::optional<double> temperature;
+        Clock::time_point refresh{};
+    };
+    std::unordered_map<std::wstring, DiskMetadata> diskMetadata_;
 };
 }
