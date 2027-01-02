@@ -2407,6 +2407,21 @@
       "rev": 2,
       "action": "repeat",
       "utc": "2027-01-02T12:11:34.967327+00:00"
+    },
+    {
+      "area": "打包与激活",
+      "priority": "P2",
+      "status": "open",
+      "title": "激活等待宿主退出超时后进程才退出，重试仅安装且丢失原运行状态",
+      "summary": "Run 906b52799bff47cd8dec36ec67a768bf 首次报 Application did not exit gracefully; runtime was retained. 旧 PID 27204 随后已不在，复用 build_activate.ps1 只返回 installed 且 oldPid 为空。",
+      "next": "超时保存原运行意图并在重试时核对旧进程退出及用户后续操作，避免覆盖新状态。",
+      "impact": "自动激活未恢复之前运行的桌面，已复用同次产物并按普通桌面模式恢复运行，未重复构建。",
+      "source": "observed",
+      "task": "task-5491703978204d2b89b74735c143bdeb",
+      "id": "CF-074",
+      "rev": 1,
+      "action": "add",
+      "utc": "2027-01-02T12:32:12.956621+00:00"
     }
   ]
 }
