@@ -2363,6 +2363,21 @@
       "rev": 15,
       "action": "repeat",
       "utc": "2027-01-02T10:57:53.874324+00:00"
+    },
+    {
+      "title": "文件交接后等待或冻结提交仍会中断",
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "批次055ed80eb30b47719979259b38428a35 仅在成员显式申报输入变化时拒绝冻结。参与者重开后沿原批次恢复，无需重复提交构建。",
+      "next": "",
+      "proof": "ready-and-wait 返回 Declared inputs changed after ready for refactor-ownership-proof；该成员已重开修订1，原批次恢复后结果 skipped，inputCheck stable。",
+      "source": "observed",
+      "task": "audit-reachability",
+      "id": "CF-025",
+      "rev": 5,
+      "action": "update",
+      "utc": "2027-01-02T11:01:34.880539+00:00"
     }
   ]
 }
