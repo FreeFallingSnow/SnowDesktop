@@ -832,7 +832,7 @@
     "data.subscription.history.metrics",
     "data.subscription.history.devices",
     "data.subscription.history.temperature",
-    "interaction.scroll",
+    "interaction.scrollList",
     "data.system.cpu",
     "data.system.cpu.telemetry",
     "data.system.gpu",

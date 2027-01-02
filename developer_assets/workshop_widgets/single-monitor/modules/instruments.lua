@@ -425,10 +425,11 @@ local function diskSensors(devices,now,x,y,w,h,s,p,c)
     local row=math.min(s*.40,math.max(s*.27,h/#devices))
     -- Keep the track at the widget edge and the readings inside the content inset.
     local clip={type="rect",x=0,y=y,width=layout.contentWidth(),height=h}
-    -- Match the host's nearest-pixel viewport extent, including exact-fit rows.
-    local extent=math.floor(row*#devices+.5)
-    local scroll=interaction.scroll({key="monitor.disks",shape=clip,contentHeight=extent})
-    draw.pushClip(clip.x,clip.y,clip.width,clip.height,{scroll=scroll})
+    local scroll=interaction.scrollList({key="monitor.disks",shape=clip,inset=x,contentHeight=row*#devices})
+    local area=scroll.content
+    x,w=area.x,area.width
+    if w<=0 then return end
+    draw.pushClip(x,y,w,h)
     for i,drive in ipairs(devices) do
         local top=y+(i-1)*row-scroll.offset
         if top+row>y and top<y+h then
