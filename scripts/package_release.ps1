@@ -288,12 +288,14 @@ function New-SnowDesktopPackageResourceIndex {
 
     # Keep the Windows App SDK component PRIs visible so MakePri merges their
     # Microsoft.UI and Microsoft.UI.Xaml resource maps into the package graph.
-    # SnowDesktop.pri already indexes the app XBF files, while the executable-
-    # root WinUI assets duplicate entries supplied by the component PRI. Hide
-    # only those two inputs during indexing, then restore the package payload.
+    # The packaged graph replaces the unpackaged shared index. Keep its
+    # input outside the package so MakePri never indexes its own output.
+    # Temporarily hide the library index and duplicate WinUI assets too.
     $relativeInputs = @("SnowDesktop.pri", "Microsoft.UI.Xaml")
     New-Item -ItemType Directory -Path $HoldingRoot -Force | Out-Null
     $movedInputs = @()
+    Move-Item -LiteralPath (Join-Path $PackageRoot "resources.pri") `
+        -Destination (Join-Path $HoldingRoot "unpackaged.pri")
     try {
         foreach ($relativeInput in $relativeInputs) {
             $source = Join-Path $PackageRoot $relativeInput

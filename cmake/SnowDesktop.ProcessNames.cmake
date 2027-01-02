@@ -87,6 +87,9 @@ endforeach()
 function(snowdesktop_write_process_version resource)
     get_filename_component(image "${SNOWDESKTOP_ORIGINAL_FILENAME}" NAME_WLE)
     get_property(languages GLOBAL PROPERTY SNOWDESKTOP_PROCESS_LANGUAGES)
+    # The .NET apphost preserves the input sequence. Win32 looks up resource
+    # IDs by binary search, so keep these fixed-width hexadecimal IDs sorted.
+    list(SORT languages)
     file(READ "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../src/resources/version.rc.in" template)
     set(contents "#pragma code_page(65001)\n")
     foreach(SNOWDESKTOP_LANGID IN LISTS languages)

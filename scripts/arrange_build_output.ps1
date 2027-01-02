@@ -244,7 +244,7 @@ try {
     foreach ($entry in @($deployment.files)) {
         if ([string]$entry.source -ceq "SnowDesktop") {
             if ($entry.path -in $privateAssemblyArguments.AdditionalExecutables) {
-                $entry.sha256 = (Get-FileHash -LiteralPath (Join-Path $BuildOutput $entry.path) -Algorithm SHA256).Hash.ToLowerInvariant()
+                $entry.sha256 = (Get-FileHash -LiteralPath (Join-Path $BuildOutput $entry.path) -Algorithm SHA256).Hash
             }
             if ($null -ne $entry.PSObject.Properties["buildPath"]) {
                 $entry.PSObject.Properties.Remove("buildPath")

@@ -210,8 +210,33 @@
         <DeploymentKind>Asset</DeploymentKind>
       </_SnowDesktopDeploymentFile>
     </ItemGroup>
-    <!-- A class library compiles XBF files but does not deploy them to the
-         application's root, where the existing ms-appx URIs resolve. -->
+    <!-- A class library uses ms-appx:///SnowDesktop/*.xaml. Keep the root
+         XBF files for existing deployment consumers and the native tests. -->
+    <ItemGroup Condition="'$(SnowDesktopDeployEntry)' == 'true'">
+      <_SnowDesktopDeploymentFile Include="$(TargetDir)SnowDesktop.dll">
+        <DeploymentPath>SnowDesktop.dll</DeploymentPath>
+        <SourcePackage>SnowDesktop.Runtime</SourcePackage>
+        <DeploymentKind>Generated</DeploymentKind>
+      </_SnowDesktopDeploymentFile>
+      <_SnowDesktopDeploymentFile Include="$(TargetDir)resources.pri">
+        <DeploymentPath>resources.pri</DeploymentPath>
+        <SourcePackage>SnowDesktop</SourcePackage>
+        <DeploymentKind>Generated</DeploymentKind>
+      </_SnowDesktopDeploymentFile>
+      <_SnowDesktopDeploymentFile Include="$(TargetDir)SnowDesktop\App.xbf">
+        <DeploymentPath>SnowDesktop\App.xbf</DeploymentPath>
+        <SourcePackage>SnowDesktop</SourcePackage>
+        <DeploymentKind>Generated</DeploymentKind>
+      </_SnowDesktopDeploymentFile>
+      <_SnowDesktopDeploymentFile Include="$(TargetDir)SnowDesktop\SettingsShell.xbf">
+        <DeploymentPath>SnowDesktop\SettingsShell.xbf</DeploymentPath>
+        <SourcePackage>SnowDesktop</SourcePackage>
+        <DeploymentKind>Generated</DeploymentKind>
+      </_SnowDesktopDeploymentFile>
+    </ItemGroup>
+    <Copy Condition="'$(SnowDesktopDeployEntry)' == 'true'"
+          SourceFiles="$(XamlGeneratedOutputPath)App.xbf;$(XamlGeneratedOutputPath)SettingsShell.xbf"
+          DestinationFolder="$(TargetDir)SnowDesktop" SkipUnchangedFiles="true" />
     <Copy Condition="'$(SnowDesktopDeployEntry)' == 'true'"
           SourceFiles="$(XamlGeneratedOutputPath)App.xbf;$(XamlGeneratedOutputPath)SettingsShell.xbf"
           DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
@@ -221,7 +246,7 @@
     </ReadLinesFromFile>
     <WriteLinesToFile
         File="$(IntDir)SnowDesktop.deployment.items"
-        Lines="SnowDesktop.dll&#x9;SnowDesktop.Runtime&#x9;Generated;@(_SnowDesktopProcessImage-&gt;'%(Identity)&#x9;SnowDesktop&#x9;Generated');@(_SnowDesktopDeploymentFile-&gt;'%(DeploymentPath)&#x9;%(SourcePackage)&#x9;%(DeploymentKind)');@(_SnowDesktopSettingsIcon-&gt;'Assets\Settings\Icons\%(Filename)%(Extension)&#x9;SnowDesktop&#x9;Asset')"
+        Lines="@(_SnowDesktopProcessImage-&gt;'%(Identity)&#x9;SnowDesktop&#x9;Generated');@(_SnowDesktopDeploymentFile-&gt;'%(DeploymentPath)&#x9;%(SourcePackage)&#x9;%(DeploymentKind)');@(_SnowDesktopSettingsIcon-&gt;'Assets\Settings\Icons\%(Filename)%(Extension)&#x9;SnowDesktop&#x9;Asset')"
         Overwrite="true"
         Encoding="UTF-8" />
     <WriteLinesToFile

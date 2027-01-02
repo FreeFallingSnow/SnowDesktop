@@ -19,6 +19,9 @@ function(snowdesktop_process_entry role switch)
         set_target_properties(${target} PROPERTIES
             OUTPUT_NAME SnowDesktop
             VS_GLOBAL_SnowDesktopDeployEntry "true"
+            # Leave SnowDesktop.pri to the DLL. Merge it and the SDK maps
+            # into the default index used by every executable in this folder.
+            VS_GLOBAL_ProjectPriFileName "resources.pri"
             VS_GLOBAL_GeneratedFilesDir "generated\\desktop-entry\\$(Configuration)\\")
         add_dependencies(${target} SnowDesktop)
         target_sources(${target} PRIVATE "${SNOWDESKTOP_EXE_VERSION_RESOURCE}")
