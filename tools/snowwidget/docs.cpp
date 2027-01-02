@@ -496,6 +496,17 @@ struct Catalog
         }
 
         AddGuides();
+        for (const auto& migration : widget_api::ApiMigrations())
+        {
+            const auto documented = [&](std::string_view name) {
+                return std::any_of(entries.begin(), entries.end(), [&](const auto& entry) {
+                    return entry.kind == migration.kind && entry.name == name;
+                });
+            };
+            if (!documented(migration.name) || !documented(migration.replacement) ||
+                widget_api::FindApiMigration(migration.kind, migration.replacement))
+                issues.push_back("Invalid migration for " + std::string(migration.name));
+        }
         for (const auto& entry : entries)
         {
             const auto key = entry.kind + " " + entry.name;
@@ -518,12 +529,19 @@ void PrintUsage()
                  "docs --check                    report missing or stale guidance\n";
 }
 
+// Keep compatibility entries in exact lookup and coverage checks only.
+bool ExactLookupOnly(const Entry& entry)
+{
+    return widget_api::FindApiMigration(entry.kind, entry.name) != nullptr;
+}
+
 void PrintIndex(const Catalog& catalog)
 {
     std::map<std::string, std::size_t> counts;
     std::map<std::string, std::set<std::string>> prefixes;
     for (const auto& entry : catalog.entries)
     {
+        if (ExactLookupOnly(entry)) continue;
         ++counts[entry.kind];
         const auto dot = entry.name.find('.');
         if (dot != std::string::npos) prefixes[entry.kind].insert(entry.name.substr(0, dot));
@@ -539,6 +557,8 @@ void PrintIndex(const Catalog& catalog)
 void PrintEntry(const Entry& entry, bool detail)
 {
     std::cout << entry.kind << '/' << entry.name << "  " << entry.summary << '\n';
+    if (const auto* migration = widget_api::FindApiMigration(entry.kind, entry.name))
+        std::cout << "Compatibility only. Prefer " << migration->replacement << ". " << migration->advice << '\n';
     if (detail) std::cout << entry.details << '\n';
 }
 
@@ -580,6 +600,7 @@ int Query(const Catalog& catalog, std::span<const std::string> args)
         std::size_t count = 0;
         for (const auto& e : catalog.entries)
         {
+            if (ExactLookupOnly(e)) continue;
             if (search)
             {
                 if (!Matches(e, terms)) continue;

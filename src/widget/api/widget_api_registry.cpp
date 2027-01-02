@@ -147,6 +147,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "interaction.pointerHoverMove",
     "interaction.pointerCapture",
     "interaction.region",
+    "interaction.scrollList",
     "interaction.scroll",
     "interaction.scroll.orientation",
     "interaction.tooltip",
@@ -1205,6 +1206,25 @@ std::span<const SystemTaskContract> SystemTaskContracts() noexcept
 std::span<const std::string_view> SandboxLibraries() noexcept
 {
     return kV2SandboxLibraries;
+}
+
+std::span<const ApiMigration> ApiMigrations() noexcept
+{
+    static constexpr ApiMigration entries[] = {
+        {"function", "interaction.scroll", "interaction.scrollList",
+            "Pass the full outer rect, specify inset and use the returned content rect for rows and hit targets."},
+        {"feature", "interaction.scroll", "interaction.scrollList", "Declare the new list feature when migrating."},
+        {"feature", "interaction.scroll.orientation", "interaction.scrollList", "The new feature supports both axes."},
+        {"type", "SnowInteractionScrollDescriptor", "SnowScrollListDescriptor", "Supply the measured extent before rounding."},
+    };
+    return entries;
+}
+
+const ApiMigration* FindApiMigration(std::string_view kind, std::string_view name) noexcept
+{
+    for (const auto& entry : ApiMigrations())
+        if (entry.kind == kind && entry.name == name) return &entry;
+    return nullptr;
 }
 
 std::span<const PublicApiFunctionContract>

@@ -31,6 +31,7 @@ SNOW_WIDGET_PUBLIC_FUNCTION("interaction", "region", lua_InteractionRegion, 2, n
 SNOW_WIDGET_PUBLIC_FUNCTION("interaction", "isHovered", lua_InteractionIsHovered, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("interaction", "isPressed", lua_InteractionIsPressed, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("interaction", "isFocused", lua_InteractionIsFocused, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("interaction", "scrollList", lua_InteractionScrollList, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("interaction", "scroll", lua_InteractionScroll, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("interaction", "setScrollOffset", lua_InteractionSetScrollOffset, 2, nullptr, 0)
 

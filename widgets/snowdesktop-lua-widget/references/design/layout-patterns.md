@@ -26,6 +26,12 @@ When something feels too large, locate the mismatch first. Compare the window's 
 
 Distinguish hover, keyboard focus, selection, disabled and pending states using shape, text or position as well as color. Preserve a discoverable path without hover. Follow the main action from first use through success, cancellation or failure. Check what persists after reopening and whether focus, selection and scroll return where expected.
 
+## Where does the scrolling region end?
+
+A full-width list stretches to its own container edges. Put the horizontal inset on the rows. For immediate drawing, use the content rectangle from `interaction.scrollList` for both row layout and hit testing. For a declarative list, let the scroll node fill its parent and place padding on its child column. Keep any fixed header and footer outside. A side-by-side list ends at its own pane.
+
+Check the visible text inside each row as well as the column bounds. Include the longest localized label, a right-aligned value with a unit and a trailing action. Check an exact fit and one extra row. Both the visible thumb and the area a pointer can drag must stay clear of the action.
+
 ## What changes over time?
 
 Check a still frame for silhouette, cropping, contrast over varied backgrounds and the relationship between artwork and legible text. For animation, watch the actual motion, interruption and return to rest. Compare pose, proportions and contact points across frames. For changing data, inspect a transition from an old value to a new one and the unavailable state. Keep stable context in place. Use [performance evidence](../performance-evaluation.md) for cost claims.

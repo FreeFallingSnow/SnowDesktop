@@ -12,6 +12,7 @@ namespace snowdesktop::widget_authoring
 {
 enum class LintSeverity
 {
+    Info,
     Warning,
     Error,
 };

@@ -399,7 +399,7 @@ int lua_DrawPushClip(lua_State* L)
         {
             lua_getfield(L, 5, "scroll");
             if (!lua_istable(L, -1))
-                return luaL_argerror(L, 5, "fadeLength requires an interaction.scroll result");
+                return luaL_argerror(L, 5, "fadeLength requires a scroll state from interaction.scrollList");
             lua_getfield(L, -1, "offset");
             offset = static_cast<float>(luaL_checkinteger(L, -1));
             lua_pop(L, 1);

@@ -597,6 +597,17 @@
 ---@field focusable? boolean Explicit keyboard focus participation; requires interaction.keyboard.
 ---@field tabIndex? integer Sequential order from -1 through 32767; requires interaction.keyboard.
 
+---@class SnowScrollListDescriptor
+---@field key string Stable instance key, 1..128 UTF-8 bytes.
+---@field shape SnowInteractionShape Outer rect for this list, before content insets.
+---@field orientation? SnowViewOrientation Vertical by default. Horizontal reserves space along the bottom.
+---@field inset? number Nonnegative cross-axis inset on both sides in drawing units, default 0. The trailing inset expands to clear a scrollable thumb.
+---@field contentHeight? number|fun(width:number):number Vertical only. Measured height from 0 to 1000000, rounded once like the viewport.
+---@field contentWidth? number|fun(height:number):number Horizontal only. Measured width from 0 to 1000000, rounded once like the viewport.
+
+---@class SnowScrollListState : SnowInteractionScrollState
+---@field content SnowInteractionShape Visible rect with cross-axis insets, before subtracting offset. A narrow list may have zero usable width or height.
+
 ---@class SnowInteractionScrollDescriptor
 ---@field key string Stable instance-scoped key, 1..128 UTF-8 bytes.
 ---@field shape SnowInteractionShape Must be a positive rect viewport.
@@ -3019,7 +3030,7 @@ function draw.strokeRect(x, y, width, height, color, radius, thickness, alpha) e
 function draw.pushClip(x, y, width, height, options) end
 
 ---@class SnowDrawClipOptions Requires draw.clip.edgeFade.
----@field scroll SnowInteractionScrollState The current state returned by interaction.scroll.
+---@field scroll SnowInteractionScrollState The current state returned by interaction.scrollList.
 ---@field fadeLength number Maximum edge fade length in drawing units, 0..4096.
 
 function draw.popClip() end
@@ -3152,9 +3163,17 @@ function interaction.isPressed(key) end
 ---@return boolean
 function interaction.isFocused(key) end
 
----Register a vertical or horizontal scroll viewport for the current render and
----return its instance-scoped main-axis position. Pair it with
----draw.pushClip/popClip and translate drawing by the returned offset.
+---Preferred list viewport for immediate drawing. Requires interaction.scrollList.
+---Use the full outer rect. Clip and hit-test inside state.content, then apply
+---state.offset once to the row positions. The host owns the track and wheel.
+---A measurement function receives usable cross-axis space and returns the
+---total extent. Only measure here. Overflow can require a second measurement.
+---@param descriptor SnowScrollListDescriptor
+---@return SnowScrollListState
+function interaction.scrollList(descriptor) end
+
+---Legacy region with integer extents. Prefer interaction.scrollList for new code.
+---@deprecated
 ---@param descriptor SnowInteractionScrollDescriptor
 ---@return SnowInteractionScrollState
 function interaction.scroll(descriptor) end

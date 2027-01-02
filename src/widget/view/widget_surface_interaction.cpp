@@ -428,8 +428,9 @@ int lua_InteractionIsFocused(lua_State* state)
     return 1;
 }
 
-int lua_InteractionScroll(lua_State* state)
+static int RegisterScrollViewport(lua_State* state, bool list)
 {
+    const char* api = list ? "interaction.scrollList" : "interaction.scroll";
     luaL_checktype(state, 1, LUA_TTABLE);
     lua_settop(state, 1);
     const int descriptor = lua_absindex(state, 1);
@@ -439,11 +440,11 @@ int lua_InteractionScroll(lua_State* state)
     std::size_t keyLength = 0;
     const char* keyValue = luaL_checklstring(state, -1, &keyLength);
     const std::string_view key(keyValue, keyLength);
-    if (key.size() > 128 || key.find('\0') != std::string_view::npos ||
+    if ((list && key.empty()) || key.size() > 128 || key.find('\0') != std::string_view::npos ||
         !IsValidUtf8Local(key))
     {
         return luaL_error(state,
-            "interaction.scroll: key must contain 1 to 128 bytes of valid UTF-8");
+            "%s: key must contain 1 to 128 bytes of valid UTF-8", api);
     }
 
     lua_getfield(state, descriptor, "shape");
@@ -451,7 +452,7 @@ int lua_InteractionScroll(lua_State* state)
     const int shape = lua_absindex(state, -1);
     if (ReadRequiredStringField(state, shape, "type") != "rect")
         return luaL_error(state,
-            "interaction.scroll: shape type must be 'rect'");
+            "%s: shape type must be 'rect'", api);
     const auto readNumber = [&](const char* field) {
         lua_getfield(state, shape, field);
         const double value = luaL_checknumber(state, -1);
@@ -470,7 +471,7 @@ int lua_InteractionScroll(lua_State* state)
         width > 1'000'000.0 || height > 1'000'000.0)
     {
         return luaL_error(state,
-            "interaction.scroll: shape geometry must be finite, positive, and bounded");
+            "%s: shape geometry must be finite, positive, and bounded", api);
     }
 
     bool horizontal = false;
@@ -483,7 +484,7 @@ int lua_InteractionScroll(lua_State* state)
         horizontal = orientation == "horizontal";
         if (!horizontal && orientation != "vertical")
             return luaL_error(state,
-                "interaction.scroll: orientation must be vertical or horizontal");
+                "%s: orientation must be vertical or horizontal", api);
     }
     lua_pop(state, 1);
     const char* contentField = horizontal ? "contentWidth" : "contentHeight";
@@ -493,34 +494,65 @@ int lua_InteractionScroll(lua_State* state)
     lua_pop(state, 1);
     if (hasRejectedExtent)
         return luaL_error(state, horizontal
-            ? "interaction.scroll: horizontal scrolling uses contentWidth, not contentHeight"
-            : "interaction.scroll: vertical scrolling uses contentHeight, not contentWidth");
-    lua_getfield(state, descriptor, contentField);
-    if (!lua_isinteger(state, -1))
-        return luaL_error(state, horizontal
-            ? "interaction.scroll: contentWidth must be an integer"
-            : "interaction.scroll: contentHeight must be an integer");
-    const lua_Integer requestedContentExtent = lua_tointeger(state, -1);
-    lua_pop(state, 1);
-    if (requestedContentExtent < 0 ||
-        requestedContentExtent > 1'000'000)
+            ? "%s: horizontal scrolling uses contentWidth, not contentHeight"
+            : "%s: vertical scrolling uses contentHeight, not contentWidth", api);
+    double inset = 0.0;
+    if (list)
     {
-        return luaL_error(state, horizontal
-            ? "interaction.scroll: contentWidth must be from 0 to 1000000"
-            : "interaction.scroll: contentHeight must be from 0 to 1000000");
+        lua_getfield(state, descriptor, "inset");
+        inset = luaL_optnumber(state, -1, 0.0);
+        lua_pop(state, 1);
+        if (!std::isfinite(inset) || inset < 0.0 || inset > 1'000'000)
+            return luaL_error(state, "interaction.scrollList: inset must be from 0 to 1000000");
     }
 
     auto* d2d = GetD2D(state);
     if (!d2d || !d2d->engine)
         return luaL_error(state,
-            "interaction.scroll: host context is unavailable");
+            "%s: host context is unavailable", api);
     const int viewportWidth = std::max(
         1, static_cast<int>(std::lround(width)));
     const int viewportHeight = std::max(
         1, static_cast<int>(std::lround(height)));
     const int viewportExtent = horizontal ? viewportWidth : viewportHeight;
-    const int contentExtent = std::max(
-        viewportExtent, static_cast<int>(requestedContentExtent));
+    const double cross = horizontal ? height : width;
+    const double leading = std::min(inset, cross * 0.5);
+    double available = cross - 2 * leading;
+    lua_getfield(state, descriptor, contentField);
+    const bool measure = list && lua_isfunction(state, -1);
+    const auto measureExtent = [&]() {
+        if (measure)
+        {
+            lua_pushvalue(state, -1);
+            lua_pushnumber(state, available);
+            lua_call(state, 1, 1);
+        }
+        if (list ? lua_type(state, -1) != LUA_TNUMBER : !lua_isinteger(state, -1))
+            return luaL_error(state, "%s: %s must be %s", api, contentField,
+                list ? "a number or a measurement returning a number" : "an integer");
+        const double extent = lua_tonumber(state, -1);
+        if (measure) lua_pop(state, 1);
+        if (!std::isfinite(extent) || extent < 0 || extent > 1'000'000)
+            return luaL_error(state, "%s: %s must be from 0 to 1000000", api, contentField);
+        return std::max(viewportExtent, static_cast<int>(std::lround(extent)));
+    };
+    int contentExtent = measureExtent();
+    if (list && contentExtent > viewportExtent)
+    {
+        // Reserve the thumb's whole hit area. The control's far edge is rounded
+        // independently of its extent. Reflow text only if its width changed.
+        const float scale = CalculateWidgetCellScale(
+            std::max(4, d2d->gridCellW), std::max(4, d2d->gridCellH));
+        const double end = horizontal ? y + height : x + width;
+        const double reserve = snowdesktop::widget_scroll_rules::ScrollbarHitThickness(scale)
+            + end - std::round(end);
+        if (reserve > leading)
+        {
+            available = std::max(0.0, cross - leading - reserve);
+            if (measure) contentExtent = measureExtent();
+        }
+    }
+    lua_pop(state, 1);
     int offset = 0;
     {
         const auto widgetId = BoundWidgetId(state);
@@ -542,7 +574,7 @@ int lua_InteractionScroll(lua_State* state)
         d2d->engine->RuntimeRegisterHostControl(widgetId, std::move(control));
         offset = d2d->engine->RuntimeGetScrollOffset(widgetId, controlId);
     }
-    lua_createtable(state, 0, 7);
+    lua_createtable(state, 0, list ? 8 : 7);
     lua_pushinteger(state, offset);
     lua_setfield(state, -2, "offset");
     lua_pushinteger(state, std::max(0, contentExtent - viewportExtent));
@@ -559,7 +591,27 @@ int lua_InteractionScroll(lua_State* state)
     lua_pushinteger(state, contentExtent);
     lua_setfield(state, -2,
         horizontal ? "contentWidth" : "contentHeight");
+    if (list)
+    {
+        lua_createtable(state, 0, 5);
+        lua_pushliteral(state, "rect"); lua_setfield(state, -2, "type");
+        lua_pushnumber(state, horizontal ? x : x + leading); lua_setfield(state, -2, "x");
+        lua_pushnumber(state, horizontal ? y + leading : y); lua_setfield(state, -2, "y");
+        lua_pushnumber(state, horizontal ? width : available); lua_setfield(state, -2, "width");
+        lua_pushnumber(state, horizontal ? available : height); lua_setfield(state, -2, "height");
+        lua_setfield(state, -2, "content");
+    }
     return 1;
+}
+
+int lua_InteractionScroll(lua_State* state)
+{
+    return RegisterScrollViewport(state, false);
+}
+
+int lua_InteractionScrollList(lua_State* state)
+{
+    return RegisterScrollViewport(state, true);
 }
 
 int lua_InteractionSetScrollOffset(lua_State* state)

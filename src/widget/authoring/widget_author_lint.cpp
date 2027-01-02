@@ -493,15 +493,38 @@ void LintApiCalls(LintReport& report,
                 "api.forbidden-global", path, tokens[index].line,
                 "require() is unavailable; use module.require() for package modules");
         }
-        if (index + 3 >= tokens.size() ||
-                tokens[index].kind != TokenKind::Identifier ||
-                !IsSymbol(tokens[index + 1], ".") ||
-                tokens[index + 2].kind != TokenKind::Identifier ||
-                !IsSymbol(tokens[index + 3], "("))
+        if (index + 2 >= tokens.size() || tokens[index].kind != TokenKind::Identifier)
             continue;
+        const bool direct = IsSymbol(tokens[index + 1], ".") &&
+            tokens[index + 2].kind == TokenKind::Identifier;
+        const bool indexed = index + 3 < tokens.size() && IsSymbol(tokens[index + 1], "[") &&
+            tokens[index + 2].kind == TokenKind::String && IsSymbol(tokens[index + 3], "]");
+        if (!direct && !indexed) continue;
         const std::string& library = tokens[index].text;
         const std::string& function = tokens[index + 2].text;
         const std::string qualified = library + "." + function;
+        if (const auto* migration = snowdesktop::widget_api::FindApiMigration("function", qualified))
+            AddIssue(report, LintSeverity::Info, "api.migration", path, tokens[index].line,
+                qualified + " remains supported. Prefer " + std::string(migration->replacement) +
+                ". " + std::string(migration->advice));
+        if (qualified == "widget.hasFeature")
+        {
+            const auto arg = index + (direct ? 4 : 5);
+            if (arg < tokens.size() && IsSymbol(tokens[arg - 1], "(") && tokens[arg].kind == TokenKind::String)
+                if (const auto* migration = snowdesktop::widget_api::FindApiMigration("feature", tokens[arg].text))
+                    AddIssue(report, LintSeverity::Info, "api.migration", path, tokens[index].line,
+                        "Compatibility probe for " + tokens[arg].text + ". Prefer " + std::string(migration->replacement) + ".");
+        }
+        if (qualified == "interaction.scrollList")
+        {
+            const auto declares = [&](const auto& features) {
+                return std::find(features.begin(), features.end(), qualified) != features.end();
+            };
+            if (!declares(manifest.requiredFeatures) && !declares(manifest.optionalFeatures))
+                AddIssue(report, LintSeverity::Error, "feature.undeclared", path, tokens[index].line,
+                    "interaction.scrollList requires the interaction.scrollList feature");
+        }
+        if (!direct || index + 3 >= tokens.size() || !IsSymbol(tokens[index + 3], "(")) continue;
         if (std::find(kForbiddenLibraries.begin(),
                 kForbiddenLibraries.end(), library) !=
                 kForbiddenLibraries.end())
@@ -983,7 +1006,10 @@ std::size_t LintReport::ErrorCount() const noexcept
 
 std::size_t LintReport::WarningCount() const noexcept
 {
-    return issues.size() - ErrorCount();
+    return static_cast<std::size_t>(std::count_if(
+        issues.begin(), issues.end(), [](const auto& issue) {
+            return issue.severity == LintSeverity::Warning;
+        }));
 }
 
 std::string LintReport::ToJson() const
@@ -993,6 +1019,7 @@ std::string LintReport::ToJson() const
            << ",\"fileCount\":" << fileCount
            << ",\"errorCount\":" << ErrorCount()
            << ",\"warningCount\":" << WarningCount()
+           << ",\"infoCount\":" << issues.size() - ErrorCount() - WarningCount()
            << ",\"issues\":[";
     for (std::size_t index = 0; index < issues.size(); ++index)
     {
@@ -1000,7 +1027,7 @@ std::string LintReport::ToJson() const
         const auto& issue = issues[index];
         output << "{\"severity\":\""
                << (issue.severity == LintSeverity::Error
-                    ? "error" : "warning")
+                    ? "error" : issue.severity == LintSeverity::Info ? "info" : "warning")
                << "\",\"code\":" << JsonEscape(issue.code)
                << ",\"path\":" << JsonEscape(PathUtf8(issue.path))
                << ",\"line\":" << issue.line

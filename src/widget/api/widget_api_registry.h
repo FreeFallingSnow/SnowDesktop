@@ -152,6 +152,17 @@ const FunctionDescriptor* FindFunction(
     std::string_view libraryName,
     std::string_view functionName) noexcept;
 
+// Authoring advice only. Do not remove callable symbols or invalidate old packages.
+struct ApiMigration
+{
+    std::string_view kind;
+    std::string_view name;
+    std::string_view replacement;
+    std::string_view advice;
+};
+std::span<const ApiMigration> ApiMigrations() noexcept;
+const ApiMigration* FindApiMigration(std::string_view kind, std::string_view name) noexcept;
+
 std::span<const std::string_view> HostFeatures() noexcept;
 bool SupportsFeature(std::string_view feature) noexcept;
 std::span<const SystemFunctionContract>

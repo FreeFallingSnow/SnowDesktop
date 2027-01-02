@@ -37,6 +37,22 @@ std::string SerializePublicApiContractJson()
         first = false;
         WriteJsonString(output, library);
     }
+    output << "],\"migrations\":[";
+    first = true;
+    for (const auto& entry : ApiMigrations())
+    {
+        if (!first) output << ',';
+        first = false;
+        output << "{\"kind\":";
+        WriteJsonString(output, entry.kind);
+        output << ",\"name\":";
+        WriteJsonString(output, entry.name);
+        output << ",\"replacement\":";
+        WriteJsonString(output, entry.replacement);
+        output << ",\"advice\":";
+        WriteJsonString(output, entry.advice);
+        output << '}';
+    }
     output << "],\"libraries\":[";
 
     std::unordered_set<std::string_view> emitted;

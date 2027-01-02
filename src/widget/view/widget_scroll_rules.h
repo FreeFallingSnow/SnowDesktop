@@ -84,15 +84,18 @@ inline ScrollbarAxisGeometry ResolveScrollbarAxisGeometry(
     return result;
 }
 
+inline int ScrollbarHitThickness(float scale) noexcept
+{
+    return std::max(10, static_cast<int>(std::lround(12.0f * std::max(0.1f, scale))));
+}
+
 inline bool ScrollbarThumbHit(
     const ScrollbarAxisGeometry& geometry, int primaryCoordinate,
     int crossCoordinate, int viewportCrossEnd,
     float scale = 1.0f) noexcept
 {
     if (!geometry.CanDrag()) return false;
-    const int hitThickness = std::max(
-        10, static_cast<int>(std::lround(
-            12.0f * std::max(0.1f, scale))));
+    const int hitThickness = ScrollbarHitThickness(scale);
     return primaryCoordinate >= geometry.thumbStart &&
         primaryCoordinate < geometry.thumbEnd &&
         crossCoordinate >= viewportCrossEnd - hitThickness &&

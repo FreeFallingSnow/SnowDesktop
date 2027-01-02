@@ -6,6 +6,7 @@ int lua_InteractionRegion(lua_State* state);
 int lua_InteractionIsHovered(lua_State* state);
 int lua_InteractionIsPressed(lua_State* state);
 int lua_InteractionIsFocused(lua_State* state);
+int lua_InteractionScrollList(lua_State* state);
 int lua_InteractionScroll(lua_State* state);
 int lua_InteractionSetScrollOffset(lua_State* state);
 int lua_UiDurationPicker(lua_State* state);

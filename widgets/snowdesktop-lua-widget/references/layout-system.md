@@ -15,6 +15,12 @@ Read the target's sizing rules for the actual surface. A package grid span, an a
 4. For a declarative tree, look up each uncertain node, property or event by exact ID. Verify which ancestor constrains the viewport and owns overflow. Check scrolling, focus and keyboard traversal after reflow.
 5. For a secondary surface, measure again in its own callback. Verify transitions between placements and reopening after a settings change.
 
+## Scrolling lists
+
+For immediate drawing, look up `function/interaction.scrollList` and both linked types. For a declarative tree, check `node/scroll` or the virtual list that already owns scrolling. Keep the viewport at the outer edge of its own list. Apply spacing inside the viewport. Use the same usable area for row drawing, clipping and input.
+
+Check an exact fit, just enough overflow to scroll, the last row, and resizing back to a fit. Verify that the thumb and its hit target clear trailing text and buttons. Check horizontal lists and nested panes against their own edges. Never infer thumb placement from an image with no thumb.
+
 ## Layout acceptance
 
 Test the default, the smallest supported allocation and the sizes just before and after each change in layout. Vary width and height independently. Include a long translation and the affected orientation or scale. Check for clipping, overlap, stale hit regions, unreachable controls, missing focus and growth beyond the available bounds.
