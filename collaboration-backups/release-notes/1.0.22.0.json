@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 631,
+  "revision": 637,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1749,13 +1749,52 @@
       "batch": "c20d0285ed64443ca84c61020a0f72fc",
       "edit": 0,
       "taskName": "实现静态架构依赖全量检查并纳入协作审查记录"
+    },
+    "9200675a92c94a092d6e387e5da6e765c4eb3ada": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r631 / Back up release notes v1.0.22.0 r631",
+      "ledgerBackup": true
+    },
+    "b626c2e7d43170e252727e04d8b08287eeea97a9": {
+      "subject": "try(widget): 统一离线弹窗与状态预览并分离滚动条显隐（编译通过，待验证） / Share offline popup and state rendering with independent scrollbars (build passed, validation pending)",
+      "task": "resource-demand-audit-270102",
+      "batch": "af98f00cdacb4974b1e66ad4bf701735",
+      "edit": 0,
+      "taskName": "统一离线预览与实际行为、整改易错 API 和官方组件、优化真静载内存"
+    },
+    "866ed94a59cf0707bf581d28695219adf250dde3": {
+      "subject": "try(widget): 复用内置弹窗入口并统一列表命中边界（组件验证通过，待实机验证） / Reuse built-in popup entry points and align list hit areas (widget checks passed, runtime validation pending)",
+      "task": "resource-demand-audit-270102",
+      "batch": "af98f00cdacb4974b1e66ad4bf701735",
+      "edit": 0,
+      "taskName": "统一离线预览与实际行为、整改易错 API 和官方组件、优化真静载内存"
+    },
+    "e89381c1d7c778ca3dda699c598cb47a59aee48c": {
+      "subject": "try(widget): 共用社区弹窗配置并按需加载天气背景（组件验证通过，待实机验证） / Share Workshop popup options and load weather backgrounds on demand (widget checks passed, runtime validation pending)",
+      "task": "resource-demand-audit-270102",
+      "batch": "af98f00cdacb4974b1e66ad4bf701735",
+      "edit": 0,
+      "taskName": "统一离线预览与实际行为、整改易错 API 和官方组件、优化真静载内存"
+    },
+    "ce925766b0fd222e2ea7a3e63141d30f6ccb379c": {
+      "subject": "try(widget): 恢复播放器桌面弹窗离线预览（组件验证通过，待实机验证） / Restore offline Aurora desktop popup previews (widget checks passed, runtime validation pending)"
+    },
+    "3e616d92bef37ba6f2598b8b78146d1ec1437c2a": {
+      "subject": "chore(backup): 备份静态审查 SR-2963 r1 / Back up static reviews SR-2963 r1",
+      "ledgerBackup": true
+    },
+    "bbbe64bfb4023b4de58ca4eafe84899da8830a30": {
+      "subject": "feat(tools): 按文件和字段归并架构审查写入证据 / Group architecture review write evidence by file and field",
+      "task": "architecture-current-scan",
+      "batch": "055ed80eb30b47719979259b38428a35",
+      "edit": 0,
+      "taskName": "实现静态架构依赖全量检查并纳入协作审查记录"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "1485aab40ffe0c31626cab82d9a748d556fc2968",
+      "target": "bbbe64bfb4023b4de58ca4eafe84899da8830a30",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -2050,7 +2089,14 @@
         "3960882c941fdfb1f5d7d9270b5ff34022ff93c2",
         "9a2453ec4f9d7000f88645dc5d12196fdac8e0ee",
         "24bfd06c91c328c3fc1a89d92e3558bbdaef0ba1",
-        "1485aab40ffe0c31626cab82d9a748d556fc2968"
+        "1485aab40ffe0c31626cab82d9a748d556fc2968",
+        "9200675a92c94a092d6e387e5da6e765c4eb3ada",
+        "b626c2e7d43170e252727e04d8b08287eeea97a9",
+        "866ed94a59cf0707bf581d28695219adf250dde3",
+        "e89381c1d7c778ca3dda699c598cb47a59aee48c",
+        "ce925766b0fd222e2ea7a3e63141d30f6ccb379c",
+        "3e616d92bef37ba6f2598b8b78146d1ec1437c2a",
+        "bbbe64bfb4023b4de58ca4eafe84899da8830a30"
       ],
       "prior": []
     }
@@ -14337,6 +14383,36 @@
         "utc": "2027-01-02T09:25:11.852444+00:00",
         "rev": 1
       }
+    ],
+    "architecture-current-scan": [
+      {
+        "tasks": [
+          "architecture-current-scan"
+        ],
+        "commits": [
+          "1485aab40ffe0c31626cab82d9a748d556fc2968"
+        ],
+        "at": "1485aab40ffe0c31626cab82d9a748d556fc2968",
+        "changeAt": "1485aab40ffe0c31626cab82d9a748d556fc2968",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "仅新增内部 C++ 架构依赖检查及静态审查报告，不改变玩家与组件作者使用的产品。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T10:40:10.451501+00:00",
+        "rev": 1
+      }
     ]
   },
   "checks": {
@@ -14422,7 +14498,7 @@
     }
   },
   "publications": [],
-  "updated": "2027-01-02T10:39:51.864085+00:00",
+  "updated": "2027-01-02T10:44:44.442785+00:00",
   "steam": {
     "builds": [
       {
@@ -14821,6 +14897,36 @@
       }
     },
     "parents": {
+      "e89381c1d7c778ca3dda699c598cb47a59aee48c": [
+        "866ed94a59cf0707bf581d28695219adf250dde3"
+      ],
+      "866ed94a59cf0707bf581d28695219adf250dde3": [
+        "b626c2e7d43170e252727e04d8b08287eeea97a9"
+      ],
+      "b626c2e7d43170e252727e04d8b08287eeea97a9": [
+        "9200675a92c94a092d6e387e5da6e765c4eb3ada"
+      ],
+      "9200675a92c94a092d6e387e5da6e765c4eb3ada": [
+        "1485aab40ffe0c31626cab82d9a748d556fc2968"
+      ],
+      "1485aab40ffe0c31626cab82d9a748d556fc2968": [
+        "24bfd06c91c328c3fc1a89d92e3558bbdaef0ba1"
+      ],
+      "24bfd06c91c328c3fc1a89d92e3558bbdaef0ba1": [
+        "9a2453ec4f9d7000f88645dc5d12196fdac8e0ee"
+      ],
+      "9a2453ec4f9d7000f88645dc5d12196fdac8e0ee": [
+        "3960882c941fdfb1f5d7d9270b5ff34022ff93c2"
+      ],
+      "3960882c941fdfb1f5d7d9270b5ff34022ff93c2": [
+        "4000c64210f037350c15da33d3641611cb960b50"
+      ],
+      "4000c64210f037350c15da33d3641611cb960b50": [
+        "268105661430cb6373e66dc9acf9b5c2fdfe364f"
+      ],
+      "268105661430cb6373e66dc9acf9b5c2fdfe364f": [
+        "8a5ff0790af6e6d241c2a0388413dde8c121c084"
+      ],
       "8a5ff0790af6e6d241c2a0388413dde8c121c084": [
         "d26a24d0794894d55a1527d5a66a0b2d8533a512"
       ],
