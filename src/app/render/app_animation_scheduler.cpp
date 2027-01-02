@@ -81,6 +81,7 @@ void DesktopApp::ApplyAnimationPreferences(bool systemChanged)
     }
     if (transitionChanged || windowBehaviorChanged || popupSpeedChanged || windowSpeedChanged)
     {
+        quickNavigation_->ClearDeparture(uiAnimationScheduler_);
         if (quickNavigation_->animation.IsAnimating())
         {
             StopQuickNavigationAnimationTimeline();

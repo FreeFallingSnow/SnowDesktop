@@ -1054,14 +1054,11 @@ void DesktopApp::ContinueStatusBarActivation(snowdesktop::StatusBarAction action
     else if (action == Action::QuickSearch)
     {
         if (systemPanel_) systemPanel_->Hide();
-        if (quickNavigation_->open) CloseQuickNavigation();
-        else
-        {
-            statusBarQuickNavigationMonitor_ = monitor;
-            const POINT point{(anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2};
-            OpenQuickNavigation(QuickNavigationInvocationSource::StatusBar, point);
-            if (quickNavigation_->open) quickNavigation_->keyboardFocusReturn = hold->keyboardFocusReturn;
-        }
+        const POINT point{(anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2};
+        statusBarQuickNavigationMonitor_ = monitor;
+        OpenQuickNavigation(QuickNavigationInvocationSource::StatusBar, point);
+        if (quickNavigation_->open && quickNavigation_->invocationSource == QuickNavigationInvocationSource::StatusBar)
+            quickNavigation_->keyboardFocusReturn = hold->keyboardFocusReturn;
     }
     else if (action == Action::Settings)
         ShowSettingsWindow(snowdesktop::SettingsRoute::ForPage(snowdesktop::SettingsPage::StatusBar));

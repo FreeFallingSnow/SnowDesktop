@@ -106,6 +106,7 @@ _LW("app.interact.snow_nav_title"),
 void DesktopApp::DestroyQuickNavigationWindow()
 {
     snowdesktop::performance::Scope releaseScope("navigation", "host.release");
+    quickNavigation_->ClearDeparture(uiAnimationScheduler_);
     if (quickNavigation_->idleReleaseToken)
         uiAnimationScheduler_.Cancel(std::exchange(quickNavigation_->idleReleaseToken, 0));
     quickNavigation_->externalDialogActive = false;
@@ -1241,40 +1242,84 @@ void DesktopApp::OpenQuickNavigation(
 
     if (quickNavigation_->open)
     {
-        if (source != QuickNavigationInvocationSource::DockSearch) return;
+        const bool fromBar = source == QuickNavigationInvocationSource::StatusBar;
+        if (!fromBar && source != QuickNavigationInvocationSource::DockSearch) return;
         RECT screenPanel = quickNavigation_->rect;
         OffsetRect(&screenPanel, virtualLeft_, virtualTop_);
         const POINT screenPoint{requestedOpenPoint.x + virtualLeft_, requestedOpenPoint.y + virtualTop_};
         const bool sameScreen = MonitorFromRect(&screenPanel, MONITOR_DEFAULTTONEAREST) ==
             MonitorFromPoint(screenPoint, MONITOR_DEFAULTTONEAREST);
-        if (snowdesktop::quick_navigation_rules::ResolveDockSearchPressAction(true, sameScreen, requestedDockHost != nullptr) ==
+        if (snowdesktop::quick_navigation_rules::ResolveDockSearchPressAction(
+                true, sameScreen, fromBar || requestedDockHost != nullptr) ==
             snowdesktop::quick_navigation_rules::DockSearchPressAction::Close)
         {
             CloseQuickNavigation();
             return;
         }
 
-        quickNavigation_->animation.Advance(static_cast<std::uint64_t>(
+        snowdesktop::performance::Scope relocate("navigation", "relocate");
+        auto& nav = *quickNavigation_;
+        nav.animation.Advance(static_cast<std::uint64_t>(
             snowdesktop::UiAnimationScheduler::MonotonicMilliseconds()));
         StopQuickNavigationAnimationTimeline();
-        quickNavigation_->invocationSource = source;
+        nav.ClearDeparture(uiAnimationScheduler_);
+        const auto previous = nav.animation.GetVisual();
+        nav.invocationSource = source;
         quickNavigationDockHost_ = requestedDockHost;
-        quickNavigation_->openPoint = requestedOpenPoint;
-        quickNavigation_->fixedTop = false;
-        quickNavigation_->lastMousePoint = requestedOpenPoint;
-        quickNavigation_->animationAnchorPoint =
-            requestedAnchorPoint;
-        quickNavigation_->animationDockRect = requestedDockRect;
-        quickNavigation_->animationDockEdge = static_cast<int>(requestedDockEdge);
+        nav.openPoint = requestedOpenPoint;
+        nav.fixedTop = false;
+        nav.lastMousePoint = requestedOpenPoint;
+        nav.animationAnchorPoint = requestedAnchorPoint;
+        nav.animationDockRect = requestedDockRect;
+        nav.animationDockEdge = static_cast<int>(requestedDockEdge);
         ConfigureQuickNavigationAnimation();
-        quickNavigation_->dpiScale = requestedDpiScale;
+        using snowdesktop::quick_navigation_animation_rules::Effect;
+        if (nav.animation.GetEffect() != Effect::None && previous.visible)
+        {
+            auto copy = std::make_unique<snowdesktop::quick_navigation::DepartingPanel>();
+            const float radius = static_cast<float>(QuickNavScale(navigationSettings_.layout.cornerRadius));
+            if (copy->Prepare(d2dDevice_.Get(), nav.sceneBitmap.Get(), screenPanel, nav.topmost,
+                previous.opacity, radius, nav.blurRadius, nav.glassTheme && nav.backdropCompositor.IsAvailable()))
+                nav.departing = std::move(copy);
+        }
+        nav.animation.ResetHidden();
+        if (nav.departing)
+        {
+            nav.animation.Configure(Effect::Fade, nav.animation.DurationScale());
+            // Hide the old pose before moving the real HWND. No stale bitmap
+            // should appear at the destination while it is redrawn at its DPI.
+            ApplyQuickNavigationAnimationFrame();
+        }
+        else nav.animation.ShowImmediately();
+        nav.dpiScale = requestedDpiScale;
         EnsureQuickNavTextFormats();
         UpdateQuickNavTabWidths();
-        PositionQuickNavigationWindow();
+        PositionQuickNavigationWindow(false);
         InvalidateQuickNavigationWindow(true);
-        if (quickNavigation_->animation.IsAnimating() &&
-            !StartQuickNavigationCompositionAnimation())
-            EnsureUiAnimationFrame();
+        if (!nav.open) return;
+        if (nav.departing)
+        {
+            const auto duration = static_cast<UINT>(std::ceil(nav.animation.DurationMilliseconds(true)));
+            if (nav.departing->FadeOut(duration))
+                nav.departing->releaseToken = uiAnimationScheduler_.ScheduleOnce(duration + 2,
+                    [this](snowdesktop::UiScheduleToken token) {
+                        auto& frame = quickNavigation_->departing;
+                        if (frame && token == frame->releaseToken) frame.reset();
+                    });
+            if (nav.departing->releaseToken)
+            {
+                snowdesktop::performance::Value("navigation.render", "relocate.crossfade_ms", {}, duration);
+                nav.animation.Open(static_cast<std::uint64_t>(
+                    snowdesktop::UiAnimationScheduler::MonotonicMilliseconds()));
+                if (!StartQuickNavigationCompositionAnimation()) EnsureUiAnimationFrame();
+            }
+            else
+            {
+                nav.departing.reset();
+                nav.animation.ShowImmediately();
+                ApplyQuickNavigationAnimationFrame();
+            }
+        }
         if (quickNavigation_->searchEdit &&
             IsWindow(quickNavigation_->searchEdit))
         {
@@ -1751,12 +1796,15 @@ void DesktopApp::ApplyQuickNavigationAnimationFrame()
     if (quickNavigation_->searchEdit && IsWindow(quickNavigation_->searchEdit))
     {
         UpdateQuickNavigationSearchEditRect();
-        if (!visual.visible) ShowWindow(quickNavigation_->searchEdit, SW_HIDE);
+        // A transparent relocation frame still owns keyboard focus and IME.
+        if (!visual.visible && !quickNavigation_->departing)
+            ShowWindow(quickNavigation_->searchEdit, SW_HIDE);
     }
 }
 
 void DesktopApp::FinalizeCloseQuickNavigation()
 {
+    quickNavigation_->ClearDeparture(uiAnimationScheduler_);
     quickNavigation_->keyboardFocusReturn = {};
     const bool dismissFloatingDocks = std::exchange(quickNavigation_->dismissFloatingDocksOnClose, false);
     std::function<void()> postCloseAction =

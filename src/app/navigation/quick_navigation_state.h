@@ -23,6 +23,7 @@
 #include <climits>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -30,6 +31,21 @@
 
 namespace snowdesktop::quick_navigation
 {
+// A single non-interactive copy of the last presented panel on the old output.
+// The live search edit, selection and IME stay on the original navigation HWND.
+struct DepartingPanel
+{
+    HWND window = nullptr;
+    DesktopBackdropCompositor scene;
+    float opacity = 1.f;
+    UiScheduleToken releaseToken = 0;
+
+    ~DepartingPanel();
+    bool Prepare(ID2D1Device* device, ID2D1Bitmap1* bitmap, RECT screenPanel,
+        bool topmost, float initialOpacity, float radius, float blur, bool glass);
+    bool FadeOut(UINT duration);
+};
+
 // One navigation session owns its presentation, input, indexing and result
 // caches. It shares no DesktopApp layout and contains no application pointer.
 struct State
@@ -64,6 +80,8 @@ struct State
     PersonalizationSettings appearance =
         MakeQuickNavigationAppearancePreset(kAppearancePresetLight);
     HWND hwnd = nullptr;
+    std::unique_ptr<DepartingPanel> departing;
+    void ClearDeparture(UiAnimationScheduler& scheduler);
     /** @brief 快捷导航顶层窗口下方的原生毛玻璃层。 */
     DesktopBackdropCompositor backdropCompositor;
     HWND searchEdit = nullptr;

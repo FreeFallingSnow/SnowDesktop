@@ -6,6 +6,7 @@
 #include "common/l10n.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/performance_trace.h"
+#include "platform/shell_overlay_window.h"
 #include "common/utils.h"
 #include "ui/input/text_input_window.h"
 #include "quick_navigation_helpers.h"
@@ -20,6 +21,72 @@
 #include <algorithm>
 
 // Quick-navigation DirectWrite and DirectComposition rendering resources.
+
+namespace snowdesktop::quick_navigation
+{
+DepartingPanel::~DepartingPanel()
+{
+    scene.Reset();
+    if (window) DestroyWindow(window);
+}
+
+void State::ClearDeparture(UiAnimationScheduler& scheduler)
+{
+    if (departing && departing->releaseToken)
+        scheduler.Cancel(departing->releaseToken);
+    departing.reset();
+}
+
+bool DepartingPanel::Prepare(ID2D1Device* device, ID2D1Bitmap1* bitmap, RECT screenPanel,
+    bool topmost, float initialOpacity, float radius, float blur, bool glass)
+{
+    performance::Scope trace("navigation.render", "relocate.prepare");
+    if (!device || !bitmap || IsRectEmpty(&screenPanel) || initialOpacity <= 0.f) return false;
+    opacity = std::clamp(initialOpacity, 0.f, 1.f);
+    const RECT client{0, 0, screenPanel.right - screenPanel.left, screenPanel.bottom - screenPanel.top};
+    window = CreateShellOverlayWindowEx(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT |
+        WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP | (topmost ? WS_EX_TOPMOST : 0),
+        L"STATIC", L"", WS_POPUP | SS_BITMAP, screenPanel.left, screenPanel.top,
+        client.right, client.bottom, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!window) return false;
+    if (glass)
+    {
+        if (!scene.InitializePopup(window, topmost, false)) return false;
+        scene.BeginFrame(true);
+        const bool ready = scene.AddPanel(client, radius, blur, kQuickNavigationBackdropPanelOwner);
+        scene.EndFrame(false);
+        if (!ready) return false;
+        scene.SetVisualTransform(1.f, opacity, 0.f, 0.f);
+    }
+    // Copy only the visible panel from the retained bitmap before the new DPI
+    // or layout reuses it. The compositor owns both opacity tracks thereafter.
+    const auto key = reinterpret_cast<std::uintptr_t>(window);
+    if (!scene.StageSrgbSceneFrame(window, key, client, device,
+        [&](ID2D1DeviceContext* target, POINT origin) {
+            target->SetDpi(96.f, 96.f);
+            target->SetUnitMode(D2D1_UNIT_MODE_PIXELS);
+            target->SetTransform(D2D1::Matrix3x2F::Translation(
+                static_cast<float>(origin.x), static_cast<float>(origin.y)));
+            const auto area = D2D1::RectF(0.f, 0.f, static_cast<float>(client.right), static_cast<float>(client.bottom));
+            target->PushAxisAlignedClip(&area, D2D1_ANTIALIAS_MODE_ALIASED);
+            target->Clear(D2D1::ColorF(0u, 0.f));
+            target->DrawBitmap(bitmap, &area, 1.f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &area, nullptr);
+            target->PopAxisAlignedClip();
+            return S_OK;
+        }) || !scene.PublishSrgbContent(key, opacity) || !scene.CommitSrgbContent()) return false;
+    scene.ShowPopupWindowPair(window);
+    return IsWindowVisible(window) != FALSE;
+}
+
+bool DepartingPanel::FadeOut(UINT duration)
+{
+    const auto key = reinterpret_cast<std::uintptr_t>(window);
+    return scene.StartVisualTransformAnimation(1.f, 1.f, opacity, 0.f, 0.f, 0.f, duration,
+               0.f, nullptr, nullptr, 0, key) &&
+        (!scene.IsAvailable() || scene.StartVisualTransformAnimation(1.f, 1.f, opacity, 0.f, 0.f, 0.f, duration)) &&
+        scene.CommitSrgbContent();
+}
+}
 
 bool snowdesktop::quick_navigation::State::PublishPrecomposedFrame(
     ID2D1Device* device, quick_navigation_animation_rules::Effect effect, float deformationAmount, float opacity)
