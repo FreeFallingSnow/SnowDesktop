@@ -83,17 +83,8 @@ local function label(x, y, width, text, size, color, bold, align)
         nil, nil, nil, {x = align or "center", y = "center"})
 end
 
-local function history(handle, adapterId, width, height, plotTop, color, scale, dashed, preview)
+local function history(handle, adapterId, width, height, plotTop, color, scale, dashed)
     local samples = timeline.history(handle, adapterId)
-    if preview and #samples < 2 then
-        -- Offline thumbnails only. Live panels wait for real, consecutive samples.
-        for n = 0, 60 do
-            local a = dashed and 0.28 or 0.38
-            local y = 29 + 9 * math.sin(a * n) + 5 * math.sin(1.3 * n) +
-                33 * math.exp(-((n - (dashed and 24 or 40)) ^ 2) / 23)
-            samples[#samples + 1] = {timestamp = n * 1000, ageMs = (60 - n) * 1000, value = y + (dashed and 3 or 12)}
-        end
-    end
     if #samples < 2 then return false end
     return timeline.plot(timeline.series(samples, "value"), width, plotTop + 2 * scale,
         height - 2 * scale, 100, function(path)
@@ -117,7 +108,7 @@ local function history(handle, adapterId, width, height, plotTop, color, scale, 
         end)
 end
 
-local function chart(context, model, values, w, graph, pad, scale, ink, muted, cpuColor, gpuColor)
+local function chart(model, values, w, graph, pad, scale, ink, muted, cpuColor, gpuColor)
     -- Keep the grid behind the legend, but leave the full 0–100% range unobstructed.
     local plotTop = 24 * scale
     for index = 0, 6 do
@@ -128,9 +119,9 @@ local function chart(context, model, values, w, graph, pad, scale, ink, muted, c
         local y = plotTop + (graph - plotTop) * index / 4
         draw.line(0, y, w, y, 0.5 * scale, muted, 0.2)
     end
-    local cpu = history(model.cpu, nil, w, graph, plotTop, cpuColor, scale, false, context.preview)
-    local gpu = (context.preview or values.adapter) and history(model.gpu, values.adapter,
-        w, graph, plotTop, gpuColor, scale, true, context.preview)
+    local cpu = history(model.cpu, nil, w, graph, plotTop, cpuColor, scale, false)
+    local gpu = values.adapter and history(model.gpu, values.adapter,
+        w, graph, plotTop, gpuColor, scale, true)
     if not cpu and not gpu then
         label(w / 2, (plotTop + graph) / 2, w - 2 * pad, l10n.tr("dash.waiting"), 12 * scale, muted)
     end
@@ -272,7 +263,7 @@ local function dashboard(context, model)
         local unit = math.min(scale, w / 280)
         local graph = math.min(h * 0.38, w * 0.7, h - 2 * pad - down * 64 * dpi)
         if count == 0 then graph = h - pad - 40 * dpi end
-        chart(context, model, values, w, graph, pad, unit, ink, muted, cpuColor, gpuColor)
+        chart(model, values, w, graph, pad, unit, ink, muted, cpuColor, gpuColor)
         top = graph + pad
     end
     if count == 0 then

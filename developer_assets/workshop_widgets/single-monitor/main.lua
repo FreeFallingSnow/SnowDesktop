@@ -159,31 +159,9 @@ local function sample(m)
     end
 end
 
--- Only deterministic preview fixtures receive a representative past.
--- Live instances use only real local samples and the host's shared history.
-local function previewHistory(m)
-    local fields=metrics.rateFields[m.mode]
-    if m.current.status~="ready" or not metrics.hasChart(m.mode) then return end
-    m.history={}
-    local pattern={0.6,0.9,0.72,1.4,0.98,1.7,1.1,0.82,0.45,0.65,0.52,0.9,0.4,0.62,0.94,
-        0.72,1.25,1.65,1.05,1.4,0.95,0.7,0.55,0.3,0.65,0.9,0.76,0.6,0.9,1}
-    local latestTimestamp=m.current.timestamp or m.now
-    for i,factor in ipairs(pattern) do
-        local age=(#pattern-i)*2000
-        local point={time=m.now-age,timestamp=latestTimestamp-age,
-            value=m.current.percent and math.min(100,m.current.percent*factor)}
-        if fields then
-            point[fields[1]]=m.current[fields[1]]*factor
-            point[fields[2]]=m.current[fields[2]]*pattern[#pattern-i+1]
-        end
-        m.history[i]=point
-    end
-end
-
-local function setup(context)
+local function setup()
     local m={history={},histories={},choices={},menuTargets={}}
     reconcile(m);sample(m)
-    if context.preview then previewHistory(m) end
     schedule.every("monitor.sample",1000,{whenHidden="pause"})
     return m
 end
@@ -380,7 +358,6 @@ local function event(context,m,value)
             local target=m.menuTargets[value.id]
             if target.mode==m.mode then chooseDevice(m,target.id) end
         end
-        if context.preview then previewHistory(m) end
     end
 end
 
