@@ -13,6 +13,7 @@ from pathlib import Path
 import posixpath
 import re
 import subprocess
+import sys
 
 from code_health_inventory import ROOTS, native
 from code_health_sources import INCLUDE_DIRS, worktree
@@ -44,15 +45,15 @@ def boundary(path, target):
     """Review signals from the source layout. Required bridges are not automatic violations."""
     owner, dependency = module(path), module(target)
     if target == APP:
-        return "app-root", "Direct dependency on DesktopApp. Check for a narrower service."
+        return "app-root", "直接依赖 DesktopApp，核对所需的最小接口"
     if dependency == "app":
-        return "app-internal", "Review ownership of this application-side contract."
+        return "app-internal", "核对功能模块引用应用协调层的原因和接口归属"
     if dependency == "winui" and owner != "app":
         if owner == "settings":
-            return "settings-bridge", "Check if the settings/WinUI edge is a required IPC or UI bridge."
-        return "winui", "Review dependency on a concrete settings UI module."
+            return "settings-bridge", "核对这项依赖是否为设置进程或界面桥接所需"
+        return "winui", "核对功能模块对具体设置界面的依赖"
     if dependency == "tools/snowwidget":
-        return "tool", "Production code should use a shared implementation, not a CLI entry."
+        return "tool", "检查生产代码是否依赖命令行入口"
     return None
 
 
@@ -182,7 +183,7 @@ def scan():
             if policy:
                 rule, reason = policy
                 findings.append(dict(rule=rule, identity=target,
-                                     message=f"{owner} -> {target}. {reason}", **edge))
+                                     message=f"{owner} -> {target} · {reason}", **edge))
 
         if path == APP:
             members = set(re.findall(r"\b\w+_\b", code))
@@ -190,19 +191,23 @@ def scan():
             continue
         writes, pattern = (internal, LOCAL_WRITE) if owner == "app" else (external, WRITE)
         for match in pattern.finditer(code):
-            writes[match[1]].append(dict(path=path, line=bisect_right(newlines, match.start(1)) + 1))
+            site = dict(path=path, line=bisect_right(newlines, match.start(1)) + 1)
+            if writes is external:
+                # Preserve the assignment for review, independently of the physical line.
+                end = code.find(";", match.end())
+                if end >= 0:
+                    site["assignment"] = " ".join(text[match.start(1):end].split())
+            writes[match[1]].append(site)
 
     fields = {}
     for field in sorted(members.intersection(external)):
         fields[field] = dict(external=external[field], appCandidates=internal[field])
-        # A file/field is one review decision even when several branches write it.
-        by_path = defaultdict(list)
+        # The review ledger groups sites by (section, rule, path, identity).
+        # Keep one record per position so line moves don't change evidence.
         for site in external[field]:
-            by_path[site["path"]].append(site["line"])
-        for path, lines in by_path.items():
-            findings.append(dict(rule="app-state-write", path=path, line=lines[0],
-                                 lines=lines, identity=field, appCandidates=internal[field],
-                                 message=f"Direct assignment candidate to DesktopApp::{field}"))
+            findings.append(dict(rule="app-state-write", **site, identity=field,
+                                 appCandidates=internal[field],
+                                 message=f"核对模块外部对 DesktopApp::{field} 的直接写入"))
 
     for kind, adjacency in (("file", graph), ("module", modules)):
         for component in sorted(cycles(adjacency)):
@@ -221,6 +226,8 @@ def scan():
 
 
 def main():
+    # Redirected Windows stdout can otherwise use a legacy code page.
+    sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="emit a static review with the full graph")
     args = parser.parse_args()
@@ -245,8 +252,7 @@ def main():
         print(f"\n{rule} ({count})")
         for row in result["findings"]:
             if row["rule"] == rule:
-                lines = ",".join(str(n) for n in row.get("lines", [row["line"]]))
-                print(f'  {row["path"]}:{lines}  {row["message"]}')
+                print(f'  {row["path"]}:{row["line"]}  {row["message"]}')
                 if "members" in row:
                     print("    Group:", ", ".join(row["members"]))
 
