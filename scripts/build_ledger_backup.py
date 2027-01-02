@@ -1,5 +1,7 @@
-"""Commit only public feedback and release notes, under the coordinator's Git lease."""
+"""Commit public feedback, static review records and release notes under the coordinator's Git lease."""
+import contextlib
 import json
+import time
 import os
 from pathlib import Path
 import re
@@ -8,13 +10,13 @@ import sys
 
 from build_resource_commit import commit_lease, output
 from build_shared_resources import COMMIT_PENDING, GIT_CHECKOUT_OVERRIDES, strict_json
-from build_wait_tasks import atomic_bytes
+from build_wait_tasks import atomic_bytes, lease
 
 ROOT = Path(__file__).resolve().parents[1]
 STORE = ROOT / ".build" / "collaboration"
 DIRECTORY = "collaboration-backups"
 INTERVAL = 5
-LEDGER = re.compile(r"feedback/ledger\.json|release-notes/[1-9][0-9]{0,4}(?:\.[0-9]{1,5}){2}\.0\.json")
+LEDGER = re.compile(r"(?:feedback|review)/ledger\.json|release-notes/[1-9][0-9]{0,4}(?:\.[0-9]{1,5}){2}\.0\.json")
 PRIVATE = re.compile(r"(?i)SnowDesktop_Discussions|\.codex-(?:probes|remote-attachments)|"
                      r"(?<![a-z])[a-z]:[\\/]|/(?:home|Users)/|(?:password|passwd|token|secret|api[_-]?key|authorization|nonce)"
                      r"""["']?\s*[:=]|\b(?:github_pat_|gh[pousr]_|sk-)[a-z0-9_-]{16,}""")
@@ -26,10 +28,43 @@ def plain(path):
     return path
 
 
+LIMIT = 8 * 1024 * 1024
+
+
+def safe(path):
+    for item in (path, *path.parents):
+        plain(item)
+    return path
+
+
+def read(path):
+    with safe(path).open("rb") as stream:
+        data = stream.read(LIMIT + 1)
+    if len(data) > LIMIT:
+        raise ValueError("Ledger exceeds 8 MiB")
+    return json.loads(data.decode("utf-8-sig"))
+
+
+@contextlib.contextmanager
+def writing(folder, name):
+    safe(folder).mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + 5
+    with contextlib.ExitStack() as stack:
+        while True:
+            try:
+                stack.enter_context(lease(safe(folder / (name + ".lock"))))
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise ValueError(name.capitalize() + " is busy. Retry with the same revision.")
+                time.sleep(.05)
+        yield
+
+
 def destination(source):
     relative = source.relative_to(STORE)
     if not LEDGER.fullmatch(relative.as_posix()):
-        raise ValueError("Only feedback and release notes can be backed up")
+        raise ValueError("Only feedback, static reviews and release notes can be backed up")
     directory = plain(ROOT / DIRECTORY)
     plain(directory / relative.parent)
     return plain(directory / relative)
@@ -82,7 +117,7 @@ def due(previous, value, required):
     if "events" in value:
         events = previous["events"]
         if value["events"][:len(events)] != events:
-            raise ValueError("Feedback history diverged from the backup. Check live data.")
+            raise ValueError("Ledger history diverged from the backup. Check live data.")
     else:
         if previous["version"] != value["version"] or previous["revision"] > value["revision"]:
             raise ValueError("Notes version or revision conflicts with the backup. Check live data.")
@@ -130,7 +165,10 @@ def publish(source, value, required):
         if "events" in value:
             event = value["events"][-1]
             label = "{} r{}".format(event["id"], event["rev"])
-            subject = "chore(backup): 备份协作反馈 {} / Back up feedback {}".format(label, label)
+            if source.parent.name == "review":
+                subject = "chore(backup): 备份静态审查 {} / Back up static reviews {}".format(label, label)
+            else:
+                subject = "chore(backup): 备份协作反馈 {} / Back up feedback {}".format(label, label)
         else:
             label = "v{} r{}".format(value["version"], value["revision"])
             subject = "chore(backup): 备份更新日志 {} / Back up release notes {}".format(label, label)
@@ -152,7 +190,7 @@ def backup(source, value, *, required=False):
     except (ValueError, KeyError, TypeError, IndexError, OSError, subprocess.SubprocessError) as error:
         if required:
             raise ValueError("Backup failed: " + str(error)) from error
-        command = "notes backup --version " + value["version"] if "version" in value else "feedback backup"
+        command = "notes backup --version " + value["version"] if "version" in value else source.parent.name + " backup"
         print("Ledger saved. Retry only the backup: scripts/build.bat " + command +
               " (" + str(error) + ")", file=sys.stderr)
         return dict(status="failed", retry=command)

@@ -1,0 +1,66 @@
+.workspace-tools #openReview{grid-column:1/-1;grid-row:2}
+#reviewPane{min-width:0;max-height:100dvh;overflow:auto;overflow-wrap:anywhere;scrollbar-gutter:stable;container:reviews / inline-size;background:white;--accent:#245dab;--soft:#60718a;color:#223049}
+body:has(#fixture:not([hidden])) #reviewPane{max-height:calc(100dvh - 40px)}
+.sr-main{max-width:1320px;margin:auto;padding:26px clamp(16px,3cqw,44px) 44px}
+#reviewPane :is(h1,h2,details,p){margin:0}
+#reviewPane :is(button,select,input){font:inherit;font-size:13px;min-height:35px;min-width:0;max-width:100%;padding:6px 10px;border:1px solid #dbe2ed;border-radius:7px;background:white;color:inherit}
+#reviewPane :is(button,select,summary){cursor:pointer}
+#reviewPane :focus-visible{outline:2px solid #669bf3;outline-offset:2px}
+#reviewPane button:hover{border-color:#91b4e5;color:var(--accent)}
+#reviewPane :is(#closeReview,#srReset){color:var(--accent);padding:0;border:0;min-height:24px}
+.sr-heading,.sr-meta,.sr-tools,.sr-footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sr-heading{margin:10px 0 22px}
+#reviewTitle{font-size:22px;font-weight:550;outline:0}
+#srHealth{margin-left:auto;color:var(--soft);font-size:12px}
+#srError{color:#a43d2c}
+#srStates,.sr-filters{display:grid;gap:8px;grid-template-columns:repeat(7,minmax(0,1fr));margin-bottom:16px}
+#srStates button{display:grid;text-align:left;gap:6px;color:var(--soft);padding:10px 12px}
+#srStates strong{font-size:21px;line-height:1.2;color:#293954;font-weight:550}
+#srStates button[aria-pressed=true]{color:var(--accent);background:#f1f6ff;border-color:#77a4e9}
+#srStates button[aria-pressed=true] strong{color:var(--accent)}
+.sr-filters{grid-template-columns:minmax(160px,1fr) 130px 185px 144px 118px;margin-bottom:5px}
+.sr-tools{min-height:42px;color:var(--soft);font-size:12px}
+.sr-tools details{margin-left:auto!important}
+.sr-tools details[open]{width:100%;background:#f5f8fd;padding:12px;border-radius:8px;margin-bottom:10px!important}
+.sr-tools summary,.sr-footer a{color:var(--accent);font-size:13px}
+#reviewPane .sr-tools p{margin:8px 0}
+#srList{border-top:1px solid #e3e9f0}
+#srList .sr-card{border:0;border-bottom:1px solid #e3e9f0;border-radius:0;padding:0}
+.sr-card>summary{position:relative;padding:16px 32px 16px 4px;list-style:none}
+.sr-card>summary:hover{background:#f9fbff}
+.sr-card>summary::after{content:"";position:absolute;top:25px;right:10px;width:6px;height:6px;border:solid #637998;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.sr-card[open]>summary::after{transform:rotate(225deg)}
+.sr-meta,.sr-history small,.sr-card code,.sr-proof{color:var(--soft);font-size:12px}
+.sr-meta span:first-child{font-weight:600;color:var(--accent)}
+.sr-meta .P0{color:#a43d2c}
+.sr-meta .P1{color:#915600}
+.sr-status{margin-left:auto;color:#89560b;background:#fff4df;padding:2px 8px;border-radius:5px}
+.sr-status.recheck{background:#f4effc;color:#7148a9}
+.sr-status.fixed{background:#e7f7f1;color:#206c54}
+.sr-status.accepted,.sr-status.deferred{background:#eff3f8;color:#45576b}
+#srList h2{font-size:15px;line-height:1.5;font-weight:550;margin:6px 0 4px}
+.sr-card code{white-space:normal}
+#srList p{margin:6px 0;font-size:13px;line-height:1.7}
+.sr-history{padding:0 16px 12px 4px}
+.sr-history>div:not(.sr-footer){border-left:2px solid #c3d6f2;padding:6px 12px;margin-bottom:10px;background:#f7f9fc}
+.sr-footer a{margin-left:auto}
+#srMore:not([hidden]){display:block;margin:16px auto}
+@container reviews (max-width:940px){
+ .sr-filters{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #srSearch{grid-column:1/-1}
+ #srStates button{padding:8px 6px}
+}
+@container reviews (max-width:660px){
+ .sr-main{padding-top:16px}
+ #srStates{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #srStates strong{font-size:17px}
+ #srStates button{font-size:12px}
+ .sr-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #reviewPane select{width:100%;padding:5px;font-size:12px}
+ #reviewTitle{font-size:18px}
+ #srHealth{font-size:11px}
+ .sr-meta{gap:6px}
+}
+@media(max-width:760px){
+ #reviewPane,body:has(#fixture:not([hidden])) #reviewPane{max-height:none;min-height:100dvh;scrollbar-gutter:auto}
+}

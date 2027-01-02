@@ -681,6 +681,25 @@ scripts\build.bat feedback repeat CF-123 --rev 3 --task TASK_ID --source observe
 
 涉及本机路径和凭据的反馈在写入前按备份规则拒绝。过去已保存但因敏感字段未备份的末条事件，可由原任务执行 `feedback redact CF-NNN --rev N --task ID` 仅移除被拒字段，再用 `update` 补证。已备份记录不可改写。
 
+### 静态审查记录
+
+看板的[静态审查](../tools/build-dashboard/README.md#静态审查)按项目管理 SR 编号，覆盖代码与资源、静态诊断、结构与依赖、公共契约。扫描和预览只读。登记不触发构建。以下示例中的任务、路径、编号和修订均替换为实际值。
+
+```bat
+scripts\build.bat review import .codex-probes/TASK_ID/cleanup.json --task TASK_ID --dry-run
+scripts\build.bat review import .codex-probes/TASK_ID/cleanup.json --task TASK_ID
+scripts\build.bat review list --section structure --rule module-cycle
+scripts\build.bat review list --status all --query src/winui --offset 0 --limit 25
+scripts\build.bat review show SR-NNN
+scripts\build.bat review decide SR-NNN --rev N --status accepted --task TASK_ID --reason "保留的具体原因" --proof "已核实的使用入口和位置"
+```
+
+- 输入为[按需静态审查](code-health.md#按需静态审查)的完整 JSON，可同时传多份报告。独立依赖检查用 `python -B scripts/code_health_architecture.py --json`，与 `structure` 共用记录。导入时可重复传 `--rule` 限定规则。先看 `--dry-run` 的新增、更新和沿用数量。拒绝未覆盖或计数不全的报告。单独的工程清单、SARIF 和比较摘要仅作核对依据。
+- 以分区、规则、仓库相对路径和稳定标识匹配，缺少标识时用主题。行号只定位。相同证据沿用原决定，证据变化时沿用编号转为待复查，保留历史理由。未再列出时不自动改状态，先核对移除、重新接入、检查范围和工具结果。
+- `list` 默认只查 `open` 待核实和 `recheck` 待复查。`--status` 还支持 `deferred` 暂缓、`accepted` 无需处理、`fixed` 已修复和 `all` 全部。初次导入为 `unrated` 未定级。按风险用 `--priority` 指定或筛选 `P0` 立即核查、`P1` 优先处理、`P2` 计划清理。决定需填写依据和当前修订。
+- 同一单元逐条核实后，可用 `review decide-file 决定.json --task TASK_ID --dry-run` 预览，再去掉 `--dry-run` 一次保存。输入为 UTF-8 数组，每项含 `id`、`rev`、`status`、`reason`、`proof` 和可选 `priority`。重复编号或任一修订冲突时整组拒绝，重读后逐项复核。
+- 原始报告留在忽略的任务目录。本机 `.build/collaboration/review/ledger.json` 仅记定位摘要、证据摘要值与处理事件，采用独立短租约、原子替换和 8 MiB 上限。保存后自动[备份](#开发分支上的数据备份)。本机记录缺失时执行 `scripts\build.bat review restore` 从干净备份恢复，已有记录不覆盖。
+
 ### 版本更新记录
 
 `notes list` 的 `missingTranslations` 列出缺译条目、修订和字段。编辑回执 `clearedTranslations` 列出需重填的英文。双语稿缺译时仍拒绝导出。要补录旧范围已核实的受影响基线，先核对该范围选中的条目修订与行为提交，再运行 `notes baseline SLUG --rev 最新修订 --source-rev 旧范围修订 --affected-base 基线提交 --reason 核对依据`。仅同一修复行为、指定旧修订和确切基线适用。旧稿保留原文、原提交和原验收状态。
@@ -724,11 +743,12 @@ scripts\build.bat notes export --channel github --format github
 
 #### 开发分支上的数据备份
 
-主仓库的 `collaboration-backups/` 只收两类公开数据。录入前去除私有讨论、凭据、个人路径和未获准公开的原文。脚本检查常见敏感标记。普通任务、消息、运行日志和锁文件不备份。
+主仓库的 `collaboration-backups/` 只收三类公开数据。录入前去除私有讨论、凭据、个人路径和未获准公开的原文。脚本检查常见敏感标记。普通任务、消息、运行日志和锁文件不备份。
 
 | 数据 | 提交时机 | 备份路径 |
 | --- | --- | --- |
 | 协作反馈 | `add/update/close/reopen/repeat` 成功保存后逐次提交 | `feedback/ledger.json` |
+| 静态审查 | 导入或决定有实际写入时自动提交 | `review/ledger.json` |
 | 更新日志 | 首次 `notes sync` 建立备份，之后每版从上份备份起累计新增 5 笔开发提交时保存。手工提交在下次索引时计入，跨过多个间隔只备份最新状态 | `release-notes/<版本>.json` |
 
 备份在当前 `release/vA.B.C.D` 分支持有协调器的 `git.lock`，只提交指定文件，随正常代码推送。备份提交可改变 HEAD。引用业务提交时用原提交回执的 `commit`。纯备份提交保留在历史图中供核对发布端点，跳过更新日志计数、待整理列表和再次触发。备份目录不参与构建输入和候选捕获。
@@ -736,15 +756,16 @@ scripts\build.bat notes export --channel github --format github
 ```bat
 rem 分支开发结束时索引最后一批提交并备份，未满 5 笔或只改了文案也执行
 scripts\build.bat notes sync --quiet --backup
-rem 单独补存当前或指定版本的原有记录，以及反馈
+rem 单独补存当前或指定版本的原有记录，以及反馈和静态审查
 scripts\build.bat notes backup
 scripts\build.bat notes backup --version 1.0.22.0
 scripts\build.bat feedback backup
+scripts\build.bat review backup
 ```
 
 核对回执中的 `committed` 或 `unchanged`、路径和提交号。常规备份失败时原登记已保存，按提示只补备份，避免重复写入事件。目标有其他改动、历史分叉或检测到敏感内容时先保留现场并核对原因。收尾命令失败返回非零，修正后重试。标准 squash 在切换分支前执行同一命令。
 
-新检出缺少本机数据时，命令会读取对应的干净 Git 备份，更新日志在 `notes sync` 时、反馈在下次变更时写回本机。已有本机文件优先，损坏时保留原件并核对对应版本的 Git 历史。恢复后用 `feedback list` 或 `notes list --full` 核对修订和内容。上次备份以来尚未提交的人工修改只能从原工作区找回。
+新检出缺少本机数据时，命令会读取对应的干净 Git 备份，更新日志在 `notes sync` 时、反馈和静态审查在下次变更时写回本机。已有本机文件优先，损坏时保留原件并核对对应版本的 Git 历史。恢复后用 `review list --status all`、`feedback list` 或 `notes list --full` 核对修订和内容。上次备份以来尚未提交的人工修改只能从原工作区找回。
 
 #### Steam 分段与 CSV 前回查
 

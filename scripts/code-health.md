@@ -10,13 +10,13 @@ python -B scripts/code_health_sources.py
 
 默认在 `.build` 和 `.build/candidate-slots/*/output` 中按 CMake 生成时间选择最近的工程。可用 `--build-dir <目录>` 指定已有主工程输出目录。工具只读取主解决方案和同一输出目录下的 `dock_minimize32`、`wallpaper_hook32` 解决方案所列的 C++ 工程，忽略遗留的独立 `.vcxproj`。缺少所需工程、检测到生成时间过旧或候选 CMake 清单与当前工作树不符时退出码为 2。此时按[源码清理规则](../.agents/rules/source-layout.md#旧代码与文件清理)核对目标声明，不自动发起构建。
 
-需要查看某个头文件被哪些文件直接包含时，用 `--json` 查询。把示例路径换成清单中的实际路径。
+用以下命令查询缺少包含路径的头文件和直接引用者。
 
 ```powershell
 $report = python -B scripts/code_health_sources.py --json | ConvertFrom-Json
 if ($LASTEXITCODE -eq 0) {
     $report.unlisted
-    $report.headersWithoutPath.'src/winui/system_panel.h'
+    $report.headersWithoutPath.PSObject.Properties | Select-Object Name, Value
 }
 ```
 
@@ -32,6 +32,8 @@ if ($LASTEXITCODE -eq 0) {
 用 PowerShell 7 把 `python -B scripts/code_health_sources.py --json` 的完整输出通过 `Set-Content -Encoding utf8` 保存到忽略的任务目录。下次加 `--baseline <原报告.json>`，先查 `changes` 的 `added`、`noLongerListed` 和 `remaining`。未再列出的文件可能已删除或重新接入工程。工程集合、配置或源码范围变化后分开查阅两份完整清单。
 
 ## 按需静态审查
+
+先查[项目静态审查记录](README.md#静态审查记录)，复用已有决定。保存报告时使用 UTF-8。筛选或比较前保留完整清单，导入前预览。独立架构检查与结构审查使用同一组 SR 编号。
 
 在仓库根目录选用下列命令。输出为 JSON，`counts` 按规则计数，`findings` 带定位和证据，`evidence` 保存清单与统计。退出码 0 表示完成扫描。非零时检查错误和 `uncovered`，不得报为通过。完整报告保存在各自的忽略任务目录。工具不改源码、不配置工程、不触发产品构建。
 

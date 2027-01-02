@@ -416,7 +416,7 @@ const workspaceKey="SnowDesktop.collaboration-workspace.v1",tabs=["activity","pa
 const workView={key:null,batch:null,tab:"activity",query:"",filter:"all",detail:false};
 try{const raw=localStorage.getItem(workspaceKey);if(raw&&raw.length<4096){const saved=JSON.parse(raw);for(const key of ["key","batch","tab","query","filter"])if(typeof saved[key]==="string"&&saved[key].length<220)workView[key]=saved[key];if(typeof saved.detail==="boolean")workView.detail=saved.detail;}}catch(_){}
 function readWorkspaceHash(){
- workView.panel=location.hash==="#notes"?"notes":/^#feedback(?:\/CF-[0-9]{3,9})?$/.test(location.hash)?"feedback":null;
+ workView.panel=location.hash==="#notes"?"notes":/^#review(?:\/SR-[0-9]{3,9})?$/.test(location.hash)?"review":/^#feedback(?:\/CF-[0-9]{3,9})?$/.test(location.hash)?"feedback":null;
  if(workView.panel)return;
  const hash=location.hash.slice(1);if(/^[a-f0-9]{32}$/.test(hash)){workView.batch=hash;workView.key="batch:"+hash;workView.detail=true;return;}
  if(!hash)return;const params=new URLSearchParams(hash);
@@ -534,7 +534,7 @@ function renderWorkList(){
 }
 function showPanel(panel){
  workView.panel=panel;
- for(const [key,name] of [["notes","Notes"],["feedback","Feedback"]]){
+ for(const [key,name] of [["notes","Notes"],["feedback","Feedback"],["review","Review"]]){
   const open=panel===key,pane=$(key+"Pane");
   $("open"+name).setAttribute("aria-pressed",String(open));
   pane.hidden=!open;pane.classList.toggle("mobile-open",open);
@@ -629,7 +629,7 @@ $("log").addEventListener("scroll",()=>{if(paused&&logView&&!$("pane-builds").hi
 $("pause").addEventListener("click",()=>{paused=!paused;view.paused=paused;saveView();text("pause",paused?"恢复跟随":"暂停跟随");if(paused&&logView)remember("logs",logView,$("log").scrollTop,50);if(!paused)$("log").scrollTop=$("log").scrollHeight;});
 $("current").addEventListener("click",()=>selectBatch(null));
 window.addEventListener("hashchange",()=>{navigationRevision++;readWorkspaceHash();showPanel(workView.panel);poll();});
-for(const [key,name] of [["notes","Notes"],["feedback","Feedback"]]){
+for(const [key,name] of [["notes","Notes"],["feedback","Feedback"],["review","Review"]]){
  $("open"+name).addEventListener("click",()=>{
   navigationRevision++;history.replaceState(null,"","#"+key);showPanel(key);saveWorkspace();renderWorkList();
   $(key+"Title").focus({preventScroll:true});

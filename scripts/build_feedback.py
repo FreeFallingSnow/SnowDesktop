@@ -5,49 +5,17 @@ import json
 from pathlib import Path
 import re
 import sys
-import time
 
 sys.dont_write_bytecode = True
-from build_wait_tasks import HEX, TASK, atomic, lease, utc
-from build_ledger_backup import PRIVATE as BACKUP_PRIVATE, backup, destination, ledger_path
+from build_wait_tasks import HEX, TASK, atomic, utc
+from build_ledger_backup import PRIVATE as BACKUP_PRIVATE, backup, destination, ledger_path, safe, read, writing, LIMIT
 from build_feedback_view import AREAS, FIELDS, PRIORITIES, PRIVATE, STATES, detail, listing, project, require
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE = ROOT / "scripts" / "collaboration_feedback.json"
 FOLDER = ROOT / ".build" / "collaboration" / "feedback"
-LIMIT = 8 * 1024 * 1024
 TEXT = {"title": 140, "area": 40, "priority": 2, "status": 10, "summary": 600, "next": 400,
         "proof": 1200, "impact": 500, "check": 400, "source": 16, "task": 80, "batch": 32, "run": 32, "commit": 40}
-
-
-def safe(path):
-    for item in (path, *path.parents):
-        require(not item.is_symlink() and not (item.exists() and
-                getattr(item.stat(), "st_file_attributes", 0) & 0x400), "Unsafe feedback path")
-    return path
-
-
-def read(path):
-    with safe(path).open("rb") as stream:
-        data = stream.read(LIMIT + 1)
-    require(len(data) <= LIMIT, "Feedback data exceeds 8 MiB")
-    return json.loads(data.decode("utf-8-sig"))
-
-
-@contextlib.contextmanager
-def writing():
-    safe(FOLDER).mkdir(parents=True, exist_ok=True)
-    deadline = time.monotonic() + 5
-    with contextlib.ExitStack() as stack:
-        while True:
-            try:
-                stack.enter_context(lease(safe(FOLDER / "feedback.lock")))
-                break
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    raise ValueError("Feedback is busy. Retry with the same revision.")
-                time.sleep(.05)
-        yield
 
 
 def incoming(args):
@@ -161,7 +129,7 @@ def main():
     edit = args.action not in ("list", "show", "backup")
     fields = incoming(args) if edit and args.action != "redact" else None
     archive = read(ARCHIVE)
-    with writing() if edit or args.action == "backup" else contextlib.nullcontext():
+    with writing(FOLDER, "feedback") if edit or args.action == "backup" else contextlib.nullcontext():
         path = safe(FOLDER / "ledger.json")
         source = ledger_path(path)
         ledger = read(source) if source.exists() else dict(schemaVersion=1, events=[])

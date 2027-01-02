@@ -23,6 +23,7 @@ HISTORICAL_CANDIDATE_SLOT = re.compile(r"[a-f0-9]{16}-[a-z0-9][a-z0-9-]{0,31}")
 SECRET = re.compile(r'''(?i)\b(password|passwd|token|secret|api[_-]?key|authorization|nonce)(["']?\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)''')
 ASSETS = {"/app-icon.png": "app-icon.png", "/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
 ASSETS.update({"/notes": "notes.html", "/notes.js": "notes.js", "/notes.css": "notes.css"})
+ASSETS.update({"/review.js": "review.js", "/review.css": "review.css"})
 ASSETS.update({"/feedback.js": "feedback.js", "/feedback.css": "feedback.css"})
 MIME = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png"}
 # Full-test results include coverage and retry evidence that can exceed 256 KiB.
@@ -1095,7 +1096,7 @@ class Store:
             return self.cache
 
 def dashboard_model(name):
-    if name not in ("feedback", "notes"):
+    if name not in ("feedback", "notes", "review"):
         raise ValueError("Unknown dashboard projection")
     path = Path(__file__).resolve().parents[2] / "scripts" / ("build_" + name + "_view.py")
     return load_dashboard_model(str(path), plain_path(path).read_bytes())
@@ -1131,6 +1132,19 @@ def feedback_data(store, route):
     if not archive:
         raise ValueError("Missing feedback archive")
     return masked_record(model.project(archive, ledger))
+
+
+def review_data(store, route):
+    model = dashboard_model("review")
+    ledger = read_json(plain_path(store.root / "review"), "ledger.json")
+    if ledger is None:
+        backup = plain_path(store.root.parent.parent / "collaboration-backups")
+        ledger = read_json(plain_path(backup / "review"), "ledger.json")
+    if ledger is None:
+        ledger = {"schemaVersion": 1, "events": []}
+    if route == "/api/review/revision":
+        return {"revision": len(ledger["events"])}
+    return masked_record(model.project(ledger))
 
 
 def notes_data(store, route):
@@ -1199,6 +1213,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.server.store.snapshot()["history"]
             elif path in ("/api/feedback", "/api/feedback/revision"):
                 data = feedback_data(self.server.store, path)
+            elif path in ("/api/review", "/api/review/revision"):
+                data = review_data(self.server.store, path)
             elif path == "/api/notes" or re.fullmatch(
                     r"/api/notes/[0-9.]{7,19}/[a-z]+(?:/(?:since-public|(?:test|candidate|public|review)-[0-9]{1,20}))?", path):
                 data = notes_data(self.server.store, path)

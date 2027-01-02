@@ -30,6 +30,7 @@ if /i "%~1"=="watch" goto localwait
 if /i "%~1"=="resource" goto resource
 if /i "%~1"=="notes" goto notes
 if /i "%~1"=="feedback" goto feedback
+if /i "%~1"=="review" goto review
 if /i "%~1"=="ready-and-wait" goto observation
 if /i "%~1"=="repair" goto collaboration
 if /i "%~1"=="repair-abandon" goto collaboration
@@ -169,6 +170,10 @@ exit /b %ERRORLEVEL%
 
 :resource
 "%SNOWDESKTOP_ENTRY_POWERSHELL%" -NoProfile -File "%SNOWDESKTOP_BUILD_SCRIPT_DIR%build_runtime.ps1" resource %*
+exit /b %ERRORLEVEL%
+
+:review
+"%SNOWDESKTOP_ENTRY_POWERSHELL%" -NoProfile -File "%SNOWDESKTOP_BUILD_SCRIPT_DIR%build_runtime.ps1" review %*
 exit /b %ERRORLEVEL%
 
 :feedback

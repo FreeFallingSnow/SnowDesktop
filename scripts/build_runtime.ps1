@@ -2,7 +2,7 @@
 # PowerShell treats it as an abbreviation for RuntimeCommand).
 if($MyInvocation.InvocationName -ne '.'){
     $RuntimeCommand=if($args.Count){$args[0]}else{'dashboard'}
-    if($RuntimeCommand -notin 'dashboard','watch','resource','notes','feedback'){throw 'Unknown runtime command.'}
+    if($RuntimeCommand -notin 'dashboard','watch','resource','notes','feedback','review'){throw 'Unknown runtime command.'}
     $RuntimeArguments=@($args | Select-Object -Skip 1)
 }
 # Optional Python enhancements never decide whether required tests disappear.
@@ -118,7 +118,7 @@ if($MyInvocation.InvocationName -ne '.') {
         [Console]::Error.WriteLine('Python enhancement unavailable: '+$python.reason+' Use local PowerShell begin/claim/ready-and-wait/status; no dependency was installed.')
         exit 2
     }
-    if($RuntimeCommand -in 'notes','feedback'){
+    if($RuntimeCommand -in 'notes','feedback','review'){
         & $python.path -X utf8 -B (Join-Path $PSScriptRoot ("build_"+$RuntimeCommand+".py")) @RuntimeArguments
         exit $LASTEXITCODE
     }

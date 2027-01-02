@@ -52,7 +52,7 @@
 | 资源生命周期、空指针、未初始化或移动后使用 | 按目标选择 [MSVC `/analyze:only`](https://learn.microsoft.com/en-us/cpp/build/reference/analyze-code-analysis)、Clang Static Analyzer 或 `bugprone-use-after-move`。沿创建、转交、失败、取消与释放路径复核 |
 | 工程清单外的源码内容、疑似未用函数 | 可用 [Cppcheck](https://cppcheck.sourceforge.io/manual.html) 直接扫描指定目录或文件。使用 `--enable=unusedFunction` 时覆盖调用方，标明分析边界。文件归属按[源码清理规则](source-layout.md#旧代码与文件清理)核实 |
 
-- **处理结果。** 按[静态审查命令](../../scripts/code-health.md#按需静态审查)优先复用同范围报告。记录工具版本、输入、参数、诊断位置和未覆盖项。按调用路径区分已确认问题、误报和待核实项，写明依据。优先修正本次改动引入或暴露且在范围内的问题，再复查失败项和修正影响项。工具缺失或配置不匹配时说明替代检查，解析失败、缺项或覆盖缩小不能算修复。避免全库默认扫描、批量自动修复或为检查擅自安装工具。
+- **处理结果。** 先查[项目静态审查记录](../../scripts/README.md#静态审查记录)，沿用相同证据下的处理决定。证据变化时按原编号复查，确认后记录理由和依据。按[静态审查命令](../../scripts/code-health.md#按需静态审查)优先复用同范围报告。记录工具版本、输入、参数、诊断位置和未覆盖项。按调用路径区分已确认问题、误报和待核实项，写明依据。优先修正本次改动引入或暴露且在范围内的问题，再复查失败项和修正影响项。工具缺失或配置不匹配时说明替代检查，解析失败、缺项或覆盖缩小不能算修复。避免全库默认扫描、批量自动修复或为检查擅自安装工具。
 - 语法检查、静态分析和依赖图不能报告为链接或功能验收通过。构建、回归与实机证据仍按本文件执行，临时检查遵守[临时验证准入](../../AGENTS.md#临时验证与长期测试准入)。
 
 工具依据：[MSVC 语法检查](https://learn.microsoft.com/en-us/cpp/build/reference/zs-syntax-check-only)、[Clang-Tidy](https://clang.llvm.org/extra/clang-tidy/) 与 [CMake File API](https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html)。检查选项按本项目实际工具链使用，不照搬上游全部规则。

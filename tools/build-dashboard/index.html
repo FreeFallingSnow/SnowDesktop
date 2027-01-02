@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SnowDesktop · 任务协作</title><link rel="icon" href="/app-icon.png" type="image/png"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/notes.css"><link rel="stylesheet" href="/feedback.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SnowDesktop · 任务协作</title><link rel="icon" href="/app-icon.png" type="image/png"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/notes.css"><link rel="stylesheet" href="/feedback.css"><link rel="stylesheet" href="/review.css"></head>
 <body><div class="shell">
 <aside id="fixture" hidden>模拟数据，此页面不代表真实构建结果</aside>
 <main class="workspace">
@@ -8,6 +8,7 @@
   <div class="sidebar-heading"><h1><img class="app-icon" src="/app-icon.png" alt="SnowDesktop">活动</h1><div class="connection"><span id="signal" class="dot"></span><span id="connection">连接中</span></div></div>
   <div class="work-filters"><label><span class="sr-only">搜索活动</span><input id="workSearch" type="search" placeholder="搜索活动、参与者" maxlength="200"></label><label><span class="sr-only">协作状态</span><select id="workFilter"><option value="all">全部状态</option><option value="active">进行中</option><option value="attention">需处理</option><option value="recorded">历史登记</option><option value="done">已结束</option></select></label></div>
   <nav class="workspace-tools" aria-label="协作记录">
+   <button type="button" id="openReview" aria-controls="reviewPane" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10l2 2 4-4"/></svg>静态审查</button>
    <button type="button" id="openNotes" aria-controls="notesPane" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h4"/></svg>更新日志</button>
    <button type="button" id="openFeedback" aria-controls="feedbackPane" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z"/><path d="M8 9h8M8 13h5"/></svg>协作反馈</button>
   </nav>
@@ -137,5 +138,36 @@
    </div>
   </div>
  </article>
+ <article id="reviewPane" aria-labelledby="reviewTitle" hidden>
+  <div class="sr-main">
+   <button id="closeReview" type="button">← 返回活动</button>
+   <div class="sr-heading">
+    <h1 id="reviewTitle" tabindex="-1">静态审查</h1>
+    <span id="srHealth" role="status">正在读取</span>
+    <button type="button" id="srRefresh">刷新</button>
+   </div>
+   <p id="srError" role="alert" hidden></p>
+   <div id="srContent" hidden>
+    <div id="srStates" role="group" aria-label="审查状态"></div>
+    <div class="sr-filters">
+     <input type="search" id="srSearch" aria-label="搜索静态审查" placeholder="搜索编号、文件、符号或处理理由" maxlength="200">
+     <select id="srSection" aria-label="审查范围"></select>
+     <select id="srRule" aria-label="检查规则"></select>
+     <select id="srPriority" aria-label="处理优先级"></select>
+     <select id="srSort" aria-label="排序"><option value="id">编号顺序</option><option value="priority">优先级顺序</option><option value="path">文件路径</option><option value="latest">最近更新</option></select>
+    </div>
+    <div class="sr-tools">
+     <span id="srCount" role="status"></span><button type="button" id="srReset">重置筛选</button>
+     <details><summary>如何复查</summary>
+      <p>默认显示待核实和待复查的线索。选“全部”可查历史决定。相同证据沿用原决定，证据变化后请复查。扫描未检出时保留原状态。</p>
+      <p>初次导入为未定级。优先级表示处理顺序，由复核者按风险和影响范围指定。</p>
+      <code>scripts\build.bat review decide 编号 --help</code>
+     </details>
+    </div>
+    <div id="srList"></div>
+    <button type="button" id="srMore" hidden>继续显示</button>
+   </div>
+  </div>
+ </article>
 </main>
-</div><script src="/app.js"></script><script type="module" src="/notes.js"></script><script type="module" src="/feedback.js"></script></body></html>
+</div><script src="/app.js"></script><script type="module" src="/notes.js"></script><script type="module" src="/feedback.js"></script><script type="module" src="/review.js"></script></body></html>
