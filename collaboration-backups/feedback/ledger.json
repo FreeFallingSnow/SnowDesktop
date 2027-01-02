@@ -2315,6 +2315,23 @@
       "rev": 1,
       "action": "add",
       "utc": "2027-01-02T10:45:27.979735+00:00"
+    },
+    {
+      "title": "激活时宿主控制窗口暂不可用",
+      "area": "打包与激活",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "已实测确认首次激活正常退出超时后，运行目录被保留，回执给出的同 Run 补切指令可直接复用已构建程序。",
+      "next": "",
+      "proof": "首次激活 Application did not exit gracefully，替换零文件。核实实例后执行 scripts/build_activate.ps1 -ArtifactRun 7446378ceac54401a520dae5d5dc4643 已激活，PID 22084，三项程序摘要与保存产物一致，无需重编。",
+      "source": "observed",
+      "task": "plain-continuous-corners",
+      "batch": "47f165dc70004c97996955648de5f51f",
+      "run": "7446378ceac54401a520dae5d5dc4643",
+      "id": "CF-034",
+      "rev": 4,
+      "action": "update",
+      "utc": "2027-01-02T10:45:44.583123+00:00"
     }
   ]
 }
