@@ -58,6 +58,51 @@ std::atomic<unsigned> metadataSessions{0};
 constexpr unsigned kMaximumMetadataSessions = 3;
 constexpr ULONGLONG kWorkerLifetimeMs = 300000;
 constexpr unsigned kMaximumWarmQueries = 8;
+
+// Each STA owns its own pool. Reuse loaded extensions during a burst of
+// right-clicks, then release the idle jobs and their IPC channels on that
+// same thread. Checked-out sessions and command monitors never enter idle.
+template<class Worker>
+struct IdleWorkerTimer
+{
+    static constexpr UINT RetentionMs = 20000;
+    UINT_PTR timer = 0;
+    ULONGLONG due = 0;
+
+    static IdleWorkerTimer& Current()
+    {
+        thread_local IdleWorkerTimer state;
+        return state;
+    }
+    ~IdleWorkerTimer()
+    {
+        if (timer) KillTimer(nullptr, timer);
+    }
+    static void Parked() noexcept
+    {
+        auto& state = Current();
+        state.due = GetTickCount64() + RetentionMs;
+        // If the timer cannot be created the child's lifetime still bounds it.
+        if (!state.timer) state.timer = SetTimer(nullptr, 0, RetentionMs, Expire);
+    }
+    static void CALLBACK Expire(HWND, UINT, UINT_PTR id, DWORD) noexcept
+    {
+        auto& state = Current();
+        if (id != state.timer) return;
+        KillTimer(nullptr, id);
+        state.timer = 0;
+        const auto now = GetTickCount64();
+        if (now < state.due)
+        {
+            state.timer = SetTimer(nullptr, 0, static_cast<UINT>(state.due - now), Expire);
+            return;
+        }
+        // Detach before disconnecting. Closing a channel may pump messages.
+        decltype(Worker::idle) retired;
+        retired.swap(Worker::idle);
+    }
+};
+
 // Management keeps lighter root metadata, while retained vendor callbacks are
 // still bounded by both this query count and the same five-minute lifetime.
 constexpr unsigned kMaximumMetadataQueries = 32;
@@ -2346,6 +2391,7 @@ bool Session::PrepareFirstMenuWorker(DWORD timeoutMs)
         worker->process->Start(worker->channel, L"--shell-menu-helper");
         settings_ipc::TypedChannel{worker->channel}.Notify("menu.prepare");
         Impl::idle.push_back(std::move(worker));
+        IdleWorkerTimer<Impl>::Parked();
         MenuTrace("preparation", "started");
         return true;
     }
@@ -2504,6 +2550,7 @@ Session::~Session()
                     startPinSessions.fetch_sub(1);
                 }
                 Impl::idle.push_back(std::move(impl_));
+                IdleWorkerTimer<Impl>::Parked();
             }
         }
         catch (...) { /* A disconnected worker is destroyed instead of pooled. */ }
@@ -3019,6 +3066,7 @@ bool NativeMenuSession::PrepareWorker(const Request& request)
         worker->process->Start(worker->channel, L"--shell-menu-helper");
         settings_ipc::TypedChannel{worker->channel}.Notify("menu.native-prepare", ShellMenuRequest(request));
         Impl::idle = std::move(worker);
+        IdleWorkerTimer<Impl>::Parked();
     }
     catch (...) { /* Optional preparation cannot prevent the custom menu. */ }
     return false;
@@ -3083,7 +3131,10 @@ NativeMenuSession::~NativeMenuSession()
     // idle pool. Reuse only a completed cancellation; rebuild every target.
     if (impl_ && impl_->delivered && impl_->reusable && impl_->process->Running() &&
         impl_->uses < kMaximumWarmQueries && GetTickCount64() - impl_->born < kWorkerLifetimeMs)
+    {
         Impl::idle = std::move(impl_);
+        IdleWorkerTimer<Impl>::Parked();
+    }
 }
 bool NativeMenuSession::Preparing() const { return !impl_->showing && !impl_->result; }
 std::optional<NativeMenuResult> NativeMenuSession::Poll()
@@ -3272,10 +3323,16 @@ std::optional<int> TryRunHelper(QueryExecutor query, InvokeExecutor invoke, Star
         });
         MSG msg{};
         bool running = true;
-        while (running && (dispatchedAt ? GetTickCount64() - dispatchedAt < 120000
-                                       : GetTickCount64() - lastQuery < kWorkerLifetimeMs))
+        while (running)
         {
-            MsgWaitForMultipleObjectsEx(0, nullptr, 100, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            const auto now = GetTickCount64();
+            const auto deadline = dispatchedAt ? dispatchedAt + 120000 : lastQuery + kWorkerLifetimeMs;
+            if (now >= deadline) break;
+            // IPC arrives via messages. Only a dispatched command needs to
+            // check for modeless windows while waiting for its handoff.
+            auto wait = static_cast<DWORD>(deadline - now);
+            if (dispatchedAt) wait = std::min<DWORD>(wait, 100);
+            MsgWaitForMultipleObjectsEx(0, nullptr, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE))
             {
                 if (msg.message == WM_QUIT)
