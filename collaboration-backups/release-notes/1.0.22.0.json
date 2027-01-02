@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 656,
+  "revision": 666,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1855,13 +1855,72 @@
       "batch": "4e649517986f4e5c970ed6fda31969aa",
       "edit": 0,
       "taskName": "搭建静态审查与项目看板并清理首轮工程外源码和孤立头文件"
+    },
+    "ea2fd073562102c56d56857de7ed57c00a503aac": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r656 / Back up release notes v1.0.22.0 r656",
+      "ledgerBackup": true
+    },
+    "e8ca0cea2de5f4dd212fcfb699169f6e3bac53f0": {
+      "subject": "chore(backup): 备份静态审查 SR-2850 r3 / Back up static reviews SR-2850 r3",
+      "ledgerBackup": true
+    },
+    "e8c99377915efad5e96c36df690499b8ad98f215": {
+      "subject": "chore(backup): 清除已核实图源的 43 条误报 / Remove 43 verified icon source false positives",
+      "ledgerBackup": true
+    },
+    "f377f8f34d2c39d35e627a94cd794a68a8d85938": {
+      "subject": "fix(review): 识别已核实的图标源文件与派生资源 / Recognize verified icon sources and derived resources",
+      "task": "audit-reachability",
+      "batch": "58cc1a2c84c24d80afd311c1f700ee8c",
+      "edit": 0,
+      "taskName": "搭建静态审查与项目看板并清理首轮工程外源码和孤立头文件"
+    },
+    "467f8c4a05dc6b99eed794424962ed4c5c194247": {
+      "subject": "chore(backup): 备份静态审查 SR-2973 r1 / Back up static reviews SR-2973 r1",
+      "ledgerBackup": true
+    },
+    "7489181050153f250eed3a41a9fde420fef487da": {
+      "subject": "fix(review): 按完整编号精确查询审查记录 / Match complete review identifiers exactly",
+      "task": "audit-reachability",
+      "batch": "f45d7511274245ada54add5e553695a7",
+      "edit": 0,
+      "taskName": "搭建静态审查与项目看板并清理首轮工程外源码和孤立头文件"
+    },
+    "e0503c3522b5597c4d81a8e3d4336066f88aadae": {
+      "subject": "perf(layout): 按组件类型精简布局读写并从 Lua 实例读取底栏声明 / Scope layout persistence by widget type and read chrome declarations per Lua instance",
+      "task": "widget-layout-ownership",
+      "batch": "5ceb915327594d8bae1b2b52379af03a",
+      "edit": 0,
+      "taskName": "按组件类型精简布局读写并移除 Lua 声明的布局副本"
+    },
+    "c493ac7d3891b6027f94932be22eef9551f1745e": {
+      "subject": "refactor(cleanup): 清除未接入的实现并追踪语言键间接使用 / Remove disconnected code and trace indirect language key use",
+      "task": "task-d30868eaf3d0483e9b35ff9750c482e6",
+      "batch": "5ceb915327594d8bae1b2b52379af03a",
+      "edit": 2,
+      "taskName": "复核剩余静态审查记录并处理可确定的误报和冗余"
+    },
+    "624d5e430cfcd3c96aa632742547bdb87bcfdbcd": {
+      "subject": "chore(backup): 备份协作反馈 CF-025 r6 / Back up feedback CF-025 r6",
+      "ledgerBackup": true
+    },
+    "a40b8128166bd64110d3dbfda8d9d513880f613f": {
+      "subject": "chore(backup): 备份静态审查 SR-1806 r2 / Back up static reviews SR-1806 r2",
+      "ledgerBackup": true
+    },
+    "626c2db6b4d2fe36e222d627fd915750a0add786": {
+      "subject": "fix(navigation): 避免快捷导航触发壁纸引擎暂停所有壁纸 / Prevent Quick Navigation from pausing all wallpapers in Wallpaper Engine",
+      "task": "task-7c9feb2f77ae419da9f1c3ac73ce6e16",
+      "batch": "5ceb915327594d8bae1b2b52379af03a",
+      "edit": 0,
+      "taskName": "收紧快捷导航原生窗口范围以避免壁纸引擎全屏误判"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "f1dc5cab4ffa0b1a4dd991b3ac48244f54f02ed2",
+      "target": "626c2db6b4d2fe36e222d627fd915750a0add786",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -2176,7 +2235,18 @@
         "48f8cccdb9b82b10dab92337cb15a5bba8ce2349",
         "ae0e8e3ffa1f7ec25d88f137eda9933c176dbc28",
         "7d6d9fd39a570d8fa0f3aaba773828c8eb9d1dd6",
-        "f1dc5cab4ffa0b1a4dd991b3ac48244f54f02ed2"
+        "f1dc5cab4ffa0b1a4dd991b3ac48244f54f02ed2",
+        "ea2fd073562102c56d56857de7ed57c00a503aac",
+        "e8ca0cea2de5f4dd212fcfb699169f6e3bac53f0",
+        "e8c99377915efad5e96c36df690499b8ad98f215",
+        "f377f8f34d2c39d35e627a94cd794a68a8d85938",
+        "467f8c4a05dc6b99eed794424962ed4c5c194247",
+        "7489181050153f250eed3a41a9fde420fef487da",
+        "e0503c3522b5597c4d81a8e3d4336066f88aadae",
+        "c493ac7d3891b6027f94932be22eef9551f1745e",
+        "624d5e430cfcd3c96aa632742547bdb87bcfdbcd",
+        "a40b8128166bd64110d3dbfda8d9d513880f613f",
+        "626c2db6b4d2fe36e222d627fd915750a0add786"
       ],
       "prior": []
     }
@@ -14813,6 +14883,128 @@
         "utc": "2027-01-02T10:59:42.176005+00:00",
         "rev": 1
       }
+    ],
+    "static-audit-internal": [
+      {
+        "tasks": [
+          "audit-reachability"
+        ],
+        "commits": [
+          "9a2453ec4f9d7000f88645dc5d12196fdac8e0ee",
+          "808ef8dfe3c2f43feab6351c08f8ea70746f1577",
+          "f1dc5cab4ffa0b1a4dd991b3ac48244f54f02ed2",
+          "f377f8f34d2c39d35e627a94cd794a68a8d85938"
+        ],
+        "at": "f377f8f34d2c39d35e627a94cd794a68a8d85938",
+        "changeAt": "f377f8f34d2c39d35e627a94cd794a68a8d85938",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "本任务仅新增内部静态审查工具、项目记录和看板，清除未接入的旧面板和未引用头文件，不改变玩家或组件作者可用功能。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T11:09:00.443449+00:00",
+        "rev": 1
+      },
+      {
+        "tasks": [
+          "audit-reachability"
+        ],
+        "commits": [
+          "9a2453ec4f9d7000f88645dc5d12196fdac8e0ee",
+          "808ef8dfe3c2f43feab6351c08f8ea70746f1577",
+          "f1dc5cab4ffa0b1a4dd991b3ac48244f54f02ed2",
+          "f377f8f34d2c39d35e627a94cd794a68a8d85938",
+          "7489181050153f250eed3a41a9fde420fef487da"
+        ],
+        "at": "7489181050153f250eed3a41a9fde420fef487da",
+        "changeAt": "7489181050153f250eed3a41a9fde420fef487da",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "仅内部静态审查工具、记录及看板查询。移除的旧面板和孤立头文件未参与编译，不改变玩家或组件作者可用功能。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T11:11:02.534751+00:00",
+        "rev": 2
+      }
+    ],
+    "widget-layout-ownership": [
+      {
+        "tasks": [],
+        "commits": [
+          "e0503c3522b5597c4d81a8e3d4336066f88aadae"
+        ],
+        "at": "e0503c3522b5597c4d81a8e3d4336066f88aadae",
+        "changeAt": "e0503c3522b5597c4d81a8e3d4336066f88aadae",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Desktop layout files are smaller.",
+        "enDetail": "Each widget type saves only the data needed to restore its layout. Positions, custom names, groups and ordering are preserved. Existing layouts shrink on the next save.",
+        "title": "桌面布局文件更小了。",
+        "detail": "每种组件只保存恢复布局所需的数据。原有位置、手动改名、分组和排序会保留，旧布局在下次保存时自动精简。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "Run 7d786df4 通过，激活后对照 61 个实例、布局文件和 Dock 条目。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T11:51:22.982955+00:00",
+        "rev": 1
+      }
+    ],
+    "widget-runtime-titles": [
+      {
+        "tasks": [],
+        "commits": [
+          "e0503c3522b5597c4d81a8e3d4336066f88aadae"
+        ],
+        "at": "e0503c3522b5597c4d81a8e3d4336066f88aadae",
+        "changeAt": "e0503c3522b5597c4d81a8e3d4336066f88aadae",
+        "state": "include",
+        "kind": "improvement",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Calling widget.setTitle now updates the title without saving the desktop layout.",
+        "enDetail": "Set dynamic titles during initialization. After a layout reload, the package name appears until the script sets a title. User renames still take precedence. Title and bottom bar hover settings come from the current instance.",
+        "title": "调用 widget.setTitle 更新动态标题时，宿主不再保存整份桌面布局。",
+        "detail": "请在组件初始化时设置动态标题。重新加载布局后，在脚本设置标题前会显示组件包名称，用户手动改名仍然优先。标题栏和底栏悬停行为从当前实例的声明读取。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "Run 7d786df4，核对新版宿主中未激活 Lua 成员的包名和手动命名，检查实例声明读取与标题更新入口以及 snowwidget 文档。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T11:51:24.058296+00:00",
+        "rev": 1
+      }
     ]
   },
   "checks": {
@@ -14903,10 +15095,18 @@
       "edit": 0,
       "status": "passed",
       "utc": "2027-01-02T10:45:50.0846166Z"
+    },
+    "83916ee5b8d44bc89cfea2ce1bb3929b": {
+      "id": "83916ee5b8d44bc89cfea2ce1bb3929b",
+      "task": "task-7c9feb2f77ae419da9f1c3ac73ce6e16",
+      "batch": "5ceb915327594d8bae1b2b52379af03a",
+      "edit": 0,
+      "status": "passed",
+      "utc": "2027-01-02T11:50:52.5672608Z"
     }
   },
   "publications": [],
-  "updated": "2027-01-02T11:04:50.745302+00:00",
+  "updated": "2027-01-02T11:51:30.936457+00:00",
   "steam": {
     "builds": [
       {
