@@ -2297,6 +2297,24 @@
       "rev": 2,
       "action": "update",
       "utc": "2027-01-02T10:34:46.472244+00:00"
+    },
+    {
+      "area": "任务与等待",
+      "priority": "P2",
+      "status": "open",
+      "title": "前台等待输出通过回执后又执行残缺的批处理命令",
+      "summary": "scripts/build.bat ready-and-wait 返回 outcome passed 与 exitCode 0 后报 '\\build_manager.ps1' is not recognized as an internal or external command，外层退出码 1。期间工作树 scripts/build.bat 在 observation 标签前增加 review 分支，有并发改写，因果未证实。",
+      "next": "核对长时间等待期间批处理被改写后 CMD 恢复命令位置的行为，确保前台只返回原进程退出码。",
+      "proof": "批次 JSON inputCheck stable，产品构建成功，初次激活失败另记 CF-034，同 Run 补切成功。",
+      "impact": "需额外核对实际构建结果，可能误判为需重交。",
+      "source": "observed",
+      "task": "plain-continuous-corners",
+      "batch": "47f165dc70004c97996955648de5f51f",
+      "run": "7446378ceac54401a520dae5d5dc4643",
+      "id": "CF-073",
+      "rev": 1,
+      "action": "add",
+      "utc": "2027-01-02T10:45:27.979735+00:00"
     }
   ]
 }
