@@ -25,6 +25,7 @@
 #include "modern_menu_root_placement.h"
 #include "modern_menu_dismissal_rules.h"
 
+#include <windows.h>
 #include <dwmapi.h>
 #include <imm.h>
 #include <windowsx.h>
@@ -36,6 +37,7 @@
 #include <cstdint>
 #include <cwchar>
 #include <cwctype>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -396,94 +398,7 @@ public:
                 outsideClickCompanionBounds_ = companionBounds;
             }
             if (options_.pollItems)
-            {
-                const bool touchPressed = std::ranges::any_of(popups_, [](const auto& popup) {
-                    return popup->touchContact.Active();
-                });
-                const bool pointerSafe = !touchPressed && !pointerPressed_ && !HIWORD(GetQueueStatus(QS_MOUSEBUTTON)) &&
-                                      !(snowdesktop::private_pointer::AsyncKeyState(VK_LBUTTON) & 0x8000) &&
-                                      !(snowdesktop::private_pointer::AsyncKeyState(VK_RBUTTON) & 0x8000);
-                POINT pointer{};
-                const bool hoveringRoot = !snowdesktop::private_pointer::CursorPosition(&pointer) ||
-                    snowdesktop::private_pointer::WindowAtPoint(pointer) == popups_.front()->hwnd;
-                const bool canApply = (!hoveringRoot || popups_.front()->hoveredItem < 0 ||
-                                       (options_.pollItemsStablePrefix && popups_.front()->scrollOffset == 0)) &&
-                                      pointerSafe;
-                if (!pendingItems)
-                    pendingItems = options_.pollItems(rootItems_, canApply || (options_.pollPrefetchedSubmenus && pointerSafe));
-                else if (options_.pollPrefetchedSubmenus && pointerSafe)
-                {
-                    // Merge independent replies into the pending layout while
-                    // the pointer holds it in place. Stable rows below can
-                    // still resolve through ApplyPrefetchedChildren.
-                    if (auto next = options_.pollItems(*pendingItems, true)) pendingItems = std::move(next);
-                }
-                else
-                    options_.pollItems(rootItems_, false);
-                if (pendingItems && options_.pollPrefetchedSubmenus && pointerSafe)
-                {
-                    int parentDepth = -1, parentItem = -1; bool keyboard = false;
-                    const bool prefetched = ApplyPrefetchedChildren(rootItems_, *pendingItems, true,
-                        [&](auto &children) {
-                            parentDepth = parentItem = -1;
-                            for (const auto &popup : popups_) if (popup->items == &children)
-                            {
-                                parentDepth = popup->depth - 1; parentItem = popup->parentItem;
-                                keyboard = activeDepth_ == popup->depth;
-                                break;
-                            }
-                            // Destroy the loading popup before changing its backing
-                            // items. Root items and their hit geometry stay intact.
-                            if (parentDepth >= 0) CloseFromDepth(parentDepth + 1);
-                        },
-                        [&](auto &) {
-                            if (parentDepth >= 0 && static_cast<size_t>(parentDepth) < popups_.size())
-                                OpenSubmenu(*popups_[parentDepth], parentItem, keyboard, false);
-                        });
-                    if (prefetched)
-                        for (const auto &popup : popups_) Render(*popup);
-                }
-                bool stable = true;
-                const int hovered = popups_.empty() ? -1 : popups_.front()->hoveredItem;
-                if (pendingItems && hoveringRoot && hovered >= 0)
-                {
-                    stable = options_.pollItemsStablePrefix &&
-                        PreservesHoveredRow(rootItems_, *pendingItems, hovered);
-                }
-                if (pendingItems && canApply && stable)
-                {
-                    const int selected = popups_.front()->keyboardItem;
-                    const UINT selectedCommand = selected >= 0 && static_cast<size_t>(selected) < rootItems_.size()
-                        ? rootItems_[selected].command : 0;
-                    const UINT hoveredCommand = hovered >= 0 && static_cast<size_t>(hovered) < rootItems_.size()
-                        ? rootItems_[hovered].command : 0;
-                    ApplyPolledItems(std::move(*pendingItems));
-                    pendingItems.reset();
-                    const int activeDepth = activeDepth_;
-                    const bool canReflow = options_.wrappedRootLabels && !hoveringRoot;
-                    RefreshPopup(*popups_.front(), !canReflow, true);
-                    if (hoveredCommand)
-                        for (size_t i = 0; i < rootItems_.size(); ++i)
-                            if (rootItems_[i].command == hoveredCommand)
-                            {
-                                SetHoveredItem(*popups_.front(), static_cast<int>(i), false, false);
-                                break;
-                            }
-                    if (selectedCommand)
-                        for (size_t i = 0; i < rootItems_.size(); ++i)
-                            if (rootItems_[i].command == selectedCommand)
-                            {
-                                // Restoring a highlight must not reopen a cascade
-                                // the user just dismissed while the query ran.
-                                EnsureVisible(*popups_.front(), static_cast<int>(i));
-                                SetHoveredItem(*popups_.front(), static_cast<int>(i), true, false);
-                                break;
-                            }
-                    activeDepth_ = activeDepth;
-                    if (!options_.pollItemsFinished || options_.pollItemsFinished())
-                        options_.pollItems = {};
-                }
-            }
+                PollMenuItems(pendingItems);
             const HANDLE scheduledWork =
                 options_.eventPump.scheduledWorkHandle;
             const DWORD handleCount = scheduledWork ? 1U : 0U;
@@ -3472,8 +3387,107 @@ private:
         ImmReleaseContext(focusWindow, context);
     }
 
+    void PollMenuItems(std::optional<std::vector<Item>>& pendingItems)
+    {
+        // Leave the queries running, but don't materialize their replies or
+        // publish an older pending layout between two entrance frames.
+        if (pointerPressed_ || HIWORD(GetQueueStatus(QS_MOUSEBUTTON)) ||
+            (snowdesktop::private_pointer::AsyncKeyState(VK_LBUTTON) & 0x8000) ||
+            (snowdesktop::private_pointer::AsyncKeyState(VK_RBUTTON) & 0x8000) ||
+            std::ranges::any_of(popups_, [](const auto& popup) {
+                return popup->entrance || popup->touchContact.Active();
+            }))
+        {
+            options_.pollItems(rootItems_, false);
+            return;
+        }
+
+        Popup& root = *popups_.front();
+        POINT pointer{};
+        const bool hoveringRoot = !snowdesktop::private_pointer::CursorPosition(&pointer) ||
+            snowdesktop::private_pointer::WindowAtPoint(pointer) == root.hwnd;
+        const bool canApply = !hoveringRoot || root.hoveredItem < 0 ||
+            (options_.pollItemsStablePrefix && root.scrollOffset == 0);
+        const bool prefetch = options_.pollPrefetchedSubmenus;
+        if (!pendingItems)
+            pendingItems = options_.pollItems(rootItems_, canApply || prefetch);
+        else if (prefetch)
+        {
+            if (auto next = options_.pollItems(*pendingItems, true)) pendingItems = std::move(next);
+        }
+        else
+            options_.pollItems(rootItems_, false);
+        if (!pendingItems) return;
+
+        const bool rootChanged = prefetch && UpdatePrefetchedRows(*pendingItems);
+        if (!canApply || (hoveringRoot && root.hoveredItem >= 0 &&
+            !PreservesHoveredRow(rootItems_, *pendingItems, root.hoveredItem)))
+        {
+            // A held layout may still resolve a fixed placeholder in place.
+            if (rootChanged) Render(root);
+            return;
+        }
+
+        const bool refreshRoot = rootChanged ||
+            !std::ranges::equal(rootItems_, *pendingItems, SameRootRow);
+        ApplyPolledItems(std::move(*pendingItems));
+        pendingItems.reset();
+        if (refreshRoot)
+            RefreshPopup(root, !options_.wrappedRootLabels || hoveringRoot, true);
+        if (!options_.pollItemsFinished || options_.pollItemsFinished())
+            options_.pollItems = {};
+    }
+
+    bool UpdatePrefetchedRows(const std::vector<Item>& pendingItems)
+    {
+        int parentDepth = -1, parentItem = -1;
+        bool keyboard = false;
+        bool rootChanged = false;
+        ApplyPrefetchedChildren(rootItems_, pendingItems,
+            [&](auto& children) {
+                // Close the loading popup before replacing its backing vector.
+                parentDepth = -1;
+                for (const auto& popup : popups_)
+                {
+                    if (popup->items != &children) continue;
+                    parentDepth = popup->depth - 1;
+                    parentItem = popup->parentItem;
+                    keyboard = activeDepth_ == popup->depth;
+                    break;
+                }
+                if (parentDepth >= 0) CloseFromDepth(parentDepth + 1);
+            },
+            [&] {
+                if (parentDepth >= 0 && static_cast<size_t>(parentDepth) < popups_.size())
+                    OpenSubmenu(*popups_[parentDepth], parentItem, keyboard, false);
+            },
+            [&](const auto& rows) {
+                // Root painting is coalesced with the layout pass. A child
+                // only needs painting if one of its own rows changed.
+                if (&rows == &rootItems_) rootChanged = true;
+                else
+                    for (const auto& popup : popups_)
+                        if (popup->items == &rows) Render(*popup);
+            });
+        return rootChanged;
+    }
+
     void ApplyPolledItems(std::vector<Item> items)
     {
+        Popup& root = *popups_.front();
+        // Publishing a reply is not pointer motion. Map the existing highlights
+        // before painting, without entering SetHoveredItem's delay/leave logic.
+        const auto remap = [&](int index) -> int {
+            if (index < 0 || static_cast<size_t>(index) >= rootItems_.size()) return -1;
+            const Item& old = rootItems_[index];
+            if (static_cast<size_t>(index) < items.size() && SameRootRow(old, items[index]))
+                return index;
+            if (!old.command) return -1;
+            const auto match = std::ranges::find(items, old.command, &Item::command);
+            return match == items.end() ? -1 : static_cast<int>(match - items.begin());
+        };
+        const int hovered = remap(root.hoveredItem);
+        const int selected = remap(root.keyboardItem);
         if (popups_.size() > 1)
         {
             Popup& child = *popups_[1];
@@ -3495,15 +3509,22 @@ private:
             }
         }
         rootItems_ = std::move(items);
+        root.hoveredItem = hovered;
+        root.keyboardItem = selected >= 0 && IsSelectable(rootItems_[selected]) ? selected : -1;
+        if (root.submenuHover == SubmenuHover::Open &&
+            (hovered < 0 || !rootItems_[hovered].enabled || rootItems_[hovered].children.empty()))
+            CancelSubmenuHover(root);
     }
 
     void RefreshPopup(Popup &popup, bool preservePosition = false,
         bool preserveChildren = false)
     {
         if (!preserveChildren)
+        {
             CloseFromDepth(popup.depth + 1);
-        popup.hoveredItem = -1;
-        popup.keyboardItem = -1;
+            popup.hoveredItem = -1;
+            popup.keyboardItem = -1;
+        }
         const int previousOffset = popup.scrollOffset;
         popup.scrollOffset = 0;
         CalculateLayout(popup, preservePosition);
@@ -3532,6 +3553,8 @@ private:
             popup.scrollOffset = std::clamp(previousOffset, 0, MaxScroll(popup));
             SetScrollViewport(popup);
         }
+        if (preserveChildren && popup.keyboardItem >= 0)
+            EnsureVisible(popup, popup.keyboardItem);
         if (popup.hwnd && IsWindow(popup.hwnd))
             Render(popup);
     }

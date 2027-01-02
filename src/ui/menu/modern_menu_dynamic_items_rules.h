@@ -5,11 +5,10 @@
 
 namespace snowdesktop::modern_menu
 {
-template<class Before, class After>
-inline bool ApplyPrefetchedChildren(std::vector<Item> &current, const std::vector<Item> &updated,
-                                    bool safe, Before before, After after)
+template<class Before, class After, class Repaint>
+inline void ApplyPrefetchedChildren(std::vector<Item> &current, const std::vector<Item> &updated,
+                                    const Before& before, const After& after, const Repaint& repaint)
 {
-    if (!safe) return false;
     const auto ordinary = [](const Item& row) {
         return !row.separator && !row.quickAction && !row.inlineAction && !row.textInput;
     };
@@ -29,7 +28,7 @@ inline bool ApplyPrefetchedChildren(std::vector<Item> &current, const std::vecto
         {
             before(item.children);
             item = *next;
-            after(item.children);
+            after();
             changed = true;
             continue;
         }
@@ -43,17 +42,18 @@ inline bool ApplyPrefetchedChildren(std::vector<Item> &current, const std::vecto
         if (item.childrenPending && !next->childrenPending)
         {
             before(item.children);
+            changed |= item.children.empty() != next->children.empty() ||
+                item.enabled != next->enabled || item.checked != next->checked;
             item.children = next->children;
             item.childrenPending = false;
             item.enabled = next->enabled;
             item.checked = next->checked;
-            after(item.children);
-            changed = true;
+            after();
         }
         else if (!item.childrenPending)
-            changed |= ApplyPrefetchedChildren(item.children, next->children, true, before, after);
+            ApplyPrefetchedChildren(item.children, next->children, before, after, repaint);
     }
-    return changed;
+    if (changed) repaint(current);
 }
 inline bool SameRootRow(const Item &left, const Item &right)
 {
