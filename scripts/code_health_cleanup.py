@@ -1,8 +1,10 @@
 """Review disconnected definitions and resources without removing anything."""
 from collections import Counter
+import hashlib
 import json
 from pathlib import Path
 import re
+import xml.etree.ElementTree as ET
 
 from code_health import sources
 from code_health_inventory import ROOTS
@@ -49,6 +51,83 @@ def code_candidates(review, files):
     return counts
 
 
+def icon_sources(review, files, images):
+    """Follow maintained artwork to the derivative embedded by the Windows resource script."""
+    registered = {}
+    for line, text in enumerate(files["src/resources/resource.rc"].splitlines(), 1):
+        match = re.fullmatch(r'\s*(IDR_\w+)\s+RCDATA\s+"\.\./(assets/[^"]+)"\s*(?://.*)?',
+                             text.replace("\\", "/"))
+        if match:
+            registered[match[2]] = (match[1], line)
+    consumers = {}
+    for name, text in files.items():
+        if name.startswith("src/") and name not in ("src/resources/resource.h", "src/resources/resource.rc"):
+            for token in re.findall(r"\bIDR_\w+\b", text):
+                consumers.setdefault(token, name)
+    definitions = set(re.findall(r"^\s*#define\s+(IDR_\w+)\s+\d+", files["src/resources/resource.h"], re.M))
+    verified, declared = {}, set()
+
+    def check(source, output, declaration, errors):
+        if source in declared:
+            raise ValueError(f"Duplicate icon source in {declaration}: {source}")
+        declared.add(source)
+        for path in (source, output):
+            if path not in images:
+                errors.append(f"缺少文件 {path}")
+        resource, line = registered.get(output, (None, None))
+        if not resource:
+            errors.append(f"未找到 {output} 的 RCDATA 注册")
+        elif resource not in definitions or resource not in consumers:
+            errors.append(f"未找到 {resource} 的定义或使用方")
+        record = dict(declaration=declaration, output=output, resource=resource,
+                      resourceLine=line, consumer=consumers.get(resource))
+        if errors:
+            review.add("image-source-mismatch", source, "，".join(errors), dict(record, errors=errors),
+                       identity=output)
+        else:
+            verified[source] = record
+
+    for folder in ("assets/menu/icons", "assets/quick-navigation/icons"):
+        manifest = f"{folder}/sources.json"
+        icons = json.loads(Path(manifest).read_text(encoding="utf-8-sig"))["icons"]
+        if not isinstance(icons, list) or not icons:
+            raise ValueError(f"Missing icon definitions in {manifest}")
+        for icon in icons:
+            name = icon["file"]
+            if not re.fullmatch(r"[\w-]+", name):
+                raise ValueError(f"Invalid icon name in {manifest}")
+            errors = []
+            for ext in ("svg", "png"):
+                path = f"{folder}/{name}.{ext}"
+                if path in images:
+                    data = Path(path).read_bytes()
+                    hashes = {hashlib.sha256(data).hexdigest()}
+                    if ext == "svg":
+                        hashes.add(hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest())
+                    if icon[ext + "Sha256"] not in hashes:
+                        errors.append(f"{ext.upper()} 摘要与清单不符")
+            check(f"{folder}/{name}.svg", f"{folder}/{name}.png", manifest, errors)
+
+    # Gallery artwork drops the backplate. Confirm the documented paths themselves are reused.
+    gallery = "assets/preview/icons/README.md"
+    text = Path(gallery).read_text(encoding="utf-8-sig")
+    links = re.findall(r"`([\w-]+\.svg)`, paths from `(assets/settings/icons/[\w-]+\.svg)`", text)
+    if text.count("paths from") != len(links):
+        raise ValueError(f"Unrecognized SVG source declarations in {gallery}")
+    for name, source in links:
+        output = "assets/preview/icons/" + name
+        errors = []
+        if source in images and output in images:
+            paths = [Counter(node.attrib["d"] for node in ET.parse(path).iter()
+                             if node.tag.split("}")[-1] == "path" and node.get("d"))
+                     for path in (source, output)]
+            if not paths[0] or paths[0] != paths[1]:
+                errors.append("预览图形路径与标注来源不符")
+        check(source, output, gallery, errors)
+    review.evidence["verifiedIconSources"] = verified
+    return declared
+
+
 def resources(review, files, counts):
     ids = "src/resources/resource.h"
     rc = "\n".join(t for p, t in files.items() if p.endswith(".rc"))
@@ -64,7 +143,8 @@ def resources(review, files, counts):
     corpus = ("\n".join(files.values()) + "\n" + packing).replace("\\", "/").lower()
     images = [p for p in worktree("assets") if Path(p).suffix.lower() in
               (".png", ".jpg", ".ico", ".svg", ".webp", ".bmp", ".jpeg") and Path(p).is_file()]
-    for path in sorted(images):
+    declared = icon_sources(review, files, set(images))
+    for path in sorted(set(images) - declared):
         if path.lower() not in corpus:
             basename = Path(path).name.lower() in corpus
             review.add("image-indirect" if basename else "image-no-literal", path, Path(path).name,
@@ -82,7 +162,7 @@ def resources(review, files, counts):
 
 def check(review):
     inventory = audit(review.args.build_dir)
-    review.scope.update(inventory=inventory["scope"], buildTesting=inventory["buildTesting"])
+    review.scope.update(inventory=inventory["scope"], buildTesting=inventory["buildTesting"], iconSources=1)
     review.evidence["sources"] = inventory
     for key in ("unlisted", "headersWithoutPath", "missingFiles"):
         for path in inventory[key]:
@@ -93,5 +173,5 @@ def check(review):
     review.limits.extend([
         "Text candidates only. Overloads, declarations, callbacks, external exports, macros, tests and strings affect counts.",
         "Check conditional compilation, generated headers, API compatibility, dynamic keys and packaging before removal.",
-        "Settings sampled through SD_IPC_FIELDS. Assets and English keys are searched for literals, not loaded."
+        "Settings sampled through SD_IPC_FIELDS. Icon sources are checked against declared derivatives and resource bindings. Other assets and English keys use literal searches."
     ])
