@@ -781,22 +781,8 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         OnTimer(wp);
         return 0;
     case kDesktopPassthroughExitMessage:
-        if (desktopPassthroughIndicator_.OwnsWindow(reinterpret_cast<HWND>(wp)))
-            EndDesktopPassthrough();
-        return 0;
     case WM_HOTKEY:
-        if (settingsWindow_ &&
-            settingsWindow_->IsHotkeyCaptureActive())
-        {
-            settingsWindow_->CaptureRegisteredHotkey(
-                LOWORD(lp), HIWORD(lp));
-            return 0;
-        }
-        if (static_cast<int>(wp) == kQuickNavigationHotkeyId)
-        {
-            ToggleQuickNavigation();
-            return 0;
-        }
+        if (TryHandleSharedShortcut(msg, wp, lp)) return 0;
         if (static_cast<int>(wp) == kGameModeHotkeyId)
         {
             ToggleGameModeHotkey(LOWORD(lp), HIWORD(lp));
@@ -812,18 +798,6 @@ LRESULT DesktopApp::HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
                 !dragDropController_.IsTransportActive() && GetCapture() == nullptr &&
                 !IsDesktopPassthroughPointerDown())
                 SetSoftwareDesktopEnabled(!generalSettings_.softwareDesktopEnabled, true);
-            return 0;
-        }
-        if (static_cast<int>(wp) ==
-            kFloatingDockHotkeyId)
-        {
-            ToggleFloatingDock();
-            return 0;
-        }
-        if (static_cast<int>(wp) ==
-            kDesktopPassthroughHotkeyId)
-        {
-            ToggleDesktopPassthrough();
             return 0;
         }
         break;

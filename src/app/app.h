@@ -4814,6 +4814,10 @@ private:
     LRESULT HandleControlMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     static LRESULT CALLBACK InputWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     LRESULT HandleInputMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    enum class ShortcutSource { DesktopWindow, InputWindow };
+    LRESULT HandleShortcutMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, ShortcutSource source);
+    bool TryHandleSystemKey(HWND hwnd, UINT msg, WPARAM key, LPARAM flags, ShortcutSource source);
+    bool TryHandleSharedShortcut(UINT msg, WPARAM wp, LPARAM lp);
     HWND navigationHotkeyHwnd_ = nullptr;
     UINT taskbarRestartMsg_ = 0;
     // Explorer owns the parent of the desktop overlay. Recreate the overlay

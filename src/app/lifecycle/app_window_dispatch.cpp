@@ -8,7 +8,7 @@
 #include "desktop/desktop_keyboard_rules.h"
 #include "settings/animation_settings.h"
 
-// Static window-procedure dispatch adapters.
+// Window procedures and input dispatch.
 
 void DesktopApp::BeginDesktopInteractionTrace(const wchar_t* reason)
 {
@@ -538,65 +538,17 @@ LRESULT DesktopApp::HandleInputMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         return 0;
     }
     case WM_SYSKEYDOWN:
-    {
         if (!(lp & (1LL << 29)) && snowdesktop::modern_menu::IsKeyboardContextKey(wp,
             (snowdesktop::private_pointer::KeyState(VK_SHIFT) & 0x8000) != 0) &&
             OnKeyDown(wp, (lp & (1LL << 30)) != 0))
             return 0;
-        if ((wp == VK_MENU || wp == VK_CONTROL || wp == VK_SHIFT) &&
-            dragSession_.IsActive() && !dragDropController_.IsTransportActive())
-        {
-            RefreshDragHintFromKeyboard();
-            return 0;
-        }
-        typeToSelectSuppressChar_ = TryHandleFilePreviewKey(wp,
-            (static_cast<ULONG_PTR>(lp) & (ULONG_PTR{1} << 30)) != 0);
-        if (typeToSelectSuppressChar_) { typeToSelectSession_.Reset(); return 0; }
-        if (wp == VK_RETURN && OnKeyDown(wp,
-                (static_cast<ULONG_PTR>(lp) & (ULONG_PTR{1} << 30)) != 0))
-            return 0;
-        using snowdesktop::desktop_keyboard_rules::AltF4Action;
-        const AltF4Action altF4Action =
-            snowdesktop::desktop_keyboard_rules::ResolveAltF4Action(
-                hwnd == inputHwnd_,
-                wp == VK_F4,
-                (static_cast<ULONG_PTR>(lp) &
-                    (ULONG_PTR{1} << 29)) != 0,
-                (static_cast<ULONG_PTR>(lp) &
-                    (ULONG_PTR{1} << 30)) != 0);
-        if (altF4Action != AltF4Action::PassThrough)
-        {
-            if (altF4Action ==
-                AltF4Action::RequestWindowsShutdownDialog)
-                RequestWindowsShutdownDialog();
-            return 0;
-        }
-        if (TryHandlePageNavigationKey(
-                wp,
-                (static_cast<ULONG_PTR>(lp) &
-                    (ULONG_PTR{1} << 30)) != 0))
-            return 0;
-        if ((wp >= 'A' && wp <= 'Z') || (wp >= '0' && wp <= '9'))
-            DispatchLuaWidgetViewKeyEvent(wp, true,
-                (static_cast<ULONG_PTR>(lp) &
-                    (ULONG_PTR{1} << 30)) != 0);
-        break;
-    }
+        [[fallthrough]];
+    case WM_SYSKEYUP:
     case WM_SYSCHAR:
-    {
-        if (typeToSelectSuppressChar_) return 0;
-        if (wp > 0x7f) break;
-        const char key = static_cast<char>(wp);
-        if (!((key >= 'A' && key <= 'Z') ||
-                (key >= 'a' && key <= 'z') ||
-                (key >= '0' && key <= '9')))
-            break;
-        const bool repeated =
-            (static_cast<ULONG_PTR>(lp) & (ULONG_PTR{1} << 30)) != 0;
-        if (!OnKeyDown(static_cast<WPARAM>(key), repeated)) break;
-        UpdateHostInputImePosition();
-        return 0;
-    }
+    case WM_KEYUP:
+    case kDesktopPassthroughExitMessage:
+    case WM_HOTKEY:
+        return HandleShortcutMessage(hwnd, msg, wp, lp, ShortcutSource::InputWindow);
     case WM_IME_CHAR:
     case WM_CHAR:
     {
@@ -638,20 +590,6 @@ LRESULT DesktopApp::HandleInputMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             (static_cast<ULONG_PTR>(lp) & (ULONG_PTR{1} << 30)) != 0);
         return 0;
     }
-    case WM_KEYUP:
-        DispatchLuaWidgetViewKeyEvent(wp, false, false);
-        RefreshDragHintFromKeyboard();
-        return 0;
-    case WM_SYSKEYUP:
-        if ((wp == VK_MENU || wp == VK_CONTROL || wp == VK_SHIFT) &&
-            dragSession_.IsActive() && !dragDropController_.IsTransportActive())
-        {
-            RefreshDragHintFromKeyboard();
-            return 0;
-        }
-        if ((wp >= 'A' && wp <= 'Z') || (wp >= '0' && wp <= '9'))
-            DispatchLuaWidgetViewKeyEvent(wp, false, false);
-        break;
     case WM_KILLFOCUS:
         ClearSelectionForExternalWindow(
             wp ? reinterpret_cast<HWND>(wp) : GetForegroundWindow());
@@ -682,36 +620,6 @@ LRESULT DesktopApp::HandleInputMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
     case WM_TIMER:
         OnTimer(wp);
         return 0;
-    case kDesktopPassthroughExitMessage:
-        if (desktopPassthroughIndicator_.OwnsWindow(reinterpret_cast<HWND>(wp)))
-            EndDesktopPassthrough();
-        return 0;
-    case WM_HOTKEY:
-        if (settingsWindow_ &&
-            settingsWindow_->IsHotkeyCaptureActive())
-        {
-            settingsWindow_->CaptureRegisteredHotkey(
-                LOWORD(lp), HIWORD(lp));
-            return 0;
-        }
-        if (static_cast<int>(wp) == kQuickNavigationHotkeyId)
-        {
-            ToggleQuickNavigation();
-            return 0;
-        }
-        if (static_cast<int>(wp) ==
-            kFloatingDockHotkeyId)
-        {
-            ToggleFloatingDock();
-            return 0;
-        }
-        if (static_cast<int>(wp) ==
-            kDesktopPassthroughHotkeyId)
-        {
-            ToggleDesktopPassthrough();
-            return 0;
-        }
-        break;
     case WM_DESTROY:
         if (navigationHotkeyHwnd_ == hwnd)
         {
@@ -741,4 +649,115 @@ LRESULT DesktopApp::HandleInputMessage(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
         return 0;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+namespace
+{
+bool IsShortcutLetterOrDigit(WPARAM key)
+{
+    return (key >= 'A' && key <= 'Z') || (key >= '0' && key <= '9');
+}
+}
+
+bool DesktopApp::TryHandleSystemKey(
+    HWND hwnd, UINT msg, WPARAM key, LPARAM flags, ShortcutSource source)
+{
+    if ((key == VK_MENU || key == VK_CONTROL || key == VK_SHIFT) &&
+        dragSession_.IsActive() && !dragDropController_.IsTransportActive())
+    {
+        RefreshDragHintFromKeyboard();
+        return true;
+    }
+    if (msg == WM_SYSKEYUP)
+    {
+        if (IsShortcutLetterOrDigit(key))
+            DispatchLuaWidgetViewKeyEvent(key, false, false);
+        return false;
+    }
+
+    const bool repeated = (static_cast<ULONG_PTR>(flags) & (ULONG_PTR{1} << 30)) != 0;
+    typeToSelectSuppressChar_ = TryHandleFilePreviewKey(key, repeated);
+    if (typeToSelectSuppressChar_)
+    {
+        typeToSelectSession_.Reset();
+        return true;
+    }
+    if (key == VK_RETURN && OnKeyDown(key, repeated))
+        return true;
+
+    using snowdesktop::desktop_keyboard_rules::AltF4Action;
+    const auto action = snowdesktop::desktop_keyboard_rules::ResolveAltF4Action(
+        source == ShortcutSource::DesktopWindow || hwnd == inputHwnd_,
+        key == VK_F4, (static_cast<ULONG_PTR>(flags) & (ULONG_PTR{1} << 29)) != 0, repeated);
+    if (action != AltF4Action::PassThrough)
+    {
+        if (action == AltF4Action::RequestWindowsShutdownDialog)
+            RequestWindowsShutdownDialog();
+        return true;
+    }
+    if (TryHandlePageNavigationKey(key, repeated))
+        return true;
+    if (IsShortcutLetterOrDigit(key))
+        DispatchLuaWidgetViewKeyEvent(key, true, repeated);
+    return false;
+}
+
+LRESULT DesktopApp::HandleShortcutMessage(
+    HWND hwnd, UINT msg, WPARAM wp, LPARAM lp, ShortcutSource source)
+{
+    switch (msg)
+    {
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
+        if (TryHandleSystemKey(hwnd, msg, wp, lp, source)) return 0;
+        break;
+    case WM_SYSCHAR:
+    {
+        if (typeToSelectSuppressChar_) return 0;
+        if (!IsShortcutLetterOrDigit(wp) && !(wp >= 'a' && wp <= 'z')) break;
+        const bool repeated = (static_cast<ULONG_PTR>(lp) & (ULONG_PTR{1} << 30)) != 0;
+        if (!OnKeyDown(wp, repeated)) break;
+        if (source == ShortcutSource::InputWindow) UpdateHostInputImePosition();
+        return 0;
+    }
+    case WM_KEYUP:
+        DispatchLuaWidgetViewKeyEvent(wp, false, false);
+        RefreshDragHintFromKeyboard();
+        return 0;
+    case kDesktopPassthroughExitMessage:
+    case WM_HOTKEY:
+        if (TryHandleSharedShortcut(msg, wp, lp)) return 0;
+        break;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+bool DesktopApp::TryHandleSharedShortcut(UINT msg, WPARAM wp, LPARAM lp)
+{
+    if (msg == kDesktopPassthroughExitMessage)
+    {
+        if (desktopPassthroughIndicator_.OwnsWindow(reinterpret_cast<HWND>(wp)))
+            EndDesktopPassthrough();
+        return true;
+    }
+    if (settingsWindow_ && settingsWindow_->IsHotkeyCaptureActive())
+    {
+        settingsWindow_->CaptureRegisteredHotkey(LOWORD(lp), HIWORD(lp));
+        return true;
+    }
+
+    switch (static_cast<int>(wp))
+    {
+    case kQuickNavigationHotkeyId:
+        ToggleQuickNavigation();
+        return true;
+    case kFloatingDockHotkeyId:
+        ToggleFloatingDock();
+        return true;
+    case kDesktopPassthroughHotkeyId:
+        ToggleDesktopPassthrough();
+        return true;
+    default:
+        return false;
+    }
 }
