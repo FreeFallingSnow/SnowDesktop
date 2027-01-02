@@ -3479,7 +3479,7 @@
   "process.desktop": "SnowDesktop Główny proces pulpitu",
   "process.settings": "SnowDesktop Ustawienia (zamknięcie okna zwalnia pamięć tego procesu)",
   "process.recovery": "SnowDesktop Monitorowanie awarii i przywracanie działania",
-  "process.contextMenu": "SnowDesktop Menu kontekstowe systemu Windows",
+  "process.contextMenu": "SnowDesktop Pomocnik rozszerzeń menu kontekstowego",
   "process.thermal": "SnowDesktop Monitor temperatury CPU i GPU",
   "process.rive": "SnowDesktop Renderowanie animacji Rive",
   "process.windowSupport": "SnowDesktop Obsługa okien z uprawnieniami administratora",

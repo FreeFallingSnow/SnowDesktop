@@ -3479,7 +3479,7 @@
   "process.desktop": "SnowDesktop 桌面主程序",
   "process.settings": "SnowDesktop 设置（关闭窗口后释放此进程的内存）",
   "process.recovery": "SnowDesktop 崩溃监护与恢复",
-  "process.contextMenu": "SnowDesktop 系统右键菜单",
+  "process.contextMenu": "SnowDesktop 右键菜单扩展项助手",
   "process.thermal": "SnowDesktop CPU 和 GPU 温度监控",
   "process.rive": "SnowDesktop Rive 动画渲染",
   "process.windowSupport": "SnowDesktop 管理员窗口支持",

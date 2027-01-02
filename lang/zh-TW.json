@@ -3479,7 +3479,7 @@
   "process.desktop": "SnowDesktop 桌面主程式",
   "process.settings": "SnowDesktop 設定（關閉視窗後釋放此處理程序的記憶體）",
   "process.recovery": "SnowDesktop 當機監控與復原",
-  "process.contextMenu": "SnowDesktop 系統右鍵選單",
+  "process.contextMenu": "SnowDesktop 右鍵選單擴充項目助手",
   "process.thermal": "SnowDesktop CPU 與 GPU 溫度監控",
   "process.rive": "SnowDesktop Rive 動畫算繪",
   "process.windowSupport": "SnowDesktop 系統管理員視窗支援",

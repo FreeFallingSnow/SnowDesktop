@@ -3479,7 +3479,7 @@
   "process.desktop": "SnowDesktop Основной процесс рабочего стола",
   "process.settings": "SnowDesktop Настройки (при закрытии окна память этого процесса освобождается)",
   "process.recovery": "SnowDesktop Отслеживание сбоев и восстановление",
-  "process.contextMenu": "SnowDesktop Контекстное меню Windows",
+  "process.contextMenu": "SnowDesktop Помощник расширений контекстного меню",
   "process.thermal": "SnowDesktop Мониторинг температуры ЦП и ГП",
   "process.rive": "SnowDesktop Отрисовка анимаций Rive",
   "process.windowSupport": "SnowDesktop Поддержка окон с правами администратора",

@@ -3479,7 +3479,7 @@
   "process.desktop": "SnowDesktop 데스크톱 호스트",
   "process.settings": "SnowDesktop 설정(창을 닫으면 이 프로세스의 메모리가 해제됩니다)",
   "process.recovery": "SnowDesktop 충돌 감시 및 복구",
-  "process.contextMenu": "SnowDesktop 시스템 우클릭 메뉴",
+  "process.contextMenu": "SnowDesktop 우클릭 메뉴 확장 항목 도우미",
   "process.thermal": "SnowDesktop CPU 및 GPU 온도 모니터링",
   "process.rive": "SnowDesktop Rive 애니메이션 렌더러",
   "process.windowSupport": "SnowDesktop 관리자 권한 창 지원",

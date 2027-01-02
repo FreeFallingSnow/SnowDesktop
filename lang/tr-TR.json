@@ -3479,7 +3479,7 @@
   "process.desktop": "SnowDesktop Ana masaüstü işlemi",
   "process.settings": "SnowDesktop Ayarlar (pencere kapatıldığında bu işlemin belleği serbest bırakılır)",
   "process.recovery": "SnowDesktop Çökme izleme ve kurtarma",
-  "process.contextMenu": "SnowDesktop Windows sağ tıklama menüsü",
+  "process.contextMenu": "SnowDesktop Bağlam menüsü uzantı yardımcısı",
   "process.thermal": "SnowDesktop CPU ve GPU sıcaklık izleyicisi",
   "process.rive": "SnowDesktop Rive animasyon oluşturucusu",
   "process.windowSupport": "SnowDesktop Yönetici yetkili pencereler için destek",

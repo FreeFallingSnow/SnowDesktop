@@ -3479,7 +3479,7 @@
   "process.desktop": "SnowDesktop Processo principal da área de trabalho",
   "process.settings": "SnowDesktop Configurações (fechar a janela libera a memória deste processo)",
   "process.recovery": "SnowDesktop Monitoramento e recuperação após falhas",
-  "process.contextMenu": "SnowDesktop Menu de contexto do Windows",
+  "process.contextMenu": "SnowDesktop Assistente de extensões do menu de contexto",
   "process.thermal": "SnowDesktop Monitor de temperatura da CPU e da GPU",
   "process.rive": "SnowDesktop Renderização de animações Rive",
   "process.windowSupport": "SnowDesktop Suporte a janelas com privilégios de administrador",

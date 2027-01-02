@@ -3479,7 +3479,7 @@
   "process.desktop": "SnowDesktop デスクトップ本体",
   "process.settings": "SnowDesktop 設定（ウィンドウを閉じるとこのプロセスのメモリを解放します）",
   "process.recovery": "SnowDesktop クラッシュの監視と復旧",
-  "process.contextMenu": "SnowDesktop システムの右クリックメニュー",
+  "process.contextMenu": "SnowDesktop 右クリックメニュー拡張項目ヘルパー",
   "process.thermal": "SnowDesktop CPU と GPU の温度監視",
   "process.rive": "SnowDesktop Rive アニメーション描画",
   "process.windowSupport": "SnowDesktop 管理者権限のウィンドウのサポート",

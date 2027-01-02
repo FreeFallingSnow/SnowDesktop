@@ -3479,7 +3479,7 @@
   "process.desktop": "SnowDesktop Desktop host",
   "process.settings": "SnowDesktop Settings (closing the window frees this process’s memory)",
   "process.recovery": "SnowDesktop Crash monitoring and recovery",
-  "process.contextMenu": "SnowDesktop Windows context menu",
+  "process.contextMenu": "SnowDesktop context menu extension helper",
   "process.thermal": "SnowDesktop CPU and GPU temperature monitor",
   "process.rive": "SnowDesktop Rive animation renderer",
   "process.windowSupport": "SnowDesktop Support for elevated windows",

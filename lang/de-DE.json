@@ -3479,7 +3479,7 @@
   "process.desktop": "SnowDesktop Desktop-Hauptprozess",
   "process.settings": "SnowDesktop Einstellungen (beim Schließen des Fensters wird der Speicher dieses Prozesses freigegeben)",
   "process.recovery": "SnowDesktop Absturzüberwachung und Wiederherstellung",
-  "process.contextMenu": "SnowDesktop Windows-Kontextmenü",
+  "process.contextMenu": "SnowDesktop Assistent für Kontextmenüerweiterungen",
   "process.thermal": "SnowDesktop CPU- und GPU-Temperaturüberwachung",
   "process.rive": "SnowDesktop Rive-Animationsrenderer",
   "process.windowSupport": "SnowDesktop Unterstützung für Fenster mit Administratorrechten",
