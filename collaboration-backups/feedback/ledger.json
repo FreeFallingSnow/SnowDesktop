@@ -2280,6 +2280,23 @@
       "rev": 1,
       "action": "add",
       "utc": "2027-01-02T10:20:34.975955+00:00"
+    },
+    {
+      "title": "无需构建的新工具脚本在 begin 处等待已封口的编辑批次",
+      "area": "任务与等待",
+      "priority": "P2",
+      "status": "open",
+      "summary": "同批补充观察：本任务 tool none Independent 计划已获回执，ready-and-wait 仍收到 executing Run，工具增量在等候共同归档。拆分条件是否涉及修复义务等尚未确认。",
+      "next": "复核封口与独立拆分的具体阻断条件，保留原 begin 和 ready 等候进程，不绕过共享输入保护。",
+      "proof": "scripts/build.bat plan audit-reachability 返回 independent=true；原等候进程收到 executing Run，latest stage end arrange。",
+      "source": "observed",
+      "task": "audit-reachability",
+      "batch": "af98f00cdacb4974b1e66ad4bf701735",
+      "run": "db15823ae9b14f67a8a5bab16cc60597",
+      "id": "CF-072",
+      "rev": 2,
+      "action": "update",
+      "utc": "2027-01-02T10:34:46.472244+00:00"
     }
   ]
 }
