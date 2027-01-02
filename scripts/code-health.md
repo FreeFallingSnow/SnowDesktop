@@ -1,5 +1,58 @@
 # C++ 代码健康调查
 
+## 检查未列入工程的源码
+
+在仓库根目录运行。只读取工作树和已有的 Visual Studio 工程，不配置、不编译、不删除文件，也不读取提交历史。
+
+```powershell
+python -B scripts/code_health_sources.py
+```
+
+默认在 `.build` 和 `.build/candidate-slots/*/output` 中按 CMake 生成时间选择最近的工程。可用 `--build-dir <目录>` 指定已有主工程输出目录。工具只读取主解决方案和同一输出目录下的 `dock_minimize32`、`wallpaper_hook32` 解决方案所列的 C++ 工程，忽略遗留的独立 `.vcxproj`。缺少所需工程、检测到生成时间过旧或候选 CMake 清单与当前工作树不符时退出码为 2。此时按[源码清理规则](../.agents/rules/source-layout.md#旧代码与文件清理)核对目标声明，不自动发起构建。
+
+需要查看某个头文件被哪些文件直接包含时，用 `--json` 查询。把示例路径换成清单中的实际路径。
+
+```powershell
+$report = python -B scripts/code_health_sources.py --json | ConvertFrom-Json
+if ($LASTEXITCODE -eq 0) {
+    $report.unlisted
+    $report.headersWithoutPath.'src/winui/system_panel.h'
+}
+```
+
+| 结果字段 | 复核方法 |
+| --- | --- |
+| `unlisted` | 实现未列在 `ClCompile` 中，也未找到从编译单元进入的包含路径。核对是旧实现遗留，还是新文件漏接目标 |
+| `includedOnly` | 实现通过包含进入其他编译单元。核对包含方及条件，不按独立编译单元处理 |
+| `headersWithoutPath` | 头文件或 `.inc` 缺少从编译单元进入的包含路径。值列出直接引用者，可识别仅在旧文件之间互相包含的情况 |
+| `missingFiles` | 工程的 `ClCompile` 或 `ClInclude` 引用了工作树中不存在的文件。核对改名、删除和生成步骤 |
+
+范围沿用下文的三个源码根和生成文件排除项，计入未被忽略的新文件。测试源码只参与追踪包含关系。工具按路径匹配解决方案列出的所有配置和目标，`compiledItems` 是清单收录数，实际编译情况还受配置、目标选择和条件影响。检查输出中的 `BUILD_TESTING`。包含图用双引号字面量、同目录、源码根和常用包含目录近似解析，可能遗漏宏、尖括号、生成文件、PCH 或外部调用，也可能计入关闭的条件分支。退出码 0 表示扫描完成，删除前仍需核实用途。
+
+用 PowerShell 7 把 `python -B scripts/code_health_sources.py --json` 的完整输出通过 `Set-Content -Encoding utf8` 保存到忽略的任务目录。下次加 `--baseline <原报告.json>`，先查 `changes` 的 `added`、`noLongerListed` 和 `remaining`。未再列出的文件可能已删除或重新接入工程。工程集合、配置或源码范围变化后分开查阅两份完整清单。
+
+## 按需静态审查
+
+在仓库根目录选用下列命令。输出为 JSON，`counts` 按规则计数，`findings` 带定位和证据，`evidence` 保存清单与统计。退出码 0 表示完成扫描。非零时检查错误和 `uncovered`，不得报为通过。完整报告保存在各自的忽略任务目录。工具不改源码、不配置工程、不触发产品构建。
+
+```powershell
+python -B scripts/code_health.py cleanup
+python -B scripts/code_health.py logic --unit src/platform/window_support/window_support_runtime.cpp
+python -B scripts/code_health.py structure --lizard "$out/env/Scripts/lizard.exe" --jscpd "$out/js/node_modules/.bin/jscpd.cmd"
+python -B scripts/code_health.py contracts --release v1.0.21.0 --widget-checks
+```
+
+- `cleanup` 复用工程清单，再看标识符只出现一次的函数和成员、停用分支、引用较少的 IPC 设置、资源 ID、图片和语言键。核对同名符号、注册表、回调、动态键与打包消费者。词法结果仅供复核。
+- `logic` 从现有主工程提取 Release x64 的 C++20 参数。用 `--project` 指定共享源码所属目标名，可重复传 `--unit`。结合 Clang 不可达与恒定条件诊断、clang-tidy 和静态分析器检查分支、赋值、空指针、未初始化、移动、所有权及直接包含。核对前置条件是否排除主路径，不能根据一条提示断言必走回退。非标准单文件参数、解析错误或版本不匹配时回到真实工程复查。
+- `structure` 使用下文的 Lizard 和 jscpd，按 `--ccn` 筛选复杂函数（默认 20），对照重复片段两端和生成工程的目标引用及环。包含和职责检查复用 `code_health_architecture.py` 的 `scan()`，缺失时报告未覆盖。引用也可能仅约束构建顺序。
+- `contracts` 对照 Lua 注册、回调、声明、功能、清单读写、内置包权限、命令、控制协议、设置反射和指导。可选 `--release` 使用本地版本标签，仅静态读取。比较删除、疑似改名、参数必填性、约束、类型、初始值和权限变化，核对 `evidence.uncompared` 中缺少的旧格式。可选 `--widget-checks` 复用现有 Release 的 `api-contract`、`docs --list feature`、`docs --check` 和 `scripts/widget-api-check.ps1`。二进制与源码分别判断。动态注册、嵌套校验、迁移及运行语义仍需核查。
+
+用 `--module src/dock` 过滤主路径，保留跨模块分析范围。用 `--baseline <同分区完整报告.json>` 比较同口径结果，查看 `changes.added`、`remaining`、`noLongerReported`。路径、规则和稳定身份用于匹配，行号只供定位。工具失败或范围不同则分别复核。
+
+已有 [MSVC 分析报告](https://learn.microsoft.com/en-us/cpp/build/reference/analyze-code-analysis) 时优先运行 `python -B scripts/code_health_sarif.py before.sarif after.sarif`。SARIF 2.1 使用规则、相对路径及指纹或内嵌源码片段匹配。不同检出目录用 `--baseline-root` 和 `--current-root`。默认旧项缺失列入 `unconfirmed`。核实两次执行成功且目标、规则、配置和覆盖范围一致后才传 `--same-scope`，此时只表示不再报告。已知执行失败、分析目标不一致或缺少匹配依据会拒绝比较。
+
+## 跨版本调查
+
 从两处取候选。第一处是产品源码本身，包括平时少改的公共头、状态所有者、多处实现的同一规则和跨目标依赖。第二处是历代开发分支的共同修改。两组分别取样，再打开调用方核对修改原因；发布前的集中开发、目录迁移、协议常量和独立二进制的相似接线都可能放大指标。
 
 ## 建立可复查的基线

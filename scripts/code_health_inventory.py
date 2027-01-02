@@ -40,20 +40,28 @@ def physical_line_counts(revision):
     return counts
 
 
-def include_edges(revision, files):
+def include_edges(revision, files, *, extra_roots=(), include_dirs=()):
+    """Use a revision for historical inventories or None for the current worktree."""
     includes = defaultdict(set)
     users = defaultdict(set)
-    lines = git("grep", "-I", "-E", r'^[[:space:]]*#[[:space:]]*include[[:space:]]*"',
-                revision, "--", *ROOTS)
+    mode = ["--untracked"] if revision is None else []
+    snapshot = [] if revision is None else [revision]
+    try:
+        lines = git("grep", *mode, "-I", "-E", r'^[[:space:]]*#[[:space:]]*include[[:space:]]*"',
+                    *snapshot, "--", *ROOTS, *extra_roots)
+    except subprocess.CalledProcessError as error:
+        if error.returncode == 1:  # No quoted includes.
+            return includes, users
+        raise
     for line in lines.splitlines():
-        _, path, directive = line.split(":", 2)
+        path, directive = line.split(":", 2 if snapshot else 1)[-2:]
         if path not in files:
             continue
         name = re.search(r'#\s*include\s*"([^"]+)"', directive)
         if not name:
             continue
         source_root = "steam_bridge/src" if path.startswith("steam_bridge/") else "src"
-        for directory in (posixpath.dirname(path), source_root):
+        for directory in (posixpath.dirname(path), source_root, *include_dirs):
             target = posixpath.normpath(posixpath.join(directory, name[1]))
             if target in files:
                 includes[path].add(target)
