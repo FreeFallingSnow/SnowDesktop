@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 588,
+  "revision": 595,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1550,13 +1550,52 @@
       "batch": "c25b39d8b7524234951da832f0a796a4",
       "edit": 0,
       "taskName": "保留全部动效与流畅度并降低双屏静载 CPU GPU 内存和显存"
+    },
+    "b2efa6d1e7fc18ff61e0dbfaaf1e380634e9befb": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r588 / Back up release notes v1.0.22.0 r588",
+      "ledgerBackup": true
+    },
+    "216df034a2a8185db64cb4d27266b5d597d6808e": {
+      "subject": "feat(i18n): 为 25 个进程角色添加 13 种语言的名称 / Add names in 13 languages for 25 process roles",
+      "task": "localized-process-entries-270102",
+      "batch": "10b0a38d188e43ebb2334c71be799ec0",
+      "edit": 8,
+      "taskName": "实现 SnowDesktop 全部进程的独立用途名称与 13 种语言文件说明"
+    },
+    "3a46afe24b932ddf1641b592fd849b325c376943": {
+      "subject": "try(process): 按角色拆分轻量入口并共享宿主（编译通过，待验证） / Share host code across role entry points (build passed, validation pending)",
+      "task": "localized-process-entries-270102",
+      "batch": "10b0a38d188e43ebb2334c71be799ec0",
+      "edit": 8,
+      "taskName": "实现 SnowDesktop 全部进程的独立用途名称与 13 种语言文件说明"
+    },
+    "d288197aa2009a54ba51de956a5366803e0fbda8": {
+      "subject": "feat(process): 部署本地化进程入口和共享的设置资源 / Deploy localized process entry points and shared settings resources",
+      "task": "localized-process-entries-270102",
+      "batch": "68a8c56671bd4452a51312642a7aa32c",
+      "edit": 12,
+      "taskName": "实现 SnowDesktop 全部进程的独立用途名称与 13 种语言文件说明"
+    },
+    "195b862ad31df052f0b2d75e1ce7b1807a434ab7": {
+      "subject": "feat(i18n): 本地化右键菜单扩展项助手名称 / Localize the context menu extension helper name",
+      "task": "helper-icons-270102",
+      "batch": "54ffaef0d88e4b76b9eafa3e3d3ecacc",
+      "edit": 0,
+      "taskName": "补齐 SnowDesktop 辅助程序图标并本地化右键菜单扩展项助手"
+    },
+    "90c1c45de7a43cab6ed058b40645037db61f9cf8": {
+      "subject": "try(resources): 为七个辅助程序嵌入应用图标（编译通过，待验证） / Embed application icons in seven helpers (build passed, validation pending)",
+      "task": "helper-icons-270102",
+      "batch": "54ffaef0d88e4b76b9eafa3e3d3ecacc",
+      "edit": 0,
+      "taskName": "补齐 SnowDesktop 辅助程序图标并本地化右键菜单扩展项助手"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "58ea2fe93eae4b4139923d7f74604409cf75ca3d",
+      "target": "90c1c45de7a43cab6ed058b40645037db61f9cf8",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1818,7 +1857,13 @@
         "6f26897841c9cf62c46e4bf1eb230c4b1f36b6f4",
         "d280871945e85d9097ac2096188feaf77a5cb61c",
         "ee781ef28acef7fe119c7b7a58a12e2af071f024",
-        "58ea2fe93eae4b4139923d7f74604409cf75ca3d"
+        "58ea2fe93eae4b4139923d7f74604409cf75ca3d",
+        "b2efa6d1e7fc18ff61e0dbfaaf1e380634e9befb",
+        "216df034a2a8185db64cb4d27266b5d597d6808e",
+        "3a46afe24b932ddf1641b592fd849b325c376943",
+        "d288197aa2009a54ba51de956a5366803e0fbda8",
+        "195b862ad31df052f0b2d75e1ce7b1807a434ab7",
+        "90c1c45de7a43cab6ed058b40645037db61f9cf8"
       ],
       "prior": []
     }
@@ -13559,6 +13604,34 @@
         "action": "edit",
         "utc": "2027-01-01T16:48:58.797364+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "e45d7d4fd8256ffb9eaca9e23a31c4ca17d1ffbb",
+          "6f26897841c9cf62c46e4bf1eb230c4b1f36b6f4",
+          "58ea2fe93eae4b4139923d7f74604409cf75ca3d"
+        ],
+        "at": "58ea2fe93eae4b4139923d7f74604409cf75ca3d",
+        "changeAt": "58ea2fe93eae4b4139923d7f74604409cf75ca3d",
+        "state": "hold",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Desktop widgets redraw less often during animations and text scrolling.",
+        "enDetail": "",
+        "title": "桌面组件播放动画和滚动文字时，减少了重复绘制。",
+        "detail": "",
+        "reason": "同一项桌面组件重绘优化，沿用原暂缓状态。不把整机负载和缓存差异写入公告。",
+        "evidence": "checked",
+        "proof": "宿主双屏实测。前一轮单个音频组件绘制时共享提交率从 418/418 降至 1/449。本轮用社区桌面歌词 1.1.32 验证通用宿主，14 秒 824 次绘制均使用局部更新，平均 138525 像素。社区版 1.1.33 单独调整刷新节奏，未计入宿主结论。 本轮桌面系统监控的型号滚动在双屏 14 秒静载追踪中，由 416 次主线程局部重绘变为 0 次，复用 28 次合成场景。移入后按原层序绘制，移出后恢复合成，内置录屏核对每个四分之一秒区间均有位移。未承诺跨配置的资源降幅。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-01T17:59:19.001931+00:00",
+        "rev": 3
       }
     ],
     "bar-data-refresh-coalescing": [
@@ -13614,6 +13687,36 @@
         "reviewedFailures": [],
         "action": "add",
         "utc": "2027-01-01T17:21:35.715951+00:00",
+        "rev": 1
+      }
+    ],
+    "localized-process-names": [
+      {
+        "tasks": [],
+        "commits": [
+          "216df034a2a8185db64cb4d27266b5d597d6808e",
+          "3a46afe24b932ddf1641b592fd849b325c376943",
+          "d288197aa2009a54ba51de956a5366803e0fbda8"
+        ],
+        "at": "d288197aa2009a54ba51de956a5366803e0fbda8",
+        "changeAt": "d288197aa2009a54ba51de956a5366803e0fbda8",
+        "state": "include",
+        "kind": "feature",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Windows Task Manager makes it easier to identify SnowDesktop processes for settings, animation rendering and temperature monitoring.",
+        "enDetail": "All 25 programs include descriptions in 13 languages. Closing the settings window exits its process and releases its memory. Windows controls the names and groups shown.",
+        "title": "在 Windows 任务管理器中，更容易分辨 SnowDesktop 的设置、动画渲染和温度监控等进程。",
+        "detail": "25 个程序的用途说明均提供 13 种语言。设置窗口关闭后，独立的设置进程会退出并释放所占内存。Windows 决定实际显示的名称和分组。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "标准构建已激活，四项相关检查通过。已按语言读取 325 个文件说明，核对原版任务管理器简中截图，并通过桌面打开设置、关闭后确认进程退出。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T05:01:01.988800+00:00",
         "rev": 1
       }
     ]
@@ -13701,7 +13804,7 @@
     }
   },
   "publications": [],
-  "updated": "2027-01-01T17:58:45.661206+00:00",
+  "updated": "2027-01-02T05:15:17.509400+00:00",
   "steam": {
     "builds": [
       {
