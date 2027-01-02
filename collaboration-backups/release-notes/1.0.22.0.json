@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 612,
+  "revision": 623,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1671,13 +1671,48 @@
       "batch": "d3cf2ea3079c43078e1b9f0a7b39d98c",
       "edit": 0,
       "taskName": "全量审查数据订阅，补足硬件指标历史、磁盘型号与仓库同类能力规则"
+    },
+    "1206014f6685dde2850ab39a5d268a2776726b44": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r612 / Back up release notes v1.0.22.0 r612",
+      "ledgerBackup": true
+    },
+    "b57743917713e65d858fc0c608b3a757777b962c": {
+      "subject": "try(widget): 单项监控磁盘分为容量和温度视图（组件验证通过，待实机验证） / Split disk capacity and temperature in Single Monitor (widget checks passed, runtime validation pending)",
+      "task": "resource-demand-audit-270102",
+      "batch": "d3cf2ea3079c43078e1b9f0a7b39d98c",
+      "edit": 0,
+      "taskName": "全量审查数据订阅，补足硬件指标历史、磁盘型号与仓库同类能力规则"
+    },
+    "53d1fa8a396da4d99553aad100ca38fb227e7636": {
+      "subject": "feat(i18n): 同步主要 GPU 检测和磁盘命名的 13 语文案 / Localize primary GPU checks and disk labels in 13 languages",
+      "task": "resource-demand-audit-270102",
+      "batch": "d3cf2ea3079c43078e1b9f0a7b39d98c",
+      "edit": 0,
+      "taskName": "全量审查数据订阅，补足硬件指标历史、磁盘型号与仓库同类能力规则"
+    },
+    "89e2bbe00ad6fdef770bec7cfba8222da7a62c7c": {
+      "subject": "try(widget): 修正温度列表边距与取整（组件验证通过，待实机验证） / Correct temperature list insets and rounding (widget checks passed, runtime validation pending)"
+    },
+    "e6df985debd8e2091b273ed5be50e4c395d5320b": {
+      "subject": "feat(widget): 由滚动列表计算内容安全区并提供迁移检查 / Compute list content bounds and expose migration checks",
+      "task": "resource-demand-audit-270102",
+      "batch": "ac95836537b44987a0e94fa9e769f005",
+      "edit": 0,
+      "taskName": "新增 scrollList 并迁移全部内置及社区组件，保留旧接口查询和 lint 提示，审查离线预览"
+    },
+    "dd4b268e2f2fe2e58b0814de524111fb73aa5841": {
+      "subject": "try(widget): 迁移六个内置组件的滚动列表（组件验证通过，待实机验证） / Migrate lists in six bundled widgets (widget checks passed, runtime validation pending)",
+      "task": "resource-demand-audit-270102",
+      "batch": "ac95836537b44987a0e94fa9e769f005",
+      "edit": 0,
+      "taskName": "新增 scrollList 并迁移全部内置及社区组件，保留旧接口查询和 lint 提示，审查离线预览"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "6aaf787f2aee80785202ec3fb68c08079ec7493e",
+      "target": "dd4b268e2f2fe2e58b0814de524111fb73aa5841",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1958,7 +1993,13 @@
         "5e3818b60d8e11015377320b52944c0da4c69c39",
         "676ce1372b00bd2429c77226c8ebfef4f2f326b5",
         "6f0a12dfb91c47d67afe52ee5795d6b15e8fe720",
-        "6aaf787f2aee80785202ec3fb68c08079ec7493e"
+        "6aaf787f2aee80785202ec3fb68c08079ec7493e",
+        "1206014f6685dde2850ab39a5d268a2776726b44",
+        "b57743917713e65d858fc0c608b3a757777b962c",
+        "53d1fa8a396da4d99553aad100ca38fb227e7636",
+        "89e2bbe00ad6fdef770bec7cfba8222da7a62c7c",
+        "e6df985debd8e2091b273ed5be50e4c395d5320b",
+        "dd4b268e2f2fe2e58b0814de524111fb73aa5841"
       ],
       "prior": []
     }
@@ -13986,6 +14027,179 @@
         "action": "add",
         "utc": "2027-01-02T08:17:00.600082+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "ab2fb1c61ba3eafb40a731db79de9129b8b4cd70",
+          "91e621a013f71e8a1b81839752ee917ca8cb11fb",
+          "6f0a12dfb91c47d67afe52ee5795d6b15e8fe720",
+          "53d1fa8a396da4d99553aad100ca38fb227e7636"
+        ],
+        "at": "53d1fa8a396da4d99553aad100ca38fb227e7636",
+        "changeAt": "53d1fa8a396da4d99553aad100ca38fb227e7636",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Expand Enhanced temperature monitoring in General settings to see the CPU and primary GPU models and how their temperatures are read.",
+        "enDetail": "The check selects the GPU with the most dedicated memory independently of widget preferences.",
+        "title": "在「常规」设置中展开「硬件温度增强」，可查看 CPU 和主要 GPU 的型号及温度读取方式。",
+        "detail": "检测自动选择专用显存最大的显卡，不受各组件选卡的影响。",
+        "reason": "检测改为自动选卡，统一主要 GPU 文案。",
+        "evidence": "checked",
+        "proof": "设置展开实测 Intel IPF 与 NVIDIA D3DKMT，核对检测已不读旧状态栏偏好。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T09:16:09.731071+00:00",
+        "rev": 2
+      }
+    ],
+    "lua-device-history": [
+      {
+        "tasks": [],
+        "commits": [
+          "676ce1372b00bd2429c77226c8ebfef4f2f326b5"
+        ],
+        "at": "676ce1372b00bd2429c77226c8ebfef4f2f326b5",
+        "changeAt": "676ce1372b00bd2429c77226c8ebfef4f2f326b5",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Lua widgets can plot the last 60 seconds for individual devices.",
+        "enDetail": "Select a CPU, GPU, memory, battery, disk, volume or network metric. Device identifiers separate individual series. Missing samples retain gaps.",
+        "title": "Lua 组件可为指定设备绘制最近 60 秒的历史曲线。",
+        "detail": "可按指标读取 CPU、显卡、内存、电池、磁盘、卷和网卡的历史值。传入设备标识可分开显示多个设备，缺测时保留空点。",
+        "reason": "增加按指标和设备的历史查询。",
+        "evidence": "checked",
+        "proof": "核对九个历史主题与 31 项指标，在本机观察两条物理盘温度曲线。其他传感器依赖硬件支持。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T09:16:26.947304+00:00",
+        "rev": 1
+      }
+    ],
+    "lua-physical-disk-identity": [
+      {
+        "tasks": [],
+        "commits": [
+          "676ce1372b00bd2429c77226c8ebfef4f2f326b5"
+        ],
+        "at": "676ce1372b00bd2429c77226c8ebfef4f2f326b5",
+        "changeAt": "676ce1372b00bd2429c77226c8ebfef4f2f326b5",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Lua widgets can read physical drive models and capacities.",
+        "enDetail": "Read model and capacityBytes from the disks list in system.storage.io. The fields are omitted when unavailable.",
+        "title": "Lua 组件可读取物理磁盘的型号和容量。",
+        "detail": "在 system.storage.io 的 disks 列表中读取 model 和 capacityBytes。设备未提供时，对应字段为空。",
+        "reason": "独立公开物理磁盘信息。",
+        "evidence": "checked",
+        "proof": "原生核对两盘型号和容量，卡片实测型号，检查系统契约与类型说明。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T09:16:29.190835+00:00",
+        "rev": 1
+      }
+    ],
+    "disk-readout-details": [
+      {
+        "tasks": [],
+        "commits": [
+          "6aaf787f2aee80785202ec3fb68c08079ec7493e",
+          "53d1fa8a396da4d99553aad100ca38fb227e7636"
+        ],
+        "at": "53d1fa8a396da4d99553aad100ca38fb227e7636",
+        "changeAt": "53d1fa8a396da4d99553aad100ca38fb227e7636",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Disk details in System Monitor now show the model, capacity, temperature and busy time for each physical drive.",
+        "enDetail": "The combined read and write graph stays at the top. Unavailable readings show a dash.",
+        "title": "「系统状态」的「磁盘」详情新增各物理盘的型号、容量、温度和忙碌率。",
+        "detail": "顶部保留总读写曲线，设备无法提供的信息显示为短横线。",
+        "reason": "组件代码和数据已核对。通用面板预览不等价于实际弹窗，仍需通过实际入口验收。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T09:16:31.522836+00:00",
+        "rev": 1
+      }
+    ],
+    "api-rules-review": [
+      {
+        "tasks": [],
+        "commits": [
+          "5e3818b60d8e11015377320b52944c0da4c69c39"
+        ],
+        "at": "5e3818b60d8e11015377320b52944c0da4c69c39",
+        "changeAt": "5e3818b60d8e11015377320b52944c0da4c69c39",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "内部审查规则，仅影响开发工作流。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T09:16:34.035010+00:00",
+        "rev": 1
+      }
+    ],
+    "single-monitor-disk-workshop": [
+      {
+        "tasks": [],
+        "commits": [
+          "b57743917713e65d858fc0c608b3a757777b962c",
+          "89e2bbe00ad6fdef770bec7cfba8222da7a62c7c"
+        ],
+        "at": "89e2bbe00ad6fdef770bec7cfba8222da7a62c7c",
+        "changeAt": "89e2bbe00ad6fdef770bec7cfba8222da7a62c7c",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "单项系统监控为创意工坊社区组件，单独分发。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T09:16:52.811092+00:00",
+        "rev": 1
       }
     ]
   },
@@ -14072,7 +14286,7 @@
     }
   },
   "publications": [],
-  "updated": "2027-01-02T08:52:21.600132+00:00",
+  "updated": "2027-01-02T09:23:54.305746+00:00",
   "steam": {
     "builds": [
       {
@@ -14471,6 +14685,30 @@
       }
     },
     "parents": {
+      "89e2bbe00ad6fdef770bec7cfba8222da7a62c7c": [
+        "53d1fa8a396da4d99553aad100ca38fb227e7636"
+      ],
+      "53d1fa8a396da4d99553aad100ca38fb227e7636": [
+        "b57743917713e65d858fc0c608b3a757777b962c"
+      ],
+      "b57743917713e65d858fc0c608b3a757777b962c": [
+        "1206014f6685dde2850ab39a5d268a2776726b44"
+      ],
+      "1206014f6685dde2850ab39a5d268a2776726b44": [
+        "6aaf787f2aee80785202ec3fb68c08079ec7493e"
+      ],
+      "6aaf787f2aee80785202ec3fb68c08079ec7493e": [
+        "6f0a12dfb91c47d67afe52ee5795d6b15e8fe720"
+      ],
+      "6f0a12dfb91c47d67afe52ee5795d6b15e8fe720": [
+        "676ce1372b00bd2429c77226c8ebfef4f2f326b5"
+      ],
+      "676ce1372b00bd2429c77226c8ebfef4f2f326b5": [
+        "5e3818b60d8e11015377320b52944c0da4c69c39"
+      ],
+      "5e3818b60d8e11015377320b52944c0da4c69c39": [
+        "91e621a013f71e8a1b81839752ee917ca8cb11fb"
+      ],
       "91e621a013f71e8a1b81839752ee917ca8cb11fb": [
         "0c08cfd65354e933bc739c62060cea2302f7f0d9"
       ],
