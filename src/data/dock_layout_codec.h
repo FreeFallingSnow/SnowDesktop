@@ -6,9 +6,19 @@
 #include "layout/list_detail_rules.h"
 #include <algorithm>
 #include <ostream>
+#include <string_view>
 
 namespace snowdesktop::dock_layout_codec
 {
+inline DockEntryType TypeFromName(std::string_view type)
+{
+    if (type == "collection") return DockEntryType::Collection;
+    if (type == "folderMapping") return DockEntryType::FolderMapping;
+    if (type == "separator") return DockEntryType::Separator;
+    if (type == "quickSearch") return DockEntryType::QuickSearch;
+    return DockEntryType::DesktopItem;
+}
+
 template<class Decode, class Normalize>
 inline DockEntry Restore(const layout_storage::DockRecord& saved,
     const std::vector<DesktopWidget>& widgets, Decode decode, Normalize normalize)
@@ -17,16 +27,7 @@ inline DockEntry Restore(const layout_storage::DockRecord& saved,
     if (saved.freeOrderSection && *saved.freeOrderSection >= static_cast<int>(DockEntrySection::Fixed) &&
         *saved.freeOrderSection <= static_cast<int>(DockEntrySection::Files))
         entry.freeOrderSection = static_cast<DockEntrySection>(*saved.freeOrderSection);
-    if (saved.type == "collection")
-        entry.type = DockEntryType::Collection;
-    else if (saved.type == "folderMapping")
-        entry.type = DockEntryType::FolderMapping;
-    else if (saved.type == "separator")
-        entry.type = DockEntryType::Separator;
-    else if (saved.type == "quickSearch")
-        entry.type = DockEntryType::QuickSearch;
-    else
-        entry.type = DockEntryType::DesktopItem;
+    entry.type = TypeFromName(saved.type);
     entry.reference = decode(saved.reference);
     if (IsDockLayoutEntry(entry.type)) return entry;
     // Preserve the existing on-disk "collection" reference token. The
@@ -40,6 +41,7 @@ inline DockEntry Restore(const layout_storage::DockRecord& saved,
     }
     if (entry.type == DockEntryType::DesktopItem)
         entry.reference = normalize(entry.reference);
+    if (IsWidgetDockEntryType(entry.type)) return entry;
     entry.keepOnDesktop = saved.keepOnDesktop;
     entry.folderSortMode =
         snowdesktop::folder_sort_rules::NormalizeMode(
@@ -84,22 +86,19 @@ inline DockEntry Restore(const layout_storage::DockRecord& saved,
 template<class Escape>
 inline void Write(std::ostream& file, const DockEntry& entry, Escape escape)
 {
-    if (IsDockLayoutEntry(entry.type))
+    const char* type = entry.type == DockEntryType::Separator ? "separator"
+        : entry.type == DockEntryType::QuickSearch ? "quickSearch"
+        : IsLogicalDockEntryType(entry.type) ? "collection"
+        : entry.type == DockEntryType::FolderMapping ? "folderMapping" : "item";
+    file << "    { \"type\": \"" << type << "\", \"ref\": \"" << escape(entry.reference) << "\"";
+    if (entry.freeOrderSection) file << ", \"freeOrderSection\": " << static_cast<int>(*entry.freeOrderSection);
+    // Widget-backed popups use the referenced widget's view and membership.
+    // Only direct items (including folder shortcuts) own a separate popup.
+    if (entry.type != DockEntryType::DesktopItem)
     {
-        file << "    { \"type\": \"" << (entry.type == DockEntryType::Separator ? "separator" : "quickSearch")
-            << "\", \"ref\": \"" << escape(entry.reference) << "\"";
-        if (entry.freeOrderSection) file << ", \"freeOrderSection\": " << static_cast<int>(*entry.freeOrderSection);
         file << " }";
         return;
     }
-    file << "    { \"type\": \""
-         << (IsLogicalDockEntryType(entry.type)
-                ? "collection"
-                : (entry.type == DockEntryType::FolderMapping
-                    ? "folderMapping" : "item"))
-         << "\", \"ref\": \"" << escape(entry.reference)
-         << "\"";
-    if (entry.freeOrderSection) file << ", \"freeOrderSection\": " << static_cast<int>(*entry.freeOrderSection);
     file << ", \"keepOnDesktop\": " << (entry.keepOnDesktop ? "true" : "false")
          << ", \"folderSortMode\": "
          << snowdesktop::folder_sort_rules::

@@ -1295,7 +1295,13 @@ public:
 private:
     WidgetContainer* storage_ = nullptr;
     void SyncStoragePresentation(WidgetEngine& engine);
-    struct WidgetLoadResult { bool ok = false; bool customStyle = false; };
+    struct WidgetLoadResult
+    {
+        bool ok = false;
+        bool customStyle = false;
+        bool showTitle = false;
+        bool bottomBarHover = true;
+    };
     WidgetLoadResult SafeLoadWidget(WidgetEngine* engine,
         const std::wstring& id, const std::wstring& scriptPath,
         bool preview);
@@ -1306,8 +1312,6 @@ private:
         WidgetEngine* engine, ID2D1DeviceContext* context, RECT frame,
         int columns, int rows, float inheritedBlurRadius,
         float cornerRadius);
-    bool SafeReadFlags(WidgetEngine* engine, const std::wstring& scriptPath,
-        bool& showTitle, bool& bottomBarHover);
     void DrawInternal(ID2D1DeviceContext* context, RECT rect, int state,
         WidgetEngine* engine, bool preview, bool registerBackdrop,
         snowdesktop::widget_runtime::WidgetSurfacePaint* surfacePaint = nullptr);

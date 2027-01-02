@@ -32,7 +32,7 @@
 {"function widget.info", "Inspect the current widget instance.", "Use for identity and instance metadata. Use widget.context for callback-specific geometry."},
 {"function widget.context", "Read the current surface, layout and display context inside a callback.", "Check the surface before relying on panel or bar information. Do not cache geometry across resizes."},
 {"function widget.hasPermission", "Check the instance's current grant before a protected operation.", "A manifest declaration alone does not establish a grant. Handle later revocation too."},
-{"function widget.setTitle", "Change the title displayed by the host.", "Update after a meaningful content change. Preserve localized titles across language changes."},
+{"function widget.setTitle", "Set the running instance's title without saving the layout.", "Pass a non-empty localized string. Set it during initialization and update it when the content or language changes. After layout reload the host uses the package name until the script sets a title again. A user rename or bound storage title takes precedence."},
 {"function widget.openSettings", "Open the host settings for this widget.", "Use for configuration rather than drawing a duplicate of the host settings window."},
 {"function widget.setSettingOptions", "Refresh the choices offered by a declared setting.", "Keep stored choice keys stable when replacing their visible labels."},
 {"function widget.openFloating", "Show a separately positioned floating surface.", "Choose a stable instance-local ID (1-128 UTF-8 bytes, no NUL). Creation can return quotaExceeded at 8 windows per instance or 32 across the host. Use widget.updateFloating to change an existing surface."},

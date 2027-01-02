@@ -707,14 +707,8 @@ public:
     void NotifyDesktopChanged(const std::string& reason);
     void NotifyCalendarChanged(const std::string& reason);
 
-    /**
-     * @brief 读取 Lua 脚本中的布尔标志值
-     * @param scriptPath Lua 脚本文件路径
-     * @param flag 标志名称
-     * @param defaultVal 默认值（脚本中无定义时使用）
-     * @return 布尔标志值
-     */
-    bool ReadBoolFlag(const std::wstring& scriptPath, const char* flag, bool defaultVal) const;
+    /** Read the same per-instance declarations used by the Lua layout helpers. */
+    void ReadWidgetChrome(const std::wstring& widgetId, bool& showTitle, bool& bottomBarHover) const;
 
     /** Resolve the selected host material recipe while retaining custom values. */
     bool ReadCustomAppearance(const std::wstring& widgetId,

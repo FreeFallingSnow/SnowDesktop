@@ -1,10 +1,13 @@
 #include "layout_storage.h"
+#include "widget_layout_fields.h"
+#include "dock_layout_codec.h"
 
 #include "data/atomic_file.h"
 #include "common/json_value.h"
 #include "icons/icon_appearance_codec.h"
 #include "icons/icon_library.h"
 #include "icons/large_icon_config_codec.h"
+#include <algorithm>
 #include <set>
 
 #include <windows.h>
@@ -421,181 +424,168 @@ bool DecodeWidgets(const JsonValue& root, Document& document,
         const JsonValue& object = widgets->array[index];
         const std::string path = "widgets[" + std::to_string(index) + "]";
         WidgetRecord record;
-        if (!ReadRequiredString(object, "id", path + ".id",
-                record.id, error) ||
-            !ReadRequiredString(object, "page", path + ".page",
-                record.page, error) ||
-            !ReadRequiredInteger(object, "x", path + ".x",
-                record.column, error) ||
-            !ReadRequiredInteger(object, "y", path + ".y",
-                record.row, error) ||
-            !ReadInteger(object, "w", path + ".w",
-                record.width, error) ||
-            !ReadInteger(object, "h", path + ".h",
-                record.height, error) ||
-            !ReadString(object, "type", path + ".type",
-                record.type, error) ||
-            !ReadOptionalString(object, "title", path + ".title",
-                record.title, error) ||
-            !ReadOptionalString(object, "customTitle",
-                path + ".customTitle", record.customTitle, error) ||
-            !ReadOptionalString(object, "titleMode", path + ".titleMode",
-                record.titleMode, error) ||
-            !ReadString(object, "demoIconCategory",
-                path + ".demoIconCategory", record.demoIconCategory,
-                error) ||
-            !ReadString(object, "dockIconAssetId", path + ".dockIconAssetId", record.dockIconAssetId, error) ||
-            !ReadString(object, "barChoice", path + ".barChoice", record.barChoice, error) ||
-            !ReadInteger(object, "barPosition", path + ".barPosition", record.barPosition, error) ||
-            !ReadString(object, "dockReturnPage", path + ".dockReturnPage", record.dockReturnPage, error) ||
-            !ReadInteger(object, "dockReturnColumn", path + ".dockReturnColumn", record.dockReturnColumn, error) ||
-            !ReadInteger(object, "dockReturnRow", path + ".dockReturnRow", record.dockReturnRow, error) ||
-            !ReadString(object, "nativeDisplay", path + ".nativeDisplay", record.nativeDisplay, error) ||
-            !ReadString(object, "nativeGroup", path + ".nativeGroup", record.nativeGroup, error) ||
-            !ReadInteger(object, "nativeAnchorX", path + ".nativeAnchorX", record.nativeAnchorX, error) ||
-            !ReadInteger(object, "nativeAnchorY", path + ".nativeAnchorY", record.nativeAnchorY, error) ||
-            !ReadInteger(object, "nativeX", path + ".nativeX", record.nativeX, error) ||
-            !ReadInteger(object, "nativeY", path + ".nativeY", record.nativeY, error) ||
-            !ReadInteger(object, "nativeWidth", path + ".nativeWidth", record.nativeWidth, error) ||
-            !ReadInteger(object, "nativeHeight", path + ".nativeHeight", record.nativeHeight, error) ||
-            !ReadBoolean(object, "nativeStorageLocked", path + ".nativeStorageLocked", record.nativeStorageLocked, error) ||
-            !ReadBoolean(object, "nativeStorageHidden", path + ".nativeStorageHidden", record.nativeStorageHidden, error) ||
-            !ReadOptionalBoolean(object, "nativeStorageHoverOnly", path + ".nativeStorageHoverOnly", record.nativeStorageHoverOnly, error) ||
-            !ReadOptionalBoolean(object, "nativeStorageCollapsed", path + ".nativeStorageCollapsed", record.nativeStorageCollapsed, error) ||
-            !ReadOptionalBoolean(object, "nativeStorageExpandOnHover", path + ".nativeStorageExpandOnHover", record.nativeStorageExpandOnHover, error) ||
-            !ReadInteger(object, "nativeFitAxis", path + ".nativeFitAxis", record.nativeFitAxis, error) ||
-            !ReadInteger(object, "barOrder", path + ".barOrder", record.barOrder, error) ||
-            !ReadInteger(object, "barVisibility", path + ".barVisibility", record.barVisibility, error) ||
-            !ReadBoolean(object, "barShortcut", path + ".barShortcut", record.barShortcut, error) ||
-            !ReadBoolean(object, "barDockPrimary", path + ".barDockPrimary", record.barDockPrimary, error) ||
-            !ReadString(object, "sourceFolderPath",
-                path + ".sourceFolderPath", record.sourceFolderPath,
-                error) ||
-            !ReadString(object, "sourceDesktopItemKey",
-                path + ".sourceDesktopItemKey", record.sourceDesktopItemKey,
-                error) ||
-            !ReadString(object, "collectionRendererId", path + ".collectionRendererId", record.collectionRendererId, error) ||
-            !ReadBoolean(object, "collectionRenderer", path + ".collectionRenderer", record.collectionRenderer, error) ||
-            !ReadString(object, "packageId", path + ".packageId",
-                record.packageId, error) ||
-            !ReadString(object, "packageSourceProvider",
-                path + ".packageSourceProvider",
-                record.packageSourceProvider, error) ||
-            !ReadString(object, "packageSourceExternalItemId",
-                path + ".packageSourceExternalItemId",
-                record.packageSourceExternalItemId, error) ||
-            !ReadString(object, "packageSourceUrl",
-                path + ".packageSourceUrl",
-                record.packageSourceUrl, error) ||
-            !ReadString(object, "activeCategory",
-                path + ".activeCategory", record.activeCategory,
-                error) ||
-            !ReadInteger(object, "scrollOffset", path + ".scrollOffset",
-                record.scrollOffset, error) ||
-            !ReadInteger(object, "tabScrollOffset",
-                path + ".tabScrollOffset", record.tabScrollOffset,
-                error) ||
-            !ReadInteger(object, "folderSortMode",
-                path + ".folderSortMode", record.folderSortMode,
-                error) ||
-            !ReadBoolean(object, "folderSortAscending",
-                path + ".folderSortAscending", record.folderSortAscending,
-                error) ||
-            !ReadBoolean(object, "autoCollect", path + ".autoCollect",
-                record.autoCollect, error) ||
-            !ReadStringArray(object, "autoCollectCategoryIds",
-                path + ".autoCollectCategoryIds",
-                record.autoCollectCategoryIds, error) ||
-            !ReadBoolean(object, "dissolveWhenSingle", path + ".dissolveWhenSingle",
-                record.dissolveWhenSingle, error) ||
-            !ReadBoolean(object, "listMode", path + ".listMode",
-                record.listMode, error) ||
-            !ReadInteger(object, "listColumns", path + ".listColumns",
-                record.listColumns, error) ||
-            !ReadBoolean(object, "fanPopup", path + ".fanPopup",
-                record.fanPopup, error) ||
-            !ReadBoolean(object, "showDetails", path + ".showDetails",
-                record.showDetails, error) ||
-            !ReadBoolean(object, "detailShowModified",
-                path + ".detailShowModified",
-                record.detailShowModified, error) ||
-            !ReadBoolean(object, "detailShowType",
-                path + ".detailShowType",
-                record.detailShowType, error) ||
-            !ReadBoolean(object, "detailShowSize",
-                path + ".detailShowSize",
-                record.detailShowSize, error) ||
-            !ReadOptionalFloat(object, "detailModifiedWidth",
-                path + ".detailModifiedWidth",
-                record.detailModifiedWidth, error) ||
-            !ReadOptionalFloat(object, "detailTypeWidth",
-                path + ".detailTypeWidth",
-                record.detailTypeWidth, error) ||
-            !ReadOptionalFloat(object, "detailSizeWidth",
-                path + ".detailSizeWidth",
-                record.detailSizeWidth, error) ||
-            !ReadOptionalFloat(object, "detailModifiedPosition",
-                path + ".detailModifiedPosition",
-                record.detailModifiedPosition, error) ||
-            !ReadOptionalFloat(object, "detailTypePosition",
-                path + ".detailTypePosition",
-                record.detailTypePosition, error) ||
-            !ReadOptionalFloat(object, "detailSizePosition",
-                path + ".detailSizePosition",
-                record.detailSizePosition, error) ||
-            !ReadString(object, "contentSortColumn",
-                path + ".contentSortColumn",
-                record.contentSortColumn, error) ||
-            !ReadBoolean(object, "contentSortAscending",
-                path + ".contentSortAscending",
-                record.contentSortAscending, error) ||
-            !ReadBoolean(object, "dateHeaders", path + ".dateHeaders",
-                record.dateHeaders, error) ||
-            !ReadBoolean(object, "showFileCategories",
-                path + ".showFileCategories", record.showFileCategories,
-                error) ||
-            !ReadBoolean(object, "showSearchBox", path + ".showSearchBox",
-                record.showSearchBox, error) ||
-            !ReadBoolean(object, "showOnHoverOnly",
-                path + ".showOnHoverOnly", record.showOnHoverOnly,
-                error) ||
-            !ReadBoolean(object, "privacyMode", path + ".privacyMode",
-                record.privacyMode, error) ||
-            !ReadBoolean(object, "positionLocked", path + ".positionLocked",
-                record.positionLocked, error) ||
-            !ReadBoolean(object, "singleCellIconMode", path + ".singleCellIconMode",
-                record.singleCellIconMode, error) ||
-            !ReadBoolean(object, "scrollContainerMode",
-                path + ".scrollContainerMode", record.scrollContainerMode,
-                error) ||
-            !ReadBoolean(object, "titleBarCollapsed",
-                path + ".titleBarCollapsed", record.titleBarCollapsed,
-                error) ||
-            !ReadBoolean(object, "titleBarExpandOnHover",
-                path + ".titleBarExpandOnHover", record.titleBarExpandOnHover,
-                error) ||
-            !ReadBoolean(object, "largeFolderTitleless",
-                path + ".largeFolderTitleless",
-                record.largeFolderTitleless, error) ||
-            !ReadBoolean(object, "keepWhenDesktopHidden",
-                path + ".keepWhenDesktopHidden",
-                record.keepWhenDesktopHidden, error) ||
-            !ReadOptionalBoolean(object, "showTitle", path + ".showTitle",
-                record.showTitle, error) ||
-            !ReadOptionalBoolean(object, "bottomBarHover",
-                path + ".bottomBarHover", record.bottomBarHover, error) ||
-            !ReadOptionalBoolean(object, "userRenamed",
-                path + ".userRenamed", record.userRenamed, error) ||
-            !ReadStringArray(object, "categoryTabOrder", path + ".categoryTabOrder",
-                record.categoryTabOrder, error) ||
-            !ReadStringArray(object, "items", path + ".items",
-                record.items, error) ||
-            !DecodeMissingItems(object, path, record.missingItems, error) ||
-            !ReadStringArray(object, "childWidgets",
-                path + ".childWidgets", record.childWidgets, error))
-        {
+        if (!ReadRequiredString(object, "id", path + ".id", record.id, error) ||
+            !ReadString(object, "type", path + ".type", record.type, error) ||
+            !ReadRequiredString(object, "page", path + ".page", record.page, error) ||
+            !ReadRequiredInteger(object, "x", path + ".x", record.column, error) ||
+            !ReadRequiredInteger(object, "y", path + ".y", record.row, error) ||
+            !ReadInteger(object, "w", path + ".w", record.width, error) ||
+            !ReadInteger(object, "h", path + ".h", record.height, error) ||
+            !ReadOptionalString(object, "titleMode", path + ".titleMode", record.titleMode, error) ||
+            !ReadBoolean(object, "showOnHoverOnly", path + ".showOnHoverOnly", record.showOnHoverOnly, error) ||
+            !ReadBoolean(object, "positionLocked", path + ".positionLocked", record.positionLocked, error) ||
+            !ReadBoolean(object, "keepWhenDesktopHidden", path + ".keepWhenDesktopHidden", record.keepWhenDesktopHidden, error))
             return false;
+
+        // Ignore obsolete copies, including malformed ones, before validation.
+        // A field belonging to this type still gets its full path diagnostic.
+        const widget_layout_codec::Fields fields{widget_layout_codec::TypeFromName(record.type)};
+        const bool legacyTitle = document.widgetTitleSchemaVersion.value_or(0) < 1 || !record.titleMode;
+        if ((legacyTitle || record.titleMode == "custom") &&
+            !ReadOptionalString(object, "customTitle", path + ".customTitle", record.customTitle, error))
+            return false;
+        if (legacyTitle &&
+            !ReadOptionalBoolean(object, "userRenamed", path + ".userRenamed", record.userRenamed, error))
+            return false;
+        if ((legacyTitle || fields.Folder() || (record.titleMode == "custom" && !record.customTitle)) &&
+            !ReadOptionalString(object, "title", path + ".title", record.title, error))
+            return false;
+
+        if (fields.Lua())
+        {
+            if (!ReadString(object, "packageId", path + ".packageId", record.packageId, error) ||
+                !ReadString(object, "packageSourceProvider", path + ".packageSourceProvider", record.packageSourceProvider, error) ||
+                !ReadString(object, "packageSourceExternalItemId", path + ".packageSourceExternalItemId", record.packageSourceExternalItemId, error) ||
+                !ReadString(object, "packageSourceUrl", path + ".packageSourceUrl", record.packageSourceUrl, error) ||
+                !ReadString(object, "barChoice", path + ".barChoice", record.barChoice, error))
+                return false;
         }
+        if (fields.CanPlaceOnBar() &&
+            !ReadInteger(object, "barPosition", path + ".barPosition", record.barPosition, error))
+            return false;
+        const auto position = static_cast<WidgetBarPosition>(record.barPosition);
+        const bool onBar = IsDockWidgetPosition(position) ||
+            (fields.Lua() && position > WidgetBarPosition::Desktop && position <= WidgetBarPosition::StatusMixed);
+        if (onBar &&
+            (!ReadInteger(object, "barOrder", path + ".barOrder", record.barOrder, error) ||
+             !ReadInteger(object, "barVisibility", path + ".barVisibility", record.barVisibility, error)))
+            return false;
+        if (fields.Lua() && onBar &&
+            !ReadBoolean(object, "barShortcut", path + ".barShortcut", record.barShortcut, error))
+            return false;
+        if (fields.Lua() && onBar && !IsDockWidgetPosition(position) && !record.barShortcut &&
+            !ReadBoolean(object, "barDockPrimary", path + ".barDockPrimary", record.barDockPrimary, error))
+            return false;
+
+        if (fields.Storage())
+        {
+            if (!ReadString(object, "dockIconAssetId", path + ".dockIconAssetId", record.dockIconAssetId, error) ||
+                !ReadString(object, "collectionRendererId", path + ".collectionRendererId", record.collectionRendererId, error) ||
+                !ReadInteger(object, "nativeWidth", path + ".nativeWidth", record.nativeWidth, error) ||
+                !ReadInteger(object, "nativeHeight", path + ".nativeHeight", record.nativeHeight, error) ||
+                !ReadOptionalBoolean(object, "nativeStorageHoverOnly", path + ".nativeStorageHoverOnly", record.nativeStorageHoverOnly, error) ||
+                !ReadOptionalBoolean(object, "nativeStorageCollapsed", path + ".nativeStorageCollapsed", record.nativeStorageCollapsed, error) ||
+                !ReadOptionalBoolean(object, "nativeStorageExpandOnHover", path + ".nativeStorageExpandOnHover", record.nativeStorageExpandOnHover, error))
+                return false;
+            if (std::ranges::equal(record.page, std::wstring_view(kDockPageId)) &&
+                (!ReadString(object, "dockReturnPage", path + ".dockReturnPage", record.dockReturnPage, error) ||
+                 !ReadInteger(object, "dockReturnColumn", path + ".dockReturnColumn", record.dockReturnColumn, error) ||
+                 !ReadInteger(object, "dockReturnRow", path + ".dockReturnRow", record.dockReturnRow, error)))
+                return false;
+            if (!ReadBoolean(object, "listMode", path + ".listMode", record.listMode, error) ||
+                !ReadInteger(object, "listColumns", path + ".listColumns", record.listColumns, error) ||
+                !ReadString(object, "contentSortColumn", path + ".contentSortColumn", record.contentSortColumn, error) ||
+                !ReadBoolean(object, "contentSortAscending", path + ".contentSortAscending", record.contentSortAscending, error) ||
+                !ReadBoolean(object, "privacyMode", path + ".privacyMode", record.privacyMode, error) ||
+                !ReadBoolean(object, "singleCellIconMode", path + ".singleCellIconMode", record.singleCellIconMode, error) ||
+                !ReadBoolean(object, "titleBarCollapsed", path + ".titleBarCollapsed", record.titleBarCollapsed, error) ||
+                !ReadBoolean(object, "titleBarExpandOnHover", path + ".titleBarExpandOnHover", record.titleBarExpandOnHover, error) ||
+                !ReadOptionalBoolean(object, "showTitle", path + ".showTitle", record.showTitle, error) ||
+                !ReadInteger(object, "scrollOffset", path + ".scrollOffset", record.scrollOffset, error))
+                return false;
+            const int optionsVersion = document.widgetContentOptionsSchemaVersion.value_or(0);
+            if (optionsVersion < 3 &&
+                !ReadBoolean(object, "showDetails", path + ".showDetails", record.showDetails, error))
+                return false;
+            if (optionsVersion >= 3 &&
+                (!ReadBoolean(object, "detailShowModified", path + ".detailShowModified", record.detailShowModified, error) ||
+                 !ReadBoolean(object, "detailShowType", path + ".detailShowType", record.detailShowType, error) ||
+                 !ReadBoolean(object, "detailShowSize", path + ".detailShowSize", record.detailShowSize, error)))
+                return false;
+            if (optionsVersion < 4 &&
+                (!ReadOptionalFloat(object, "detailModifiedWidth", path + ".detailModifiedWidth", record.detailModifiedWidth, error) ||
+                 !ReadOptionalFloat(object, "detailTypeWidth", path + ".detailTypeWidth", record.detailTypeWidth, error) ||
+                 !ReadOptionalFloat(object, "detailSizeWidth", path + ".detailSizeWidth", record.detailSizeWidth, error)))
+                return false;
+            if (optionsVersion >= 4 &&
+                (!ReadOptionalFloat(object, "detailModifiedPosition", path + ".detailModifiedPosition", record.detailModifiedPosition, error) ||
+                 !ReadOptionalFloat(object, "detailTypePosition", path + ".detailTypePosition", record.detailTypePosition, error) ||
+                 !ReadOptionalFloat(object, "detailSizePosition", path + ".detailSizePosition", record.detailSizePosition, error)))
+                return false;
+        }
+        const bool nativeStorage = fields.Storage() && record.nativeWidth > 0 && record.nativeHeight > 0;
+        if (nativeStorage &&
+            (!ReadBoolean(object, "nativeStorageLocked", path + ".nativeStorageLocked", record.nativeStorageLocked, error) ||
+             !ReadBoolean(object, "nativeStorageHidden", path + ".nativeStorageHidden", record.nativeStorageHidden, error)))
+            return false;
+        const bool nativeCard = fields.CanPlaceOnBar() && position == WidgetBarPosition::NativeDesktop;
+        if ((nativeStorage || nativeCard || record.barShortcut) &&
+            !ReadString(object, "nativeDisplay", path + ".nativeDisplay", record.nativeDisplay, error))
+            return false;
+        if ((nativeStorage || nativeCard || (record.barShortcut && !record.nativeDisplay.empty())) &&
+            (!ReadString(object, "nativeGroup", path + ".nativeGroup", record.nativeGroup, error) ||
+             !ReadInteger(object, "nativeAnchorX", path + ".nativeAnchorX", record.nativeAnchorX, error) ||
+             !ReadInteger(object, "nativeAnchorY", path + ".nativeAnchorY", record.nativeAnchorY, error) ||
+             !ReadInteger(object, "nativeX", path + ".nativeX", record.nativeX, error) ||
+             !ReadInteger(object, "nativeY", path + ".nativeY", record.nativeY, error) ||
+             !ReadInteger(object, "nativeFitAxis", path + ".nativeFitAxis", record.nativeFitAxis, error)))
+            return false;
+
+        if (fields.Collection() &&
+            (!ReadString(object, "demoIconCategory", path + ".demoIconCategory", record.demoIconCategory, error) ||
+             !ReadBoolean(object, "scrollContainerMode", path + ".scrollContainerMode", record.scrollContainerMode, error) ||
+             !ReadBoolean(object, "largeFolderTitleless", path + ".largeFolderTitleless", record.largeFolderTitleless, error) ||
+             !ReadOptionalBoolean(object, "bottomBarHover", path + ".bottomBarHover", record.bottomBarHover, error)))
+            return false;
+        if (fields.DesktopFiles() &&
+            (!ReadBoolean(object, "autoCollect", path + ".autoCollect", record.autoCollect, error) ||
+             !ReadStringArray(object, "autoCollectCategoryIds", path + ".autoCollectCategoryIds", record.autoCollectCategoryIds, error)))
+            return false;
+        if (fields.Folder() &&
+            (!ReadString(object, "sourceFolderPath", path + ".sourceFolderPath", record.sourceFolderPath, error) ||
+             !ReadString(object, "sourceDesktopItemKey", path + ".sourceDesktopItemKey", record.sourceDesktopItemKey, error) ||
+             !ReadInteger(object, "folderSortMode", path + ".folderSortMode", record.folderSortMode, error) ||
+             !ReadBoolean(object, "folderSortAscending", path + ".folderSortAscending", record.folderSortAscending, error)))
+            return false;
+        if (fields.HasFanPopup() &&
+            !ReadBoolean(object, "fanPopup", path + ".fanPopup", record.fanPopup, error))
+            return false;
+        if (fields.HasFileView() &&
+            (!ReadBoolean(object, "dateHeaders", path + ".dateHeaders", record.dateHeaders, error) ||
+             !ReadBoolean(object, "showFileCategories", path + ".showFileCategories", record.showFileCategories, error)))
+            return false;
+        if (fields.HasTabs() &&
+            (!ReadBoolean(object, "showSearchBox", path + ".showSearchBox", record.showSearchBox, error) ||
+             !ReadInteger(object, "tabScrollOffset", path + ".tabScrollOffset", record.tabScrollOffset, error)))
+            return false;
+        if (fields.HasActiveMember() &&
+            !ReadString(object, "activeCategory", path + ".activeCategory", record.activeCategory, error))
+            return false;
+        if (fields.HasCategories() &&
+            !ReadStringArray(object, "categoryTabOrder", path + ".categoryTabOrder", record.categoryTabOrder, error))
+            return false;
+        if (fields.Group() &&
+            !ReadBoolean(object, "dissolveWhenSingle", path + ".dissolveWhenSingle", record.dissolveWhenSingle, error))
+            return false;
+        if (fields.HasChildren() &&
+            !ReadStringArray(object, "childWidgets", path + ".childWidgets", record.childWidgets, error))
+            return false;
+        if (fields.HasItemOrder() &&
+            !ReadStringArray(object, "items", path + ".items", record.items, error))
+            return false;
+        if (fields.OwnsItems() &&
+            !DecodeMissingItems(object, path, record.missingItems, error))
+            return false;
         if (!record.dockIconAssetId.empty() && !IsIconAssetId(record.dockIconAssetId))
             return Fail(error, path + ".dockIconAssetId", "invalid icon library identity");
         document.widgets.push_back(std::move(record));
@@ -621,8 +611,14 @@ bool DecodeDockEntries(const JsonValue& root, Document& document,
             !ReadRequiredString(object, "ref", path + ".ref",
                 record.reference, error) ||
             !ReadOptionalInteger(object, "freeOrderSection", path + ".freeOrderSection",
-                record.freeOrderSection, error) ||
-            !ReadBoolean(object, "keepOnDesktop",
+                record.freeOrderSection, error))
+            return false;
+        if (dock_layout_codec::TypeFromName(record.type) != DockEntryType::DesktopItem)
+        {
+            document.dockEntries.push_back(std::move(record));
+            continue;
+        }
+        if (!ReadBoolean(object, "keepOnDesktop",
                 path + ".keepOnDesktop", record.keepOnDesktop, error) ||
             !ReadInteger(object, "folderSortMode",
                 path + ".folderSortMode", record.folderSortMode, error) ||

@@ -66,7 +66,6 @@ struct WidgetRecord
     std::string sourceDesktopItemKey;
     std::string packageId;
     std::string collectionRendererId;
-    bool collectionRenderer = false;
     std::string packageSourceProvider;
     std::string packageSourceExternalItemId;
     std::string packageSourceUrl;

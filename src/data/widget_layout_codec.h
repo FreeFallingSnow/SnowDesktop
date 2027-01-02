@@ -3,6 +3,7 @@
 #include "common/constants.h"
 #include "common/types.h"
 #include "data/layout_storage.h"
+#include "widget_layout_fields.h"
 #include "layout/folder_sort_rules.h"
 #include "layout/list_detail_rules.h"
 #include <ostream>
@@ -73,24 +74,33 @@ template<class Decode, class NormalizeKey>
 inline void RestoreMembers(const layout_storage::WidgetRecord& saved,
     DesktopWidget& widget, Decode decode, NormalizeKey normalizeKey)
 {
-    widget.activeCategoryId = decode(saved.activeCategory);
-    widget.itemKeys.clear();
-    widget.itemKeys.reserve(saved.items.size());
-    for (const auto& key : saved.items) widget.itemKeys.push_back(decode(key));
-    if (widget.type != DesktopWidgetType::FolderMapping)
+    const Fields fields{widget.type};
+    if (fields.HasActiveMember()) widget.activeCategoryId = decode(saved.activeCategory);
+    if (fields.HasItemOrder())
+    {
+        widget.itemKeys.clear();
+        widget.itemKeys.reserve(saved.items.size());
+        for (const auto& key : saved.items) widget.itemKeys.push_back(decode(key));
+    }
+    if (fields.OwnsItems())
         for (const auto& missing : saved.missingItems)
             widget.missingItems.push_back({normalizeKey(decode(missing.key)),
                 static_cast<size_t>(missing.index), missing.missingSince});
-    widget.childWidgetIds.clear();
-    widget.childWidgetIds.reserve(saved.childWidgets.size());
-    for (const auto& child : saved.childWidgets) widget.childWidgetIds.push_back(decode(child));
+    if (fields.HasChildren())
+    {
+        widget.childWidgetIds.clear();
+        widget.childWidgetIds.reserve(saved.childWidgets.size());
+        for (const auto& child : saved.childWidgets) widget.childWidgetIds.push_back(decode(child));
+    }
 }
 
 inline void RestoreSort(const layout_storage::WidgetRecord& saved, DesktopWidget& widget)
 {
-    widget.folderSortMode = snowdesktop::folder_sort_rules::NormalizeMode(
-        saved.folderSortMode);
-    widget.folderSortAscending = saved.folderSortAscending;
+    if (widget.type == DesktopWidgetType::FolderMapping)
+    {
+        widget.folderSortMode = snowdesktop::folder_sort_rules::NormalizeMode(saved.folderSortMode);
+        widget.folderSortAscending = saved.folderSortAscending;
+    }
     widget.contentSortColumn =
         snowdesktop::list_detail_rules::FromString(
             saved.contentSortColumn);
@@ -105,21 +115,6 @@ inline void RestoreSort(const layout_storage::WidgetRecord& saved, DesktopWidget
             FromLegacyFolderSortMode(widget.folderSortMode);
         widget.contentSortAscending = widget.folderSortAscending;
     }
-}
-
-template<class NormalizeKey>
-inline DesktopWidgetType TypeFromName(const std::wstring& type, NormalizeKey normalizeKey)
-{
-    std::wstring n = normalizeKey(type);
-    if (n == L"FILECATEGORIES" || n == L"FILE_CATEGORIES") return DesktopWidgetType::FileCategories;
-    if (n == L"FOLDERMAPPING" || n == L"FOLDER_MAPPING") return DesktopWidgetType::FolderMapping;
-    if (n == L"COLLECTIONGROUP" || n == L"COLLECTION_GROUP") return DesktopWidgetType::CollectionGroup;
-    if (n == L"FILEGROUP" || n == L"FILE_GROUP") return DesktopWidgetType::FileGroup;
-    if (n == L"LUA" || n == L"LUASCRIPT" || n == L"LUA_SCRIPT") return DesktopWidgetType::LuaScript;
-    if (n == L"LUASTACK" || n == L"LUA_STACK") return DesktopWidgetType::LuaStack;
-    if (n == L"GUIDE") return DesktopWidgetType::Guide;
-    if (n == L"COLLECTION") return DesktopWidgetType::Collection;
-    return DesktopWidgetType::Collection;
 }
 
 inline std::wstring TypeName(DesktopWidgetType type)
@@ -143,44 +138,66 @@ inline std::wstring TypeName(DesktopWidgetType type)
 template<class Escape, class Encode>
 inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Encode encode)
 {
-    const bool hasCustomTitle = !w.customTitle.empty();
+    const Fields fields{w.type};
+    const auto text = [&](const char* key, const std::wstring& value) {
+        if (!value.empty()) file << ", \"" << key << "\": \"" << escape(value) << "\"";
+    };
+    const auto flag = [&](const char* key, bool value, bool defaultValue = false) {
+        if (value != defaultValue) file << ", \"" << key << "\": " << (value ? "true" : "false");
+    };
+    const auto strings = [&](const char* key, const std::vector<std::wstring>& values) {
+        if (values.empty()) return;
+        file << ", \"" << key << "\": [";
+        for (size_t i = 0; i < values.size(); ++i)
+        {
+            if (i) file << ", ";
+            file << "\"" << escape(values[i]) << "\"";
+        }
+        file << "]";
+    };
+
     // An empty page denotes no desktop placement in the existing layout format.
-    const GridCell gridCell = w.barPlacement.ReplacesDesktop() ? GridCell{} : w.gridCell;
+    const GridCell gridCell = fields.CanPlaceOnBar() && w.barPlacement.ReplacesDesktop() ? GridCell{} : w.gridCell;
     file << "    { \"id\": \"" << escape(w.id)
          << "\", \"type\": \"" << escape(TypeName(w.type))
-         << "\", \"title\": \"" << escape(w.title)
-         << "\", \"titleMode\": \"" << (hasCustomTitle ? "custom" : "auto")
-         << "\", \"customTitle\": \"" << escape(w.customTitle)
-         << "\", \"demoIconCategory\": \""
-         << escape(w.demoIconCategory)
-         << "\", \"dockIconAssetId\": \"" << w.dockIconAssetId
-         << "\", \"sourceFolderPath\": \"" << escape(w.FolderSourceAddress())
-         << "\", \"sourceDesktopItemKey\": \"" << escape(w.sourceDesktopItemKey)
-         << "\", \"packageId\": \"" << escape(w.packageId)
-         << "\", \"packageSourceProvider\": \""
-         << escape(w.packageSourceProvider)
-         << "\", \"packageSourceExternalItemId\": \""
-         << escape(w.packageSourceExternalItemId)
-         << "\", \"packageSourceUrl\": \""
-         << escape(w.packageSourceUrl)
-         << "\", \"activeCategory\": \"" << escape(w.activeCategoryId)
          << "\", \"page\": \"" << escape(gridCell.pageId)
          << "\", \"x\": " << gridCell.column
          << ", \"y\": " << gridCell.row
          << ", \"w\": " << std::max(1, w.gridSpan.columns)
          << ", \"h\": " << std::max(1, w.gridSpan.rows);
-    if (w.collectionRenderer) file << ", \"collectionRenderer\": true";
+    file << ", \"titleMode\": \"" << (w.customTitle.empty() ? "auto" : "custom") << "\"";
+    text("customTitle", w.customTitle);
+    if (fields.Folder())
+    {
+        if (w.customTitle.empty()) text("title", w.title);
+        text("sourceFolderPath", w.FolderSourceAddress());
+        text("sourceDesktopItemKey", w.sourceDesktopItemKey);
+    }
+    if (fields.Lua())
+    {
+        text("packageId", w.packageId);
+        text("packageSourceProvider", w.packageSourceProvider);
+        text("packageSourceExternalItemId", w.packageSourceExternalItemId);
+        text("packageSourceUrl", w.packageSourceUrl);
+    }
+    flag("showOnHoverOnly", w.showOnHoverOnly);
+    flag("positionLocked", w.positionLocked);
+    flag("keepWhenDesktopHidden", w.keepWhenDesktopHidden);
     if (w.HasCollectionRenderer()) file << ", \"collectionRendererId\": \"" << escape(w.collectionRendererId) << "\"";
-    if (SupportsStorageRenderer(w.type))
-        file << ", \"nativeStorageHoverOnly\": " << (w.nativeStorageHoverOnly ? "true" : "false")
-             << ", \"nativeStorageCollapsed\": " << (w.nativeStorageCollapsed ? "true" : "false")
-             << ", \"nativeStorageExpandOnHover\": " << (w.nativeStorageExpandOnHover ? "true" : "false");
-    if (gridCell.pageId == kDockPageId && SupportsStorageRenderer(w.type) && !w.dockReturnCell.pageId.empty())
+    if (fields.Storage())
+    {
+        if (!w.dockIconAssetId.empty()) file << ", \"dockIconAssetId\": \"" << w.dockIconAssetId << "\"";
+        // Older documents inherit the software view when a native option is absent.
+        flag("nativeStorageHoverOnly", w.nativeStorageHoverOnly, w.showOnHoverOnly);
+        flag("nativeStorageCollapsed", w.nativeStorageCollapsed, w.titleBarCollapsed);
+        flag("nativeStorageExpandOnHover", w.nativeStorageExpandOnHover, w.titleBarExpandOnHover);
+    }
+    if (gridCell.pageId == kDockPageId && fields.Storage() && !w.dockReturnCell.pageId.empty())
         file << ", \"dockReturnPage\": \"" << escape(w.dockReturnCell.pageId)
              << "\", \"dockReturnColumn\": " << w.dockReturnCell.column
              << ", \"dockReturnRow\": " << w.dockReturnCell.row;
-    const bool storage = SupportsStorageRenderer(w.type) && w.nativeStorageSpan.columns > 0;
-    if (storage || w.barPlacement.Native())
+    const bool storage = fields.Storage() && w.nativeStorageSpan.columns > 0;
+    if (storage || (fields.CanPlaceOnBar() && w.barPlacement.Native()))
     {
         const auto& p = w.nativePlacement;
         if (storage)
@@ -196,98 +213,78 @@ inline void Write(std::ostream& file, const DesktopWidget& w, Escape escape, Enc
              << ", \"nativeX\": " << p.x << ", \"nativeY\": " << p.y
              << ", \"nativeFitAxis\": " << p.fitAxis;
     }
-    if (w.type == DesktopWidgetType::LuaScript && !w.barPlacement.choice.empty())
+    if (fields.Lua() && !w.barPlacement.choice.empty())
         file << ", \"barChoice\": \"" << escape(std::wstring(w.barPlacement.choice.begin(), w.barPlacement.choice.end())) << "\"";
-    if (w.barPlacement.dockPrimary && w.barPlacement.OnStatus()) file << ", \"barDockPrimary\": true";
-    if (w.barPlacement.OnBar())
+    if (fields.CanPlaceOnBar() && w.barPlacement.OnBar())
+    {
         file << ", \"barPosition\": " << static_cast<int>(w.barPlacement.position)
              << ", \"barOrder\": " << w.barPlacement.order
-             << ", \"barVisibility\": " << w.barPlacement.visibility
-             << ", \"barShortcut\": " << (w.barPlacement.shortcut ? "true" : "false");
-    file << ", \"autoCollect\": " << (w.autoCollect ? "true" : "false")
-         << ", \"dissolveWhenSingle\": " << (w.dissolveWhenSingle ? "true" : "false")
-         << ", \"listMode\": " << (w.listMode ? "true" : "false")
-         << ", \"listColumns\": " << snowdesktop::list_detail_rules::ListColumns(w)
-         << ", \"fanPopup\": " << (w.fanPopup ? "true" : "false")
-         << ", \"showDetails\": "
-         << (snowdesktop::list_detail_rules::HasMetadataColumns(
-                w.detailShowModified,
-                w.detailShowType,
-                w.detailShowSize)
-                ? "true" : "false")
-         << ", \"detailShowModified\": "
-         << (w.detailShowModified ? "true" : "false")
-         << ", \"detailShowType\": "
-         << (w.detailShowType ? "true" : "false")
-         << ", \"detailShowSize\": "
-         << (w.detailShowSize ? "true" : "false")
-         << ", \"detailModifiedPosition\": "
-         << w.detailModifiedPosition
-         << ", \"detailTypePosition\": "
-         << w.detailTypePosition
-         << ", \"detailSizePosition\": "
-         << w.detailSizePosition
-         << ", \"contentSortColumn\": \""
-         << snowdesktop::list_detail_rules::ToString(
-                w.contentSortColumn)
-         << "\", \"contentSortAscending\": "
-         << (w.contentSortAscending ? "true" : "false")
-         << ", \"dateHeaders\": " << (w.dateHeaders ? "true" : "false")
-         << ", \"showFileCategories\": " << (w.showFileCategories ? "true" : "false")
-         << ", \"showSearchBox\": " << (w.showSearchBox ? "true" : "false")
-         << ", \"showOnHoverOnly\": " << (w.showOnHoverOnly ? "true" : "false")
-         << ", \"privacyMode\": " << (w.privacyMode ? "true" : "false")
-         << ", \"positionLocked\": " << (w.positionLocked ? "true" : "false")
-         << ", \"singleCellIconMode\": " << (w.singleCellIconMode ? "true" : "false")
-         << ", \"scrollContainerMode\": " << (w.scrollContainerMode ? "true" : "false")
-         << ", \"titleBarCollapsed\": " << (w.titleBarCollapsed ? "true" : "false")
-         << ", \"titleBarExpandOnHover\": " << (w.titleBarExpandOnHover ? "true" : "false")
-         << ", \"largeFolderTitleless\": "
-         << (w.largeFolderTitleless ? "true" : "false")
-         << ", \"keepWhenDesktopHidden\": "
-         << (w.keepWhenDesktopHidden ? "true" : "false")
-         << ", \"showTitle\": " << (w.showTitle ? "true" : "false")
-         << ", \"bottomBarHover\": " << (w.bottomBarHover ? "true" : "false")
-         << ", \"userRenamed\": " << (hasCustomTitle ? "true" : "false")
-         << ", \"scrollOffset\": " << std::max(0, w.scrollOffset)
-         << ", \"tabScrollOffset\": " << std::max(0, w.tabScrollOffset)
-         << ", \"folderSortMode\": "
-         << snowdesktop::folder_sort_rules::
-                NormalizeMode(w.folderSortMode)
-         << ", \"folderSortAscending\": "
-         << (w.folderSortAscending ? "true" : "false")
-         << ", \"autoCollectCategoryIds\": [";
-    for (size_t j = 0; j < w.autoCollectCategoryIds.size(); ++j)
-    {
-        if (j) file << ",";
-        file << "\"" << escape(w.autoCollectCategoryIds[j]) << "\"";
+             << ", \"barVisibility\": " << w.barPlacement.visibility;
+        if (fields.Lua())
+        {
+            flag("barShortcut", w.barPlacement.shortcut);
+            flag("barDockPrimary", w.barPlacement.dockPrimary && w.barPlacement.OnStatus() && !w.barPlacement.shortcut);
+        }
     }
-    file << "], \"categoryTabOrder\": [";
-    for (size_t j = 0; j < w.categoryTabOrder.size(); ++j)
+    if (fields.Storage())
     {
-        if (j) file << ",";
-        file << "\"" << escape(w.categoryTabOrder[j]) << "\"";
+        flag("listMode", w.listMode);
+        file << ", \"listColumns\": " << snowdesktop::list_detail_rules::ListColumns(w);
+        flag("detailShowModified", w.detailShowModified);
+        flag("detailShowType", w.detailShowType);
+        flag("detailShowSize", w.detailShowSize);
+        file << ", \"detailModifiedPosition\": " << w.detailModifiedPosition
+             << ", \"detailTypePosition\": " << w.detailTypePosition
+             << ", \"detailSizePosition\": " << w.detailSizePosition
+             << ", \"contentSortColumn\": \"" << snowdesktop::list_detail_rules::ToString(w.contentSortColumn) << "\"";
+        flag("contentSortAscending", w.contentSortAscending, true);
+        flag("privacyMode", w.privacyMode);
+        flag("singleCellIconMode", w.singleCellIconMode);
+        flag("titleBarCollapsed", w.titleBarCollapsed);
+        flag("titleBarExpandOnHover", w.titleBarExpandOnHover);
+        flag("showTitle", w.showTitle, true);
+        if (w.scrollOffset > 0) file << ", \"scrollOffset\": " << w.scrollOffset;
     }
-    file << "], \"items\": [";
-    for (size_t j = 0; j < w.itemKeys.size(); ++j)
+    if (fields.Collection())
     {
-        file << "\"" << escape(w.itemKeys[j]) << "\"";
-        if (j + 1 != w.itemKeys.size()) file << ", ";
+        text("demoIconCategory", w.demoIconCategory);
+        flag("scrollContainerMode", w.scrollContainerMode);
+        flag("largeFolderTitleless", w.largeFolderTitleless);
+        flag("bottomBarHover", w.bottomBarHover, true);
     }
-    file << "]";
-    if (!w.missingItems.empty() && w.type != DesktopWidgetType::FolderMapping)
+    if (fields.DesktopFiles())
+    {
+        flag("autoCollect", w.autoCollect);
+        strings("autoCollectCategoryIds", w.autoCollectCategoryIds);
+    }
+    if (fields.Folder())
+    {
+        file << ", \"folderSortMode\": " << snowdesktop::folder_sort_rules::NormalizeMode(w.folderSortMode);
+        flag("folderSortAscending", w.folderSortAscending, true);
+    }
+    if (fields.HasFanPopup()) flag("fanPopup", w.fanPopup);
+    if (fields.HasFileView())
+    {
+        flag("dateHeaders", w.dateHeaders);
+        flag("showFileCategories", w.showFileCategories);
+    }
+    if (fields.HasTabs())
+    {
+        flag("showSearchBox", w.showSearchBox);
+        if (w.tabScrollOffset > 0) file << ", \"tabScrollOffset\": " << w.tabScrollOffset;
+    }
+    if (fields.HasActiveMember()) text("activeCategory", w.activeCategoryId);
+    if (fields.HasCategories()) strings("categoryTabOrder", w.categoryTabOrder);
+    if (fields.Group()) flag("dissolveWhenSingle", w.dissolveWhenSingle);
+    if (fields.HasChildren()) strings("childWidgets", w.childWidgetIds);
+    if (fields.HasItemOrder()) strings("items", w.itemKeys);
+    if (fields.OwnsItems() && !w.missingItems.empty())
     {
         std::vector<snowdesktop::layout_storage::MissingItemRecord> missing;
         for (const auto& entry : w.missingItems)
             missing.push_back({encode(entry.key), static_cast<int>(entry.index), entry.missingSince});
         file << ", \"missingItems\": " << snowdesktop::layout_storage::SerializeMissingItems(missing);
     }
-    file << ", \"childWidgets\": [";
-    for (size_t j = 0; j < w.childWidgetIds.size(); ++j)
-    {
-        file << "\"" << escape(w.childWidgetIds[j]) << "\"";
-        if (j + 1 != w.childWidgetIds.size()) file << ", ";
-    }
-    file << "] }";
+    file << " }";
 }
 }

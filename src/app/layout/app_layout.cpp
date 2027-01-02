@@ -30,6 +30,8 @@
 #include "platform/operation_recovery_dialog.h"
 #include <optional>
 #include <set>
+#include <unordered_set>
+#include <string_view>
 #include "layout/collection_titleless_rules.h"
 #include "ui/render/font_cu_rules.h"
 #include "widgets/collection_group_rules.h"
@@ -453,6 +455,12 @@ void DesktopApp::LoadLayoutSlots()
     std::optional<snowdesktop::widget_runtime::WidgetManifestReadScope> widgetManifests;
     if (desktopStartupPresentationPending_ && initialShellReadPending_ && !document.widgets.empty())
         widgetManifests.emplace();
+    // A missing package must not break a user's binding. Collect the owner
+    // links first, independently of the order in which instances were saved.
+    std::unordered_set<std::string_view> boundRenderers;
+    for (const auto& owner : document.widgets)
+        if (!owner.collectionRendererId.empty()) boundRenderers.insert(owner.collectionRendererId);
+
     for (const auto& saved : document.widgets)
     {
         const std::string titleUtf8 = saved.title.value_or("");
@@ -466,25 +474,29 @@ void DesktopApp::LoadLayoutSlots()
         DesktopWidget widget;
         widget.id = Utf8ToWide(saved.id);
         widget.type = WidgetTypeFromJson(Utf8ToWide(saved.type));
-        widget.demoIconCategory = Utf8ToWide(
-            saved.demoIconCategory);
-        widget.dockIconAssetId = saved.dockIconAssetId;
-        widget.sourceFolderPath = Utf8ToWide(saved.sourceFolderPath);
-        widget.sourceDesktopItemKey = Utf8ToWide(saved.sourceDesktopItemKey);
-        widget.packageId = Utf8ToWide(saved.packageId);
-        if (widget.type == DesktopWidgetType::LuaScript)
+        const snowdesktop::widget_layout_codec::Fields fields{widget.type};
+        if (fields.Lua())
         {
+            widget.packageId = Utf8ToWide(saved.packageId);
             const auto manifest = widget.packageId.empty() ? LuaWidgetManifest{} : WidgetEngine::GetWidgetManifest(widget.packageId);
-            widget.collectionRenderer = saved.collectionRenderer || manifest.extendsCollection;
+            widget.collectionRenderer = manifest.extendsCollection ||
+                (!manifest.hasManifest && boundRenderers.contains(saved.id));
             widget.acceptsStorageSources = manifest.acceptsStorageSources;
+            widget.packageSourceProvider = Utf8ToWide(saved.packageSourceProvider);
+            widget.packageSourceExternalItemId = Utf8ToWide(saved.packageSourceExternalItemId);
+            widget.packageSourceUrl = Utf8ToWide(saved.packageSourceUrl);
+            CaptureWidgetPackageSource(widget);
         }
-        if (SupportsStorageRenderer(widget.type)) widget.collectionRendererId = Utf8ToWide(saved.collectionRendererId);
-        widget.packageSourceProvider = Utf8ToWide(
-            saved.packageSourceProvider);
-        widget.packageSourceExternalItemId = Utf8ToWide(
-            saved.packageSourceExternalItemId);
-        widget.packageSourceUrl = Utf8ToWide(saved.packageSourceUrl);
-        CaptureWidgetPackageSource(widget);
+        if (fields.Storage())
+        {
+            widget.dockIconAssetId = saved.dockIconAssetId;
+            widget.collectionRendererId = Utf8ToWide(saved.collectionRendererId);
+        }
+        if (fields.Folder())
+        {
+            widget.sourceFolderPath = Utf8ToWide(saved.sourceFolderPath);
+            widget.sourceDesktopItemKey = Utf8ToWide(saved.sourceDesktopItemKey);
+        }
 
         if (titleUtf8.empty())
         {
@@ -497,6 +509,8 @@ void DesktopApp::LoadLayoutSlots()
             }
             else if (widget.type == DesktopWidgetType::Guide)
                 widget.title = _LW("app.guide.title");
+            else if (fields.Stack())
+                widget.title.clear();
             else if (widget.type == DesktopWidgetType::CollectionGroup)
                 widget.title = _LW("widget.collection_group");
             else if (widget.type == DesktopWidgetType::FileGroup)
@@ -515,94 +529,101 @@ void DesktopApp::LoadLayoutSlots()
         }
 
         snowdesktop::widget_layout_codec::RestorePlacement(saved, widget, Utf8ToWide);
-        widget.autoCollect = saved.autoCollect;
-        for (const auto& category : saved.autoCollectCategoryIds)
-            widget.autoCollectCategoryIds.push_back(Utf8ToWide(category));
-        widget.dissolveWhenSingle = saved.dissolveWhenSingle;
-        widget.listMode = saved.listMode;
-        widget.listColumns = std::clamp(saved.listColumns, 1, 4);
-        widget.fanPopup = saved.fanPopup;
-        if (hasTrustedDetailColumns)
+        widget.showOnHoverOnly = saved.showOnHoverOnly;
+        widget.positionLocked = saved.positionLocked;
+        widget.keepWhenDesktopHidden = saved.keepWhenDesktopHidden;
+        if (fields.Storage())
         {
-            widget.detailShowModified = saved.detailShowModified;
-            widget.detailShowType = saved.detailShowType;
-            widget.detailShowSize = saved.detailShowSize;
-        }
-        else if (saved.showDetails)
-        {
-            widget.detailShowModified = true;
-            widget.detailShowType = true;
-            widget.detailShowSize = true;
-        }
-        snowdesktop::list_detail_rules::DividerPositions positions;
-        if (hasTrustedDetailPositions)
-        {
-            positions.modified = saved.detailModifiedPosition.value_or(
-                snowdesktop::list_detail_rules::
-                    kDefaultModifiedPosition);
-            positions.type = saved.detailTypePosition.value_or(
-                snowdesktop::list_detail_rules::kDefaultTypePosition);
-            positions.size = saved.detailSizePosition.value_or(
-                snowdesktop::list_detail_rules::kDefaultSizePosition);
-        }
-        else
-        {
-            positions = snowdesktop::list_detail_rules::
-                LegacyWidthsToPositions(
-                    saved.detailModifiedWidth.value_or(160.0f),
-                    saved.detailTypeWidth.value_or(120.0f),
-                    saved.detailSizeWidth.value_or(90.0f));
-        }
-        positions = snowdesktop::list_detail_rules::NormalizePositions(
-            widget.detailShowModified,
-            widget.detailShowType,
-            widget.detailShowSize,
-            positions);
-        widget.detailModifiedPosition = positions.modified;
-        widget.detailTypePosition = positions.type;
-        widget.detailSizePosition = positions.size;
-        widget.showDetails = snowdesktop::list_detail_rules::
-            HasMetadataColumns(
+            widget.showTitle = saved.showTitle.value_or(true);
+            widget.privacyMode = saved.privacyMode;
+            widget.singleCellIconMode = saved.singleCellIconMode;
+            widget.titleBarCollapsed = saved.titleBarCollapsed;
+            widget.titleBarExpandOnHover = saved.titleBarExpandOnHover;
+            widget.scrollOffset = std::max(0, saved.scrollOffset);
+            if (fields.HasTabs()) widget.tabScrollOffset = std::max(0, saved.tabScrollOffset);
+            if (fields.Group()) widget.dissolveWhenSingle = saved.dissolveWhenSingle;
+            if (fields.Collection())
+            {
+                widget.demoIconCategory = Utf8ToWide(saved.demoIconCategory);
+                widget.scrollContainerMode = saved.scrollContainerMode;
+                widget.largeFolderTitleless = snowdesktop::collection_titleless_rules::ResolveStoredMode(
+                    document.collectionLargeFolderTitleless, saved.largeFolderTitleless);
+                widget.bottomBarHover = saved.bottomBarHover.value_or(true);
+            }
+            if (fields.DesktopFiles())
+            {
+                widget.autoCollect = saved.autoCollect;
+                for (const auto& category : saved.autoCollectCategoryIds)
+                    widget.autoCollectCategoryIds.push_back(Utf8ToWide(category));
+            }
+            if (fields.HasCategories())
+                for (const auto& id : saved.categoryTabOrder)
+                    widget.categoryTabOrder.push_back(Utf8ToWide(id));
+            snowdesktop::widget_layout_codec::RestoreSort(saved, widget);
+            widget.listMode = saved.listMode;
+            widget.listColumns = std::clamp(saved.listColumns, 1, 4);
+            if (fields.HasFanPopup()) widget.fanPopup = saved.fanPopup;
+            if (hasTrustedDetailColumns)
+            {
+                widget.detailShowModified = saved.detailShowModified;
+                widget.detailShowType = saved.detailShowType;
+                widget.detailShowSize = saved.detailShowSize;
+            }
+            else if (saved.showDetails)
+            {
+                widget.detailShowModified = true;
+                widget.detailShowType = true;
+                widget.detailShowSize = true;
+            }
+            snowdesktop::list_detail_rules::DividerPositions positions;
+            if (hasTrustedDetailPositions)
+            {
+                positions.modified = saved.detailModifiedPosition.value_or(
+                    snowdesktop::list_detail_rules::
+                        kDefaultModifiedPosition);
+                positions.type = saved.detailTypePosition.value_or(
+                    snowdesktop::list_detail_rules::kDefaultTypePosition);
+                positions.size = saved.detailSizePosition.value_or(
+                    snowdesktop::list_detail_rules::kDefaultSizePosition);
+            }
+            else
+            {
+                positions = snowdesktop::list_detail_rules::
+                    LegacyWidthsToPositions(
+                        saved.detailModifiedWidth.value_or(160.0f),
+                        saved.detailTypeWidth.value_or(120.0f),
+                        saved.detailSizeWidth.value_or(90.0f));
+            }
+            positions = snowdesktop::list_detail_rules::NormalizePositions(
                 widget.detailShowModified,
                 widget.detailShowType,
-                widget.detailShowSize);
-        widget.listColumns = snowdesktop::list_detail_rules::ListColumns(widget);
-        widget.dateHeaders =
-            widget.type == DesktopWidgetType::CollectionGroup
-                ? false : saved.dateHeaders;
-        if (widget.type == DesktopWidgetType::FileCategories &&
-            !hasTrustedWidgetContentOptions)
-        {
-            // These fields existed in legacy files but were ignored by the
-            // standalone desktop-files component and were therefore always
-            // saved as false.  Preserve the old visible UI on first upgrade.
-            widget.showFileCategories = true;
-            widget.showSearchBox = true;
+                widget.detailShowSize,
+                positions);
+            widget.detailModifiedPosition = positions.modified;
+            widget.detailTypePosition = positions.type;
+            widget.detailSizePosition = positions.size;
+            widget.showDetails = snowdesktop::list_detail_rules::
+                HasMetadataColumns(
+                    widget.detailShowModified,
+                    widget.detailShowType,
+                    widget.detailShowSize);
+            widget.listColumns = snowdesktop::list_detail_rules::ListColumns(widget);
+            if (fields.HasFileView()) widget.dateHeaders = saved.dateHeaders;
+            if (widget.type == DesktopWidgetType::FileCategories &&
+                !hasTrustedWidgetContentOptions)
+            {
+                // These fields existed in legacy files but were ignored by the
+                // standalone desktop-files component and were therefore always
+                // saved as false.  Preserve the old visible UI on first upgrade.
+                widget.showFileCategories = true;
+                widget.showSearchBox = true;
+            }
+            else
+            {
+                if (fields.HasFileView()) widget.showFileCategories = saved.showFileCategories;
+                if (fields.HasTabs()) widget.showSearchBox = saved.showSearchBox;
+            }
         }
-        else
-        {
-            widget.showFileCategories = saved.showFileCategories;
-            widget.showSearchBox = saved.showSearchBox;
-        }
-        widget.showOnHoverOnly = saved.showOnHoverOnly;
-        widget.privacyMode = saved.privacyMode;
-        widget.positionLocked = saved.positionLocked;
-        widget.scrollContainerMode = saved.scrollContainerMode;
-        widget.singleCellIconMode = saved.singleCellIconMode;
-        widget.titleBarCollapsed = saved.titleBarCollapsed;
-        widget.titleBarExpandOnHover = saved.titleBarExpandOnHover;
-        widget.largeFolderTitleless =
-            widget.type == DesktopWidgetType::Collection &&
-            snowdesktop::collection_titleless_rules::ResolveStoredMode(
-                document.collectionLargeFolderTitleless,
-                saved.largeFolderTitleless);
-        widget.keepWhenDesktopHidden = saved.keepWhenDesktopHidden;
-        widget.showTitle = saved.showTitle.value_or(
-            widget.type != DesktopWidgetType::LuaScript);
-        widget.bottomBarHover = saved.bottomBarHover.value_or(
-            widget.type == DesktopWidgetType::Collection ||
-            widget.type == DesktopWidgetType::LuaScript ||
-            widget.type == DesktopWidgetType::Guide);
 
         if (hasTrustedWidgetTitleMode && hasTitleMode)
         {
@@ -624,7 +645,7 @@ void DesktopApp::LoadLayoutSlots()
                 hasCustomTitle ? customTitleUtf8 : titleUtf8);
             widget.title = widget.customTitle;
         }
-        else if (!widget.title.empty())
+        else if (!titleUtf8.empty())
         {
             bool usesDefaultTitle = false;
             switch (widget.type)
@@ -659,26 +680,12 @@ void DesktopApp::LoadLayoutSlots()
             }
             if (!usesDefaultTitle)
                 widget.customTitle = widget.title;
-            else if (widget.type == DesktopWidgetType::LuaScript &&
-                widget.title != WidgetEngine::GetWidgetDisplayName(
-                    widget.packageId))
-                widget.scriptTitle = widget.title;
+            else if (fields.Lua())
+                widget.title = WidgetEngine::GetWidgetDisplayName(widget.packageId);
         }
         widget.userRenamed = !widget.customTitle.empty();
-        if (widget.customTitle.empty() &&
-            widget.type == DesktopWidgetType::LuaScript &&
-            widget.scriptTitle.empty() && !widget.title.empty() &&
-            !WidgetEngine::IsWidgetDefaultName(
-                widget.packageId, widget.title))
-        {
-            widget.scriptTitle = widget.title;
-        }
-        widget.scrollOffset = std::max(0, saved.scrollOffset);
-        widget.tabScrollOffset = std::max(0, saved.tabScrollOffset);
-        snowdesktop::widget_layout_codec::RestoreSort(saved, widget);
-        for (const auto& id : saved.categoryTabOrder)
-            widget.categoryTabOrder.push_back(Utf8ToWide(id));
         snowdesktop::widget_layout_codec::RestoreMembers(saved, widget, Utf8ToWide, ToUpperInvariant);
+        if (fields.HasItemOrder())
         {
             std::unordered_set<std::wstring> seen;
             std::vector<std::wstring> unique;
@@ -875,7 +882,7 @@ void DesktopApp::LoadLayoutSlots()
     std::unordered_set<std::wstring> storedKeys;
     for (const auto& widget : widgets_)
     {
-        if (widget.type == DesktopWidgetType::FolderMapping) continue;
+        if (!snowdesktop::widget_layout_codec::Fields{widget.type}.OwnsItems()) continue;
         for (const auto& key : widget.itemKeys)
             storedKeys.insert(ToUpperInvariant(key));
         for (const auto& missing : widget.missingItems)
@@ -1426,7 +1433,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
     std::unordered_set<std::wstring> widgetOwnedKeys;
     for (auto& w : widgets_)
     {
-        if (w.type == DesktopWidgetType::FolderMapping) continue;
+        if (!snowdesktop::widget_layout_codec::Fields{w.type}.OwnsItems()) continue;
         for (auto& k : w.itemKeys)
             if (!k.empty())
                 widgetOwnedKeys.insert(ToUpperInvariant(k));
@@ -1532,7 +1539,7 @@ bool DesktopApp::SaveLayoutSlots(bool notifyFailure, bool background, std::wstri
  */
 DesktopWidgetType DesktopApp::WidgetTypeFromJson(const std::wstring& type) const
 {
-    return snowdesktop::widget_layout_codec::TypeFromName(type, ToUpperInvariant);
+    return snowdesktop::widget_layout_codec::TypeFromName(type);
 }
 
 /**

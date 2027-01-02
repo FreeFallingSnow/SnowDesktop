@@ -659,7 +659,6 @@ void DesktopApp::LuaSetWidgetTitle(const std::wstring& widgetId, const std::wstr
         if (widget.collectionRenderer || !widget.customTitle.empty()) return;
         if (widget.title == title) return;
         widget.title = title;
-        SaveLayoutSlots();
         InvalidateRect(hwnd_, nullptr, FALSE);
         return;
     }

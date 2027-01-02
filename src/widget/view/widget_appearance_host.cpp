@@ -10,24 +10,20 @@
 #include <cmath>
 #include <cstdlib>
 
-bool WidgetEngine::ReadBoolFlag(const std::wstring& packageId, const char* flag, bool defaultVal) const
+void WidgetEngine::ReadWidgetChrome(const std::wstring& widgetId,
+    bool& showTitle, bool& bottomBarHover) const
 {
-    for (const auto& w : widgets_)
-    {
-        if (w.valid && Utf8ToWide(w.packageId) == packageId)
-        {
-            lua_State* state = w.state;
-            if (!state) return defaultVal;
-            snowdesktop::lua_runtime::StackGuard stackGuard(state);
-            lua_rawgeti(state, LUA_REGISTRYINDEX, w.ref);
-            if (!lua_istable(state, -1)) { lua_pop(state, 1); return defaultVal; }
-            lua_getfield(state, -1, flag);
-            bool result = lua_isnil(state, -1) ? defaultVal : (lua_toboolean(state, -1) != 0);
-            lua_pop(state, 2);
-            return result;
-        }
-    }
-    return defaultVal;
+    showTitle = false;
+    bottomBarHover = true;
+    const int index = FindWidget(widgetId);
+    if (index < 0 || !widgets_[index].valid) return;
+    auto* state = widgets_[index].state;
+    if (!state) return;
+    snowdesktop::lua_runtime::StackGuard stackGuard(state);
+    lua_getfield(state, LUA_REGISTRYINDEX, "__widget_show_title");
+    showTitle = lua_toboolean(state, -1) != 0;
+    lua_getfield(state, LUA_REGISTRYINDEX, "__widget_bottom_bar_hover");
+    bottomBarHover = lua_isnil(state, -1) || lua_toboolean(state, -1) != 0;
 }
 
 snowdesktop::widget_runtime::WidgetOutlineGeometry WidgetEngine::ResolveWidgetOutline(

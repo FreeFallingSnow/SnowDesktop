@@ -1362,7 +1362,8 @@ function widget.theme() end
 ---@return boolean
 function widget.hasPermission(permission) end
 
----@param title string
+---Set the running instance title. Reapply it on load. User renames take precedence.
+---@param title string Non-empty localized text
 function widget.setTitle(title) end
 
 function widget.openSettings() end

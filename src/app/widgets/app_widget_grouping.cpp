@@ -435,10 +435,7 @@ std::wstring DesktopApp::ApplyWidgetPreviewSettings(POINT screenPoint,
                     return {};
                 }
             }
-            widget.showTitle = widgetEngine_->ReadBoolFlag(
-                settings.packageId, "showTitle", false);
-            widget.bottomBarHover = widgetEngine_->ReadBoolFlag(
-                settings.packageId, "bottomBarHover", true);
+            widgetEngine_->ReadWidgetChrome(widget.id, widget.showTitle, widget.bottomBarHover);
         }
         break;
     default:

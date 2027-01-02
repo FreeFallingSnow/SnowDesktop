@@ -76,6 +76,7 @@ LuaScript::WidgetLoadResult LuaScript::SafeLoadWidget(WidgetEngine* engine,
                 id, scriptPath, kEmptyPreviewStorage);
         else
             result.ok = engine->EnsureWidgetLoaded(id, scriptPath);
+        if (result.ok) engine->ReadWidgetChrome(id, result.showTitle, result.bottomBarHover);
         result.customStyle = engine->HasCustomStyle(id);
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
@@ -122,35 +123,17 @@ bool LuaScript::SafeRenderBackgroundLayer(const std::wstring& id,
     return rendered;
 }
 
-bool LuaScript::SafeReadFlags(WidgetEngine* engine,
-    const std::wstring& scriptPath, bool& showTitle, bool& bottomBarHover)
-{
-    if (!engine) return false;
-    __try
-    {
-        showTitle = engine->ReadBoolFlag(scriptPath, "showTitle", false);
-        bottomBarHover = engine->ReadBoolFlag(scriptPath, "bottomBarHover", true);
-        return true;
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        showTitle = false;
-        bottomBarHover = true;
-        return false;
-    }
-}
-
 /**
  * @brief 绘制 LuaScript 控件
  *
  * 本函数完成以下绘制流程：
  *   1. 获取控件窗口矩形并进行空区域检测；
  *   2. 根据选中/悬停状态选取填充色与边框色，支持从 Personalization 配置读取；
- *   3. 检测 Lua 脚本是否定义了自定义样式（CustomStyle），若有则覆盖默认颜色；
+ *   3. 加载当前实例的标题、底栏声明和自定义样式；
  *   4. 构造 LuaWidgetTheme 结构体并传递给脚本引擎，供 Lua 渲染时参考；
  *   5. 绘制圆角矩形背景；
  *   6. 设置裁剪区域，调用脚本引擎的 RenderWidget 执行 Lua 自定义绘制；
- *   7. 从脚本读取 showTitle / bottomBarHover 等标志位；
+ *   7. 按滚动控件各自的显隐规则绘制滚动条；
  *   8. 按组件底栏与悬停状态决定是否绘制底栏、移动和缩放手柄；
  *   9. 若底栏可见，绘制底部渐变条（无自定义样式时）；
  *  10. 若 showTitle 为 true 且存在标题文本，则绘制控件标题；
@@ -320,12 +303,12 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
     cornerRadiusCu = effectSettings.cornerRadius;
 
     bool customStyle = false;
-    bool widgetOk = false;
+    const auto loadResult = SafeLoadWidget(engine, data_->id, data_->packageId, preview);
+    data_->showTitle = loadResult.showTitle;
+    data_->bottomBarHover = loadResult.bottomBarHover;
+    bool widgetOk = loadResult.ok;
     if (engine)
     {
-        auto loadResult = SafeLoadWidget(
-            engine, data_->id, data_->packageId, preview);
-        widgetOk = loadResult.ok;
         customStyle = loadResult.customStyle;
         if (widgetOk && !preview && boundCollection && storage_) SyncStoragePresentation(*engine);
 
@@ -807,10 +790,6 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
 
     recordingPhase.reset();
     recordingPhase.emplace("widget.composition", "chrome.record", data_->id);
-
-    if (engine && widgetOk)
-        SafeReadFlags(engine, data_->packageId,
-            data_->showTitle, data_->bottomBarHover);
 
     if (engine && widgetOk)
     {
