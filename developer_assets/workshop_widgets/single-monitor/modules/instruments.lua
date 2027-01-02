@@ -115,7 +115,7 @@ local function history(historyValues, field, now, x, y, width, height, maximum, 
     local latest = historyValues[#historyValues]
     if not latest then return end
     -- Keep both rate channels on the same sample clock between timer ticks.
-    local gapMs = field=="diskTemperature" and 18000 or 3000
+    local gapMs = 3000
     local age = now - latest.time
     local finish = latest.timestamp + (age > gapMs and age or 0)
     local points, lastTime, endpoint = {}, nil, nil
@@ -132,7 +132,6 @@ local function history(historyValues, field, now, x, y, width, height, maximum, 
     end
     for _, entry in ipairs(historyValues) do
         local value = entry[field]
-        if field=="diskTemperature" and value then value=math.max(0,value) end
         if value and entry.time >= now - 60000 then
             if lastTime and (entry.timestamp <= lastTime or entry.timestamp - lastTime > gapMs) then flush() end
             local point = { x + width * math.max(0, 1 - (finish - entry.timestamp) / 60000),
@@ -417,12 +416,12 @@ local function gauge(mode,reading,readings,values,now,x,y,w,h,s,t,p,c,format,asp
     end
 end
 
-local function diskSensors(devices,now,x,y,w,h,s,p,c)
+local function diskSensors(devices,x,y,w,h,s,p,c)
     if not devices or #devices==0 then
         label(x,y,w,h,c.unavailable,s*.062,p.sub,"center")
         return
     end
-    local row=math.min(s*.40,math.max(s*.27,h/#devices))
+    local row=math.min(s*.25,math.max(s*.18,h/#devices))
     -- Keep the track at the widget edge and the readings inside the content inset.
     local clip={type="rect",x=0,y=y,width=layout.contentWidth(),height=h}
     local scroll=interaction.scrollList({key="monitor.disks",shape=clip,inset=x,contentHeight=row*#devices})
@@ -433,14 +432,12 @@ local function diskSensors(devices,now,x,y,w,h,s,p,c)
     for i,drive in ipairs(devices) do
         local top=y+(i-1)*row-scroll.offset
         if top+row>y and top<y+h then
-            local size=math.min(row*.22,s*.065)
+            local size=math.min(row*.34,s*.065)
             local temp=drive.temperature and string.format("%.0f °C",drive.temperature) or "—"
-            label(x,top,w*.72,row*.40,drive.id.." · "..drive.model,size,p.text,"start",true)
-            label(x+w*.73,top,w*.27,row*.40,temp,size*1.12,p.text,"end",true)
-            if #drive.points>0 then
-                history(drive.points,"diskTemperature",now,x,top+row*.45,w-s*.015,row*.38,100,p.disk,s,p)
-            else
-                label(x,top+row*.41,w,row*.42,c.history,size*.74,p.sub)
+            label(x,top,w*.70,row,drive.id.." · "..drive.model,size,p.text,"start",true)
+            label(x+w*.73,top,w*.27,row,temp,size*1.18,p.text,"end",true)
+            if i<#devices then
+                draw.line(x,top+row,x+w,top+row,s*.004,p.track,p.trackAlpha)
             end
         end
     end
@@ -495,7 +492,7 @@ function M.render(mode, reading, values, now, c, format)
         bh=math.max(1,h-pad-y)
     end
     if diskTabs and reading.temperatureView then
-        diskSensors(reading.devices,now,x,y,bw,bh,s,p,c)
+        diskSensors(reading.devices,x,y,bw,bh,s,p,c)
     elseif reading.status~="ready" then
         local groupH=math.min(bh,s*0.60)
         local gy=y+(bh-groupH)/2

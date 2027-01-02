@@ -114,16 +114,7 @@ local function diskReadings(m)
     local names={}
     for _,disk in ipairs(disks) do
         local model=disk.model or disk.name
-        local row={id=disk.id,model=model,temperature=disk.temperatureCelsius,points={}}
-        if reading.temperatureView then
-            local points,reason=m.detailHandle:history({metric="temperatureCelsius",diskId=disk.id})
-            if not reason then
-                for _,point in ipairs(points) do
-                    row.points[#row.points+1]={diskTemperature=point.value,timestamp=point.timestamp,time=m.now-point.ageMs}
-                end
-            end
-        end
-        reading.devices[#reading.devices+1]=row
+        reading.devices[#reading.devices+1]={id=disk.id,model=model,temperature=disk.temperatureCelsius}
         if disk.model and disk.model~="" then names[#names+1]=disk.model end
     end
     if #names>0 then reading.diskModel=names[1+math.floor(m.now/7000)%#names] end
@@ -137,20 +128,22 @@ local function sample(m)
     if m.showDetails and (m.mode=="battery" or m.mode=="cpu" or m.mode=="gpu") then
         m.current.info=metrics.details(m.mode,m.current,m.snapshot,m.detailHandle and m.detailHandle:value())
     end
-    -- Resolve automatic GPU selection to its actual adapter before choosing a
-    -- history. Device changes and temporary gaps must not join different GPUs.
-    local identity=m.mode..":"..(m.current.deviceId or selected(m.mode))
-    if m.identity~=identity then
-        m.history=m.histories[identity] or {}
-        if metrics.sharedHistory[m.mode] then m.histories[identity]=m.history end
-        m.identity=identity
-    end
-    metrics.append(m.history,m.now,m.current)
     local gpuMode=hasDevices(m.mode)
-    local gpuHistory=gpuMode and m.current.deviceId
-    if (m.handle and metrics.sharedHistory[m.mode] and (not gpuMode or gpuHistory)) then
-        local points,reason=m.handle:history(gpuHistory and {adapterId=m.current.deviceId} or nil)
-        if not reason then metrics.mergeHistory(m.history,m.now,m.mode,points) end
+    if metrics.hasChart(m.mode) then
+        -- Use the resolved device, never the automatic selector, as a series key.
+        local identity=m.mode..":"..(m.current.deviceId or selected(m.mode))
+        if m.identity~=identity then
+            m.history=m.histories[identity] or {}
+            m.histories[identity]=m.history
+            m.identity=identity
+        end
+        metrics.append(m.history,m.now,m.current)
+        if m.handle and (not gpuMode or m.current.deviceId) then
+            local points,reason=m.handle:history(gpuMode and {adapterId=m.current.deviceId} or nil)
+            if not reason then metrics.mergeHistory(m.history,m.now,m.mode,points) end
+        end
+    elseif m.identity then
+        m.history,m.identity={},nil
     end
     m.choices={}
     if gpuMode and m.snapshot and m.snapshot.available then
@@ -170,7 +163,7 @@ end
 -- Live instances use only real local samples and the host's shared history.
 local function previewHistory(m)
     local fields=metrics.rateFields[m.mode]
-    if m.current.status~="ready" or (m.mode~="cpu" and m.mode~="gpu" and not fields) then return end
+    if m.current.status~="ready" or not metrics.hasChart(m.mode) then return end
     m.history={}
     local pattern={0.6,0.9,0.72,1.4,0.98,1.7,1.1,0.82,0.45,0.65,0.52,0.9,0.4,0.62,0.94,
         0.72,1.25,1.65,1.05,1.4,0.95,0.7,0.55,0.3,0.65,0.9,0.76,0.6,0.9,1}

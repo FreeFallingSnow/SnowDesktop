@@ -2,7 +2,9 @@ local M = {}
 
 M.order = { "cpu", "gpu", "memory", "vram", "battery", "disk", "network", "disk_io" }
 M.rateFields = { network = { "download", "upload" }, disk_io = { "read", "write" } }
-M.sharedHistory = { cpu=true, gpu=true, memory=true, vram=true, battery=true, network=true, disk_io=true }
+function M.hasChart(mode)
+    return mode=="cpu" or mode=="gpu" or M.rateFields[mode]~=nil
+end
 M.sources = {
     cpu = { topic = "system.cpu", permission = "system.performance.read", age = 1000 },
     gpu = { topic = "system.gpu", permission = "system.performance.read", age = 1000 },
@@ -193,11 +195,6 @@ function M.append(history, now, reading)
 end
 
 function M.mergeHistory(history, now, mode, points)
-    if mode=="vram" then
-        local available=false
-        for _,point in ipairs(points) do available=available or M.number(point.secondary) end
-        if not available then return end
-    end
     local fields=M.rateFields[mode]
     local byTimestamp={}
     for _,point in ipairs(history) do
@@ -210,9 +207,7 @@ function M.mergeHistory(history, now, mode, points)
                 entry[fields[1]]=M.number(point.value) and point.value or nil
                 entry[fields[2]]=M.number(point.secondary) and point.secondary or nil
             else
-                local reading=point.value
-                if mode=="vram" then reading=point.secondary end
-                entry.value=M.percent(reading)
+                entry.value=M.percent(point.value)
             end
             byTimestamp[math.floor(point.timestamp/1000)]=entry
         end
