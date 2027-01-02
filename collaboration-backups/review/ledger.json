@@ -61784,6 +61784,78 @@
       "summary": "修正仅查包校验器造成的文档误报，清单运行时读取器中存在该字段。",
       "priority": "unrated",
       "proof": "5c2f26971 · titleKeys · widget_engine.cpp 调用 ReadWidgetScriptManifest，widget_script_manifest.cpp:212 从根对象读取。当前和发布版按相同规则复查。字段存在不代表包校验或签名信任。"
+    },
+    {
+      "id": "SR-1800",
+      "rev": 2,
+      "action": "decide",
+      "task": "task-87f9e2ab35a14b76a134da2e12fe3d29",
+      "utc": "2027-01-02T12:40:42.967358+00:00",
+      "source": "code",
+      "status": "accepted",
+      "summary": "旧定位已失效，按 SR-2979 继续追踪同一问题。保留后继单待审。",
+      "priority": "unrated",
+      "proof": "ApplyPrefetchedChildren 的回调签名已变，modern_menu.cpp:3446 仍调用同一方法。现有 CCN 24。 对照当前完整结构报告与上次结构报告，旧签名或指纹不再出现。"
+    },
+    {
+      "id": "SR-1847",
+      "rev": 2,
+      "action": "decide",
+      "task": "task-87f9e2ab35a14b76a134da2e12fe3d29",
+      "utc": "2027-01-02T12:40:42.967358+00:00",
+      "source": "code",
+      "status": "accepted",
+      "summary": "旧定位已失效，按 SR-2980 继续追踪同一问题。保留后继单待审。",
+      "priority": "unrated",
+      "proof": "旧 LintInlineDescriptor 已拆为 LintDescriptor 和 LintShrinkRisk。widget_author_lint.cpp:668 经 565 调用，Lizard 复核 CCN 分别为 11 和 44。 对照当前完整结构报告与上次结构报告，旧签名或指纹不再出现。"
+    },
+    {
+      "id": "SR-2374",
+      "rev": 2,
+      "action": "decide",
+      "task": "task-87f9e2ab35a14b76a134da2e12fe3d29",
+      "utc": "2027-01-02T12:40:42.967358+00:00",
+      "source": "code",
+      "status": "accepted",
+      "summary": "旧定位已失效，按 SR-2984 继续追踪同一问题。保留后继单待审。",
+      "priority": "unrated",
+      "proof": "tools/snowwidget/main.cpp:452 的 RunPreviewHost 改变签名，1658 仍调用该函数，现有 CCN 138。 对照当前完整结构报告与上次结构报告，旧签名或指纹不再出现。"
+    },
+    {
+      "id": "SR-2704",
+      "rev": 2,
+      "action": "decide",
+      "task": "task-87f9e2ab35a14b76a134da2e12fe3d29",
+      "utc": "2027-01-02T12:40:42.967358+00:00",
+      "source": "code",
+      "status": "accepted",
+      "summary": "旧定位已失效，按 SR-2985 继续追踪同一问题。保留后继单待审。",
+      "priority": "unrated",
+      "proof": "lua_UiTextInput 与 lua_UiTextArea 的字体及焦点配色重复段，现定位 widget_control_lua.cpp:79 和 305，共 108 tokens。 对照当前完整结构报告与上次结构报告，旧签名或指纹不再出现。"
+    },
+    {
+      "id": "SR-2707",
+      "rev": 2,
+      "action": "decide",
+      "task": "task-87f9e2ab35a14b76a134da2e12fe3d29",
+      "utc": "2027-01-02T12:40:42.967358+00:00",
+      "source": "code",
+      "status": "accepted",
+      "summary": "旧定位已失效，按 SR-2986 继续追踪同一问题。保留后继单待审。",
+      "priority": "unrated",
+      "proof": "lua_UiTextInput 与 lua_UiTextArea 的输入状态注册重复段，现定位 widget_control_lua.cpp:221 和 392，共 132 tokens。 对照当前完整结构报告与上次结构报告，旧签名或指纹不再出现。"
+    },
+    {
+      "id": "SR-856",
+      "rev": 2,
+      "action": "decide",
+      "task": "task-87f9e2ab35a14b76a134da2e12fe3d29",
+      "utc": "2027-01-02T12:40:42.967358+00:00",
+      "source": "code",
+      "status": "fixed",
+      "summary": "当前版本已将工作区域选择独立为 QuickNavigationPanelArea，原函数仍负责计算面板尺寸。",
+      "priority": "unrated",
+      "proof": "src/app/navigation/app_quick_navigation_layout.cpp:20、46。复核现有源码，GetQuickNavigationRect 调用 QuickNavigationPanelArea，Lizard 复测原函数 CCN 从 24 降至 16，区域函数 CCN 5。仅验证结构。"
     }
   ]
 }
