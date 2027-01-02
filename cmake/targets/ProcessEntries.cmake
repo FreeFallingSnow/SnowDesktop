@@ -24,7 +24,9 @@ function(snowdesktop_process_entry role switch)
             VS_GLOBAL_ProjectPriFileName "resources.pri"
             VS_GLOBAL_GeneratedFilesDir "generated\\desktop-entry\\$(Configuration)\\")
         add_dependencies(${target} SnowDesktop)
-        target_sources(${target} PRIVATE "${SNOWDESKTOP_EXE_VERSION_RESOURCE}")
+        target_sources(${target} PRIVATE
+            "${SNOWDESKTOP_EXE_VERSION_RESOURCE}"
+            "${CMAKE_SOURCE_DIR}/cmake/desktop_heap.manifest")
     else()
         set_target_properties(${target} PROPERTIES OUTPUT_NAME "SnowDesktop.${role}")
         target_compile_definitions(${target} PRIVATE "SNOWDESKTOP_ROLE_SWITCH=L\"${switch}\"")
