@@ -435,9 +435,9 @@ return widget.define({
         if request.id == "reading.menu" then return barMenu(context) end
         return dashboardMenu(model, request)
     end,
-    statusBar = bar, dock = bar, panel = details.render, previewSurface = details.previewSurface,
+    statusBar = bar, dock = bar, panel = details.render, surfaceOptions = details.surfaceOptions,
     event = function(context, model, event)
-        if barAction(context, event) or details.action(model, event) then return end
+        if barAction(context, event) or details.action(context, event) then return end
         if event.kind == "schedule" and event.id == "cards.rotate" and next(rotating) then
             widget.invalidate()
         end

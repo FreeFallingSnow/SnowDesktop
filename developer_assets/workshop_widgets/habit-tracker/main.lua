@@ -194,8 +194,7 @@ local function handleAction(model, value)
     local id = value.id
     if id == "habit.toggle" then return toggleDate(model, value.value, model.today) end
     if id == "habit.open" and fields[value.value] and habitName(value.value) ~= "" then
-        widget.openPanel(historyPanelOptions(model, value.value))
-        return true
+        return widget.openSurface("panel", "history", value.value)
     end
 
     local detail = model.detail
@@ -537,12 +536,12 @@ return widget.define({
     setup = setup,
     view = desktop,
     panel = function(context, model) return detailView(context, model, weekdays) end,
-    previewSurface = function(_, model, surface, variant)
+    surfaceOptions = function(context, model, surface, variant, slot)
         if surface ~= "panel" or (variant and variant ~= "history" and variant ~= "order") then return nil end
-        local habit = model.habits[1]
-        if not habit then return nil end
-        local options = historyPanelOptions(model, habit.slot)
-        refreshDetail(model)
+        if context.preview and model.habits[1] then slot = model.habits[1].slot end
+        if not fields[slot] or habitName(slot) == "" then return nil end
+        local options = historyPanelOptions(model, slot)
+        if context.preview then refreshDetail(model) end
         model.detail.sorting = variant == "order"
         return options
     end,

@@ -105,12 +105,7 @@ function online.prepare(item, format)
     return state,{title=labels.title,width=530,height=580}
 end
 
-function online.open(item, format)
-    local state,options = online.prepare(item, format)
-    widget.openPanel(options)
-    search(state)
-    return state
-end
+online.search = search
 
 local function thumbnailReady(cover)
     return cover.image and resource.status(cover.image).state == "ready"

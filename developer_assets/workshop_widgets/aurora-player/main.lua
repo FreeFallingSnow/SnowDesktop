@@ -1038,34 +1038,30 @@ local function playerPage(context, model)
     end)
 end
 
-local function previewSurface(context, model, surface, variant)
-    if not model.preview then return nil end
+local function surfaceOptions(context, model, surface, variant, navigation)
     local playback, audio = model.localPlayback, model.systemAudio
-    if context.surface=="dock" and (surface=="dock-panel" or surface=="dock-panel-vertical") then
+    if (context.surface=="dock" and (surface=="dock-panel" or surface=="dock-panel-vertical")) or
+        (context.surface=="statusBar" and surface=="status-panel") then
         local page = variant or "player"
         if page~="player" and page~="options" and page~="audio" and
             not (page=="playlist" and localPlayback.isLocal(playback)) then return nil end
-        -- Dock tools navigate inside the original titleless player window.
+        -- Bar tools navigate inside the original titleless player window.
         local root = localPlayback.preparePage(playback,"player",true)
         if page=="player" then return root end
         return localPlayback.preparePage(playback,page)
     end
     if surface=="panel" then
         local page = variant or "options"
+        if navigation=="inside" then
+            if page~="options" and page~="playlist" and page~="audio" and page~="player" then return nil end
+            return localPlayback.preparePage(playback,page)
+        end
         -- The desktop context menu also exposes the playlist in system mode.
         if page=="options" or page=="playlist" then
             return localPlayback.preparePage(playback,page,true)
         end
-        if page~="audio" then return nil end
-    elseif surface=="popover" then
-        if variant and variant~="audio" and variant~="menu" then return nil end
-    else
-        return nil
     end
-    local anchor = variant=="menu" and "aurora.surface" or "system.audio.open"
-    local options,row = systemAudio.preparePopover(audio,anchor,localPlayback.isLocal(playback))
-    if surface=="panel" then return systemAudio.preparePanel(audio,options,row) end
-    return options
+    return systemAudio.surfaceOptions(audio,surface,variant,localPlayback.isLocal(playback))
 end
 
 local function seekRelative(model, delta)
@@ -1116,16 +1112,18 @@ local function event(context, model, value)
         widget.closePanel()
         return
     elseif value.kind=="action" and value.id=="media.details" then
-        localPlayback.openPage(localModel,"player",true)
+        local surface=context.surface=="statusBar" and "status-panel" or
+            context.orientation=="vertical" and "dock-panel-vertical" or "dock-panel"
+        localPlayback.openPage("player",true,surface)
         return
     elseif value.kind=="action" and (value.id=="system.audio.open" or value.id=="system.audio.menu") and
         localModel.panelRoot=="player" and value.surface=="panel" then
         systemAudio.sync(model.systemAudio,true)
-        localPlayback.openPage(localModel,"audio")
+        localPlayback.openPage("audio")
         return
     elseif value.kind=="action" and value.id=="system.audio.close" and localModel.panelKind=="audio" then
         systemAudio.sync(model.systemAudio,false)
-        localPlayback.openPage(localModel,"player")
+        localPlayback.openPage("player")
         return
     end
     if value.kind=="panel" or value.kind=="popover" then
@@ -1139,7 +1137,7 @@ local function event(context, model, value)
         end
         widget.invalidate()
     end
-    if systemAudio.event(model.systemAudio,value,model.localPlayback) then return end
+    if systemAudio.event(model.systemAudio,value) then return end
     local previousSource=model.localPlayback.source
     if localPlayback.event(context,model.localPlayback,value) then
         if previousSource~=model.localPlayback.source then
@@ -1510,7 +1508,7 @@ descriptor = {
         panelOptions = {showHeader=false, padding=0},
     },
     dock = { mode = "both", size = measureBar, render = renderBar },
-    previewSurface = previewSurface,
+    surfaceOptions = surfaceOptions,
     panel = function(context,model)
         if model.systemAudio.surface=="panel" then return systemAudio.view(model.systemAudio,model.localPlayback) end
         return playerPage(context,model)

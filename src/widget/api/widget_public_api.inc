@@ -96,6 +96,7 @@ SNOW_WIDGET_PUBLIC_FUNCTION("widget", "updateFloating", lua_WidgetUpdateFloating
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "floatingInfo", lua_WidgetFloatingInfo, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "listFloating", lua_WidgetListFloating, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "openPanel", lua_WidgetOpenPanel, 1, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("widget", "openSurface", lua_WidgetOpenSurface, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "openDialog", lua_WidgetOpenDialog, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "openPopover", lua_WidgetOpenPopover, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("widget", "closePanel", lua_WidgetClosePanel, 1, nullptr, 0)
@@ -138,6 +139,7 @@ SNOW_WIDGET_PUBLIC_FUNCTION("ui", "metrics", lua_UiMetrics, 2, nullptr, 0)
 
 SNOW_WIDGET_PUBLIC_FUNCTION("control", "textInput", lua_ControlTextInput, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("control", "textArea", lua_ControlTextArea, 2, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("control", "measureTextArea", lua_ControlMeasureTextArea, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("control", "focus", lua_ControlFocus, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("control", "blur", lua_ControlBlur, 2, nullptr, 0)
 
@@ -151,6 +153,7 @@ SNOW_WIDGET_PUBLIC_FUNCTION("calendar", "seriesById", lua_CalendarSeriesById, 2,
 SNOW_WIDGET_PUBLIC_FUNCTION("calendar", "feishuCalendars", lua_CalendarFeishuCalendars, 2, "calendar.read", 0)
 
 SNOW_WIDGET_PUBLIC_FUNCTION("layout", "width", lua_LayoutWidth, 1, nullptr, 0)
+SNOW_WIDGET_PUBLIC_FUNCTION("layout", "gridFrame", lua_LayoutGridFrame, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("layout", "height", lua_LayoutHeight, 1, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("layout", "contentWidth", lua_LayoutContentWidth, 2, nullptr, 0)
 SNOW_WIDGET_PUBLIC_FUNCTION("layout", "contentHeight", lua_LayoutContentHeight, 2, nullptr, 0)

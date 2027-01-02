@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.17.0",
+  "minHostVersion": "1.0.22.0",
   "author": "SnowDesktop Workshop Lab",
   "license": "GPL-3.0-only",
   "name": "Photo Album",
   "nameKey": "album.name",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "Create a slideshow from multiple folders or images, or display a single photo.",
   "descriptionKey": "album.description",
   "locales": {
@@ -622,6 +622,7 @@
     "introductionKey": "album.description"
   },
   "requiredFeatures": [
+    "widget.surfaceOptions",
     "settings.duration",
     "lifecycle.model",
     "l10n.basic",

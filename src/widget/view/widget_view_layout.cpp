@@ -822,6 +822,59 @@ AxisSpacing ResolveAxisSpacing(ViewContentAlignment alignment,
 
 void LayoutNode(ViewNode& node, const ViewRect& frame);
 
+// Linear and wrapped lines use the same ordering. Each pass exhausts at
+// least one child or absorbs the remaining deficit. Equal priorities retain
+// the original flexShrink * basis distribution within their minimum bounds.
+struct ShrinkItem
+{
+    const ViewNode& node;
+    float& size;
+    float weight;
+};
+
+template<class GetItem>
+void ShrinkLine(std::size_t count, float overflow, bool horizontal, GetItem getItem)
+{
+    constexpr float epsilon = 0.001f;
+    const auto capacity = [horizontal](const ShrinkItem& item) {
+        const auto& node = item.node;
+        const float minimum = horizontal
+            ? node.minimumWidth.value_or(0.0f) + ViewHorizontalMargin(node)
+            : node.minimumHeight.value_or(0.0f) + ViewVerticalMargin(node);
+        return std::max(0.0f, item.size - minimum);
+    };
+    for (std::size_t pass = 0; pass < count && overflow > epsilon; ++pass)
+    {
+        int priority = std::numeric_limits<int>::max();
+        float total = 0.0f;
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const auto item = getItem(index);
+            if (item.weight <= 0.0f || capacity(item) <= epsilon) continue;
+            if (item.node.shrinkPriority < priority)
+            {
+                priority = item.node.shrinkPriority;
+                total = 0.0f;
+            }
+            if (item.node.shrinkPriority == priority) total += item.weight;
+        }
+        if (total <= 0.0f) break;
+        float reduced = 0.0f;
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            auto item = getItem(index);
+            if (item.node.shrinkPriority != priority || item.weight <= 0.0f) continue;
+            const float available = capacity(item);
+            if (available <= epsilon) continue;
+            const float delta = std::min(available, overflow * (item.weight / total));
+            item.size -= delta;
+            reduced += delta;
+        }
+        if (reduced <= epsilon) break;
+        overflow -= reduced;
+    }
+}
+
 void LayoutLinear(ViewNode& node, const ViewRect& content, bool horizontal)
 {
     std::vector<ViewNode*> visible;
@@ -878,42 +931,9 @@ void LayoutLinear(ViewNode& node, const ViewRect& content, bool horizontal)
     }
     else if (freeSpace < 0.0f)
     {
-        float overflow = -freeSpace;
-        std::vector<bool> active(visible.size(), true);
-        for (std::size_t pass = 0;
-            pass < visible.size() && overflow > 0.001f; ++pass)
-        {
-            float weightTotal = 0.0f;
-            for (std::size_t index = 0; index < visible.size(); ++index)
-                if (active[index]) weightTotal += shrinkWeights[index];
-            if (weightTotal <= 0.0f) break;
-
-            const float requested = overflow;
-            float reduced = 0.0f;
-            for (std::size_t index = 0; index < visible.size(); ++index)
-            {
-                if (!active[index] || shrinkWeights[index] <= 0.0f)
-                    continue;
-                const ViewNode& child = *visible[index];
-                const float minimumInner = horizontal
-                    ? child.minimumWidth.value_or(0.0f)
-                    : child.minimumHeight.value_or(0.0f);
-                const float minimumOuter = minimumInner +
-                    (horizontal ? ViewHorizontalMargin(child) :
-                        ViewVerticalMargin(child));
-                const float capacity = std::max(
-                    0.0f, mainSizes[index] - minimumOuter);
-                const float share = requested *
-                    (shrinkWeights[index] / weightTotal);
-                const float delta = std::min(capacity, share);
-                mainSizes[index] -= delta;
-                reduced += delta;
-                if (capacity <= share + 0.001f)
-                    active[index] = false;
-            }
-            if (reduced <= 0.001f) break;
-            overflow = std::max(0.0f, overflow - reduced);
-        }
+        ShrinkLine(visible.size(), -freeSpace, horizontal, [&](std::size_t index) {
+            return ShrinkItem{*visible[index], mainSizes[index], shrinkWeights[index]};
+        });
     }
 
     std::vector<float> crossSizes(visible.size(), 0.0f);
@@ -1045,44 +1065,10 @@ void LayoutWrappedFlex(ViewNode& node, const ViewRect& content,
         }
         else if (freeSpace < 0.0f)
         {
-            float overflow = -freeSpace;
-            std::vector<bool> active(line.items.size(), true);
-            for (std::size_t pass = 0;
-                pass < line.items.size() && overflow > 0.001f; ++pass)
-            {
-                float weightTotal = 0.0f;
-                for (std::size_t index = 0;
-                    index < line.items.size(); ++index)
-                    if (active[index])
-                        weightTotal += line.items[index].shrink;
-                if (weightTotal <= 0.0f) break;
-
-                const float requested = overflow;
-                float reduced = 0.0f;
-                for (std::size_t index = 0;
-                    index < line.items.size(); ++index)
-                {
-                    Item& item = line.items[index];
-                    if (!active[index] || item.shrink <= 0.0f) continue;
-                    const float minimumInner = horizontal
-                        ? item.node->minimumWidth.value_or(0.0f)
-                        : item.node->minimumHeight.value_or(0.0f);
-                    const float minimumOuter = minimumInner + (horizontal
-                        ? ViewHorizontalMargin(*item.node)
-                        : ViewVerticalMargin(*item.node));
-                    const float capacity = std::max(
-                        0.0f, item.main - minimumOuter);
-                    const float share = requested *
-                        (item.shrink / weightTotal);
-                    const float delta = std::min(capacity, share);
-                    item.main -= delta;
-                    reduced += delta;
-                    if (capacity <= share + 0.001f)
-                        active[index] = false;
-                }
-                if (reduced <= 0.001f) break;
-                overflow = std::max(0.0f, overflow - reduced);
-            }
+            ShrinkLine(line.items.size(), -freeSpace, horizontal, [&](std::size_t index) {
+                auto& item = line.items[index];
+                return ShrinkItem{*item.node, item.main, item.shrink};
+            });
         }
 
         for (Item& item : line.items)

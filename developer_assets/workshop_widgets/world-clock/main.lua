@@ -119,8 +119,7 @@ local function event(context, model, change)
     elseif change.kind == "action" then
         if change.id == "open.city" and model.cities[change.value] then
             if model.pickerSlot == change.value then return end
-            model.pendingPickerSlot = change.value
-            widget.openPanel(cityPanelOptions())
+            widget.openSurface("panel", "city-" .. change.value)
         elseif change.id == "query.change" then
             updateQuery(model, change.text or "")
         elseif change.id == "query.submit" and #model.results == 1 then
@@ -343,11 +342,13 @@ return widget.define({
     event = event,
     render = render,
     panel = panel,
-    previewSurface = function(_, model, surface, variant)
+    surfaceOptions = function(context, model, surface, variant)
         if surface ~= "panel" then return nil end
         for slot in ipairs(model.cities) do
             if not variant or variant == "city-" .. slot then
-                model.pickerSlot = slot
+                -- A replacement closes the previous live picker before the opened event.
+                if context.preview then model.pickerSlot = slot
+                else model.pendingPickerSlot = slot end
                 return cityPanelOptions()
             end
         end

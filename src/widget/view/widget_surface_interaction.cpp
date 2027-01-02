@@ -63,7 +63,8 @@ static std::string ReadRequiredStringField(lua_State* state, int table,
 int lua_InteractionRegion(lua_State* state)
 {
     using namespace snowdesktop::widget_runtime;
-    if (auto* d2d = GetD2D(state); d2d && d2d->backgroundLayerActive)
+    auto* d2d = GetD2D(state);
+    if (d2d && d2d->backgroundLayerActive)
         return luaL_error(state,
             "interaction.region: backgroundLayer is decorative and cannot register interactions");
     luaL_checktype(state, 1, LUA_TTABLE);
@@ -124,6 +125,27 @@ int lua_InteractionRegion(lua_State* state)
         const InteractionClipRect clip{coordinate("x"), coordinate("y"), coordinate("width"), coordinate("height")};
         if (clip.width < 0 || clip.height < 0)
             return luaL_error(state, "interaction.region: negative clip extent");
+        region.clip = clip;
+    }
+    lua_pop(state, 1);
+    if (const auto* scope = d2d ? d2d->CurrentInteractionClip() : nullptr)
+    {
+        D2D1_RECT_F visible = *scope;
+        if (region.clip)
+        {
+            const auto& local = *region.clip;
+            visible.left = std::max(visible.left, local.x);
+            visible.top = std::max(visible.top, local.y);
+            visible.right = std::min(visible.right, local.x + local.width);
+            visible.bottom = std::min(visible.bottom, local.y + local.height);
+        }
+        if (visible.right <= visible.left || visible.bottom <= visible.top) return 0;
+        region.clip = InteractionClipRect{visible.left, visible.top,
+            visible.right - visible.left, visible.bottom - visible.top};
+    }
+    if (region.clip)
+    {
+        const auto& clip = *region.clip;
         const auto& bounds = region.shape;
         const bool circle = bounds.type == InteractionShapeType::Circle;
         const float radius = circle ? bounds.radius : 0.f;
@@ -132,9 +154,7 @@ int lua_InteractionRegion(lua_State* state)
             bounds.x + (circle ? radius : bounds.width) <= clip.x ||
             bounds.y + (circle ? radius : bounds.height) <= clip.y)
             return 0;
-        region.clip = clip;
     }
-    lua_pop(state, 1);
     lua_getfield(state, descriptor, "cursor");
     if (!lua_isnil(state, -1))
         region.cursor = luaL_checkstring(state, -1);
@@ -411,7 +431,6 @@ int lua_InteractionRegion(lua_State* state)
             "interaction.region: capturePointer requires pointerMove or pointerUp");
     }
 
-    auto* d2d = GetD2D(state);
     std::string error;
     if (!d2d || !d2d->engine ||
         !d2d->engine->RuntimeSubmitInteractionRegion(
@@ -948,6 +967,165 @@ static void ClampWidgetPopupSize(LuaWidgetPanelRequest& request, bool compact)
     request.height = std::clamp(request.height, popover ? 120 : compact ? 1 : 280, popover ? 720 : 900);
 }
 
+static bool SupportedPopoverPlacement(std::string_view placement)
+{
+    static constexpr std::array<std::string_view, 9> placements = {
+        "auto", "top", "bottom", "left", "right",
+        "topStart", "topEnd", "bottomStart", "bottomEnd"
+    };
+    return std::find(placements.begin(), placements.end(), placement) != placements.end();
+}
+
+// Both explicit opens and offline previews resolve the same descriptor at
+// the point of use. Loading a package or enumerating its surfaces never runs it.
+static bool ResolveSurfaceOptions(const LuaWidget& widget, std::string_view surface,
+    std::string_view variant, int payloadIndex, bool preview,
+    LuaWidgetPanelRequest& request, std::string& error)
+{
+    lua_State* state = widget.state;
+    lua_rawgeti(state, LUA_REGISTRYINDEX, widget.ref);
+    if (!lua_istable(state, -1)) { error = "missing widget descriptor"; return false; }
+    lua_getfield(state, -1, request.surface.c_str());
+    if (!lua_isfunction(state, -1))
+    {
+        error = "the requested surface has no render callback";
+        return false;
+    }
+    lua_pop(state, 1);
+    lua_getfield(state, -1, "surfaceOptions");
+    const bool legacy = preview && (lua_isnil(state, -1) || surface == "floating");
+    if (legacy)
+    {
+        lua_pop(state, 1);
+        lua_getfield(state, -1, "previewSurface");
+    }
+    if (!lua_isfunction(state, -1))
+    {
+        error = surface == "floating" ? "missing previewSurface for floating id" :
+            "missing surfaceOptions for the requested opener";
+        return false;
+    }
+    const auto pushContext = +[](lua_State* current) { (void)lua_WidgetContext(current); };
+    if (!widget.lifecycle.PushRenderArguments(state, pushContext))
+    {
+        error = "widget lifecycle is not initialized";
+        return false;
+    }
+    lua_pushlstring(state, surface.data(), surface.size());
+    if (variant.empty()) lua_pushnil(state);
+    else lua_pushlstring(state, variant.data(), variant.size());
+    if (!legacy)
+    {
+        if (payloadIndex) lua_pushvalue(state, payloadIndex);
+        else lua_pushnil(state);
+    }
+    if (snowdesktop::lua_runtime::ProtectedCall(state, legacy ? 4 : 5, 1) != LUA_OK)
+    {
+        const char* detail = lua_tostring(state, -1);
+        error = detail ? detail : "surface options callback failed";
+        return false;
+    }
+    if (lua_isnil(state, -1))
+    {
+        if (preview) error = "unsupported preview surface, variant or floating id";
+        return false;
+    }
+    if (!lua_istable(state, -1))
+    {
+        error = "surface options must be a table or nil";
+        return false;
+    }
+    snowdesktop::widget_api::WidgetPanelOverrides options;
+    if (!snowdesktop::widget_api::ReadWidgetPanelOverrides(state, -1, options, error)) return false;
+    if (surface == "floating" && (!options.width || !options.height))
+    {
+        error = "floating preview requires explicit dimensions";
+        return false;
+    }
+    if (request.surface == "dialog")
+    {
+        request.height = 420;
+        request.dismissOnOutside = false;
+    }
+    else if (request.surface == "popover")
+    {
+        request.width = 360;
+        request.height = 280;
+        request.anchorKey = LuaReadStorageField(state, -1, "anchorKey");
+        const auto placement = LuaReadStorageField(state, -1, "placement");
+        if (!placement.empty()) request.placement = placement;
+        if (request.anchorKey.empty() || !SupportedPopoverPlacement(request.placement))
+        {
+            error = "popover requires an anchorKey and a supported placement";
+            return false;
+        }
+    }
+    ApplyWidgetPanelOverrides(request, options);
+    return true;
+}
+
+bool WidgetEngine::RuntimeOpenWidgetSurface(lua_State* state, std::string_view surface,
+    std::string_view variant, int payloadIndex, std::string& error)
+{
+    if (snowdesktop::widget_runtime::IsDryLoad() || IsPreviewOnly() || !openWidgetPanelCallback_)
+        return false;
+    const auto source = CurrentWidgetSurface(d2dState_);
+    const bool dock = surface == "dock-panel" || surface == "dock-panel-vertical";
+    const bool status = surface == "status-panel";
+    if ((dock && source != "dock") || (status && source != "statusBar") ||
+        (surface == "popover" && (source != "desktop" || !trustedGestureState_.Active())))
+        return false;
+    LuaWidgetPanelRequest request;
+    request.widgetId = BoundWidgetId(state);
+    request.surface = dock || status ? "panel" : std::string(surface);
+    const int index = FindWidget(request.widgetId);
+    if (index < 0 || !widgets_[index].valid || widgets_[index].preview ||
+        widgets_[index].state != state) return false;
+    {
+        snowdesktop::lua_runtime::StackGuard stackGuard(state);
+        if (!ResolveSurfaceOptions(widgets_[index], surface, variant, payloadIndex, false, request, error))
+            return false;
+    }
+    if (request.surface == "popover") return RuntimeOpenWidgetPopover(std::move(request));
+    if (request.surface == "dialog") RuntimeOpenWidgetDialog(std::move(request));
+    else RuntimeOpenWidgetPanel(std::move(request));
+    return true;
+}
+
+int lua_WidgetOpenSurface(lua_State* state)
+{
+    luaL_checktype(state, 1, LUA_TSTRING);
+    std::size_t length = 0;
+    const char* name = lua_tolstring(state, 1, &length);
+    const std::string_view surface(name, length);
+    if (surface != "panel" && surface != "dialog" && surface != "popover" &&
+        surface != "dock-panel" && surface != "dock-panel-vertical" && surface != "status-panel")
+        return luaL_error(state, "widget.openSurface: unsupported surface");
+    std::string_view variant;
+    if (!lua_isnoneornil(state, 2))
+    {
+        luaL_checktype(state, 2, LUA_TSTRING);
+        const char* id = lua_tolstring(state, 2, &length);
+        variant = std::string_view(id, length);
+        if (variant.size() > 128 || variant.find('\0') != std::string_view::npos ||
+            !IsValidUtf8Local(variant))
+            return luaL_error(state, "widget.openSurface: variant must be 1 to 128 bytes of UTF-8");
+    }
+    {
+        auto* engine = snowdesktop::widget_runtime::BoundWidgetEngine(state);
+        std::string error;
+        const bool opened = engine && engine->RuntimeOpenWidgetSurface(state, surface,
+            variant, lua_isnoneornil(state, 3) ? 0 : 3, error);
+        if (error.empty())
+        {
+            lua_pushboolean(state, opened);
+            return 1;
+        }
+        lua_pushfstring(state, "widget.openSurface: %s", error.c_str());
+    }
+    return lua_error(state);
+}
+
 bool WidgetEngine::ResolvePreviewSurface(const std::wstring& widgetId,
     std::string_view surface, std::string_view variant, RECT bounds, UINT dpi,
     bool merged, LuaWidgetPanelRequest& request, bool& transparent, std::string& error)
@@ -970,46 +1148,11 @@ bool WidgetEngine::ResolvePreviewSurface(const std::wstring& widgetId,
         false, {}, dock || status ? &bar : nullptr);
     SetWidgetRectContext(d2dState_, bounds);
     snowdesktop::lua_runtime::StackGuard stackGuard(state);
-    lua_rawgeti(state, LUA_REGISTRYINDEX, widget.ref);
-    if (!lua_istable(state, -1)) return fail("missing widget descriptor");
-    lua_getfield(state, -1, request.surface.c_str());
-    if (!lua_isfunction(state, -1)) return fail("the requested surface has no render callback");
-    lua_pop(state, 1);
-    lua_getfield(state, -1, "previewSurface");
-    if (!lua_isfunction(state, -1))
-        return fail("missing previewSurface: return the same options used to open this surface");
-    const auto pushContext = +[](lua_State* current) { (void)lua_WidgetContext(current); };
-    if (!widget.lifecycle.PushRenderArguments(state, pushContext))
-        return fail("widget lifecycle is not initialized");
-    lua_pushlstring(state, surface.data(), surface.size());
-    if (variant.empty()) lua_pushnil(state);
-    else lua_pushlstring(state, variant.data(), variant.size());
-    if (snowdesktop::lua_runtime::ProtectedCall(state, 4, 1) != LUA_OK)
-    {
-        const char* detail = lua_tostring(state, -1);
-        return fail(detail ? detail : "previewSurface failed");
-    }
-    if (!lua_istable(state, -1))
-        return fail("previewSurface did not resolve the requested opener, state or floating id");
-    snowdesktop::widget_api::WidgetPanelOverrides options;
-    if (!snowdesktop::widget_api::ReadWidgetPanelOverrides(state, -1, options, error)) return false;
-    if (request.surface == "dialog")
-    {
-        request.height = 420;
-        request.dismissOnOutside = false;
-    }
-    if (request.surface == "popover")
-    {
-        request.width = 360;
-        request.height = 280;
-        request.anchorKey = LuaReadStorageField(state, -1, "anchorKey");
-        if (request.anchorKey.empty()) return fail("popover options must include anchorKey");
-    }
-    ApplyWidgetPanelOverrides(request, options);
+    if (!ResolveSurfaceOptions(widget, surface, variant, 0, true, request, error)) return false;
     if (floating)
     {
         transparent = LuaReadStorageField(state, -1, "background") == "none";
-        if (!options.width || !options.height || request.width < 1 || request.height < 1 ||
+        if (request.width < 1 || request.height < 1 ||
             !transparent || request.showHeader || request.padding.left != 0 || request.padding.top != 0 ||
             request.padding.right != 0 || request.padding.bottom != 0)
             return fail("floating preview requires explicit dimensions, background=none, showHeader=false and padding=0");
@@ -1904,13 +2047,7 @@ bool WidgetEngine::RuntimeOpenWidgetPopover(LuaWidgetPanelRequest request)
         !trustedGestureState_.Active() || request.anchorKey.empty() ||
         CurrentWidgetSurface(d2dState_) != "desktop")
         return false;
-    static constexpr std::array<std::string_view, 9> placements = {
-        "auto", "top", "bottom", "left", "right",
-        "topStart", "topEnd", "bottomStart", "bottomEnd"
-    };
-    if (std::find(placements.begin(), placements.end(), request.placement) ==
-        placements.end())
-        return false;
+    if (!SupportedPopoverPlacement(request.placement)) return false;
     const int index = FindWidget(request.widgetId);
     if (index < 0 || !widgets_[index].valid ||
         widgets_[index].preview)

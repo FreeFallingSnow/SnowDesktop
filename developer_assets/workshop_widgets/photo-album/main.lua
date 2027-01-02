@@ -295,14 +295,14 @@ local function event(context,m,e)
     elseif e.kind=="settings.changed" then a.elapsed=0
     elseif e.kind=="action" then
         local id=e.id or ""
-        if id=="manage" then widget.openPanel(albumPanelOptions(m,false))
+        if id=="manage" then widget.openSurface("panel","manage")
         elseif id=="addImages" then a:pick(false)
         elseif id=="addFolders" then a:pick(true)
         elseif id=="import" and e.action=="fileDrop" then
             if e.value==a.dropRevision then a:ingest(e.items) else a:discard(e.items) end
         elseif id=="mode.import" then a:setMode(false)
         elseif id=="mode.bind" then a:setMode(true)
-        elseif id=="clear" then widget.openPanel(albumPanelOptions(m,true))
+        elseif id=="clear" then widget.openSurface("panel","clear")
         elseif id=="clear.cancel" then m.confirmClear=false
         elseif id=="clear.confirm" and m.confirmClear and not m.preview then
             if a:clear() then m.confirmClear=false;m.tab="sources";m.page=1 end
@@ -350,7 +350,7 @@ return widget.define({name=l10n.tr("album.name"),useCustomStyle=true,followPerso
         {key="fill",label=l10n.tr("album.fill"),type="bool",default=true},
     }},
     setup=setup,view=desktop,panel=panel,event=event,
-    previewSurface=function(_,m,surface,variant)
+    surfaceOptions=function(_,m,surface,variant)
         if surface~="panel" then return nil end
         if not variant or variant=="manage" then return albumPanelOptions(m,false) end
         local a=m.album

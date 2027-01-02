@@ -47,6 +47,7 @@ struct PreviewRenderRequest
     std::string scrollKey;
     int scrollOffset = 0;
     std::optional<std::int64_t> timeMs;
+    std::optional<int> elapsedMs;
     std::unordered_map<std::string, std::string> storage;
     std::optional<PreviewProfileOptions> profile;
 };
@@ -141,6 +142,7 @@ struct PreviewRenderResult
     std::string pointerState;
     std::string pointerTarget;
     std::optional<std::int64_t> timeMs;
+    std::optional<int> elapsedMs;
     std::optional<PreviewProfileResult> performance;
     std::string ToJson() const;
 };

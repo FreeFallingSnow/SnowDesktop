@@ -181,9 +181,7 @@ local function geometry(thickness, vertical, hasRing)
 end
 
 local function textWidth(value, font, bold)
-    local width = draw.measureText(value, font, 0, bold).width
-    if width == 0 then width = (utf8.len(value) or #value) * font * 0.72 end
-    return math.ceil(width + 1)
+    return math.max(1, math.ceil(controls.textWidth(value, font, bold)))
 end
 
 local function barContent(model)

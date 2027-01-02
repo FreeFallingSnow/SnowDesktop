@@ -51,7 +51,7 @@ inline constexpr Command commands[] = {
         " [--hover-x PX --hover-y PX [--pressed]] [--scroll KEY=PX|end] [--bar-choice ID] [--variant ID] [--history JSON]"
         " [--panel-width PX]"
         " [--panel-height PX]"
-        " [--time-ms UNIX_MS]"
+        " [--time-ms UNIX_MS] [--elapsed-ms 0..3600000]"
         " [--storage key=value]"
         " [--host SnowDesktop.exe]"},
     {"permissions", "<package-directory>"},

@@ -781,6 +781,7 @@ std::string PreviewRenderResult::ToJson() const
         output << ']';
     }
     if (timeMs) output << ",\"timeMs\":" << *timeMs;
+    if (elapsedMs) output << ",\"elapsedMs\":" << *elapsedMs;
     if (performance) output << ",\"performance\":" << performance->ToJson();
     output << '}';
     return output.str();
@@ -887,6 +888,7 @@ PreviewRenderResult RenderWidgetPreview(
     result.floatingId = request.floatingId;
     result.variant = request.variant;
     result.timeMs = request.timeMs;
+    result.elapsedMs = request.elapsedMs;
     const bool desktop = request.surface == "desktop";
     const bool status = request.surface == "status-bar";
     const bool statusPanel = request.surface == "status-panel";
@@ -911,7 +913,8 @@ PreviewRenderResult RenderWidgetPreview(
         (!bar && !withOpener && request.barThickness != 0) ||
         (request.merged && !status && !(statusPanel && withOpener)) ||
         (request.barThickness != 0 && (request.barThickness < 16 || request.barThickness > 192)) ||
-        (request.profile && (!desktop || hover || !request.scrollKey.empty())) ||
+        (request.profile && (!desktop || hover || request.elapsedMs || !request.scrollKey.empty())) ||
+        (request.elapsedMs && (*request.elapsedMs < 0 || *request.elapsedMs > 3600000)) ||
         (hover && bar && request.canvasSize > 0) || (request.pressed && !hover) ||
         (!request.scrollKey.empty() && bar) ||
         (!request.variant.empty() && (!panel || floating || request.variant.size() > 128)) ||
@@ -1247,7 +1250,7 @@ PreviewRenderResult RenderWidgetPreview(
                 if (!request.variant.empty())
                 {
                     result.stage = "request.variant";
-                    result.error = "a declared status panel does not use previewSurface variants";
+                    result.error = "a declared status panel does not accept --variant";
                     engine.Shutdown();
                     return result;
                 }
@@ -1500,17 +1503,20 @@ PreviewRenderResult RenderWidgetPreview(
     };
     if (!request.scrollKey.empty() && frameValid())
     {
-        int offset = 0, maximum = 0;
-        bool changed = false;
-        std::string error;
-        if (!engine.RuntimeScrollView(kPreviewWidgetId, request.scrollKey, request.scrollOffset,
-                false, offset, maximum, changed, error, inputSurface))
+        const auto controls = engine.GetScrollControls(kPreviewWidgetId, inputSurface);
+        if (std::none_of(controls.begin(), controls.end(),
+                [&](const auto& target) { return target.id == request.scrollKey; }))
         {
-            rejectInput("request.scroll", error);
+            rejectInput("request.scroll", "scrollTargetNotFound");
             return result;
         }
-        if (changed) graphicsResult = renderFrame();
+        // The same offset path handles list viewports and multiline editors.
+        const int before = engine.RuntimeGetScrollOffset(kPreviewWidgetId, request.scrollKey, inputSurface);
+        engine.RuntimeSetScrollOffset(kPreviewWidgetId, request.scrollKey, request.scrollOffset, inputSurface);
+        if (before != engine.RuntimeGetScrollOffset(kPreviewWidgetId, request.scrollKey, inputSurface))
+            graphicsResult = renderFrame();
     }
+    widget_runtime::PreviewFrameInput sample{inputSurface, request.elapsedMs, -1, -1, false, {}};
     if (hover && frameValid())
     {
         const int x = request.hoverX - static_cast<int>(panelContent.left - componentBounds.left);
@@ -1525,6 +1531,14 @@ PreviewRenderResult RenderWidgetPreview(
         }
         result.pointerState = request.pressed ? "pressed" : "hover";
         pointerActive = true;
+        sample.x = x;
+        sample.y = y;
+        sample.pressed = request.pressed;
+        sample.targetKey = result.pointerTarget;
+    }
+    if ((pointerActive || request.elapsedMs) && frameValid())
+    {
+        const widget_runtime::PreviewFrameScope sampleScope(sample);
         graphicsResult = renderFrame();
     }
     if (FAILED(graphicsResult))
@@ -1549,9 +1563,9 @@ PreviewRenderResult RenderWidgetPreview(
     {
         for (const auto& ctrl : engine.GetScrollControls(kPreviewWidgetId, inputSurface))
         {
-            if (ctrl.type != LuaWidget::HostControl::Type::Scroll) continue;
             const int maximum = ctrl.horizontal ? ctrl.contentWidth - ctrl.viewportWidth
                                                 : ctrl.contentHeight - ctrl.viewportHeight;
+            if (ctrl.type == LuaWidget::HostControl::Type::Input && maximum <= 0) continue;
             result.scrolls.push_back({ctrl.id, engine.RuntimeGetScrollOffset(
                 kPreviewWidgetId, ctrl.id, inputSurface), std::max(0, maximum), ctrl.horizontal});
         }
@@ -1989,6 +2003,20 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
             }
             continue;
         }
+        if (pair.substr(0, equals) == L"@preview.elapsedMs")
+        {
+            int elapsed = 0;
+            if (request.elapsedMs || !ParsePositiveInteger(pair.substr(equals + 1), 0, 3600000, elapsed))
+            {
+                result.stage = "request.elapsed";
+                result.error = "supply one preview elapsed time from 0 to 3600000 milliseconds";
+                WriteResultFile(resultPath, result);
+                releaseArguments();
+                return 2;
+            }
+            request.elapsedMs = elapsed;
+            continue;
+        }
         if (pair.substr(0, equals) == L"@preview.timeMs")
         {
             const std::wstring value(pair.substr(equals + 1));
@@ -2104,7 +2132,8 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
     if (((compareGrids || request.cellRatio) && request.surface != "desktop") ||
         (compareBars && (!bar || request.panelOnly)) || (compareGrids && request.cellRatio) ||
         ((compareGrids || compareBars) &&
-            (request.profile || request.canvasSize || request.contentOnly || request.hoverX >= 0 || !request.scrollKey.empty())))
+            (request.profile || request.canvasSize || request.contentOnly || request.elapsedMs ||
+                request.hoverX >= 0 || !request.scrollKey.empty())))
     {
         result.stage = "request.cellRatio";
         result.error = "incompatible grid and preview options";

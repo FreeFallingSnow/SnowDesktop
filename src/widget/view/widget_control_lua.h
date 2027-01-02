@@ -9,6 +9,7 @@ int lua_UiTextArea(lua_State* state);
 int lua_UiFocusInput(lua_State* state);
 int lua_ControlTextInput(lua_State* state);
 int lua_ControlTextArea(lua_State* state);
+int lua_ControlMeasureTextArea(lua_State* state);
 int lua_ControlFocus(lua_State* state);
 int lua_ControlBlur(lua_State* state);
 int lua_UiButton(lua_State* state);

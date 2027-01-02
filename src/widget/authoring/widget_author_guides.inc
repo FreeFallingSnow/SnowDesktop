@@ -10,8 +10,8 @@
     "manifest/defaultSize manifest/previewData manifest/creationPresets manifest/barChoices feature/widget.barChoices manifest/extends manifest/autoCreateOnDrop"},
 {"guide surfaces", "Choose inline interaction, context menu, attached panel, anchored popover, dialog or floating window.",
     "Keep a frequent action on the source surface. For additional details check the attached panel or bar panel. For a local choice use an anchor or context menu. A focused step can use a dialog. Content that needs its own position and lifetime can use a floating window.\n"
-    "Check the descriptor callback, opening operation, event target and close path together. Inspect the actual bounds in each callback. A secondary surface is opened by the component and does not become a separate catalog item.",
-    "type/SnowWidgetDefinition feature/interaction.contextMenu function/widget.openPanel feature/widget.bar.compactPanel function/widget.openPopover function/widget.openDialog function/widget.openFloating"},
+    "Use widget.openSurface with surfaceOptions for panels, dialogs and popovers. Resolve the same options for preview and live requests. Check the descriptor callback, event target and close path together. Inspect the actual bounds in each callback. A secondary surface is opened by the component and does not become a separate catalog item.",
+    "type/SnowWidgetDefinition feature/interaction.contextMenu function/widget.openSurface feature/widget.surfaceOptions feature/widget.bar.compactPanel function/widget.openFloating"},
 {"guide instances", "Decide which placements share state, settings and per-monitor preferences.",
     "Distinguish a new independent copy from moving an existing placement or mapping its state elsewhere. Check instance mode and the target bar's mode choice. Store common values once, keep presentation geometry local and use a monitor key only for values that should follow that monitor role.\n"
     "Choose the settings scope before defining fields. Check shared navigation, placement settings and editable presets separately. Verify that changing or removing a placement preserves unrelated data.",

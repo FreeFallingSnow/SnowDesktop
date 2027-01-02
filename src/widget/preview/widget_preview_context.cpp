@@ -10,6 +10,7 @@ thread_local StorageMap* g_storageOverlay = nullptr;
 thread_local bool g_dryLoad = false;
 thread_local bool g_previewExecution = false;
 thread_local std::int64_t g_previewWallClock = PreviewWallClockMilliseconds;
+thread_local const PreviewFrameInput* g_previewFrame = nullptr;
 }
 
 bool IsDryLoad() noexcept
@@ -48,9 +49,26 @@ std::int64_t CurrentWallClockMilliseconds() noexcept
 std::int64_t CurrentMonotonicMilliseconds() noexcept
 {
     if (g_previewExecution)
-        return PreviewMonotonicMilliseconds;
+        return PreviewMonotonicMilliseconds + (g_previewFrame ? g_previewFrame->elapsedMs.value_or(0) : 0);
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+const PreviewFrameInput* CurrentPreviewFrame(std::string_view surface) noexcept
+{
+    return g_previewExecution && g_previewFrame && g_previewFrame->surface == surface
+        ? g_previewFrame : nullptr;
+}
+
+PreviewFrameScope::PreviewFrameScope(const PreviewFrameInput& input) noexcept
+    : previous_(g_previewFrame)
+{
+    g_previewFrame = &input;
+}
+
+PreviewFrameScope::~PreviewFrameScope()
+{
+    g_previewFrame = previous_;
 }
 
 PreviewWallClockScope::PreviewWallClockScope(std::int64_t milliseconds) noexcept

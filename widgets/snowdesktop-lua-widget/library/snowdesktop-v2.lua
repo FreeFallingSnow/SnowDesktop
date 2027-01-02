@@ -53,7 +53,16 @@
 ---@field reducedMotion boolean
 ---@field textScale number
 
+---@alias SnowWidgetOpenSurface 'panel'|'dialog'|'popover'|'dock-panel'|'dock-panel-vertical'|'status-panel'
+---@class SnowWidgetPreviewPointer
+---@field x number
+---@field y number
+---@field targetKey? string
+---@field pressed boolean
+
 ---@class SnowWidgetContext
+---@field previewElapsedMs? integer Optional elapsed milliseconds in an offline sample frame, 0..3600000.
+---@field previewPointer? SnowWidgetPreviewPointer Local offline pointer state for this surface only. No input event is delivered.
 ---@field logicalSize SnowSize
 ---@field pixelSize SnowSize
 ---@field layoutSize SnowSize Root content size in the same coordinate space as declarative view lengths and layout relative units.
@@ -444,6 +453,7 @@
 ---@field loadingContent? SnowViewNode One visible fallback node used instead of collection items while busy=true.
 ---@field flexBasis? SnowViewFlexBasis Main-axis base size in row/column/list before free-space distribution; defaults to auto.
 ---@field flexGrow? number Non-negative positive-space factor; fill keeps an implicit factor of 1 when this is omitted.
+---@field shrinkPriority? integer Requires view.flex.shrinkPriority. 0..1000, default 0. Lower priorities shrink first on each line, respecting minimum bounds and flexShrink.
 ---@field flexShrink? number Non-negative overflow factor; defaults to 1, use 0 to preserve the basis.
 ---@field flexDirection? SnowViewFlexDirection Main axis for row/column; defaults to row for row and column for column.
 ---@field flexWrap? SnowViewFlexWrap Line wrapping for row/column; defaults to noWrap.
@@ -583,7 +593,7 @@
 ---@field hidden? boolean Only valid for a region without controls, actions, key events, or focusability.
 
 ---@class SnowInteractionRegion
----@field clip? {x:number,y:number,width:number,height:number} Intersect input with this local rectangle without changing the shape. Requires interaction.region.clip. Empty intersections drop the region.
+---@field clip? {x:number,y:number,width:number,height:number} Intersect input with this local rectangle without changing the shape. Requires interaction.region.clip. Intersects the current shared draw.pushClip input scope. Empty intersections drop the region.
 ---@field key string Stable key, 1..128 UTF-8 bytes.
 ---@field shape SnowInteractionShape
 ---@field cursor? 'default'|'hand'|'text'|'crosshair'
@@ -733,17 +743,18 @@
 ---@field arguments? table<string, SnowAgentArgument> Up to 16 named inputs. Unknown arguments are rejected.
 
 ---@class SnowWidgetDefinition
----@field previewSurface? fun(context: SnowWidgetContext, model:any, surface:string, variant?:string):table|nil Offline only. Share opener options and prepare the model for a requested panel, dialog, popover, bar panel or floating id. Return nil on unsupported paths.
+---@field surfaceOptions? fun(context: SnowWidgetContext, model:any, surface:SnowWidgetOpenSurface, variant?:string, payload?:any):SnowWidgetPanelOptions|SnowWidgetDialogOptions|SnowWidgetPopoverOptions|nil Shared pure options resolver for widget.openSurface and preview. Preview payload is nil.
+---@field previewSurface? fun(context: SnowWidgetContext, model:any, surface:string, variant?:string):table|nil Offline only. For floating ids and earlier packages without surfaceOptions. Prefer surfaceOptions for dynamic popups. Return nil on unsupported paths.
 ---@field agentActions? table<string, SnowAgentAction> Up to 16 actions by ID. See agent.actions. Dispatch reaches event as agent.action without a trusted gesture or extra permissions.
 ---@field outline? SnowWidgetOutline Desktop surface geometry. Requires widget.outline.
 ---@field name? string
 ---@field render? fun(context: SnowWidgetContext, model: any) Exactly one of render or view is required in API v2.
 ---@field view? fun(context: SnowWidgetContext, model: any): SnowViewNode Exactly one of view or render is required; requires view.tree.core for the current node subset.
 ---@field backgroundLayer? SnowWidgetBackgroundLayer Optional decorative desktop background above the host material tint and below foreground content; requires widget.backgroundLayer and can coexist with render or view.
----@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the host-owned auxiliary panel surface opened with widget.openPanel. Return a declarative view after probing view.surface.panel, or nil for immediate drawing.
----@field dialog? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the non-blocking modal surface opened with widget.openDialog. Return a declarative view after probing view.surface.dialog, or nil for immediate drawing.
+---@field panel? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the host-owned auxiliary panel surface opened with widget.openSurface. Return a declarative view after probing view.surface.panel, or nil for immediate drawing.
+---@field dialog? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the non-blocking modal surface opened with widget.openSurface. Return a declarative view after probing view.surface.dialog, or nil for immediate drawing.
 ---@field floating? fun(context: SnowWidgetContext, model: any): SnowViewNode? Draw by context.floatingId. Returning a view requires view.surface.floating.
----@field popover? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the element-anchored surface opened with widget.openPopover. Return a declarative view after probing view.surface.popover, or nil for immediate drawing.
+---@field popover? fun(context: SnowWidgetContext, model: any): SnowViewNode? Renders the element-anchored surface opened with widget.openSurface. Return a declarative view after probing view.surface.popover, or nil for immediate drawing.
 ---@field statusBar? SnowWidgetStatusBar Registers status bar foreground and an optional panel. Requires widget.bar.
 ---@field dock? SnowWidgetDock Registers rendering at the leading or trailing Dock end. Requires widget.bar.
 ---@field setup? fun(context: SnowWidgetContext): any Runs once and returns the instance model passed to render and dispose.
@@ -1404,13 +1415,22 @@ function widget.selectCollectionSource(reference) end
 ---@return string? error
 function widget.openCollection() end
 
+---Resolve the matching surfaceOptions and submit a live open request. Requires widget.surfaceOptions.
+---@param surface SnowWidgetOpenSurface
+---@param variant? string Nonempty UTF-8 up to 128 bytes.
+---@param payload? any Live request data passed directly to the resolver.
+---@return boolean accepted
+function widget.openSurface(surface, variant, payload) end
+
 ---@param options? SnowWidgetPanelOptions
+---@deprecated Use widget.openSurface and surfaceOptions.
 ---The first successful panel scene automatically receives keyboard focus unless the opening action explicitly calls control.focus().
 function widget.openPanel(options) end
 
 function widget.closePanel() end
 
 ---@param options? SnowWidgetDialogOptions
+---@deprecated Use widget.openSurface and surfaceOptions.
 ---The first successful dialog scene automatically receives keyboard focus unless the opening action explicitly calls control.focus().
 function widget.openDialog(options) end
 
@@ -1418,6 +1438,7 @@ function widget.closeDialog() end
 
 ---@param options SnowWidgetPopoverOptions
 ---@return boolean opened False outside a trusted desktop gesture or when anchorKey is not in the current successful desktop scene.
+---@deprecated Use widget.openSurface and surfaceOptions.
 ---The first successful popover scene automatically receives keyboard focus unless the opening action explicitly calls control.focus().
 function widget.openPopover(options) end
 
@@ -2927,6 +2948,8 @@ draw = {}
 ---@return string? error
 function draw.animation(player, x, y, width, height, opacity) end
 
+---Prefer the options overload with draw.text.options. Reuse the layout passed to draw.measureText.
+---@overload fun(x: number, y: number, text: string, options: SnowImmediateTextOptions, color?: integer, alpha?: number, inkAlignment?: SnowDrawTextInkAlignment)
 ---@param x number
 ---@param y number
 ---@param text string
@@ -2951,6 +2974,14 @@ function draw.text(x, y, text, size, color, maxWidth, bold, singleLine, maxHeigh
 ---@field digitWidth? number Minimum advance of each ASCII digit.
 
 
+---@class SnowImmediateTextOptions: SnowTextLayoutStyle Requires draw.text.options. Dimensions are positive local pixels.
+---@field fontSize? number Defaults to 14.
+---@field width? number Defaults to 4096.
+---@field height? number Defaults to 100000 when wrapping, or a font-sized line for singleLine. An explicit height enables ellipsis.
+---@field singleLine? boolean Disable wrapping and enable ellipsis. Defaults to false.
+---@field bold? boolean Overridden by weight.
+---@field font? SnowFontResource
+
 ---@class SnowDrawTextInkAlignment Requires draw.text.inkAlignment.
 ---@field x? 'start'|'center'|'end' Anchor x to the visual left edge, midpoint or right edge.
 ---@field y? 'start'|'center'|'end' Anchor y to the visual top edge, midpoint or bottom edge.
@@ -2961,6 +2992,8 @@ function draw.text(x, y, text, size, color, maxWidth, bold, singleLine, maxHeigh
 ---@return boolean scrolling True when text exceeds the viewport; reduced-motion and preview surfaces still render it statically.
 function draw.marqueeText(options) end
 
+---Prefer the options overload with draw.text.options. Use control.measureTextArea for editors.
+---@overload fun(text: string, options: SnowImmediateTextOptions): SnowTextMetrics
 ---@param text string
 ---@param size? number
 ---@param maxWidth? number
@@ -3034,9 +3067,10 @@ function draw.strokeRect(x, y, width, height, color, radius, thickness, alpha) e
 ---@param options? SnowDrawClipOptions
 function draw.pushClip(x, y, width, height, options) end
 
----@class SnowDrawClipOptions Requires draw.clip.edgeFade.
----@field scroll SnowInteractionScrollState The current state returned by interaction.scrollList.
----@field fadeLength number Maximum edge fade length in drawing units, 0..4096.
+---@class SnowDrawClipOptions
+---@field interaction? boolean Requires draw.clip.interaction. Also clip immediate regions and editable controls until draw.popClip(). Defaults to false.
+---@field scroll? SnowInteractionScrollState Required for a positive fadeLength.
+---@field fadeLength? number Requires draw.clip.edgeFade. Fade length in local pixels, 0..4096.
 
 function draw.popClip() end
 
@@ -3205,6 +3239,24 @@ function control.textInput(descriptor) end
 ---@return string value
 function control.textArea(descriptor) end
 
+---@class SnowTextAreaMeasureOptions
+---@field width number Positive outer width in local pixels.
+---@field height? number Positive outer viewport height. Affects only content.height.
+---@field fontSize? number Defaults to 15, clamped to 9 through 96.
+---@field padding? number Inset on each edge from 0 through 4096. Defaults to 8.
+
+---@class SnowTextAreaMetrics: SnowSize Width and natural outer height, including padding.
+---@field fontSize number Effective editor font size.
+---@field textWidth number Measured text width excluding trailing spaces.
+---@field textHeight number Wrapped height, including the final empty line.
+---@field content SnowTextControlShape Relative content rect after padding and scrollbar reserve.
+
+---Requires control.textArea.measure. Measures only, without creating, focusing or changing an editor.
+---@param text string Explicit value or placeholder, at most 65536 bytes of valid UTF-8.
+---@param options SnowTextAreaMeasureOptions
+---@return SnowTextAreaMetrics
+function control.measureTextArea(text, options) end
+
 ---Accept a host focus request from a direct trusted action/menu/open callback.
 ---With view.focus.request, the key may identify any focusable declarative node;
 ---otherwise it identifies a submitted text control. A target added by that action
@@ -3242,6 +3294,15 @@ function ui.metrics() end
 
 ---@class snow.layout
 layout = {}
+
+---Compute a pixel-aligned grid frame. Requires layout.gridFrame. Indices start at zero. Spans default to one and may overflow for scrolling.
+---@param grid {width:number,height:number,columns:integer,rows:integer,x?:number,y?:number,inset?:number,gapX?:number,gapY?:number,cellWidth?:number,cellHeight?:number}
+---@param cell {column:integer,row:integer,columns?:integer,rows?:integer}
+---@return integer x
+---@return integer y
+---@return integer width
+---@return integer height
+function layout.gridFrame(grid, cell) end
 
 ---@return number
 function layout.width() end

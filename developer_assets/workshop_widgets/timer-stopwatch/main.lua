@@ -77,7 +77,11 @@ local function desktop(_,m)
     else
         local valueHeight=side*0.36
         local valueText=t.done and c.done or logic.format(logic.value(t,time.monotonic(),cd),cd)
-        local valueFont=math.min(side*0.25,width/math.max(3.2,utf8.len(valueText)*0.65))
+        local valueFont=math.max(1,side*0.25)
+        local bounds=draw.measureText(valueText,{fontSize=valueFont,singleLine=true})
+        local valueWidth=math.max(bounds.width,bounds.ink and bounds.ink.width or 0)
+        local inkHeight=bounds.ink and bounds.ink.height or bounds.height
+        valueFont=math.max(1,valueFont*math.min(1,width/math.max(1,valueWidth),valueHeight/math.max(1,inkHeight)))
         -- Balance the time between the header and actions, not the whole card.
         local size=side*0.19
         local timeSpace=(h-topPad-header-pad-size-valueHeight)/2
@@ -85,7 +89,7 @@ local function desktop(_,m)
         gap=0
         children[#children+1]=view.spacer({key="time.top",width="fill",height=timeSpace,flexShrink=0})
         children[#children+1]=view.text({key="value",text=valueText,
-            width="fill",height=valueHeight,flexShrink=0,fontSize=valueFont,padding={bottom=valueFont*0.10},textAlign="center",verticalAlign="center",
+            width="fill",height=valueHeight,flexShrink=0,fontSize=valueFont,textInkAligned=true,textAlign="center",verticalAlign="center",
             overflowText="clip",style={foreground="textPrimary"}})
         local actions={}
         children[#children+1]=view.spacer({key="time.bottom",width="fill",height=timeSpace,flexShrink=0})
@@ -149,8 +153,8 @@ local function event(_,m,e)
     end
     if e.kind=="schedule" and e.id=="deadline" and m.countdown.running then
         if not refresh(m) then
-            logic.pause(m.countdown,time.monotonic(),true);refresh(m);m.error="schedule_failed"
-            widget.openPanel(durationPanelOptions())
+            logic.pause(m.countdown,time.monotonic(),true);refresh(m)
+            widget.openSurface("panel","schedule_failed")
         end
     end
     if e.kind=="action" then
@@ -165,7 +169,7 @@ local function event(_,m,e)
         if id=="mode.countdown" or id=="mode.stopwatch" then m.mode=id:sub(6);storage.set("mode",m.mode)
         elseif id=="settings" then widget.openSettings()
         elseif id=="custom" then
-            widget.openPanel(customDuration(m))
+            widget.openSurface("panel","custom")
         elseif id=="duration" then m.draft=e.text or m.draft;m.error=false
         elseif id=="custom.start" then
             local duration
@@ -186,8 +190,8 @@ local function event(_,m,e)
             if t.running then logic.pause(t,time.monotonic(),m.mode=="countdown")
             elseif not t.done then logic.start(t,time.monotonic()) end
             if not refresh(m) then
-                m[m.mode]=previous;refresh(m);m.error="schedule_failed"
-                widget.openPanel(durationPanelOptions())
+                m[m.mode]=previous;refresh(m)
+                widget.openSurface("panel","schedule_failed")
             else m.error=nil end
         elseif id=="reset" then logic.reset(m[m.mode]);refresh(m) end
     end
@@ -196,8 +200,13 @@ end
 return widget.define({name=l10n.tr("timer.name"),useCustomStyle=true,followPersonalizationDefault=true,
     bg=0x18202A,border=0xFFFFFF,alpha=0.42,borderAlpha=0.18,gradientEndA=0.28,
     setup=setup,view=desktop,panel=panel,event=event,
-    previewSurface=function(_,m,surface,variant)
-        if surface~="panel" or (variant and variant~="custom") then return nil end
+    surfaceOptions=function(_,m,surface,variant)
+        if surface~="panel" then return nil end
+        if variant=="schedule_failed" then
+            m.picker=nil;m.error="schedule_failed"
+            return durationPanelOptions()
+        end
+        if variant and variant~="custom" then return nil end
         return customDuration(m)
     end,
     dispose=function() schedule.cancel("visual");schedule.cancel("deadline") end})

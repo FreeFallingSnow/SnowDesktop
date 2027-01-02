@@ -1214,11 +1214,18 @@ local function render(_context, model)
         local continuous = cardLayout.crossesViewport(cells, visibleMain, horizontal)
         local contentMain = cardLayout.contentHeight(packed, visibleMain, unit,
             gap, inset, viewportMain, continuous)
+        local shift = continuous and 0 or cardLayout.overflowShift(packed,
+            visibleMain, unit, gap, inset, viewportMain)
+        local grid = {
+            width = viewportWidth, height = viewportHeight,
+            columns = columns, rows = visibleRows, cellHeight = cardHeight,
+            inset = inset, gapX = horizontalGap, gapY = verticalGap,
+        }
         local frames = {}
         for index, cell in ipairs(cells) do
-            local x, y, w, h = cardLayout.gridFrame(cell, cardWidth, cardHeight,
-                horizontalGap, verticalGap, inset, visibleMain, viewportMain,
-                continuous, horizontal)
+            if horizontal then grid.x = cell.column >= columns and shift or 0
+            else grid.y = cell.row >= visibleRows and shift or 0 end
+            local x, y, w, h = layout.gridFrame(grid, cell)
             frames[index] = { id = cardList[index].id, x = x, y = y, w = w, h = h,
                 columns = cell.columns, rows = cell.rows }
         end
@@ -1287,7 +1294,7 @@ local function render(_context, model)
         accessibility = { role = "group",
             label = l10n.tr("lua_widget.system_monitor.name") },
     })
-    draw.pushClip(area.x, area.y, area.width, area.height)
+    draw.pushClip(area.x, area.y, area.width, area.height, { interaction = true })
     if rows == 0 then
         local emptyText = l10n.tr(
             "lua_widget.system_monitor.no_visible_cards")
@@ -1315,8 +1322,7 @@ local function render(_context, model)
                 else
                     local region = {
                         key = "system.card." .. card.id,
-                    shape = { type = "rect", x = x, y = y, width = w, height = h },
-                    clip = area,
+                        shape = { type = "rect", x = x, y = y, width = w, height = h },
                         events = dragEvents(card.id),
                         accessibility = { role = "group", label = card.title },
                     }

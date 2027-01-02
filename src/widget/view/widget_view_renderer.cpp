@@ -1,4 +1,5 @@
 #include "widget_view_renderer.h"
+#include "widget_text_input_rules.h"
 #include "ui/render/d2d_color_text.h"
 
 #include "widget_button_fill.h"
@@ -497,9 +498,7 @@ static void DrawDeclarativeViewInput(WidgetDrawContext* state, const WidgetViewH
         ? focusedDisplay.text
         : (showingPlaceholder ? Utf8ToWide(node.placeholder)
             : controlledText);
-    const float scrollbarReserve = multiline ? 8.0f : 0.0f;
-    const float innerWidth = std::max(1.0f,
-        content.width - scrollbarReserve);
+    const float innerWidth = HostInputLayoutWidth(content.width, multiline);
     ComPtr<IDWriteTextLayout> layout = multiline
         ? CreateHostMultilineTextLayout(state, displayText,
             node.fontSize, innerWidth)

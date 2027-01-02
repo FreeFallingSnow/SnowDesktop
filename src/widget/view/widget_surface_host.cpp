@@ -1,4 +1,5 @@
 #include "widget_surface_host.h"
+#include "widget_text_input_rules.h"
 #include "widgets/lua_scrollbars.h"
 #include "ui/render/d2d_color_text.h"
 
@@ -826,6 +827,30 @@ static int LuaWidgetContextWithDeferredError(lua_State* caller)
             lua_pushboolean(L, state.focused); lua_setfield(L, -2, "focused");
             lua_pushboolean(L, state.selected); lua_setfield(L, -2, "selected");
             const char* surface = d2d && d2d->surfaceKind ? d2d->surfaceKind : "desktop";
+            if (state.preview)
+            {
+                if (const auto* frame = snowdesktop::widget_runtime::CurrentPreviewFrame(surface))
+                {
+                    if (frame->elapsedMs)
+                    {
+                        lua_pushinteger(L, *frame->elapsedMs);
+                        lua_setfield(L, -2, "previewElapsedMs");
+                    }
+                    if (frame->x >= 0 && frame->y >= 0)
+                    {
+                        lua_createtable(L, 0, 4);
+                        lua_pushinteger(L, frame->x); lua_setfield(L, -2, "x");
+                        lua_pushinteger(L, frame->y); lua_setfield(L, -2, "y");
+                        lua_pushboolean(L, frame->pressed); lua_setfield(L, -2, "pressed");
+                        if (!frame->targetKey.empty())
+                        {
+                            lua_pushlstring(L, frame->targetKey.data(), frame->targetKey.size());
+                            lua_setfield(L, -2, "targetKey");
+                        }
+                        lua_setfield(L, -2, "previewPointer");
+                    }
+                }
+            }
             lua_pushstring(L, state.preview && std::string_view(surface) == "desktop"
                 ? "preview" : surface);
             lua_setfield(L, -2, "surface");
@@ -1130,9 +1155,9 @@ static LuaWidget::HostControl BuildViewInputHostControl(
     control.contentHeight = control.viewportHeight;
     if (control.multiline)
     {
-        const float innerWidth = std::max(1.0f,
-            input.frame.width - input.padding.left -
-                input.padding.right - 8.0f);
+        const float innerWidth = snowdesktop::widget_runtime::HostInputLayoutWidth(
+            input.frame.width - input.padding.left - input.padding.right);
+        control.inputTextWidth = innerWidth;
         std::wstring metricText = Utf8ToWide(input.value);
         size_t metricCursor = 0;
         size_t metricAnchor = 0;

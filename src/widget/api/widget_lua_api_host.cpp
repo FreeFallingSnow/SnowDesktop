@@ -206,6 +206,7 @@ void WidgetEngine::RegisterDrawAPI(lua_State* L)
     using snowdesktop::widget_runtime::lua_DrawAnimation;
 
     using snowdesktop::widget_runtime::lua_LayoutWidth;
+    using snowdesktop::widget_runtime::lua_LayoutGridFrame;
     using snowdesktop::widget_runtime::lua_LayoutHeight;
     using snowdesktop::widget_runtime::lua_LayoutColumns;
     using snowdesktop::widget_runtime::lua_LayoutRows;
@@ -290,6 +291,7 @@ void WidgetEngine::RegisterDrawAPI(lua_State* L)
     using snowdesktop::widget_runtime::lua_UiFocusInput;
     using snowdesktop::widget_runtime::lua_ControlTextInput;
     using snowdesktop::widget_runtime::lua_ControlTextArea;
+    using snowdesktop::widget_runtime::lua_ControlMeasureTextArea;
     using snowdesktop::widget_runtime::lua_ControlFocus;
     using snowdesktop::widget_runtime::lua_ControlBlur;
     using snowdesktop::widget_runtime::lua_UiButton;

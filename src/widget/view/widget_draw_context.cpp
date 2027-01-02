@@ -644,11 +644,42 @@ void WidgetDrawContext::PopContentClip() noexcept
     --widgetClipDepth;
 }
 
+const D2D1_RECT_F* WidgetDrawContext::CurrentInteractionClip() const noexcept
+{
+    return interactionClips_.empty() ? nullptr : &interactionClips_.back().bounds;
+}
+
+void WidgetDrawContext::PushInteractionClip(D2D1_RECT_F bounds)
+{
+    if (const auto* parent = CurrentInteractionClip())
+    {
+        bounds.left = std::max(bounds.left, parent->left);
+        bounds.top = std::max(bounds.top, parent->top);
+        bounds.right = std::max(bounds.left, std::min(bounds.right, parent->right));
+        bounds.bottom = std::max(bounds.top, std::min(bounds.bottom, parent->bottom));
+    }
+    interactionClips_.push_back({immediateClipRects.size(), bounds});
+}
+
+void WidgetDrawContext::PopImmediateClip() noexcept
+{
+    if (immediateClipRects.empty()) return;
+    if (!interactionClips_.empty() && interactionClips_.back().depth == immediateClipRects.size())
+        interactionClips_.pop_back();
+    immediateClipRects.pop_back();
+}
+
+void WidgetDrawContext::ClearImmediateClips() noexcept
+{
+    immediateClipRects.clear();
+    interactionClips_.clear();
+}
+
 void PopWidgetClips(WidgetDrawContext& draw) noexcept
 {
     while (draw.widgetClipDepth > 0)
         draw.PopContentClip();
-    draw.immediateClipRects.clear();
+    draw.ClearImmediateClips();
 }
 
 WidgetCommandCapture::~WidgetCommandCapture()
@@ -683,6 +714,7 @@ WidgetCommandCapture::BeginResult WidgetCommandCapture::Begin(
     recording_->BeginDraw();
     draw.ctx = recording_.Get();
     draw.widgetClipDepth = 0;
+    draw.ClearImmediateClips();
     clipRects.clear();
     clipRects_ = &clipRects;
     draw_ = &draw;

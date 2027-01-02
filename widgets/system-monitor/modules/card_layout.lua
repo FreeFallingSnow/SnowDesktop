@@ -62,7 +62,7 @@ function cardLayout.crossesViewport(placements, visibleCount, horizontal)
     return false
 end
 
-local function overflowShift(rows, visibleRows, cardHeight, gap, inset,
+function cardLayout.overflowShift(rows, visibleRows, cardHeight, gap, inset,
         viewportHeight)
     if rows <= visibleRows then return 0 end
     local firstOverflowTop = inset + visibleRows * (cardHeight + gap)
@@ -88,9 +88,8 @@ end
 function cardLayout.rowTop(row, visibleRows, cardHeight, gap, inset,
         viewportHeight, continuous)
     local top = inset + row * (cardHeight + gap)
-    if continuous or row < visibleRows then return top end
-    return top + math.max(0, viewportHeight -
-        (inset + visibleRows * (cardHeight + gap)))
+    if continuous then return top end
+    return top + cardLayout.overflowShift(row + 1, visibleRows, cardHeight, gap, inset, viewportHeight)
 end
 
 -- The scroll host rounds the viewport with lround, while a ceiled content
@@ -125,31 +124,9 @@ function cardLayout.contentHeight(rows, visibleRows, cardHeight, gap,
     end
     local measured = cardLayout.hostExtent(inset + rows * cardHeight +
         (rows - 1) * gap + inset + (continuous and 0 or
-            overflowShift(rows, visibleRows, cardHeight, gap, inset,
+            cardLayout.overflowShift(rows, visibleRows, cardHeight, gap, inset,
                 viewportHeight)))
     return cardLayout.scrollExtent(measured, requested)
-end
-
-function cardLayout.gridFrame(cell, cardWidth, cardHeight, gapX, gapY, inset,
-        visibleCount, viewportExtent, continuous, horizontal)
-    local x, y
-    if horizontal then
-        x = cardLayout.rowTop(cell.column, visibleCount, cardWidth, gapX,
-            inset, viewportExtent, continuous)
-        y = inset + cell.row * (cardHeight + gapY)
-    else
-        x = inset + cell.column * (cardWidth + gapX)
-        y = cardLayout.rowTop(cell.row, visibleCount, cardHeight, gapY,
-            inset, viewportExtent, continuous)
-    end
-    local width = cell.columns * cardWidth +
-        math.max(0, cell.columns - 1) * gapX
-    local height = cell.rows * cardHeight +
-        math.max(0, cell.rows - 1) * gapY
-    -- Round shared grid edges once, distributing spare pixels across cells.
-    local left, top = math.floor(x + 0.5), math.floor(y + 0.5)
-    return left, top, math.floor(x + width + 0.5) - left,
-        math.floor(y + height + 0.5) - top
 end
 
 -- Packing stays row-major. Horizontal grids swap each card, pack down the

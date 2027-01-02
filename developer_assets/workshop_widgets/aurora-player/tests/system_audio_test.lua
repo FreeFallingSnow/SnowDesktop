@@ -16,8 +16,12 @@ local function fixture()
         now=function() return f.now end,
         invalidate=function() end,
         openSettings=function() f.opened=f.opened+1 end,
-        openPopover=function(options) f.popover=options;return f.allowPopover~=false end,
-        openPanel=function(options) f.panel=options end,
+        openSurface=function(surface,variant)
+            local options=systemAudio.surfaceOptions(f.model,surface,variant,false)
+            if surface=="popover" then f.popover=options;return f.allowPopover~=false end
+            f.panel=options
+            return true
+        end,
         closePopover=function() f.closed="popover" end,
         closePanel=function() f.closed="panel" end,
         translate=function(key) return key end,
@@ -35,7 +39,7 @@ local function fixture()
         {id="speakers",name="Duplicate",direction="output",available=true,state="active"},
     }})
     function f:open()
-        systemAudio.open(self.model,"system.audio.open",false)
+        systemAudio.open(self.model,"system.audio.open")
         systemAudio.event(self.model,{kind=self.model.surface,action="opened"})
     end
     function f:action(id,fields)

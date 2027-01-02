@@ -78,6 +78,11 @@ public:
     void PushContentClip(const D2D1_RECT_F& bounds, float fadeLength = 0.0f,
         float offset = 0.0f, float maximum = 0.0f, bool horizontal = false);
     void PopContentClip() noexcept;
+    // Local pixel coordinates. A paint-only clip never narrows an input scope.
+    void PushInteractionClip(D2D1_RECT_F bounds);
+    const D2D1_RECT_F* CurrentInteractionClip() const noexcept;
+    void PopImmediateClip() noexcept;
+    void ClearImmediateClips() noexcept;
 
     struct Counts
     {
@@ -89,6 +94,12 @@ public:
     Counts ResourceCounts() const noexcept;
 
 private:
+    struct InteractionClip
+    {
+        std::size_t depth;
+        D2D1_RECT_F bounds;
+    };
+    std::vector<InteractionClip> interactionClips_;
     std::vector<int> fadedClipDepths_;
     std::vector<std::unique_ptr<ScrollContentFadeCache>> clipFadeCaches_;
     struct GlyphOutline

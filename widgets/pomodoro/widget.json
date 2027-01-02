@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 2,
   "entry": "main.lua",
-  "minHostVersion": "1.0.20.0",
+  "minHostVersion": "1.0.22.0",
   "author": "SnowDesktop",
   "license": "GPL-3.0-only",
   "name": "Pomodoro",
   "nameKey": "lua_widget.pomodoro.name",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "description": "A Pomodoro timer with focus and break cycles, pause and resume, and customizable durations and colors.",
   "descriptionKey": "lua_widget.pomodoro.description",
   "previewData": {
@@ -508,6 +508,7 @@
     "view.text.inkAlignment",
     "widget.bar",
     "widget.bar.compactPanel",
+    "widget.surfaceOptions",
     "widget.panel",
     "widget.panel.options"
   ],

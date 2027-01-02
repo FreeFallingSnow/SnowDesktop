@@ -26,6 +26,7 @@
 #include "widget/view/widget_scroll_rules.h"
 #include "widget/view/widget_surface_host.h"
 #include "widget/view/widget_view_text.h"
+#include "widget/view/widget_text_input_rules.h"
 #include "widgets/widget_chrome_rules.h"
 
 #include <algorithm>
@@ -133,6 +134,30 @@ std::string ViewVirtualKeyName(WPARAM key)
     }
 }
 
+static float ControlInputWidth(const LuaWidget::HostControl& control)
+{
+    if (control.inputTextWidth > 0) return control.inputTextWidth;
+    return snowdesktop::widget_runtime::HostInputLayoutWidth(
+        static_cast<float>(control.rect.right - control.rect.left)
+        - control.padding.left - control.padding.right, control.multiline);
+}
+
+// Clip only the interactive viewport. The editor retains its original origin,
+// wrapping width, scroll range and caret coordinates when a parent scrolls.
+static void ApplyControlClip(LuaWidget::HostControl& control, const D2D1_RECT_F* scope)
+{
+    if (!scope) return;
+    const auto pixel = [](float value) {
+        return static_cast<LONG>(std::clamp(std::ceil(static_cast<double>(value)),
+            static_cast<double>(std::numeric_limits<LONG>::min()),
+            static_cast<double>(std::numeric_limits<LONG>::max())));
+    };
+    const RECT clip{pixel(scope->left), pixel(scope->top), pixel(scope->right), pixel(scope->bottom)};
+    RECT visible{};
+    IntersectRect(&visible, &clip, control.clipRect ? &*control.clipRect : &control.rect);
+    control.clipRect = visible;
+}
+
 void WidgetEngine::RuntimeRegisterHostControl(const std::wstring& widgetId,
     LuaWidget::HostControl control)
 {
@@ -140,6 +165,7 @@ void WidgetEngine::RuntimeRegisterHostControl(const std::wstring& widgetId,
     if (index < 0) return;
     const std::string surface(CurrentWidgetSurface(d2dState_));
     control.surface = surface;
+    ApplyControlClip(control, d2dState_ ? d2dState_->CurrentInteractionClip() : nullptr);
     const auto surfaceControlCount = std::count_if(
         widgets_[index].hostControls.begin(),
         widgets_[index].hostControls.end(), [&](const auto& candidate) {
@@ -267,8 +293,9 @@ bool WidgetEngine::RuntimeRegisterV2HostControl(
         error = "duplicate host control key: " + control.id;
         return false;
     }
+    ApplyControlClip(control, d2dState_ ? d2dState_->CurrentInteractionClip() : nullptr);
     if (control.type == LuaWidget::HostControl::Type::Input &&
-        interactionRegions.FrameOpen())
+        interactionRegions.FrameOpen() && (!control.clipRect || !IsRectEmpty(&*control.clipRect)))
     {
         snowdesktop::widget_runtime::InteractionRegion region;
         region.key = control.id;
@@ -480,8 +507,6 @@ size_t WidgetEngine::HitTestHostInputPosition(
         LuaWidget::HostControl::Type::Input)
         return 0;
     const std::wstring& text = focusedHostInput_.text;
-    const float width = static_cast<float>(
-        control.rect.right - control.rect.left);
     const float height = static_cast<float>(
         control.rect.bottom - control.rect.top);
     ComPtr<IDWriteTextLayout> layout;
@@ -491,10 +516,7 @@ size_t WidgetEngine::HitTestHostInputPosition(
         y - control.rect.top) - control.padding.top;
     if (control.multiline)
     {
-        const float scrollbarReserve = 8.0f;
-        const float innerWidth = std::max(1.0f,
-            width - control.padding.left - control.padding.right -
-                scrollbarReserve);
+        const float innerWidth = ControlInputWidth(control);
         layout = CreateHostMultilineTextLayout(d2dState_,
             text, control.fontSize, innerWidth);
         localY += RuntimeGetScrollOffset(
@@ -502,8 +524,7 @@ size_t WidgetEngine::HitTestHostInputPosition(
     }
     else
     {
-        const float innerWidth = std::max(1.0f,
-            width - control.padding.left - control.padding.right);
+        const float innerWidth = ControlInputWidth(control);
         layout = CreateHostSingleLineTextLayout(d2dState_,
             text, control.fontSize, innerWidth,
             std::max(1.0f, height - control.padding.top -
@@ -1931,15 +1952,24 @@ WidgetEngine::RuntimeAccessibilitySnapshots() const
                 if(projected->focused)
                 {document.cursor=projected->cursor;document.anchor=projected->anchor;}
                 document.enabled=node.enabled;document.readOnly=control->readOnly;
-                const float innerWidth=std::max(1.f,node.bounds.width-control->padding.left-control->padding.right-(control->multiline?8.f:0.f));
-                const float innerHeight=std::max(1.f,node.bounds.height-control->padding.top-control->padding.bottom);
+                const float innerWidth=ControlInputWidth(*control);
+                const float innerHeight=std::max(1.f,static_cast<float>(control->rect.bottom-control->rect.top)
+                    -control->padding.top-control->padding.bottom);
                 auto layout=control->multiline
                     ? CreateHostMultilineTextLayout(d2dState_,document.text,control->fontSize,innerWidth)
                     : CreateHostSingleLineTextLayout(d2dState_,document.text,control->fontSize,innerWidth,innerHeight);
-                const float left=static_cast<float>(widget.lastBounds.left)+node.bounds.x+control->padding.left;
-                const float top=static_cast<float>(widget.lastBounds.top)+node.bounds.y+control->padding.top;
+                const float left=static_cast<float>(widget.lastBounds.left+control->rect.left)+control->padding.left;
+                const float top=static_cast<float>(widget.lastBounds.top+control->rect.top)+control->padding.top;
                 const float scroll=control->multiline?static_cast<float>(RuntimeGetScrollOffset(widget.widgetId,node.key)):0.f;
-                const D2D1_RECT_F clip=D2D1::RectF(left,top,left+innerWidth,top+innerHeight);
+                auto clip=D2D1::RectF(left,top,left+innerWidth,top+innerHeight);
+                if (control->clipRect)
+                {
+                    const auto& bounds = *control->clipRect;
+                    clip.left = std::max(clip.left, static_cast<float>(widget.lastBounds.left + bounds.left));
+                    clip.top = std::max(clip.top, static_cast<float>(widget.lastBounds.top + bounds.top));
+                    clip.right = std::min(clip.right, static_cast<float>(widget.lastBounds.left + bounds.right));
+                    clip.bottom = std::min(clip.bottom, static_cast<float>(widget.lastBounds.top + bounds.bottom));
+                }
                 auto access=std::make_shared<text_input::TextAccess>();
                 access->document=[document]{return std::optional<text_input::AccessibleDocument>{document};};
                 access->rectangles=[layout,left,top,scroll,clip](std::size_t start,std::size_t end){
@@ -1952,8 +1982,10 @@ WidgetEngine::RuntimeAccessibilitySnapshots() const
                             if(right>=x&&bottom>y)boxesResult.push_back({x,y,right-x,bottom-y});}
                     return boxesResult;
                 };
-                access->hit=[layout,left,top,scroll,text=document.text](text_input::Point point)->std::optional<std::size_t>{
-                    if(!layout)return {};BOOL trailing=FALSE,inside=FALSE;DWRITE_HIT_TEST_METRICS hit{};
+                access->hit=[layout,left,top,scroll,clip,text=document.text](text_input::Point point)->std::optional<std::size_t>{
+                    if (!layout || point.x < clip.left || point.x >= clip.right ||
+                        point.y < clip.top || point.y >= clip.bottom) return {};
+                    BOOL trailing=FALSE,inside=FALSE;DWRITE_HIT_TEST_METRICS hit{};
                     if(FAILED(layout->HitTestPoint(static_cast<float>(point.x)-left,static_cast<float>(point.y)-top+scroll,&trailing,&inside,&hit)))return {};
                     return text_input::SnapBoundary(text,hit.textPosition+(trailing?hit.length:0));
                 };
@@ -2219,7 +2251,7 @@ bool WidgetEngine::RuntimePerformAccessibilityAction(
             const auto text=focusedHostInput_.active&&focusedHostInput_.widgetId==request.widgetId&&focusedHostInput_.id==request.nodeKey&&focusedHostInput_.surface=="desktop"
                 ?focusedHostInput_.text:Utf8ToWide(control->controlled?control->controlledText:RuntimeGetStorageValue(request.widgetId,control->storageKey));
             const auto layout=CreateHostMultilineTextLayout(d2dState_,text,control->fontSize,
-                std::max(1.f,static_cast<float>(control->rect.right-control->rect.left)-control->padding.left-control->padding.right-8.f));
+                ControlInputWidth(*control));
             if(!layout)return false;float x=0,y=0;DWRITE_HIT_TEST_METRICS hit{};
             if(FAILED(layout->HitTestTextPosition(static_cast<UINT32>(std::min(request.textCursor,text.size())),FALSE,&x,&y,&hit)))return false;
             RuntimeSetScrollOffset(request.widgetId,request.nodeKey,static_cast<int>(std::lround(y)));
@@ -2516,8 +2548,8 @@ std::optional<size_t> WidgetEngine::ResolveHostInputTextDropPosition(
         return std::nullopt;
 
     const float fontSize = node ? node->fontSize : control.fontSize;
-    const float innerWidth = std::max(1.0f,
-        content.width - (control.multiline ? 8.0f : 0.0f));
+    const float innerWidth = node ? HostInputLayoutWidth(content.width, control.multiline)
+        : ControlInputWidth(control);
     auto layout = control.multiline
         ? CreateHostMultilineTextLayout(d2dState_, text, fontSize, innerWidth)
         : CreateHostSingleLineTextLayout(d2dState_, text, fontSize, innerWidth,
@@ -2805,18 +2837,13 @@ bool WidgetEngine::GetFocusedHostInputCaretRect(RECT& rect) const
             focusedHostInput_.compositionText,
             focusedHostInput_.compositionCursor);
 
-    const float width = static_cast<float>(
-        control->rect.right - control->rect.left);
     const float height = static_cast<float>(
         control->rect.bottom - control->rect.top);
     ComPtr<IDWriteTextLayout> layout;
     int scrollOffset = 0;
     if (control->multiline)
     {
-        constexpr float scrollbarReserve = 8.0f;
-        const float innerWidth = std::max(1.0f,
-            width - control->padding.left - control->padding.right -
-                scrollbarReserve);
+        const float innerWidth = ControlInputWidth(*control);
         layout = CreateHostMultilineTextLayout(d2dState_,
             display.text, control->fontSize,
             innerWidth);
@@ -2826,8 +2853,7 @@ bool WidgetEngine::GetFocusedHostInputCaretRect(RECT& rect) const
     }
     else
     {
-        const float innerWidth = std::max(1.0f,
-            width - control->padding.left - control->padding.right);
+        const float innerWidth = ControlInputWidth(*control);
         layout = CreateHostSingleLineTextLayout(d2dState_,
             display.text, control->fontSize,
             innerWidth, std::max(1.0f,
@@ -2887,6 +2913,12 @@ bool WidgetEngine::GetFocusedHostInputCaretRect(RECT& rect) const
     rect.bottom = rect.top +
         std::max<LONG>(1,
             static_cast<LONG>(std::lround(caretHeight)));
+    if (control->clipRect)
+    {
+        RECT clip = *control->clipRect;
+        OffsetRect(&clip, surfaceBounds.left, surfaceBounds.top);
+        if (!IntersectRect(&rect, &rect, &clip)) return false;
+    }
     return true;
 }
 
@@ -3574,12 +3606,7 @@ bool WidgetEngine::HandleHostInputKey(WPARAM key)
                 });
             if (control != controls.rend())
             {
-                constexpr float scrollbarReserve = 8.0f;
-                const float width = static_cast<float>(
-                    control->rect.right - control->rect.left);
-                const float innerWidth = std::max(1.0f,
-                    width - control->padding.left -
-                        control->padding.right - scrollbarReserve);
+                const float innerWidth = ControlInputWidth(*control);
                 const auto layout = CreateHostMultilineTextLayout(
                     d2dState_, focusedHostInput_.text,
                     control->fontSize, innerWidth);

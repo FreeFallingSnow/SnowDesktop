@@ -359,20 +359,6 @@ local function dragEvents(id)
     }
 end
 
-local function visibleEditorRect(shape, viewport)
-    local x, y = shape.x, shape.y
-    local width, height = shape.width, shape.height
-    local left = math.max(x, viewport.x)
-    local top = math.max(y, viewport.y)
-    local right = math.min(x + width, viewport.x + viewport.width)
-    local bottom = math.min(y + height, viewport.y + viewport.height)
-    if right <= left or bottom <= top then return nil end
-    if left == x and top == y and right == x + width and
-        bottom == y + height then return shape end
-    return { type = "rect", x = left, y = top,
-        width = right - left, height = bottom - top }
-end
-
 local function registerRegion(key, shape, cursor, events, accessibility,
     enabled, viewport, capturePointer)
     interaction.region({
@@ -431,19 +417,19 @@ local function render(context, model)
     local inputW = math.max(unit,
         w - contentInset * 2 - addSize - gap)
     local draft = storage.get("draft") or ""
-    -- The host text area reserves eight logical pixels for its scrollbar.
-    local scrollbarReserve = 8
     local inputPlaceholder = l10n.tr("lua_widget.reminders.add_placeholder")
-    local inputLineHeight = draw.measureText(inputPlaceholder,
-        math.max(9, inputFont), 0, false).height
+    local inputLineHeight = control.measureTextArea("", {
+        width = inputW, fontSize = inputFont, padding = 0,
+    }).textHeight
     -- Center the first line in a standard row and reuse that inset horizontally.
     local inputPadding = math.max(metrics.spacingXs,
         (metrics.layoutRowHeight - inputLineHeight) / 2)
     local inputText = draft == "" and inputPlaceholder or draft
-    local draftMetrics = draw.measureText(inputText .. " ", math.max(9, inputFont),
-        math.max(unit, inputW - inputPadding * 2 - scrollbarReserve), false)
+    local draftMetrics = control.measureTextArea(inputText, {
+        width = inputW, fontSize = inputFont, padding = inputPadding,
+    })
     local inputH = math.min(
-        math.max(metrics.layoutRowHeight, draftMetrics.height + inputPadding * 2),
+        math.max(metrics.layoutRowHeight, draftMetrics.height),
         math.max(metrics.layoutRowHeight, math.min(metrics.layoutRowHeight * 3, h / 3)))
     control.textArea({
         key = "new-task",
@@ -529,22 +515,21 @@ local function render(context, model)
         local emptyTitle = total > 0 and
             l10n.tr("lua_widget.reminders.all_done") or
             l10n.tr("lua_widget.reminders.empty")
-        local titleMetrics = draw.measureText(emptyTitle, titleFont, 0, true)
-        local hintMetrics = draw.measureText(hint, smallFont, 0, false)
+        local textWidth = math.max(unit, w - contentInset * 2)
+        local titleStyle = { fontSize = titleFont, width = textWidth, singleLine = true,
+            bold = true, align = "center" }
+        local hintStyle = { fontSize = smallFont, width = textWidth, singleLine = true,
+            align = "center" }
+        local titleMetrics = draw.measureText(emptyTitle, titleStyle)
+        local hintMetrics = draw.measureText(hint, hintStyle)
         local emptyGap = metrics.spacingXs
         local emptyBlockH = titleMetrics.height + emptyGap +
             hintMetrics.height
         local emptyTop = listTop + math.max(0,
             (viewportH - emptyBlockH) / 2)
-        draw.text(math.max(contentInset, (w - titleMetrics.width) / 2),
-            emptyTop, emptyTitle, titleFont, palette.text,
-            math.min(w - contentInset * 2, titleMetrics.width + px(2)), true,
-            true, 0, 0.78)
-        draw.text(math.max(contentInset, (w - hintMetrics.width) / 2),
-            emptyTop + titleMetrics.height + emptyGap,
-            hint, smallFont, palette.muted,
-            math.min(w - contentInset * 2, hintMetrics.width + px(2)), false,
-            true, 0, 0.62)
+        draw.text(contentInset, emptyTop, emptyTitle, titleStyle, palette.text, 0.78)
+        draw.text(contentInset, emptyTop + titleMetrics.height + emptyGap,
+            hint, hintStyle, palette.muted, 0.62)
         return
     end
 
@@ -554,23 +539,24 @@ local function render(context, model)
     local deleteSize = metrics.iconSize
     local textX = checkboxX + checkboxSize + metrics.spacingSm
     local editPadding = metrics.spacingXs / 2
-    local rows, deleteX, editorW, textW
-    local singleLineHeight = draw.measureText(" ", fontSize, 0, false).height
+    local rows, deleteX
+    local editor = { fontSize = fontSize, padding = editPadding }
     local scroll = interaction.scrollList({
         key = "tasks.scroll", shape = viewportShape, inset = contentInset,
         contentHeight = function(rowWidth)
             deleteX = contentInset + rowWidth - deleteSize - metrics.spacingSm
-            editorW = math.max(unit, deleteX - textX - metrics.spacingSm)
-            textW = math.max(unit, editorW - scrollbarReserve)
+            editor.width = math.max(unit, deleteX - textX - metrics.spacingSm) + 2 * editPadding
             local extent
-            rows, extent = taskLayout.build(tasks, draw.measureText,
-                textW, fontSize, baseCardH, metrics.spacingXs, rowGap,
+            rows, extent = taskLayout.build(tasks, control.measureTextArea, editor,
+                baseCardH, metrics.spacingXs, rowGap,
                 l10n.tr("lua_widget.reminders.untitled"))
             return extent
         end,
     })
     viewportShape = scroll.content
     if viewportShape.width <= 0 then return end
+    local line = control.measureTextArea("", editor)
+    local taskStyle = { fontSize = line.fontSize, width = line.content.width, weight = 400 }
     model.viewport = viewportShape
     if model.drag and model.drag.active and model.scrollStep then
         scroll.offset = interaction.setScrollOffset("tasks.scroll",
@@ -587,7 +573,7 @@ local function render(context, model)
     -- Let the card background extend under the thumb. Keep controls and input in scroll.content.
     local cardW = w - contentInset * 2
     draw.pushClip(contentInset, listTop, cardW, viewportH,
-        { scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 })
+        { interaction = true, scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 })
     for index = first, last do
         local row = rows[index]
         local task = row.task
@@ -645,14 +631,11 @@ local function render(context, model)
 
         local displayText = row.text
         local measured = row.measured
-        local textY = cardY + math.max(0, (cardH - measured.height) / 2)
-        -- Expand equally around the text so focus keeps its origin and wrap width.
-        local editShape = visibleEditorRect({ type = "rect", x = textX - editPadding,
-            y = textY - editPadding, width = editorW + 2 * editPadding,
-            height = measured.height + 2 * editPadding }, viewportShape)
-        local editing = selected and model.editingTaskId == task.id and
-            editShape ~= nil
-        if editing then
+        local textY = cardY + math.max(0, (cardH - measured.textHeight) / 2)
+        if selected and model.editingTaskId == task.id then
+            -- Keep the full editor origin when a row scrolls under the clip.
+            local editShape = { type = "rect", x = textX - measured.content.x,
+                y = textY - measured.content.y, width = measured.width, height = measured.height }
             control.textArea({
                 key = "edit-task-" .. task.id,
                 storageKey = taskTextKey(task.id),
@@ -676,12 +659,11 @@ local function render(context, model)
                 maxBytes = 4096,
             })
         else
-            draw.text(textX, textY, displayText, fontSize,
-                task.done and palette.completed or palette.text,
-                textW, false, false)
-            if task.done and measured.height <= singleLineHeight + unit then
+            draw.text(textX, textY, displayText, taskStyle,
+                task.done and palette.completed or palette.text)
+            if task.done and measured.textHeight <= line.textHeight + unit then
                 draw.line(textX, cardY + cardH / 2,
-                    textX + math.min(textW, measured.width),
+                    textX + math.min(measured.content.width, measured.textWidth),
                     cardY + cardH / 2, metrics.strokeWidth,
                     palette.completed, 0.72)
             end
@@ -747,7 +729,7 @@ local function dockPanelOptions()
     return { title = l10n.tr("lua_widget.reminders.name"), width = PANEL_WIDTH, height = PANEL_HEIGHT }
 end
 
-local function event(_context, model, value)
+local function event(context, model, value)
     if (value.kind == "visibility" and not value.visible) or value.kind == "resize" then
         cancelDrag(model)
         return
@@ -789,7 +771,7 @@ local function event(_context, model, value)
     end
     if value.kind ~= "action" then return end
     if value.id == "task.openBarPanel" then
-        widget.openPanel(dockPanelOptions())
+        widget.openSurface(context.orientation == "vertical" and "dock-panel-vertical" or "dock-panel")
         return
     end
     if automaticSorting() and type(value.id) == "string" and value.id:match("^task%.drag") then
@@ -987,15 +969,17 @@ local function renderBar(context)
     local iconAndGap = iconSize + gap
     local available = math.max(1, width - 2 * inset - (vertical and 0 or iconAndGap))
     local font = math.min(13 * scale, thickness * (vertical and 0.37 or 0.54))
-    local measured = math.max(1, draw.measureText(count, font, 0, true).width + scale)
+    local countStyle = { fontSize = font, bold = true, singleLine = true }
+    local measured = math.max(1, draw.measureText(count, countStyle).width + scale)
     local textWidth = math.min(available, measured)
-    font = font * textWidth / measured
+    countStyle.fontSize = font * textWidth / measured
+    countStyle.width = textWidth
     local left = (width - iconAndGap - textWidth) / 2
     draw.glyph(icon, vertical and width / 2 or left + iconSize / 2,
         vertical and height * 0.29 or height / 2, iconSize, color, "fluent")
     draw.text(vertical and width / 2 or left + iconAndGap + textWidth / 2,
         vertical and height * 0.73 or height / 2,
-        count, font, color, textWidth, true, true, nil, nil, nil,
+        count, countStyle, color, nil,
         { x = "center", y = "center" })
 
     local events = { contextMenu = { id = "task.menu", scope = "component" } }
@@ -1029,7 +1013,7 @@ descriptor = {
     setup = setup,
     render = render,
     panel = render,
-    previewSurface = function(_, _, surface, variant)
+    surfaceOptions = function(_, _, surface, variant)
         if variant == nil and (surface == "dock-panel" or surface == "dock-panel-vertical") then
             return dockPanelOptions()
         end

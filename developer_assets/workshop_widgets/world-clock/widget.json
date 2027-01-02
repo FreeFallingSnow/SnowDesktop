@@ -5,12 +5,12 @@
   "apiVersion": 2,
   "dataVersion": 1,
   "entry": "main.lua",
-  "minHostVersion": "1.0.17.0",
+  "minHostVersion": "1.0.22.0",
   "author": "SnowDesktop Workshop Lab",
   "license": "GPL-3.0-only",
   "name": "World Clock",
   "nameKey": "lua_widget.world_clock.name",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "description": "Compare your local time with three cities at a glance.",
   "descriptionKey": "lua_widget.world_clock.description",
   "locales": {
@@ -995,6 +995,7 @@
     "aspectRatio": 1.9
   },
   "requiredFeatures": [
+    "widget.surfaceOptions",
     "draw.advanced",
     "draw.immediate",
     "interaction.keyboard",

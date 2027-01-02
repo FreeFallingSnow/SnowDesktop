@@ -227,8 +227,7 @@ end
 
 local function openEditor(model)
     model.editorError = nil
-    widget.openPanel(editorPanelOptions(model))
-    model.panelOpen = true
+    model.panelOpen = widget.openSurface("panel", "editor", true)
 end
 
 local function detailsPanelOptions(model, item)
@@ -242,8 +241,7 @@ end
 
 local function openDetails(model, item)
     if model.panelOpen or not item or not isReadOnly(item) then return end
-    widget.openPanel(detailsPanelOptions(model, item))
-    model.panelOpen = true
+    model.panelOpen = widget.openSurface("panel", "details", item)
 end
 
 local function prepareNew(model, date)
@@ -345,8 +343,7 @@ local function requestDelete(model, item, wholeSeries)
         return
     end
     if model.panelOpen or model.pendingDeleteTask then return end
-    widget.openPanel(deletePanelOptions(model, item, wholeSeries))
-    model.panelOpen = true
+    model.panelOpen = widget.openSurface("panel", "delete", {item = item, wholeSeries = wholeSeries})
 end
 
 local function editorErrorText(error)
@@ -370,16 +367,13 @@ end
 
 local function showLinkFailure(model, reason)
     if model.panelOpen then return end
-    model.linkFailure = reason or "saveFailed"
-    widget.openPanel({title = l10n.tr("lua_widget.agenda.link_local"), width = 400, height = 220})
-    model.panelOpen = true
+    model.panelOpen = widget.openSurface("panel", "linkFailure", reason)
 end
 
-local function registerRegion(key, shape, eventsValue, label, enabled, viewport)
+local function registerRegion(key, shape, eventsValue, label, enabled)
     interaction.region({
         key = key,
         shape = shape,
-        clip = viewport,
         cursor = enabled == false and "default" or "hand",
         enabled = enabled ~= false,
         events = eventsValue,
@@ -561,8 +555,8 @@ local function render(context, model)
     local last = math.min(#items,
         math.ceil((scroll.offset + viewportHeight) / rowHeight))
     local selectedId = storage.get(SELECTED_ID)
-    draw.pushClip(pad, listTop, viewport.width, viewportHeight,
-        { scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 })
+    draw.pushClip(viewport.x, viewport.y, viewport.width, viewport.height,
+        { interaction = true, scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 })
     for index = first, last do
         local item = items[index]
         local readOnly = isReadOnly(item)
@@ -585,7 +579,7 @@ local function render(context, model)
             click = { id = readOnly and "agenda.details" or "agenda.select", value = item.id },
             doubleClick = not readOnly and { id = "agenda.edit", value = item.id } or nil,
             contextMenu = { id = "agenda.menu", value = item.id },
-        }, item.title or l10n.tr("lua_widget.agenda.untitled"), true, viewport)
+        }, item.title or l10n.tr("lua_widget.agenda.untitled"), true)
 
         local textX = pad + metrics.spacingSm
         local textWidth = viewport.width - metrics.spacingLg
@@ -883,8 +877,18 @@ local function prepareTimePicker(model)
         value={startTime=draftValue(model,draftKeys.startTime) or "",endTime=draftValue(model,draftKeys.endTime) or ""}})
 end
 
-local function previewSurface(_, model, surface, variant)
+local function surfaceOptions(_, model, surface, variant, payload)
     if surface ~= "panel" then return nil end
+    if variant == "linkFailure" then
+        model.linkFailure = payload or "saveFailed"
+        return {title = l10n.tr("lua_widget.agenda.link_local"), width = 400, height = 220}
+    end
+    if variant == "editor" and payload then return editorPanelOptions(model) end
+    if variant == "details" and payload then return detailsPanelOptions(model, payload) end
+    if variant == "delete" and payload then
+        return deletePanelOptions(model, payload.item, payload.wholeSeries)
+    end
+    if variant == "editor" then variant = "new" end
     if variant == "details" or variant == "delete" then
         for _, item in ipairs(events(model)) do
             if variant == "details" and isReadOnly(item) then return detailsPanelOptions(model, item) end
@@ -1267,7 +1271,7 @@ descriptor = {
     setup = setup,
     render = render,
     panel = panel,
-    previewSurface = previewSurface,
+    surfaceOptions = surfaceOptions,
     event = event,
     menu = menu,
     dispose = dispose,

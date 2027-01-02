@@ -40,21 +40,21 @@ const char kLuaDrawContextKey = 0;
 
 enum class TextInkAnchor { Origin, Start, Center, End };
 
-TextInkAnchor ReadTextInkAnchor(lua_State* state, const char* axis)
+TextInkAnchor ReadTextInkAnchor(lua_State* state, int index, const char* axis)
 {
     static const char* const names[] = { "start", "center", "end", nullptr };
     lua_pushstring(state, axis);
-    lua_rawget(state, 12);
+    lua_rawget(state, index);
     const auto anchor = lua_isnil(state, -1) ? TextInkAnchor::Origin
         : static_cast<TextInkAnchor>(1 + luaL_checkoption(state, -1, nullptr, names));
     lua_pop(state, 1);
     return anchor;
 }
 
-bool HasOnlyTextInkAnchorFields(lua_State* state)
+bool HasOnlyTextInkAnchorFields(lua_State* state, int index)
 {
     std::string error;
-    return LuaTableUsesOnlyFields(state, 12, { "x", "y" },
+    return LuaTableUsesOnlyFields(state, index, { "x", "y" },
         "draw.text.inkAlignment", error);
 }
 
@@ -98,14 +98,18 @@ struct TextLayoutStyle
     }
 };
 
-TextLayoutStyle ReadTextStyle(lua_State* L, int index)
+TextLayoutStyle ReadTextStyle(lua_State* L, int index, bool options)
 {
     TextLayoutStyle style;
     if (lua_isnoneornil(L, index)) return style;
     luaL_checktype(L, index, LUA_TTABLE);
     std::string error;
-    if (!LuaTableUsesOnlyFields(L, index, {"weight", "align", "vertical", "lineHeight", "baseline", "digitWidth"},
-            "text layout", error))
+    const bool valid = options
+        ? LuaTableUsesOnlyFields(L, index, {"fontSize", "width", "height", "bold", "singleLine", "font",
+            "weight", "align", "vertical", "lineHeight", "baseline", "digitWidth"}, "text layout", error)
+        : LuaTableUsesOnlyFields(L, index, {"weight", "align", "vertical", "lineHeight", "baseline", "digitWidth"},
+            "text layout", error);
+    if (!valid)
         luaL_argerror(L, index, error.c_str());
     const auto number = [&](const char* key, float fallback) {
         lua_getfield(L, index, key);
@@ -142,6 +146,123 @@ std::optional<std::wstring> ResolveDrawFont(lua_State* state, int index)
     return context && context->services
         ? context->services->resolveFont(state, index) : std::nullopt;
 }
+
+// Both immediate APIs build a layout through this path. Only the positional
+// forms retain their historical, different default measurement/paint extents.
+struct ImmediateTextLayout
+{
+    TextLayoutStyle style;
+    std::optional<std::wstring> font;
+    float size = 14;
+    bool bold = false;
+    bool noWrap = false;
+    bool styled = false;
+    bool directDraw = false;
+    WidgetTextLayoutCache::Options box{};
+
+    IDWriteTextFormat* Format(LuaDrawContext* context) const
+    {
+        return GetCachedTextFormat(context, size,
+            style.weight ? style.weight : (bold ? DWRITE_FONT_WEIGHT_BOLD : context->itemFontWeight),
+            false, noWrap ? DWRITE_WORD_WRAPPING_NO_WRAP : DWRITE_WORD_WRAPPING_WRAP,
+            false, false, false, font ? &*font : nullptr);
+    }
+
+    ComPtr<IDWriteTextLayout> Create(LuaDrawContext* context, IDWriteTextFormat* format,
+        std::wstring_view text) const
+    {
+        ComPtr<IDWriteTextLayout> layout;
+        context->dwrite->CreateTextLayout(text.data(), static_cast<UINT32>(text.size()),
+            format, box.width, box.height, &layout);
+        if (layout && styled) style.Apply(layout.Get(), text);
+        if (layout && box.overflow == ViewTextOverflow::Ellipsis)
+        {
+            ComPtr<IDWriteInlineObject> ellipsis;
+            if (SUCCEEDED(context->dwrite->CreateEllipsisTrimmingSign(format, &ellipsis)) && ellipsis)
+            {
+                DWRITE_TRIMMING trimming{};
+                trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
+                layout->SetTrimming(&trimming, ellipsis.Get());
+            }
+        }
+        return layout;
+    }
+};
+
+ImmediateTextLayout ReadImmediateTextLayout(lua_State* L, bool measure)
+{
+    ImmediateTextLayout layout;
+    const int index = measure ? 2 : 4;
+    const bool options = lua_istable(L, index);
+    if (options && lua_gettop(L) > (measure ? 2 : 7))
+        luaL_argerror(L, index, "cannot mix text layout options and positional metrics");
+    const int styleIndex = options ? index : (measure ? 6 : 13);
+    layout.style = ReadTextStyle(L, styleIndex, options);
+    layout.styled = options
+        ? layout.style.align != DWRITE_TEXT_ALIGNMENT_LEADING ||
+            layout.style.vertical != DWRITE_PARAGRAPH_ALIGNMENT_NEAR ||
+            layout.style.lineHeight > 0 || layout.style.digitWidth > 0
+        : !lua_isnoneornil(L, styleIndex);
+    float width = 0, height = 0;
+    int fontIndex = measure ? 5 : 11;
+    if (options)
+    {
+        const auto metric = [&](const char* key, float fallback) {
+            lua_getfield(L, index, key);
+            if (lua_isnil(L, -1))
+            {
+                lua_pop(L, 1);
+                return fallback;
+            }
+            if (lua_type(L, -1) != LUA_TNUMBER) luaL_argerror(L, index, "expected a numeric text metric");
+            const float value = static_cast<float>(lua_tonumber(L, -1));
+            lua_pop(L, 1);
+            if (!std::isfinite(value) || value <= 0 || value > 1'000'000.0f)
+                luaL_argerror(L, index, "text metrics must be finite, positive and bounded");
+            return value;
+        };
+        const auto flag = [&](const char* key) {
+            lua_getfield(L, index, key);
+            if (!lua_isnil(L, -1) && !lua_isboolean(L, -1)) luaL_argerror(L, index, "expected a boolean text option");
+            const bool value = lua_toboolean(L, -1) != 0;
+            lua_pop(L, 1);
+            return value;
+        };
+        layout.size = metric("fontSize", 14);
+        width = metric("width", 4096);
+        height = metric("height", 0);
+        layout.bold = flag("bold");
+        layout.noWrap = flag("singleLine");
+        lua_getfield(L, index, "font");
+        fontIndex = lua_gettop(L);
+    }
+    else
+    {
+        layout.size = static_cast<float>(luaL_optnumber(L, index, 14));
+        width = static_cast<float>(luaL_optnumber(L, measure ? 3 : 6, 0));
+        layout.bold = lua_toboolean(L, measure ? 4 : 7) != 0;
+        layout.noWrap = !measure && width > 0 && lua_toboolean(L, 8) != 0;
+        if (!measure) height = static_cast<float>(luaL_optnumber(L, 9, 0));
+    }
+    if (!lua_isnoneornil(L, fontIndex))
+    {
+        layout.font = ResolveDrawFont(L, fontIndex);
+        if (!layout.font)
+            luaL_error(L, "%s: invalid font resource handle", measure ? "draw.measureText" : "draw.text");
+    }
+    if (options) lua_pop(L, 1);
+
+    layout.box.width = width > 0 ? width : (measure ? 4096.0f : 800.0f);
+    if (!options && measure) layout.box.height = 4096.0f;
+    else if (width <= 0) layout.box.height = 200.0f;
+    else if (height > 0) layout.box.height = height;
+    else if (layout.noWrap) layout.box.height = std::max(layout.size * 1.35f, layout.size + 4.0f);
+    else layout.box.height = options ? 100000.0f : 5000.0f;
+    layout.box.overflow = width > 0 && (layout.noWrap || height > 0)
+        ? ViewTextOverflow::Ellipsis : ViewTextOverflow::Clip;
+    layout.directDraw = width <= 0 && !layout.styled;
+    return layout;
+}
 }
 
 LuaDrawContext* GetLuaDrawContext(lua_State* state)
@@ -165,51 +286,30 @@ int lua_DrawText(lua_State* L)
     float x = static_cast<float>(luaL_checknumber(L, 1));
     float y = static_cast<float>(luaL_checknumber(L, 2));
     const char* text = luaL_checkstring(L, 3);
-    float size = static_cast<float>(luaL_optnumber(L, 4, 14));
-    int color = static_cast<int>(luaL_optinteger(L, 5, 0xFFFFFF));
-    float maxWidth = static_cast<float>(luaL_optnumber(L, 6, 0));
-    bool bold = lua_toboolean(L, 7) != 0;
-    bool singleLine = lua_toboolean(L, 8) != 0;
-    float requestedHeight = static_cast<float>(luaL_optnumber(L, 9, 0));
-    float alpha = static_cast<float>(luaL_optnumber(L, 10, 1.0));
-
-    const auto style = ReadTextStyle(L, 13);
+    const bool optionsTable = lua_istable(L, 4);
+    const auto spec = ReadImmediateTextLayout(L, false);
+    const int color = static_cast<int>(luaL_optinteger(L, 5, 0xFFFFFF));
+    const float alpha = static_cast<float>(luaL_optnumber(L, optionsTable ? 6 : 10, 1.0));
+    const int anchorIndex = optionsTable ? 7 : 12;
     TextInkAnchor inkX = TextInkAnchor::Origin;
     TextInkAnchor inkY = TextInkAnchor::Origin;
-    if (!lua_isnoneornil(L, 12))
+    if (!lua_isnoneornil(L, anchorIndex))
     {
-        luaL_checktype(L, 12, LUA_TTABLE);
-        if (!HasOnlyTextInkAnchorFields(L))
-            return luaL_argerror(L, 12, "expected only x and y ink anchors");
-        inkX = ReadTextInkAnchor(L, "x");
-        inkY = ReadTextInkAnchor(L, "y");
+        luaL_checktype(L, anchorIndex, LUA_TTABLE);
+        if (!HasOnlyTextInkAnchorFields(L, anchorIndex))
+            return luaL_argerror(L, anchorIndex, "expected only x and y ink anchors");
+        inkX = ReadTextInkAnchor(L, anchorIndex, "x");
+        inkY = ReadTextInkAnchor(L, anchorIndex, "y");
     }
     const bool alignInk = inkX != TextInkAnchor::Origin ||
         inkY != TextInkAnchor::Origin;
 
-    std::optional<std::wstring> privateFontPath;
-    if (!lua_isnoneornil(L, 11))
-    {
-        privateFontPath = ResolveDrawFont(L, 11);
-        if (!privateFontPath)
-            return luaL_error(L, "draw.text: invalid font resource handle");
-    }
-
     auto* s = GetLuaDrawContext(L);
     if (!s || !s->ctx || !s->dwrite) return 0;
 
-    IDWriteTextFormat* format = GetCachedTextFormat(s, size,
-        style.weight ? style.weight : (bold ? DWRITE_FONT_WEIGHT_BOLD : s->itemFontWeight),
-        false, maxWidth > 0 && singleLine
-            ? DWRITE_WORD_WRAPPING_NO_WRAP
-            : DWRITE_WORD_WRAPPING_WRAP,
-        false, false, false,
-        privateFontPath ? &*privateFontPath : nullptr);
+    IDWriteTextFormat* format = spec.Format(s);
     if (!format) return 0;
-
-    int wlen = MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0);
-    std::wstring wtext(wlen, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text, -1, wtext.data(), wlen);
+    const auto wtext = Utf8ToWide(text);
 
     ID2D1SolidColorBrush* brush = GetCachedBrush(s, color, alpha);
     if (!brush) return 0;
@@ -217,41 +317,19 @@ int lua_DrawText(lua_State* L)
     float bx = x + s->widgetRect.left;
     float by = y + s->widgetRect.top;
 
-    const bool styled = !lua_isnoneornil(L, 13);
-    if (maxWidth > 0 || alignInk || styled)
+    if (!spec.directDraw || alignInk)
     {
         ComPtr<IDWriteTextLayout> layout;
-        const float maxHeight = maxWidth <= 0 ? 200.0f :
-            (requestedHeight > 0 ? requestedHeight :
-                (singleLine ? std::max(size * 1.35f, size + 4.0f) : 5000.0f));
-        const bool trim = maxWidth > 0 && (singleLine || requestedHeight > 0);
-        const WidgetTextLayoutCache::Options options{.width = maxWidth > 0 ? maxWidth : 800.0f,
-            .height = maxHeight, .overflow = trim ? ViewTextOverflow::Ellipsis : ViewTextOverflow::Clip};
-        const auto create = [&]() {
-            ComPtr<IDWriteTextLayout> created;
-            s->dwrite->CreateTextLayout(wtext.data(), static_cast<UINT32>(wtext.size() - 1),
-                format, options.width, options.height, &created);
-            if (created && styled) style.Apply(created.Get(), {wtext.data(), wtext.size() - 1});
-            if (created && trim)
-            {
-                ComPtr<IDWriteInlineObject> ellipsis;
-                if (SUCCEEDED(s->dwrite->CreateEllipsisTrimmingSign(format, &ellipsis)) && ellipsis)
-                {
-                    DWRITE_TRIMMING trimming{};
-                    trimming.granularity = DWRITE_TRIMMING_GRANULARITY_CHARACTER;
-                    created->SetTrimming(&trimming, ellipsis.Get());
-                }
-            }
-            return created;
-        };
-        if (!styled && CurrentWidgetSurface(s) == "dock")
+        const auto create = [&]() { return spec.Create(s, format, wtext); };
+        if (!spec.styled && CurrentWidgetSurface(s) == "dock")
         {
+            const auto& options = spec.box;
             // Alternating Dock sizes must not evict each other's layout for
             // the same label. Keep the slot short for fractional DPI values.
             // Resolve still checks the exact format and unrounded dimensions.
-            const auto slot = std::format("dock/{:.2f}x{:.2f}@{:.2f}", options.width, options.height, size);
+            const auto slot = std::format("dock/{:.2f}x{:.2f}@{:.2f}", options.width, options.height, spec.size);
             layout = s->textLayoutCache.Resolve(s->currentWidgetId, slot, text, format, options,
-                std::wstring_view(wtext.data(), wtext.size() - 1), {}, create);
+                wtext, {}, create);
         }
         else layout = create();
         if (layout)
@@ -269,7 +347,7 @@ int lua_DrawText(lua_State* L)
     else
     {
         D2D1_RECT_F rect = { bx, by, bx + 800, by + 200 };
-        DrawColorText(s->ctx, wtext.c_str(), static_cast<UINT32>(wtext.size() - 1),
+        DrawColorText(s->ctx, wtext.c_str(), static_cast<UINT32>(wtext.size()),
             format, rect, brush);
     }
     return 0;
@@ -278,19 +356,7 @@ int lua_DrawText(lua_State* L)
 int lua_MeasureText(lua_State* L)
 {
     const char* text = luaL_checkstring(L, 1);
-    float size = static_cast<float>(luaL_optnumber(L, 2, 14));
-    float maxWidth = static_cast<float>(luaL_optnumber(L, 3, 0));
-    bool bold = lua_toboolean(L, 4) != 0;
-    const auto style = ReadTextStyle(L, 6);
-    std::optional<std::wstring> privateFontPath;
-    if (!lua_isnoneornil(L, 5))
-    {
-        privateFontPath = ResolveDrawFont(L, 5);
-        if (!privateFontPath)
-            return luaL_error(L,
-                "draw.measureText: invalid font resource handle");
-    }
-
+    const auto spec = ReadImmediateTextLayout(L, true);
     auto pushSize = [&](float width, float height,
         const std::optional<D2D1_RECT_F>& ink = std::nullopt) {
         lua_createtable(L, 0, ink ? 3 : 2);
@@ -318,23 +384,10 @@ int lua_MeasureText(lua_State* L)
     if (!s || !s->dwrite)
         return pushSize(0.0f, 0.0f);
 
-    IDWriteTextFormat* format = GetCachedTextFormat(s, size,
-        style.weight ? style.weight : (bold ? DWRITE_FONT_WEIGHT_BOLD : s->itemFontWeight),
-        false, DWRITE_WORD_WRAPPING_WRAP, false, false, false,
-        privateFontPath ? &*privateFontPath : nullptr);
-    if (!format)
-        return pushSize(0.0f, 0.0f);
-
-    int wlen = MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0);
-    std::wstring wtext(wlen, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, text, -1, wtext.data(), wlen);
-
-    ComPtr<IDWriteTextLayout> layout;
-    const float layoutWidth = maxWidth > 0.0f ? maxWidth : 4096.0f;
-    if (FAILED(s->dwrite->CreateTextLayout(wtext.c_str(), static_cast<UINT32>(wtext.size() - 1),
-        format, layoutWidth, 4096.0f, &layout)) || !layout)
-        return pushSize(0.0f, size);
-    if (!lua_isnoneornil(L, 6)) style.Apply(layout.Get(), {wtext.data(), wtext.size() - 1});
+    IDWriteTextFormat* format = spec.Format(s);
+    if (!format) return pushSize(0.0f, 0.0f);
+    const auto layout = spec.Create(s, format, Utf8ToWide(text));
+    if (!layout) return pushSize(0.0f, spec.size);
 
     DWRITE_TEXT_METRICS metrics{};
     layout->GetMetrics(&metrics);
@@ -387,9 +440,18 @@ int lua_DrawPushClip(lua_State* L)
     float offset = 0.0f;
     float maximum = 0.0f;
     bool horizontal = false;
+    bool interaction = false;
     if (!lua_isnoneornil(L, 5))
     {
         luaL_checktype(L, 5, LUA_TTABLE);
+        lua_getfield(L, 5, "interaction");
+        if (!lua_isnil(L, -1) && !lua_isboolean(L, -1))
+            return luaL_argerror(L, 5, "interaction must be a boolean");
+        interaction = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+        if (interaction && (!std::isfinite(x) || !std::isfinite(y) ||
+            !std::isfinite(x + width) || !std::isfinite(y + height)))
+            return luaL_error(L, "draw.pushClip: interaction requires finite coordinates");
         lua_getfield(L, 5, "fadeLength");
         fadeLength = static_cast<float>(luaL_optnumber(L, -1, 0.0));
         lua_pop(L, 1);
@@ -428,6 +490,8 @@ int lua_DrawPushClip(lua_State* L)
         clip.bottom = std::min(clip.bottom, parent.bottom);
     }
     s->immediateClipRects.push_back(clip);
+    if (interaction)
+        s->PushInteractionClip(D2D1::RectF(x, y, x + width, y + height));
     s->PushContentClip(clip, s->backgroundLayerActive ? 0.0f : fadeLength,
         offset, maximum, horizontal);
     return 0;
@@ -438,8 +502,7 @@ int lua_DrawPopClip(lua_State* L)
     auto* s = GetLuaDrawContext(L);
     if (!s || !s->ctx || s->widgetClipDepth <= 0) return 0;
     s->PopContentClip();
-    if (!s->immediateClipRects.empty())
-        s->immediateClipRects.pop_back();
+    s->PopImmediateClip();
     return 0;
 }
 

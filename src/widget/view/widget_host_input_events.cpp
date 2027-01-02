@@ -464,6 +464,9 @@ void WidgetEngine::DispatchInteractionTransition(LuaWidget& widget,
     const snowdesktop::widget_runtime::InteractionHoverTransition& transition,
     int x, int y, std::string_view surface)
 {
+    // A preview reflow can change the hit target. Never turn a sampled
+    // pointer into a live enter/leave action during frame commit.
+    if (widget.preview && IsPreviewOnly()) return;
     if (!transition.leftKey.empty() &&
         transition.leftKey != transition.enteredKey)
     {
@@ -504,12 +507,6 @@ bool WidgetEngine::SetPreviewPointer(const std::wstring& widgetId, std::string_v
     if (pressed && HandleHostUiPointer(widgetId, x, y, 0, false, surface, std::nullopt, true))
     {
         target = hostScrollbarDrag_.id;
-        return true;
-    }
-    if (surface == "desktop" && !pressed)
-    {
-        UpdateInteractionHover(widgetId, x, y, surface);
-        target = InteractionRegionsForSurface(widget, surface).HoveredKey();
         return true;
     }
     return apply(InteractionRegionsForSurface(widget, surface));

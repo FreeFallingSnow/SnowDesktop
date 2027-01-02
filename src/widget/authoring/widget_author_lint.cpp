@@ -492,47 +492,119 @@ bool IsNonBooleanLiteral(const std::vector<Token>& tokens, TokenRange value)
     return result.ec == std::errc{} && result.ptr == end;
 }
 
-void LintInlineDescriptor(LintReport& report, const std::filesystem::path& path,
-    const std::vector<Token>& tokens, std::size_t start, bool region)
+#include "widget_lint_references.inc"
+
+void LintShrinkRisk(LintReport& report, const std::filesystem::path& path,
+    const std::vector<Token>& tokens, const LuaReferences& refs,
+    const LuaReferences::FieldMap& fields, bool row)
+{
+    const auto axis = row ? "width" : "height";
+    if (!fields.contains(axis) || !fields.contains("children") ||
+        fields.contains("flexWrap") || fields.contains("flexDirection")) return;
+    const auto length = [&](TokenRange range) {
+        float value = 0;
+        std::string number;
+        for (auto pos = range.begin; pos < range.end; ++pos)
+        {
+            if (tokens[pos].kind != TokenKind::Symbol) return 0.0f;
+            number += tokens[pos].text;
+        }
+        const auto* end = number.data() + number.size();
+        const auto parsed = std::from_chars(number.data(), end, value);
+        return parsed.ec == std::errc{} && parsed.ptr == end ? value : 0.0f;
+    };
+    const float extent = length(fields.at(axis));
+    auto list = fields.at("children");
+    if (extent <= 0 || !IsSymbol(tokens[list.begin], "{")) return;
+    float sum = 0;
+    std::size_t implicitLine = 0;
+    // Only count known direct children. Never add the sizes of descendants.
+    for (auto i = list.begin + 1; i < list.end; ++i)
+    {
+        if (IsSymbol(tokens[i], ",") || IsSymbol(tokens[i], ";") || IsSymbol(tokens[i], "}")) continue;
+        auto arg = i;
+        const auto child = refs.Read(arg);
+        if (child.kind != LuaReference::Function || !child.name.starts_with("view.")) return;
+        if (arg < list.end && IsSymbol(tokens[arg], "(")) ++arg;
+        if (arg >= list.end || !IsSymbol(tokens[arg], "{")) return;
+        const auto options = refs.Fields(arg);
+        if (options.contains("visibility") || options.contains("visible") ||
+            options.contains("position") || options.contains(row ? "maxWidth" : "maxHeight")) return;
+        const auto basis = options.find(options.contains("flexBasis") ? "flexBasis" : axis);
+        if (basis != options.end())
+        {
+            if (sum > 0 && fields.contains("gap")) sum += length(fields.at("gap"));
+            sum += length(basis->second);
+            if (!implicitLine && !options.contains("flexShrink") && !options.contains("shrinkPriority") &&
+                !options.contains(row ? "minWidth" : "minHeight")) implicitLine = tokens[i].line;
+        }
+        std::size_t depth = 1;
+        i = arg;
+        while (++i < list.end)
+        {
+            if (IsSymbol(tokens[i], "{")) ++depth;
+            if (IsSymbol(tokens[i], "}") && --depth == 0) break;
+        }
+        if (i + 1 < list.end && IsSymbol(tokens[i + 1], ")")) ++i;
+    }
+    if (implicitLine && sum > extent)
+        AddIssue(report, LintSeverity::Info, "view.implicit-shrink", path, implicitLine,
+            "Child sizes exceed this line. The default flexShrink=1 can compress content. "
+            "Set minimum sizes, shrinkPriority or flexShrink=0 for essential targets.");
+}
+
+void LintDescriptor(LintReport& report, const std::filesystem::path& path,
+    const std::vector<Token>& tokens, const LuaReferences& refs, std::size_t start,
+    const std::string& qualified)
 {
     if (start < tokens.size() && IsSymbol(tokens[start], "(")) ++start;
-    if (start >= tokens.size() || !IsSymbol(tokens[start], "{")) return;
-
-    // Inspect only direct fields of this constructor's argument, never
-    // nested payloads, event.visible or unrelated Lua variables and tables.
-    std::size_t field = start + 1;
-    std::size_t depth = 0;
-    for (auto i = field; i < tokens.size(); ++i)
+    const auto descriptor = refs.Read(start);
+    if (descriptor.kind != LuaReference::Table) return;
+    const auto fields = refs.Fields(descriptor.table);
+    if (qualified == "view.row" || qualified == "view.column")
+        LintShrinkRisk(report, path, tokens, refs, fields, qualified == "view.row");
+    for (const auto& [key, value] : fields)
     {
-        const auto& token = tokens[i];
-        if (IsSymbol(token, "{") || IsSymbol(token, "(") || IsSymbol(token, "["))
-            ++depth;
-        else if (depth && (IsSymbol(token, "}") || IsSymbol(token, ")") || IsSymbol(token, "]")))
-            --depth;
-        else if (depth == 0 && (IsSymbol(token, ",") || IsSymbol(token, ";") || IsSymbol(token, "}")))
+        const auto line = tokens[value.begin - 1].line;
+        if (qualified == "interaction.region")
         {
-            const auto begin = field;
-            field = i + 1;
-            const bool indexed = begin + 4 < i && IsSymbol(tokens[begin], "[") &&
-                tokens[begin + 1].kind == TokenKind::String && IsSymbol(tokens[begin + 2], "]");
-            const auto equals = begin + (indexed ? 3 : 1);
-            if (equals + 1 < i && (indexed || tokens[begin].kind == TokenKind::Identifier) &&
-                IsSymbol(tokens[equals], "=") && !IsSymbol(tokens[equals + 1], "="))
-            {
-                const auto& key = tokens[begin + (indexed ? 1 : 0)];
-                if (region)
-                {
-                    if (key.text == "enabled" && IsNonBooleanLiteral(tokens, { equals + 1, i }))
-                        AddIssue(report, LintSeverity::Info, "interaction.enabled-type", path,
-                            key.line, "Use a boolean for interaction.region.enabled. "
-                            "Lua treats all numbers and strings, including 0 and 'false', as enabled.");
-                }
-                else if (const auto* migration = snowdesktop::widget_api::FindApiMigration("property", key.text))
-                    AddIssue(report, LintSeverity::Info, "api.migration", path, key.line,
-                        "View property " + key.text + " remains supported. Prefer " +
-                        std::string(migration->replacement) + ". " + std::string(migration->advice));
-            }
-            if (IsSymbol(token, "}")) return;
+            if (key == "enabled" && IsNonBooleanLiteral(tokens, value))
+                AddIssue(report, LintSeverity::Info, "interaction.enabled-type", path,
+                    line, "Use a boolean for interaction.region.enabled. "
+                    "Lua treats all numbers and strings, including 0 and 'false', as enabled.");
+        }
+        else if (const auto* migration = snowdesktop::widget_api::FindApiMigration("property", key))
+            AddIssue(report, LintSeverity::Info, "api.migration", path, line,
+                "View property " + key + " remains supported. Prefer " +
+                std::string(migration->replacement) + ". " + std::string(migration->advice));
+    }
+}
+
+void LintWidthEstimate(LintReport& report, const std::filesystem::path& path,
+    const std::vector<Token>& tokens, std::size_t index)
+{
+    if (index + 2 >= tokens.size()) return;
+    auto after = index + 2;
+    if (tokens[index].kind == TokenKind::Identifier && tokens[index].text == "utf8" &&
+        IsSymbol(tokens[index + 1], ".") && tokens[index + 2].text == "len")
+    {
+        const auto arguments = CallArguments(tokens, index + 3);
+        if (arguments.empty()) return;
+        after = arguments.back().end + 1;
+    }
+    else if (!IsSymbol(tokens[index], "#") || tokens[index + 1].kind != TokenKind::Identifier) return;
+    if (after >= tokens.size() || !IsSymbol(tokens[after], "*")) return;
+    // Avoid interpreting list counts or time formatting as text measurements.
+    for (auto i = index; i > 0 && tokens[i - 1].line == tokens[index].line; --i)
+    {
+        if (IsSymbol(tokens[i - 1], ";")) break;
+        if (tokens[i - 1].kind != TokenKind::Identifier) continue;
+        const auto& key = tokens[i - 1].text;
+        if (key == "width" || key.ends_with("Width") || key.ends_with("_width"))
+        {
+            AddIssue(report, LintSeverity::Info, "text.width-estimate", path, tokens[index].line,
+                "Character or byte count cannot predict glyph width. Use draw.measureText with the drawing options.");
+            return;
         }
     }
 }
@@ -553,8 +625,11 @@ void LintApiCalls(LintReport& report,
         "os", "io", "debug", "package", "coroutine",
     };
 
+    LuaReferences refs(tokens, hostLibraries);
     for (std::size_t index = 0; index < tokens.size(); ++index)
     {
+        refs.Visit(index);
+        LintWidthEstimate(report, path, tokens, index);
         const bool memberAccess = index > 0 &&
             (IsSymbol(tokens[index - 1], ".") ||
                 IsSymbol(tokens[index - 1], ":"));
@@ -572,35 +647,59 @@ void LintApiCalls(LintReport& report,
             continue;
         const bool direct = IsSymbol(tokens[index + 1], ".") &&
             tokens[index + 2].kind == TokenKind::Identifier;
+        auto cursor = index;
+        const auto resolved = refs.Read(cursor);
+        if (resolved.kind == LuaReference::Library && cursor < tokens.size() && IsSymbol(tokens[cursor], "["))
+        {
+            const auto prefix = resolved.name + ".";
+            for (const auto& entry : snowdesktop::widget_api::ApiMigrations())
+                if (entry.kind == "function" && entry.name.starts_with(prefix))
+                {
+                    AddIssue(report, LintSeverity::Info, "api.dynamic-member", path, tokens[index].line,
+                        "Computed member of " + resolved.name + " cannot be resolved. Check the API migration catalog.");
+                    break;
+                }
+        }
+        if (resolved.kind == LuaReference::Function)
+        {
+            const auto& name = resolved.name;
+            if (name == "interaction.region" || (name.starts_with("view.") &&
+                snowdesktop::widget_runtime::FindViewNodeContract(name.substr(5))))
+                LintDescriptor(report, path, tokens, refs, cursor, name);
+            if (const auto* migration = snowdesktop::widget_api::FindApiMigration("function", name))
+                AddIssue(report, LintSeverity::Info, "api.migration", path, tokens[index].line,
+                    name + " remains supported. Prefer " + std::string(migration->replacement) +
+                    ". " + std::string(migration->advice));
+            if (name == "widget.hasFeature" && cursor < tokens.size() && IsSymbol(tokens[cursor], "("))
+            {
+                ++cursor;
+                const auto probe = refs.Read(cursor);
+                if (probe.kind == LuaReference::String && cursor < tokens.size() && IsSymbol(tokens[cursor], ")"))
+                    if (const auto* migration = snowdesktop::widget_api::FindApiMigration("feature", probe.name))
+                        AddIssue(report, LintSeverity::Info, "api.migration", path, tokens[index].line,
+                            "Compatibility probe for " + probe.name + ". Prefer " + std::string(migration->replacement) + ".");
+            }
+        }
         const bool indexed = index + 3 < tokens.size() && IsSymbol(tokens[index + 1], "[") &&
             tokens[index + 2].kind == TokenKind::String && IsSymbol(tokens[index + 3], "]");
-        if (!direct && !indexed) continue;
+        if ((!direct && !indexed) || refs.Shadowed(tokens[index].text)) continue;
         const std::string& library = tokens[index].text;
         const std::string& function = tokens[index + 2].text;
         const std::string qualified = library + "." + function;
-        if (qualified == "interaction.region" ||
-            (library == "view" && snowdesktop::widget_runtime::FindViewNodeContract(function)))
-            LintInlineDescriptor(report, path, tokens, index + (direct ? 3 : 4), library == "interaction");
-        if (const auto* migration = snowdesktop::widget_api::FindApiMigration("function", qualified))
-            AddIssue(report, LintSeverity::Info, "api.migration", path, tokens[index].line,
-                qualified + " remains supported. Prefer " + std::string(migration->replacement) +
-                ". " + std::string(migration->advice));
-        if (qualified == "widget.hasFeature")
-        {
-            const auto arg = index + (direct ? 4 : 5);
-            if (arg < tokens.size() && IsSymbol(tokens[arg - 1], "(") && tokens[arg].kind == TokenKind::String)
-                if (const auto* migration = snowdesktop::widget_api::FindApiMigration("feature", tokens[arg].text))
-                    AddIssue(report, LintSeverity::Info, "api.migration", path, tokens[index].line,
-                        "Compatibility probe for " + tokens[arg].text + ". Prefer " + std::string(migration->replacement) + ".");
-        }
-        if (qualified == "interaction.scrollList")
+        const auto required = [&]() -> std::string_view {
+            if (qualified == "interaction.scrollList" || qualified == "layout.gridFrame") return qualified;
+            if (qualified == "widget.openSurface") return "widget.surfaceOptions";
+            if (qualified == "control.measureTextArea") return "control.textArea.measure";
+            return {};
+        }();
+        if (!required.empty())
         {
             const auto declares = [&](const auto& features) {
-                return std::find(features.begin(), features.end(), qualified) != features.end();
+                return std::find(features.begin(), features.end(), required) != features.end();
             };
             if (!declares(manifest.requiredFeatures) && !declares(manifest.optionalFeatures))
                 AddIssue(report, LintSeverity::Error, "feature.undeclared", path, tokens[index].line,
-                    "interaction.scrollList requires the interaction.scrollList feature");
+                    qualified + " requires the " + std::string(required) + " feature");
         }
         if (!direct || index + 3 >= tokens.size() || !IsSymbol(tokens[index + 3], "(")) continue;
         if (std::find(kForbiddenLibraries.begin(),

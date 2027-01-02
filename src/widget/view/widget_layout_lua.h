@@ -21,6 +21,7 @@ float CurrentLayoutContentHeight(const WidgetLayoutContext* state) noexcept;
 
 int lua_LayoutWidth(lua_State* state);
 int lua_LayoutHeight(lua_State* state);
+int lua_LayoutGridFrame(lua_State* state);
 int lua_LayoutColumns(lua_State* state);
 int lua_LayoutRows(lua_State* state);
 int lua_LayoutSizeClass(lua_State* state);

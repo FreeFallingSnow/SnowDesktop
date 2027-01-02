@@ -6,8 +6,8 @@ local function fixture()
         { id = "1", text = "Short" },
         { id = "2", text = "Wrapped" },
         { id = "3", text = "Last" },
-    }, function(text) return { width = 80, height = heights[text] } end,
-        100, 12, 28, 4, 4, "Untitled")
+    }, function(text) return { textWidth = 80, textHeight = heights[text] } end,
+        { width = 100, fontSize = 12 }, 28, 4, 4, "Untitled")
 end
 
 return {
@@ -40,14 +40,14 @@ return {
 
     ["width and font changes remeasure the actual text"] = function()
         local tasks = { { id = "1", text = "Long task" } }
-        local function measure(text, fontSize, width)
+        local function measure(text, editor)
             assert(text == "Long task")
-            local height = width == 80 and 56 or 28
-            return { width = width, height = height * fontSize / 12 }
+            local height = editor.width == 80 and 56 or 28
+            return { textWidth = editor.width, textHeight = height * editor.fontSize / 12 }
         end
-        local narrow = taskLayout.build(tasks, measure, 80, 12, 28, 4, 4, "")
-        local wide = taskLayout.build(tasks, measure, 160, 12, 28, 4, 4, "")
-        local larger = taskLayout.build(tasks, measure, 80, 18, 28, 4, 4, "")
+        local narrow = taskLayout.build(tasks, measure, { width = 80, fontSize = 12 }, 28, 4, 4, "")
+        local wide = taskLayout.build(tasks, measure, { width = 160, fontSize = 12 }, 28, 4, 4, "")
+        local larger = taskLayout.build(tasks, measure, { width = 80, fontSize = 18 }, 28, 4, 4, "")
         assert(narrow[1].height == 64 and wide[1].height == 36)
         assert(larger[1].height == 92)
     end,
@@ -55,9 +55,9 @@ return {
     ["Enter reserves the final empty line without changing stored text"] = function()
         local tasks = { { id = "1", text = "First\nSecond\n" } }
         local rows = taskLayout.build(tasks, function(text)
-            assert(text == "First\nSecond\n ")
-            return { width = 60, height = 42 }
-        end, 100, 12, 28, 4, 4, "Untitled")
+            assert(text == "First\nSecond\n", "the host measures the original value, including the final line")
+            return { textWidth = 60, textHeight = 42 }
+        end, { width = 100, fontSize = 12 }, 28, 4, 4, "Untitled")
         assert(rows[1].height == 50)
         assert(rows[1].text == "First\nSecond\n" and tasks[1].text == rows[1].text)
     end,

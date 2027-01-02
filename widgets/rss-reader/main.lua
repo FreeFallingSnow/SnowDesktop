@@ -238,9 +238,9 @@ local function errorText(model)
     return l10n.tr("lua_widget.rss_reader.request_failed")
 end
 
-local function registerRegion(key, shape, events, label, enabled, viewport)
+local function registerRegion(key, shape, events, label, enabled)
     interaction.region({
-        key = key, shape = shape, clip = viewport,
+        key = key, shape = shape,
         cursor = enabled == false and "default" or "hand",
         enabled = enabled ~= false,
         events = events,
@@ -386,8 +386,8 @@ local function render(context, model)
     local fadeLimit = math.min(fadeLength, viewportHeight * 0.25)
     local fadeTop = math.min(fadeLimit, scroll.offset)
     local fadeBottom = math.min(fadeLimit, scroll.maximum - scroll.offset)
-    draw.pushClip(viewport.x, listTop, viewport.width, viewportHeight,
-        { scroll = scroll, fadeLength = fadeLength })
+    draw.pushClip(viewport.x, viewport.y, viewport.width, viewport.height,
+        { interaction = true, scroll = scroll, fadeLength = fadeLength })
     for index = first, last do
         local article = model.articles[index]
         local y = listTop + (index - 1) * rowHeight - scroll.offset
@@ -404,7 +404,7 @@ local function render(context, model)
             radius = rowRadius }, {
             doubleClick = { id = "rss.open", value = article.link },
             contextMenu = { id = "rss.menu", value = article.link },
-        }, article.title, article.link ~= "", viewport)
+        }, article.title, article.link ~= "")
         local titleY = y + rowPadding
         -- The native marquee paints separately, so draw edge titles in the mask.
         if hovered and (((fadeTop == 0 or titleY >= listTop + fadeTop) and

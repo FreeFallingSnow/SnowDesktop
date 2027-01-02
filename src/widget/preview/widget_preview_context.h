@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 enum class LuaWidgetPreviewDataState
@@ -30,6 +32,30 @@ inline constexpr std::int64_t PreviewWallClockMilliseconds =
     1'785'663'000'000LL; // 2026-08-02T09:30:00Z
 inline constexpr std::int64_t PreviewMonotonicMilliseconds =
     123'456'789LL;
+
+// The sampled frame follows the initial, unmodified hit-test/layout pass.
+struct PreviewFrameInput
+{
+    std::string_view surface;
+    std::optional<int> elapsedMs;
+    int x = -1;
+    int y = -1;
+    bool pressed = false;
+    std::string_view targetKey;
+};
+
+const PreviewFrameInput* CurrentPreviewFrame(std::string_view surface) noexcept;
+
+class PreviewFrameScope final
+{
+public:
+    explicit PreviewFrameScope(const PreviewFrameInput& input) noexcept;
+    ~PreviewFrameScope();
+    PreviewFrameScope(const PreviewFrameScope&) = delete;
+    PreviewFrameScope& operator=(const PreviewFrameScope&) = delete;
+private:
+    const PreviewFrameInput* previous_;
+};
 
 class PreviewWallClockScope final
 {

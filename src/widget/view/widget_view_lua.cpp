@@ -3000,6 +3000,7 @@ bool ParseNode(lua_State* state, int index, ViewNode& node,
         !ReadFloatField(state, index, "flexGrow", node.flexGrow, error) ||
         !ReadFloatField(state, index, "flexShrink",
             node.flexShrink, error) ||
+        !ReadIntegerField(state, index, "shrinkPriority", node.shrinkPriority, error) ||
         !ReadFlexDirectionField(state, index,
             node.flexDirection, error) ||
         !ReadFlexWrapField(state, index, node.flexWrap, error) ||

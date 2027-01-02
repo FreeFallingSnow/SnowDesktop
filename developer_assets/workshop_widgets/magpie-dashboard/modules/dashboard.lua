@@ -401,12 +401,10 @@ end
 
 local statPadding, statGap, statLabelHeight = 8, 1, 16
 
-local function stat(key, label, amount, detail, color, colors, size, cellWidth, scale)
+local function stat(key, label, amount, detail, color, colors, size, cellWidth)
     local amountHeight = size + statPadding
     if cellWidth then
-        local measured = draw.measureText(amount, size * scale, 0, true).width / scale
-        if measured <= 0 then measured = (utf8.len(amount) or #amount) * size * 0.68 end
-        size = math.max(8, math.min(size, math.floor(size * (cellWidth - 3) / measured)))
+        size = controls.fitAmount(amount, size, cellWidth - 3, 8)
     end
     return column(key, {
         text(key .. ".amount", amount, size, color or colors.text,
@@ -415,7 +413,7 @@ local function stat(key, label, amount, detail, color, colors, size, cellWidth, 
     }, statGap)
 end
 
-local function usageSummary(slot, copy, colors, width, scale)
+local function usageSummary(slot, copy, colors, width)
     local usage = slot.data
     local small, fourAcross = width < 265, width >= 395
     local tokenSize, costSize = small and 23 or 29, small and 17 or 21
@@ -444,12 +442,12 @@ local function usageSummary(slot, copy, colors, width, scale)
     local cellWidth = fourAcross and (width - 50) / 4 or (width - 28) / 2
     local stats = {
         stat("usage.tokens", copy.tokens, tokenValue, number(usage.tokens) .. "\n" .. traffic,
-            colors.accent, colors, tokenSize, cellWidth, scale),
+            colors.accent, colors, tokenSize, cellWidth),
         stat("usage.calls", copy.calls, compact(usage.calls), number(usage.calls) .. "\n" .. errors,
-            nil, colors, small and 18 or 21, cellWidth, scale),
+            nil, colors, small and 18 or 21, cellWidth),
         stat("usage.cost", copy.cost, cost, exactCost .. "\n" .. unpriced,
-            nil, colors, costSize, cellWidth, scale),
-        stat("usage.cache", copy.cache, cache, nil, nil, colors, costSize, cellWidth, scale),
+            nil, colors, costSize, cellWidth),
+        stat("usage.cache", copy.cache, cache, nil, nil, colors, costSize, cellWidth),
     }
     local summary = {}
     if fourAcross then
@@ -461,12 +459,12 @@ local function usageSummary(slot, copy, colors, width, scale)
     return card("usage.summary", colors, summary)
 end
 
-local function usagePage(model, copy, colors, width, scale)
+local function usagePage(model, copy, colors, width)
     local slot = model.slots.usage
     local nodes = {}
     local map = heatmapView.build(model, copy, colors, width - 24, "usage.heatmap.view")
     if map then nodes[#nodes + 1] = card("usage.heatmap", colors, { map }) end
-    nodes[#nodes + 1] = usageSummary(slot, copy, colors, width, scale)
+    nodes[#nodes + 1] = usageSummary(slot, copy, colors, width)
 
     local usage = slot.data
     if not usage or usage.calls == 0 then return nodes end
@@ -635,7 +633,7 @@ local function surfaceView(context, model, focus, account, fromBar)
         content = quotaPage(model, copy, colors, width, focus, account)
     elseif model.page == "usage" then
         chromeNodes[#chromeNodes + 1] = usageTools(model, copy, chrome, width)
-        content = usagePage(model, copy, colors, width, context.dpi.scaleX)
+        content = usagePage(model, copy, colors, width)
     else
         content = routePage(model, copy, colors, width)
     end

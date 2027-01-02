@@ -561,6 +561,7 @@ struct ViewNode
     ViewLength flexBasis{};
     float flexGrow = 0.0f;
     float flexShrink = 1.0f;
+    int shrinkPriority = 0;
     ViewFlexDirection flexDirection = ViewFlexDirection::Auto;
     ViewFlexWrap flexWrap = ViewFlexWrap::NoWrap;
     ViewContentAlignment alignContent = ViewContentAlignment::Stretch;

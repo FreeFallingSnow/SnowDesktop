@@ -238,9 +238,9 @@ local function syncQueryAndSources(model)
     end
 end
 
-local function registerRegion(key, shape, events, label, viewport)
+local function registerRegion(key, shape, events, label)
     interaction.region({
-        key = key, shape = shape, clip = viewport, cursor = "hand", events = events,
+        key = key, shape = shape, cursor = "hand", events = events,
         accessibility = { role = "listitem", label = label },
     })
 end
@@ -348,9 +348,8 @@ local function render(context, model)
     if viewport.width <= 0 then return end
     local iconSize = math.max(fontSize + metrics.spacingXs,
         metrics.spacingLg)
-    draw.pushClip(contentInset, listTop,
-        viewport.width, viewportHeight,
-        { scroll = scroll, fadeLength = itemHeight * 0.5 })
+    draw.pushClip(viewport.x, viewport.y, viewport.width, viewport.height,
+        { interaction = true, scroll = scroll, fadeLength = itemHeight * 0.5 })
     for index, row in ipairs(model.rows) do
         local rowHeight = row.kind == "header" and headerHeight or itemStride
         local y = listTop + offsets[index] - scroll.offset
@@ -390,7 +389,7 @@ local function render(context, model)
                     click = { id = "quick.select", value = actionValue },
                     doubleClick = { id = "quick.open", value = actionValue },
                     contextMenu = { id = "quick.menu", value = actionValue },
-                }, item.title, viewport)
+                }, item.title)
                 local iconX = contentInset + metrics.spacingSm
                 local iconY = y + math.max(0, (itemHeight - iconSize) / 2)
                 if item.preview then

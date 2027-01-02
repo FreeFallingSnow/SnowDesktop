@@ -44,8 +44,7 @@ function M.new(context, api)
             now=function() return time.now() end,
             invalidate=function() widget.invalidate() end,
             openSettings=function() widget.openSettings() end,
-            openPopover=function(options) return widget.openPopover(options) end,
-            openPanel=function(options) widget.openPanel(options) end,
+            openSurface=function(surface,variant) return widget.openSurface(surface,variant) end,
             closePopover=function() widget.closePopover() end,
             closePanel=function() widget.closePanel() end,
             translate=function(key) return l10n.tr(key) end,
@@ -156,31 +155,38 @@ local function send(model, name, args, endpoint)
     return true
 end
 
-function M.preparePopover(model,anchor,localActive)
+function M.surfaceOptions(model,surface,variant,localActive)
+    if surface=="popover" then
+        if variant and variant~="audio" and variant~="menu" then return nil end
+    elseif surface~="panel" or variant~="audio" then return nil end
+    local anchor=variant=="menu" and "aurora.surface" or "system.audio.open"
     local row=model.api.rowHeight()
     local current=M.state(model)
     local count=math.max(1,math.min(4,model.lastDeviceCount or 2))
     local height=row*(7.68+count*1.85+(localActive and 3.9 or 0))+28
     if current.needsPermission then height=height+row*1.57 end
-    model.surface="popover"
-    return {anchorKey=anchor,placement="bottomEnd",width=math.floor(row*12+28+0.5),height=math.floor(height+0.5),
-        dismissOnOutside=true,dismissOnEscape=true},row
+    model.surface=surface
+    local width=math.floor(row*12+28+0.5)
+    height=math.floor(height+0.5)
+    if surface=="panel" then
+        return {title=model.api.translate("shared.audio"),width=width+8,height=math.floor(height+46-row*1.6)}
+    end
+    return {anchorKey=anchor,placement="bottomEnd",width=width,height=height,
+        dismissOnOutside=true,dismissOnEscape=true}
 end
 
-function M.preparePanel(model,options,row)
-    model.surface="panel"
-    return {title=model.api.translate("shared.audio"),width=options.width+8,
-        height=math.floor(options.height+46-row*1.6)}
-end
-
-function M.open(model,anchor,localActive)
+function M.open(model,anchor)
     if model.preview then return false end
     M.sync(model,true)
-    local previous=model.surface
-    local options,row=M.preparePopover(model,anchor,localActive)
-    if not model.api.openPopover(options) then
+    local previous,opening=model.surface,model.openingPanel
+    local variant=anchor=="aurora.surface" and "menu" or "audio"
+    if not model.api.openSurface("popover",variant) then
         model.openingPanel=previous~="panel"
-        model.api.openPanel(M.preparePanel(model,options,row))
+        if not model.api.openSurface("panel","audio") then
+            model.surface,model.openingPanel=previous,opening
+            M.sync(model,previous~=nil)
+            return false
+        end
     end
     M.sync(model,true)
     return true
@@ -192,7 +198,7 @@ function M.tooltip(model)
     return model.api.translate("shared.system_volume").." "..math.floor(state.volume*100+0.5).."%"
 end
 
-function M.event(model, event,localModel)
+function M.event(model, event)
     if event.kind=="visibility" then
         model.visible=event.visible==true;M.sync(model,model.opened);return false
     elseif event.kind=="panel" or event.kind=="popover" then
@@ -233,8 +239,7 @@ function M.event(model, event,localModel)
     if model.preview then return true end
     local state=M.state(model)
     if event.id=="system.audio.open" or event.id=="system.audio.menu" then
-        return M.open(model,event.id=="system.audio.open" and "system.audio.open" or "aurora.surface",
-            localModel and localModel.source=="local")
+        return M.open(model,event.id=="system.audio.open" and "system.audio.open" or "aurora.surface")
     elseif event.id=="system.audio.close" then
         if model.surface=="popover" then model.api.closePopover() else model.api.closePanel() end
     elseif event.id=="system.audio.permissions" then model.api.openSettings()

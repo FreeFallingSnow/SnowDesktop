@@ -26,6 +26,7 @@ int lua_WidgetCloseFloating(lua_State* state);
 int lua_WidgetUpdateFloating(lua_State* state);
 int lua_WidgetFloatingInfo(lua_State* state);
 int lua_WidgetListFloating(lua_State* state);
+int lua_WidgetOpenSurface(lua_State* state);
 int lua_WidgetOpenPanel(lua_State* state);
 int lua_WidgetClosePanel(lua_State* state);
 int lua_ViewVirtualRange(lua_State* state);

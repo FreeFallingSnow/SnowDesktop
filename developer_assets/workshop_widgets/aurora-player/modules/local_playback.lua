@@ -188,9 +188,9 @@ function M.preparePage(model, page, start)
         showHeader=not fromBar,padding=fromBar and (page=="player" and 0 or 12) or nil}
 end
 
-function M.openPage(model, page, start)
-    widget.openPanel(M.preparePage(model,page,start))
-    widget.invalidate()
+function M.openPage(page, start, surface)
+    local navigation=not start and "inside" or nil
+    if widget.openSurface(surface or "panel",page,navigation) then widget.invalidate() end
 end
 
 function M.panel(_context,model,systemSession,systemPermission)
@@ -366,14 +366,14 @@ function M.event(_context,model,e)
         end
         if id=="source.system" or id=="source.local" then
             local changed=M.select(model,id=="source.local" and "local" or "system")
-            if changed and model.panelRoot=="player" then M.openPage(model,"options")
+            if changed and model.panelRoot=="player" then M.openPage("options")
             else widget.invalidate() end
             return true
         end
         if id=="options" or id=="playlist" or id=="back" then
             local inside=e.surface=="panel" and model.panelRoot~=nil
             local page=id=="back" and (model.returnPage or "player") or id
-            M.openPage(model,page,not inside)
+            M.openPage(page,not inside)
             return true
         end
         if model.source~="local" and (id:sub(1,5)=="mode." or id:sub(1,5)=="rate.") then return true end

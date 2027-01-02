@@ -685,7 +685,7 @@ local function buildView(context)
     return side and view.row(content) or view.column(content)
 end
 
-local function event(_context, model, value)
+local function event(context, model, value)
     if value.kind == "schedule" then
         if value.id == "visual" or value.id == "deadline" then
             reconcile(model, true, value.id == "deadline")
@@ -709,7 +709,7 @@ local function event(_context, model, value)
     end
     if value.kind ~= "action" then return end
     if value.id == "pomodoro.openPanel" then
-        widget.openPanel(dockPanelOptions())
+        widget.openSurface(context.orientation == "vertical" and "dock-panel-vertical" or "dock-panel")
     elseif value.id == "pomodoro.sound" then
         if not soundEnabled() and
             not widget.hasPermission("audio.playback") then
@@ -817,7 +817,7 @@ descriptor = {
     setup = setup,
     view = buildView,
     panel = buildView,
-    previewSurface = function(context, _, surface, variant)
+    surfaceOptions = function(context, _, surface, variant)
         if variant ~= nil then return nil end
         if context.surface == "dock" and (surface == "dock-panel" or surface == "dock-panel-vertical") then
             return dockPanelOptions()

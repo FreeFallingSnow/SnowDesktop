@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 extern "C" {
 #include <lua.h>
@@ -88,6 +89,62 @@ int lua_LayoutHeight(lua_State* L)
     auto* s = GetWidgetLayoutContext(L);
     lua_pushnumber(L, s ? s->widgetRect.bottom - s->widgetRect.top : 300);
     return 1;
+}
+
+int lua_LayoutGridFrame(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    const auto number = [L](const char* key, double fallback, bool required = false) {
+        lua_getfield(L, 1, key);
+        const double value = required ? luaL_checknumber(L, -1) : luaL_optnumber(L, -1, fallback);
+        lua_pop(L, 1);
+        if (!std::isfinite(value))
+            luaL_error(L, "layout.gridFrame: %s must be finite", key);
+        return value;
+    };
+    const auto count = [L](int table, const char* key, int minimum, bool optional = false) {
+        lua_getfield(L, table, key);
+        const lua_Integer value = optional ? luaL_optinteger(L, -1, 1) : luaL_checkinteger(L, -1);
+        lua_pop(L, 1);
+        if (value < minimum || value > (std::numeric_limits<int>::max)())
+            luaL_error(L, "layout.gridFrame: invalid %s.%s", table == 1 ? "grid" : "cell", key);
+        return static_cast<double>(value);
+    };
+    const double inset = number("inset", 0);
+    if (inset < 0) return luaL_error(L, "layout.gridFrame: inset cannot be negative");
+    struct Axis { lua_Integer start, extent; };
+    const auto axis = [&](const char* originKey, const char* extentKey, const char* countKey,
+                          const char* indexKey, const char* gapKey, const char* sizeKey) {
+        const double origin = std::round(number(originKey, 0)) + std::round(inset);
+        const double extent = number(extentKey, 0, true);
+        const double tracks = count(1, countKey, 1);
+        const double first = count(2, indexKey, 0);
+        const double last = first + count(2, countKey, 1, true);
+        const double spacing = number(gapKey, 0);
+        if (extent < 0 || spacing < 0)
+            luaL_error(L, "layout.gridFrame: %s and %s cannot be negative", extentKey, gapKey);
+        const double gap = std::round(spacing);
+        const double available = std::max(0.0,
+            std::round(extent) - 2 * std::round(inset) - (tracks - 1) * gap);
+        const double size = number(sizeKey, available / tracks);
+        if (size < 0) luaL_error(L, "layout.gridFrame: %s cannot be negative", sizeKey);
+        // Round absolute track boundaries, not individual cell sizes. Adjacent
+        // spans therefore partition the same pixels even across a scroll edge.
+        const double start = origin + std::round(first * size) + first * gap;
+        const double end = origin + std::round(last * size) + (last - 1) * gap;
+        if (!std::isfinite(start) || !std::isfinite(end) ||
+            start < (std::numeric_limits<int>::min)() || end > (std::numeric_limits<int>::max)())
+            luaL_error(L, "layout.gridFrame: frame exceeds the pixel coordinate range");
+        return Axis{static_cast<lua_Integer>(start), static_cast<lua_Integer>(end - start)};
+    };
+    const auto horizontal = axis("x", "width", "columns", "column", "gapX", "cellWidth");
+    const auto vertical = axis("y", "height", "rows", "row", "gapY", "cellHeight");
+    lua_pushinteger(L, horizontal.start);
+    lua_pushinteger(L, vertical.start);
+    lua_pushinteger(L, horizontal.extent);
+    lua_pushinteger(L, vertical.extent);
+    return 4;
 }
 
 int lua_LayoutColumns(lua_State* L)

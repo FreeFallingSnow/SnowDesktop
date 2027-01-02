@@ -53,6 +53,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "control.focus",
     "control.inputEvents",
     "control.textArea",
+    "control.textArea.measure",
     "control.textInput",
     "data.app.indexStatus",
     "data.audio.devices",
@@ -114,6 +115,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "data.system.storage.io.identity",
     "draw.advanced",
     "draw.text.layout",
+    "draw.text.options",
     "draw.path.strokeStyle",
     "draw.imageFit.roundedClip",
     "draw.imageFit.barSpin",
@@ -125,6 +127,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.appearance.lock",
     "draw.immediate",
     "draw.clip.edgeFade",
+    "draw.clip.interaction",
     "draw.marqueeText",
     "draw.marqueeText.dock",
     "draw.marqueeText.statusBar",
@@ -159,6 +162,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "l10n.basic",
     "l10n.format",
     "layout.referenceAxes",
+    "layout.gridFrame",
     "layout.referencePixels",
     "layout.relativeUnits",
     "module.package",
@@ -297,8 +301,10 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "widget.size.aspectRatio",
     "widget.dialog",
     "widget.panel",
+    "widget.surfaceOptions",
     "widget.panel.backgroundPress",
     "widget.panel.options",
+    "widget.previewPointer",
     "widget.panel.cornerRadius",
     "widget.floating",
     "widget.floating.cornerRadius",
@@ -335,6 +341,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "view.textGlow",
     "view.flex.layout",
     "view.flex.sizing",
+    "view.flex.shrinkPriority",
     "view.focus.request",
     "view.flow.wrap",
     "view.font",
@@ -1212,6 +1219,12 @@ std::span<const std::string_view> SandboxLibraries() noexcept
 std::span<const ApiMigration> ApiMigrations() noexcept
 {
     static constexpr ApiMigration entries[] = {
+        {"function", "widget.openPanel", "widget.openSurface",
+            "Resolve panel or bar panel options in surfaceOptions for both live requests and preview."},
+        {"function", "widget.openDialog", "widget.openSurface",
+            "Return dialog options from surfaceOptions and open the dialog variant."},
+        {"function", "widget.openPopover", "widget.openSurface",
+            "Share popover options including the live anchor key. Keep the trusted gesture."},
         {"function", "interaction.scroll", "interaction.scrollList",
             "Pass the full outer rect, specify inset and use the returned content rect for rows and hit targets."},
         {"feature", "interaction.scroll", "interaction.scrollList", "Declare the new list feature when migrating."},
@@ -1348,7 +1361,7 @@ int LuaDefineWidget(lua_State* state)
     const int descriptor = lua_absindex(state, 1);
     for (const char* callback : {
         "render", "view", "setup", "event", "dispose", "menu",
-        "panel", "dialog", "popover", "floating" })
+        "panel", "dialog", "popover", "floating", "surfaceOptions", "previewSurface" })
     {
         if (!FieldIsNilOrFunction(state, descriptor, callback))
         {

@@ -341,6 +341,7 @@ bool ValidateNode(const ViewNode& node, std::size_t depth,
         (node.rowGap && !FiniteInRange(*node.rowGap, 0.0f, 4096.0f)) ||
         !FiniteInRange(node.flexGrow, 0.0f, 1000.0f) ||
         !FiniteInRange(node.flexShrink, 0.0f, 1000.0f) ||
+        node.shrinkPriority < 0 || node.shrinkPriority > 1000 ||
         !FiniteInRange(node.fontSize, 1.0f, 512.0f) ||
         (node.lineHeight &&
             !FiniteInRange(*node.lineHeight, 1.0f, 1024.0f)) ||

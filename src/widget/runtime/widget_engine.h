@@ -1296,6 +1296,8 @@ public:
         const snowdesktop::widget_runtime::FloatingDrop* drop = nullptr);
     bool FloatingHasInput(const std::wstring& id, std::string_view surface) const;
     void CancelFloatingPress(const std::wstring& id, std::string_view surface);
+    bool RuntimeOpenWidgetSurface(lua_State* state, std::string_view surface,
+        std::string_view variant, int payloadIndex, std::string& error);
     void RuntimeOpenWidgetPanel(LuaWidgetPanelRequest request);
     void RuntimeOpenWidgetDialog(LuaWidgetPanelRequest request);
     bool RuntimeOpenWidgetPopover(LuaWidgetPanelRequest request);

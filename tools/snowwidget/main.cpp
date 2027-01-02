@@ -460,7 +460,7 @@ int RunPreviewHost(const std::filesystem::path& host,
     const std::filesystem::path& backgroundImage,
     int canvasSize, int padding, std::wstring_view cellRatio, bool merged, bool compareBars, bool panelOnly, const std::wstring& dockLayout,
     bool contentOnly, std::wstring_view surface, const std::wstring& floatingId,
-    std::optional<int> cornerRadius, int barThickness, bool customTime,
+    std::optional<int> cornerRadius, int barThickness, bool customTime, std::optional<int> elapsedMs,
     const std::vector<std::wstring>& storage, bool profiling = false,
     const std::vector<std::string>& profileModules = {}, unsigned inputSampleEvery = 1)
 {
@@ -562,7 +562,7 @@ int RunPreviewHost(const std::filesystem::path& host,
     const std::string json = ReadUtf8File(*resultPath);
     std::error_code removeError;
     std::filesystem::remove(*resultPath, removeError);
-    if ((surface != L"desktop" || customTime || !cellRatio.empty() ||
+    if ((surface != L"desktop" || customTime || elapsedMs || !cellRatio.empty() ||
         (padding > 0 && !canvasSize)) && exitCode == 0)
     {
         JsonValue value;
@@ -606,6 +606,13 @@ int RunPreviewHost(const std::filesystem::path& host,
         }
         const auto* actualThickness = parsed ? value.Find("barThickness") : nullptr;
         const auto* actualTime = parsed ? value.Find("timeMs") : nullptr;
+        const auto* actualElapsed = parsed ? value.Find("elapsedMs") : nullptr;
+        if (elapsedMs && (!actualElapsed || !actualElapsed->IsNumber() || actualElapsed->number != *elapsedMs))
+        {
+            std::cerr << "{\"ok\":false,\"stage\":\"preview.timeCapability\","
+                "\"error\":\"host did not confirm the requested elapsed time\"}\n";
+            return 1;
+        }
         if ((!floatingId.empty() && (!actualId || !actualId->IsString() ||
                 actualId->string != WideToUtf8(floatingId))) ||
             (surface != L"desktop" && (!actualSurface || !actualSurface->IsString() ||
@@ -779,6 +786,7 @@ int wmain(int argc, wchar_t** argv)
                "\"gpuDiagnostics\":{\"schemaVersion\":1,\"format\":\"jsonl\"},"
                "\"performanceProfile\":{\"schemaVersion\":1,\"backend\":\"perfetto\",\"processRole\":\"widget-preview\",\"maxSeconds\":60,\"workloads\":[\"idle\",\"redraw\"],\"moduleFiltering\":true,\"inputSampling\":true,\"modules\":[\"resource\",\"lua\",\"task\",\"frame\",\"input\",\"dock\",\"popup\",\"layout\",\"render\",\"icon\",\"cache\"]},"
                "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\",\"dock-panel-vertical\",\"floating\",\"panel\",\"dialog\",\"popover\"],\"floatingId\":true,\"cornerRadius\":true,\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"pressed\":true,\"scroll\":true,\"barChoice\":true,\"previewSurface\":true,\"variant\":true,\"history\":true,\"panelDimensions\":true,\"timeMs\":true,"
+               "\"elapsedMs\":true,\"previewPointer\":true,\"surfaceOptions\":true,"
                "\"cellRatio\":true,\"defaultCellRatios\":[\"92:116\",\"3:5\",\"1:1\"],\"paddingDip\":16,\"barFrame\":true,\"mergedStatusBar\":true,"
                "\"single\":true,\"surfaceAliases\":{\"dock\":\"dock-horizontal\"},\"barVariants\":true,\"panelLayout\":true,\"barPanelContext\":true,\"panelOnly\":true,\"dockNeighbours\":true,\"dockLayouts\":[\"multi-island\",\"single-island\"],\"review\":true},"
                "\"nativePreview\":{\"resultVersion\":2,"
@@ -1200,6 +1208,7 @@ int wmain(int argc, wchar_t** argv)
         std::wstring cellRatio;
         std::optional<int> cornerRadius;
         std::optional<std::wstring> timeMs;
+        std::optional<int> elapsedMs;
         std::wstring surface = L"desktop", floatingId, dockLayout;
         std::wstring locale = L"en-US";
         std::wstring theme = L"dark";
@@ -1314,7 +1323,7 @@ int wmain(int argc, wchar_t** argv)
                     option == L"--background" || option == L"--surface" || option == L"--floating-id" ||
                     option == L"--bar-thickness" || option == L"--dock-layout" || option == L"--hover-x" ||
                     option == L"--hover-y" || option == L"--panel-width" || option == L"--corner-radius" ||
-                    option == L"--panel-height" || option == L"--time-ms") &&
+                    option == L"--panel-height" || option == L"--time-ms" || option == L"--elapsed-ms") &&
                 index + 1 >= argc)
             {
                 std::cerr << "{\"ok\":false,\"error\":\"preview option is missing its value\"}\n";
@@ -1503,6 +1512,16 @@ int wmain(int argc, wchar_t** argv)
                     return 2;
                 }
             }
+            else if (option == L"--elapsed-ms")
+            {
+                int value = 0;
+                if (profiling || elapsedMs || !ParseInteger(argv[++index], 0, 3600000, value))
+                {
+                    std::cerr << "{\"ok\":false,\"error\":\"preview accepts one --elapsed-ms value from 0 to 3600000\"}\n";
+                    return 2;
+                }
+                elapsedMs = value;
+            }
             else if (option == L"--time-ms")
                 timeMs = argv[++index];
             else if (option == L"--host")
@@ -1574,6 +1593,7 @@ int wmain(int argc, wchar_t** argv)
         if (panelWidth > 0) storage.push_back(L"@preview.panelWidth=" + std::to_wstring(panelWidth));
         if (panelHeight > 0) storage.push_back(L"@preview.panelHeight=" + std::to_wstring(panelHeight));
         if (timeMs) storage.push_back(L"@preview.timeMs=" + *timeMs);
+        if (elapsedMs) storage.push_back(L"@preview.elapsedMs=" + std::to_wstring(*elapsedMs));
         if (surface == L"desktop" && (columns < manifest.minColumns || rows < manifest.minRows ||
             (manifest.maxColumns > 0 && columns > manifest.maxColumns) ||
             (manifest.maxRows > 0 && rows > manifest.maxRows)))
@@ -1587,7 +1607,8 @@ int wmain(int argc, wchar_t** argv)
             std::cerr << "{\"ok\":false,\"error\":\"--cell-ratio requires desktop and --merged requires status-bar or a status-panel with its bar\"}\n";
             return 2;
         }
-        const bool compare = !single && !canvasSize && !profiling && !contentOnly && hoverX < 0 && scroll.empty();
+        const bool compare = !single && !canvasSize && !profiling && !contentOnly &&
+            !elapsedMs && hoverX < 0 && scroll.empty();
         if (surface == L"desktop" && cellRatio.empty() && compare)
             cellRatio = L"compare";
         if (cellRatio == L"default") cellRatio.clear();
@@ -1637,7 +1658,7 @@ int wmain(int argc, wchar_t** argv)
         return RunPreviewHost(snowdesktop::process_image::ForExternalHost(*host, snowdesktop::process_image::WidgetPreview), source, output,
             columns, rows, dpi, locale, theme, appearance,
             dataState, backgroundImage, canvasSize, padding, cellRatio, merged, (bar || withOpener) && compare, panelOnly, dockLayout,
-            contentOnly, surface, floatingId, cornerRadius, barThickness, timeMs.has_value(), storage, profiling, profileModules,
+            contentOnly, surface, floatingId, cornerRadius, barThickness, timeMs.has_value(), elapsedMs, storage, profiling, profileModules,
             static_cast<unsigned>(profileInputSampleEvery));
     }
     if (command == L"pack")

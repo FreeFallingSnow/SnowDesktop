@@ -63,12 +63,12 @@ local function entryCaption(key, entry, colors, compact, expanded, align)
     local captionSize = compact and 10 or (expanded and 11 or 10)
     local captionHeight = expanded and 18 or 15
     if entry.deltaText then
-        local deltaWidth = math.ceil((utf8.len(entry.deltaText) or #entry.deltaText)
-            * (compact and 6.6 or 7.6)) + 2
+        local deltaSize = compact and 9 or 11
+        local deltaWidth = math.ceil(controls.textWidth(entry.deltaText, deltaSize, true))
         return row(key .. ".captionRow", {
             text(key .. ".caption", entry.label, captionSize, colors.muted,
                 { width = "fill", height = captionHeight, textAlign = align }),
-            text(key .. ".delta", entry.deltaText, compact and 9 or 11, entry.deltaTone,
+            text(key .. ".delta", entry.deltaText, deltaSize, entry.deltaTone,
                 { width = deltaWidth, height = 14, textAlign = "end", bold = true, flexShrink = 0 }),
         }, 3)
     end
@@ -82,9 +82,9 @@ local function quotaCell(key, entry, compact, width, solo, colors, alignStart, s
     local align = (solo or alignStart) and "start" or "end"
     if solo and width >= 66 then size = width >= 95 and 28 or 22 end
     if entry.pace then size = math.min(size, width >= 95 and 21 or 15) end
-    if entry.balance and utf8.len(amount) > math.floor(width / (size * 0.58)) then
+    if entry.balance and controls.textWidth(amount, size, true) > width then
         amount = entry.compact or amount
-        size = math.max(10, math.min(size, math.floor((width - 1) / (utf8.len(amount) * 0.64))))
+        size = controls.fitAmount(amount, size, width, 10)
     end
     local hint = entry.hint or entry.label .. " · " .. amount
     local children = {
@@ -102,16 +102,12 @@ end
 
 local function fittedEntryValue(entry, desired, maxWidth)
     local amount = entry.value
-    local function fit(value)
-        local glyphs = utf8.len(value) or #value
-        return math.max(12, math.min(desired, math.floor(maxWidth / (glyphs * 0.64))))
-    end
-    local size = fit(amount)
+    local size, measured = controls.fitAmount(amount, desired, maxWidth, 12)
     if entry.balance and entry.compact and size < desired * 0.72 then
         amount = entry.compact
-        size = fit(amount)
+        size, measured = controls.fitAmount(amount, desired, maxWidth, 12)
     end
-    return amount, size, math.ceil((utf8.len(amount) or #amount) * size * 0.70) + 2
+    return amount, size, math.ceil(measured or controls.textWidth(amount, size, true))
 end
 
 local function quotaWideCell(key, entry, colors, width, showMeter)
@@ -278,13 +274,7 @@ end
 
 local function metric(key, label, reading, colors, font, hero, width)
     local amount = reading.short
-    if width then
-        local glyphs = utf8.len(amount) or #amount
-        local estimated = glyphs * font * 0.66
-        if estimated > width then
-            font = math.max(12, math.floor(font * width / estimated))
-        end
-    end
+    font = controls.fitAmount(amount, font, width, 12)
     local narrow = width and width < 80
     local captionSize = narrow and (width < 70 and 9 or 10) or 11
     local captionOptions = { height = narrow and 30 or 17, tooltip = reading.label }
@@ -307,14 +297,9 @@ end
 
 local function metricWide(key, label, reading, colors, font, hero, width)
     local amount = reading.short
-    if width then
-        local glyphs = utf8.len(amount) or #amount
-        local estimated = glyphs * font * 0.66
-        if estimated > width then
-            font = math.max(12, math.floor(font * width / estimated))
-        end
-    end
-    local valueWidth = math.ceil((utf8.len(amount) or #amount) * font * 0.70) + 2
+    local measured
+    font, measured = controls.fitAmount(amount, font, width, 12)
+    local valueWidth = math.ceil(measured or controls.textWidth(amount, font, true))
     return row(key, {
         text(key .. ".caption", label, 11, colors.muted,
             { width = "fill", height = font + 10, tooltip = reading.label }),
@@ -566,14 +551,15 @@ function M.build(context, model)
     end
     local needsOrder = model.overviewMode == "quota" and #(model.slots.quota.data or {}) > 1
     local function labelWidth(label, fontSize)
-        return (utf8.len(label) or #label) * fontSize * 0.62 + 6
+        return math.ceil(controls.textWidth(label, fontSize, false)) + 6
     end
     local toolCount = 1 + (needsOrder and 1 or 0) + 1
     local controlsWidth = 79 + labelWidth(copy.details, 12) + (toolCount - 1) * 6
     if needsOrder then
         controlsWidth = controlsWidth + labelWidth(l10n.tr("lua_widget.magpie_dashboard.order_short"), 12)
     end
-    local brand = width >= 244 and width - headerInset * 2 - controlsWidth >= 60
+    local brand = width >= 244 and width - headerInset * 2 - controlsWidth >=
+        math.ceil(controls.textWidth("Magpie", 17, true)) + 6
     local mode = view.select({ key = "summary.mode", width = brand and 79 or "fill", height = headerHeight, options = options,
         selectedValue = model.overviewMode, expanded = model.overviewOpen == true, fontSize = 12,
         style = { foreground = colors.text, background = colors.card, cornerRadius = 8 },

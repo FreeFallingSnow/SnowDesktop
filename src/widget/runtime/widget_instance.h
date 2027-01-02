@@ -265,6 +265,8 @@ struct LuaWidget : LuaWidgetPanelState
         bool selectPopup = false;
         int initialScrollOffset = 0;
         std::size_t maximumUtf8Bytes = 0;
+        // Preserve the text wrapping width across integer hit-test projection.
+        float inputTextWidth = 0.0f;
         // View paints its own thumb. Hidden keeps wheel/keyboard scrolling.
         Scrollbar scrollbar = Scrollbar::Hover;
         bool DrawHostThumb(bool hovered, bool dragging) const noexcept

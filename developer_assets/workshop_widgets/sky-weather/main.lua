@@ -722,9 +722,9 @@ local function weatherPanelOptions(m)
     m.cityOnly=false
     return {width=388,height=392,showHeader=false}
 end
-local function previewSurface(context,m,surface,variant)
+local function surfaceOptions(context,m,surface,variant)
     if variant~=nil then return nil end
-    if (context.surface=="desktop" or context.surface=="preview") and surface=="panel" then
+    if surface=="panel" then
         return cityPanelOptions(m)
     end
     if context.surface=="dock" and (surface=="dock-panel" or surface=="dock-panel-vertical") then
@@ -732,7 +732,7 @@ local function previewSurface(context,m,surface,variant)
     end
     return nil
 end
-local function event(_context,m,e)
+local function event(context,m,e)
     if e.kind=="task.complete" then
         if m.citySearch:complete(e) then
             m.searchLoading=m.citySearch.loading;m.searchError=m.citySearch.error;m.results=m.citySearch.results
@@ -760,9 +760,9 @@ local function event(_context,m,e)
         local id=e.id
         if id=="keyboard" then if e.key~="Enter" and e.key~="Space" then return end;id=e.value end
         if id=="cities" or id=="cities.empty" then
-            widget.openPanel(cityPanelOptions(m))
+            widget.openSurface("panel")
         elseif id=="weather.details" then
-            widget.openPanel(weatherPanelOptions(m))
+            widget.openSurface(context.orientation=="vertical" and "dock-panel-vertical" or "dock-panel")
         elseif id=="weather.cities" or id=="weather.choose" then
             schedule.cancel("weather.details")
             m.pickingCity=true
@@ -796,7 +796,7 @@ local function dispose(_context,m)
     schedule.cancel("weather.tick");schedule.cancel("city.search");schedule.cancel("weather.details")
 end
 return widget.define({name=l10n.tr("lua_widget.sky_weather.name"),useCustomStyle=true,followPersonalizationDefault=true,showTitle=false,
-    backgroundLayer={render=background,blurRadius=0},render=render,panel=weatherPanel,previewSurface=previewSurface,setup=setup,event=event,dispose=dispose,
+    backgroundLayer={render=background,blurRadius=0},render=render,panel=weatherPanel,surfaceOptions=surfaceOptions,setup=setup,event=event,dispose=dispose,
     statusBar={mode="both",size=measureBar,render=renderBar,
         panel=weatherPanel,panelWidth=388,panelHeight=392,panelOptions={showHeader=false}},
     dock={mode="both",size=measureBar,render=renderBar},

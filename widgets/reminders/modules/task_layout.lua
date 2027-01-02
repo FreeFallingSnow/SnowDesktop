@@ -1,15 +1,13 @@
 local taskLayout = {}
 
-function taskLayout.build(tasks, measure, width, fontSize, rowHeight,
+function taskLayout.build(tasks, measure, editor, rowHeight,
     padding, gap, untitled)
     local rows = {}
     local top = 0
     for _, task in ipairs(tasks) do
         local text = task.text ~= "" and task.text or untitled
-        -- Keep the final empty line available while editing after Enter.
-        local measuredText = text:match("[\r\n]$") and text .. " " or text
-        local measured = measure(measuredText, fontSize, width, false)
-        local height = math.max(rowHeight, math.ceil(measured.height + padding * 2))
+        local measured = measure(text, editor)
+        local height = math.max(rowHeight, math.ceil(measured.textHeight + padding * 2))
         rows[#rows + 1] = {
             task = task, text = text, measured = measured,
             top = top, height = height,

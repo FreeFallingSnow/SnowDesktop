@@ -18,10 +18,6 @@ local function splitList(value, fallback)
     return #list > 0 and list or fallback
 end
 
-local function textWidth(value, size)
-    return math.ceil((utf8.len(value) or #value) * size * 0.62) + 2
-end
-
 local function metricValue(metric, value)
     if metric == "cost" then return readings.money(value, 0) end
     return readings.compact(value)
@@ -38,24 +34,26 @@ function M.build(model, copy, colors, width, key)
     local radius = math.max(1, math.min(3, math.floor(cell * 0.28)))
 
     local less, more = copy.heatmap_less or "Less", copy.heatmap_more or "More"
+    local lessWidth = math.ceil(controls.textWidth(less, 10, false))
+    local moreWidth = math.ceil(controls.textWidth(more, 10, false))
     local legendItems = {
         controls.text(key .. ".less", less, 10, colors.muted,
-            { width = textWidth(less, 10), height = 14 }),
+            { width = lessWidth, height = 14 }),
     }
     for index = 0, 4 do
         legendItems[#legendItems + 1] = view.box({ key = key .. ".legend." .. index,
             width = 9, height = 9, style = { background = colors.heat[index], cornerRadius = 2 } })
     end
     legendItems[#legendItems + 1] = controls.text(key .. ".more", more, 10, colors.muted,
-        { width = textWidth(more, 10), height = 14 })
-    local legendWidth = textWidth(less, 10) + textWidth(more, 10) + 5 * 9 + 6 * gap
+        { width = moreWidth, height = 14 })
+    local legendWidth = lessWidth + moreWidth + 5 * 9 + 6 * gap
     local legend = view.row({ key = key .. ".legend", width = legendWidth, height = 14,
         gap = gap, alignItems = "center", children = legendItems })
     local titleText = copy.heatmap_title or "Usage heatmap"
     local title = controls.text(key .. ".title", titleText, 13, colors.text,
         { bold = true, height = 18 })
     local header
-    if textWidth(titleText, 13) + 6 + legendWidth > width then
+    if controls.textWidth(titleText, 13, true) + 6 + legendWidth > width then
         header = view.column({ key = key .. ".header", width = "fill", gap = 2,
             alignItems = "stretch", children = {
                 title,

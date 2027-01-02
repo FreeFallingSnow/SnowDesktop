@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -76,6 +77,14 @@ public:
 private:
     bool pending_ = false;
 };
+
+// Reserve the same gutter before and after overflow to avoid reflow when
+// the editor starts scrolling. Callers pass the width *after* padding.
+inline float HostInputLayoutWidth(float contentWidth, bool multiline = true) noexcept
+{
+    constexpr float scrollbarReserve = 8.0f;
+    return std::max(1.0f, contentWidth - (multiline ? scrollbarReserve : 0.0f));
+}
 
 struct HostInputVerticalExtents
 {

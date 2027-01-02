@@ -109,8 +109,8 @@ local function chart(data, scale, width, accent, grid)
     draw.popClip()
 end
 
-local function region(id, label, x, y, w, h, s, clip)
-    interaction.region({key = id, cursor = "hand", tooltip = label, clip = clip,
+local function region(id, label, x, y, w, h, s)
+    interaction.region({key = id, cursor = "hand", tooltip = label,
         shape = {type = "rect", x = x * s, y = y * s, width = w * s, height = h * s},
         events = {click = {id = id}}, accessibility = {role = "button", label = label}})
 end
@@ -126,7 +126,7 @@ local function panelOptions(choice, model)
     return {title = titles[choice], width = 440, height = height(data), showHeader = false, padding = 0}
 end
 
-function details.previewSurface(context, model, surface, variant)
+function details.surfaceOptions(context, model, surface, variant)
     if variant ~= nil then return nil end
     local status = context.surface == "statusBar" and surface == "status-panel"
     local dock = context.surface == "dock" and (surface == "dock-panel" or surface == "dock-panel-vertical")
@@ -136,13 +136,15 @@ function details.previewSurface(context, model, surface, variant)
     return nil
 end
 
-function details.action(model, event)
+function details.action(context, event)
     if event.kind == "panel" and event.action == "closed" then choosing = false end
     if event.kind ~= "action" or not event.id then return false end
     local choice = event.id:match("^details%.(%w+)$")
     if choice and titles[choice] then
         choosing = false
-        widget.openPanel(panelOptions(choice, model))
+        local source = context.surface == "statusBar" and "status-panel"
+            or (context.orientation == "vertical" and "dock-panel-vertical" or "dock-panel")
+        widget.openSurface(source)
         return true
     end
     if event.id == "gpu.select" then
@@ -165,12 +167,17 @@ function details.render(context, model)
     local light = widget.theme().contentTheme == 1
     local ink, muted = light and 0x202020 or 0xffffff, light and 0x626262 or 0xceced2
     local accent = context.theme.highContrast and context.theme.accentColor or 0x4cc2ff
-    local function text(value, x, y, w, h, size, bold, secondary, align)
-        draw.text(x * s, y * s, value, size * s, secondary and muted or ink, w * s,
-            false, true, h * s, 1, nil, nil, {weight = bold and 600 or 400, vertical = "center", align = align})
+    local function textStyle(size, bold, align)
+        return {fontSize = size * s, weight = bold and 600 or 400, singleLine = true,
+            vertical = "center", align = align}
     end
-    local function measure(value)
-        return math.ceil(draw.measureText(value, 12 * s, 0, false, nil, {weight = 400}).width / s)
+    local function text(value, x, y, w, h, size, bold, secondary, align)
+        local style = textStyle(size, bold, align)
+        style.width, style.height = w * s, h * s
+        draw.text(x * s, y * s, value, style, secondary and muted or ink)
+    end
+    local function measure(value, size, bold)
+        return math.ceil(draw.measureText(value, textStyle(size or 12, bold)).width / s)
     end
     local function button(x, y, w, h)
         draw.rect(x * s, y * s, w * s, h * s, 0xffffff, 7 * s, light and .46 or .065)
@@ -184,7 +191,8 @@ function details.render(context, model)
         local clip = {type = "rect", x = 0, y = 52 * s, width = layout.width(), height = layout.height() - 60 * s}
         local scroll = interaction.scrollList({key = "adapters", shape = clip, inset = 16 * s, contentHeight = #options * 52 * s})
         width = scroll.content.width / s + 32
-        draw.pushClip(clip.x, clip.y, clip.width, clip.height, {scroll = scroll})
+        local bounds = scroll.content
+        draw.pushClip(bounds.x, bounds.y, bounds.width, bounds.height, {scroll = scroll, interaction = true})
         for i, item in ipairs(options) do
             local top = 52 * i - scroll.offset / s
             if item.id == selected or (i == 1 and selected == "") then
@@ -192,14 +200,14 @@ function details.render(context, model)
                 draw.rect(16 * s, (top + 12) * s, 3 * s, 24 * s, accent, 1.5 * s)
             end
             text(item.name, 28, top, width - 56, 48, 14)
-            region("adapter." .. item.id, item.name, 16, top, width - 32, 48, s, scroll.content)
+            region("adapter." .. item.id, item.name, 16, top, width - 32, 48, s)
         end
         draw.popClip()
         return
     end
     chart(data, s, layout.width(), accent, light and 0 or 0xffffff)
     local header = width - 32
-    local titleWidth = math.min(header * .43, math.max(102, utf8.len(data.title) * 16 + 8))
+    local titleWidth = math.min(header * .43, math.max(102, measure(data.title, 17, true) + 8))
     text(data.title, 16, 161, titleWidth, 32, 17, true)
     if data.legend then
         local a, b = measure(data.legend[1]), measure(data.legend[2])

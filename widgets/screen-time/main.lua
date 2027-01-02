@@ -275,7 +275,7 @@ local function dockPanelOptions()
     }
 end
 
-local function event(_, _, value)
+local function event(context, _, value)
     if value.kind ~= "action" then return end
     if value.id == "screenTime.switch" then
         hourly = not hourly
@@ -284,7 +284,7 @@ local function event(_, _, value)
     elseif value.id == "screenTime.open" then
         task.start("system.openSettings", { page = "screenTime" })
     elseif value.id == "screenTime.openBarPanel" then
-        widget.openPanel(dockPanelOptions())
+        widget.openSurface(context.orientation == "vertical" and "dock-panel-vertical" or "dock-panel")
     end
 end
 
@@ -365,7 +365,7 @@ return widget.define({
     setup = setup,
     render = render,
     panel = render,
-    previewSurface = function(context, _, surface, variant)
+    surfaceOptions = function(context, _, surface, variant)
         if variant ~= nil then return nil end
         if context.surface == "dock" and (surface == "dock-panel" or surface == "dock-panel-vertical") then
             return dockPanelOptions()

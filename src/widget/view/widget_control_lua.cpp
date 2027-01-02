@@ -228,6 +228,7 @@ int lua_UiTextInput(lua_State* L)
             static_cast<LONG>(std::lround(x + width)), static_cast<LONG>(std::lround(y + height)) };
         control.selectAll = selectAll;
         control.liveUpdate = liveUpdate;
+        control.inputTextWidth = innerWidth;
         control.placeholder = placeholder;
         control.fontSize = fontSize;
         control.padding = padding;
@@ -245,6 +246,21 @@ int lua_UiTextInput(lua_State* L)
     lua_pushlstring(L, value.data(), value.size());
     return 1;
 }
+
+struct TextAreaMetrics
+{
+    float fontSize = 15.0f;
+    float padding = 8.0f;
+    float innerWidth = 0.0f;
+
+    template<class ReadNumber>
+    TextAreaMetrics(float width, ReadNumber read)
+    {
+        fontSize = static_cast<float>(std::clamp(read("fontSize", fontSize), 9.0, 96.0));
+        padding = std::max(0.0f, static_cast<float>(read("padding", padding)));
+        innerWidth = HostInputLayoutWidth(width - 2.0f * padding);
+    }
+};
 
 int lua_UiTextArea(lua_State* L)
 {
@@ -285,8 +301,8 @@ int lua_UiTextArea(lua_State* L)
     };
 
     const std::string placeholder = stringOption("placeholder", "");
-    const float fontSize = static_cast<float>(
-        std::clamp(numberOption("fontSize", 15.0), 9.0, 96.0));
+    const TextAreaMetrics area(width, numberOption);
+    const float fontSize = area.fontSize;
     const int textColor = integerOption("textColor", 0xFFFFFF);
     const int placeholderColor =
         integerOption("placeholderColor", 0x94A3B8);
@@ -305,8 +321,7 @@ int lua_UiTextArea(lua_State* L)
         numberOption("focusedBorderAlpha", 0.35)), 0.0f, 1.0f);
     const float radius = std::max(0.0f,
         static_cast<float>(numberOption("radius", 6.0)));
-    const float padding = std::max(0.0f,
-        static_cast<float>(numberOption("padding", 8.0)));
+    const float padding = area.padding;
     const float borderThickness = std::max(0.5f,
         static_cast<float>(numberOption("borderThickness", 1.0)));
     const bool selectAll = boolOption("selectAll", false);
@@ -363,9 +378,7 @@ int lua_UiTextArea(lua_State* L)
     const bool showingPlaceholder = semanticallyEmpty && !focused;
     const std::wstring displayText = showingPlaceholder
         ? Utf8ToWide(placeholder) : valueText;
-    const float scrollbarReserve = 8.0f;
-    const float innerWidth = std::max(1.0f,
-        width - padding * 2.0f - scrollbarReserve);
+    const float innerWidth = area.innerWidth;
     ComPtr<IDWriteTextLayout> textLayout =
         CreateHostMultilineTextLayout(s, displayText, fontSize,
             innerWidth);
@@ -392,6 +405,7 @@ int lua_UiTextArea(lua_State* L)
         control.selectAll = selectAll;
         control.liveUpdate = liveUpdate;
         control.multiline = true;
+        control.inputTextWidth = innerWidth;
         control.placeholder = placeholder;
         control.fontSize = fontSize;
         control.padding = padding;
@@ -411,88 +425,81 @@ int lua_UiTextArea(lua_State* L)
     int scrollOffset = host
         ? host->RuntimeGetScrollOffset(
             BoundWidgetId(L), id) : 0;
-    ComPtr<IDWriteTextLayout> focusedLayout;
     DWRITE_HIT_TEST_METRICS caretMetrics{};
     float caretX = 0.0f;
     float caretY = 0.0f;
     bool hasCaret = false;
-    if (focused)
+    if (focused && textLayout)
     {
-        focusedLayout = CreateHostMultilineTextLayout(s,
-            focusedDisplay.text, fontSize, innerWidth);
-        if (focusedLayout)
+        const size_t safeCursor =
+            std::min(focusedDisplay.cursor,
+                focusedDisplay.text.size());
+        UINT32 hitPosition = 0;
+        BOOL trailing = FALSE;
+        if (!focusedDisplay.text.empty())
         {
-            const size_t safeCursor =
-                std::min(focusedDisplay.cursor,
+            if (safeCursor >= focusedDisplay.text.size() &&
+                (focusedDisplay.text.back() == L'\n' ||
+                    focusedDisplay.text.back() == L'\r'))
+            {
+                hitPosition = static_cast<UINT32>(
                     focusedDisplay.text.size());
-            UINT32 hitPosition = 0;
-            BOOL trailing = FALSE;
-            if (!focusedDisplay.text.empty())
-            {
-                if (safeCursor >= focusedDisplay.text.size() &&
-                    (focusedDisplay.text.back() == L'\n' ||
-                        focusedDisplay.text.back() == L'\r'))
-                {
-                    hitPosition = static_cast<UINT32>(
-                        focusedDisplay.text.size());
-                    trailing = FALSE;
-                }
-                else if (safeCursor >=
-                    focusedDisplay.text.size())
-                {
-                    hitPosition = static_cast<UINT32>(
-                        focusedDisplay.text.size() - 1);
-                    trailing = TRUE;
-                }
-                else
-                    hitPosition =
-                        static_cast<UINT32>(safeCursor);
+                trailing = FALSE;
             }
-            hasCaret = SUCCEEDED(
-                focusedLayout->HitTestTextPosition(
-                    hitPosition, trailing, &caretX, &caretY,
-                    &caretMetrics));
-            if (hasCaret && host &&
-                host->RuntimeConsumeHostInputCaretVisibilityRequest(
-                    BoundWidgetId(L), id))
+            else if (safeCursor >=
+                focusedDisplay.text.size())
             {
-                const float caretTop = padding + caretY;
-                const float caretBottom = caretTop +
-                    std::max(caretMetrics.height, fontSize);
-                const float visibleHeight =
-                    std::max(1.0f, height - padding * 2.0f);
-                int desiredOffset = scrollOffset;
-                if (caretTop < scrollOffset)
-                    desiredOffset =
-                        static_cast<int>(std::floor(caretTop));
-                else if (caretBottom >
-                    scrollOffset + visibleHeight)
-                    desiredOffset = static_cast<int>(std::ceil(
-                        caretBottom - visibleHeight));
-                host->RuntimeSetScrollOffset(
-                    BoundWidgetId(L), id, desiredOffset);
-                scrollOffset =
-                    host->RuntimeGetScrollOffset(
-                        BoundWidgetId(L), id);
+                hitPosition = static_cast<UINT32>(
+                    focusedDisplay.text.size() - 1);
+                trailing = TRUE;
             }
+            else
+                hitPosition =
+                    static_cast<UINT32>(safeCursor);
+        }
+        hasCaret = SUCCEEDED(
+            textLayout->HitTestTextPosition(
+                hitPosition, trailing, &caretX, &caretY,
+                &caretMetrics));
+        if (hasCaret && host &&
+            host->RuntimeConsumeHostInputCaretVisibilityRequest(
+                BoundWidgetId(L), id))
+        {
+            const float caretTop = caretY;
+            const float caretBottom = caretTop +
+                std::max(caretMetrics.height, fontSize);
+            const float visibleHeight =
+                std::max(1.0f, height - padding * 2.0f);
+            int desiredOffset = scrollOffset;
+            if (caretTop < scrollOffset)
+                desiredOffset =
+                    static_cast<int>(std::floor(caretTop));
+            else if (caretBottom >
+                scrollOffset + visibleHeight)
+                desiredOffset = static_cast<int>(std::ceil(
+                    caretBottom - visibleHeight));
+            host->RuntimeSetScrollOffset(
+                BoundWidgetId(L), id, desiredOffset);
+            scrollOffset =
+                host->RuntimeGetScrollOffset(
+                    BoundWidgetId(L), id);
         }
     }
 
-    if (s && s->ctx)
+    if (s && s->ctx && width > 2.0f * padding && height > 2.0f * padding)
     {
         const D2D1_RECT_F clip = D2D1::RectF(
             s->widgetRect.left + x + padding,
             s->widgetRect.top + y + padding,
-            s->widgetRect.left + x + width -
-                padding - scrollbarReserve,
+            s->widgetRect.left + x + padding + std::min(innerWidth, width - 2.0f * padding),
             s->widgetRect.top + y + height - padding);
         s->ctx->PushAxisAlignedClip(
             clip, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         if (focused && compositionText.empty() &&
             selectionAnchor != cursor &&
-            focusedLayout)
+            textLayout)
         {
-            DrawHostTextSelection(s, focusedLayout.Get(),
+            DrawHostTextSelection(s, textLayout.Get(),
                 std::min(selectionAnchor, cursor),
                 std::max(selectionAnchor, cursor),
                 x + padding, y + padding - scrollOffset,
@@ -501,24 +508,21 @@ int lua_UiTextArea(lua_State* L)
         ID2D1SolidColorBrush* textBrush = GetCachedBrush(
             s, showingPlaceholder
                 ? placeholderColor : textColor);
-        IDWriteTextLayout* layoutToDraw = focused &&
-            focusedLayout ? focusedLayout.Get() :
-            textLayout.Get();
-        if (textBrush && layoutToDraw)
+        if (textBrush && textLayout)
         {
             DrawColorTextLayout(s->ctx,
                 D2D1::Point2F(
                     s->widgetRect.left + x + padding,
                     s->widgetRect.top + y + padding -
                         scrollOffset),
-                layoutToDraw, textBrush,
+                textLayout.Get(), textBrush,
                 D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
         if (focused && focusedDisplay.compositionLength > 0 &&
-            focusedLayout)
+            textLayout)
         {
             DrawHostCompositionUnderline(s,
-                focusedLayout.Get(),
+                textLayout.Get(),
                 focusedDisplay.compositionStart,
                 focusedDisplay.compositionLength,
                 x + padding, y + padding - scrollOffset,
@@ -867,6 +871,70 @@ static int LuaControlText(lua_State* state, bool multiline)
     lua_remove(state, descriptor);
     return multiline
         ? lua_UiTextArea(state) : lua_UiTextInput(state);
+}
+
+int lua_ControlMeasureTextArea(lua_State* state)
+{
+    constexpr auto api = "control.measureTextArea";
+    if (lua_gettop(state) != 2)
+        return luaL_error(state, "%s: expected text and options", api);
+    luaL_checktype(state, 1, LUA_TSTRING);
+    luaL_checktype(state, 2, LUA_TTABLE);
+    static constexpr const char* fields[] = {"width", "height", "fontSize", "padding"};
+    ValidateControlTableFields(state, 2, fields, api);
+    ValidateOptionalControlFontSize(state, 2, api);
+    ValidateOptionalControlNumber(state, 2, "padding", 0.0, 4096.0, api);
+    const auto number = [&](const char* name, double fallback) {
+        lua_getfield(state, 2, name);
+        if (!lua_isnil(state, -1) && lua_type(state, -1) != LUA_TNUMBER)
+            luaL_error(state, "%s: %s must be a number", api, name);
+        const double value = luaL_optnumber(state, -1, fallback);
+        lua_pop(state, 1);
+        return value;
+    };
+    const float width = static_cast<float>(ReadControlNumber(state, 2, "width", api));
+    lua_getfield(state, 2, "height");
+    const bool fixedHeight = !lua_isnil(state, -1);
+    lua_pop(state, 1);
+    const float height = fixedHeight
+        ? static_cast<float>(ReadControlNumber(state, 2, "height", api)) : 0.0f;
+    if (!std::isfinite(width) || width <= 0 || width > 1'000'000 ||
+        (fixedHeight && (!std::isfinite(height) || height <= 0 || height > 1'000'000)))
+        return luaL_error(state, "%s: width and height must be finite, positive and bounded", api);
+
+    const TextAreaMetrics area(width, number);
+    size_t length = 0;
+    const char* text = lua_tolstring(state, 1, &length);
+    if (length > 64 * 1024)
+        return luaL_error(state, "%s: text exceeds 65536 bytes", api);
+    const std::string source(text, length);
+    if (source.find('\0') != std::string::npos || (!source.empty() && !IsValidUtf8Local(source)))
+        return luaL_error(state, "%s: expected valid UTF-8", api);
+    const auto layout = CreateHostMultilineTextLayout(GetLuaDrawContext(state),
+        Utf8ToWide(source), area.fontSize, area.innerWidth);
+    DWRITE_TEXT_METRICS metrics{};
+    if (!layout || FAILED(layout->GetMetrics(&metrics)))
+        return luaL_error(state, "%s: measurement unavailable", api);
+
+    const auto set = [&](const char* name, float value) {
+        lua_pushnumber(state, value);
+        lua_setfield(state, -2, name);
+    };
+    lua_createtable(state, 0, 6);
+    set("width", width);
+    set("height", metrics.height + 2.0f * area.padding);
+    set("fontSize", area.fontSize);
+    set("textWidth", metrics.width);
+    set("textHeight", metrics.height);
+    lua_createtable(state, 0, 5);
+    lua_pushliteral(state, "rect");
+    lua_setfield(state, -2, "type");
+    set("x", area.padding);
+    set("y", area.padding);
+    set("width", area.innerWidth);
+    set("height", fixedHeight ? std::max(0.0f, height - 2.0f * area.padding) : metrics.height);
+    lua_setfield(state, -2, "content");
+    return 1;
 }
 
 int lua_ControlTextInput(lua_State* state)

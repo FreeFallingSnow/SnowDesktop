@@ -838,8 +838,7 @@ local function openPopover(model, kind, key, accountKey)
     if type(key) ~= "string" then return end
     if model.activePopoverKey == key then return end
     local pending = model.nextPopover
-    model.nextPopover = { key = key, kind = kind, accountKey = accountKey }
-    if not widget.openPopover(popoverOptions(kind, key)) then
+    if not widget.openSurface("popover", kind or "details", { key = key, accountKey = accountKey }) then
         model.nextPopover = pending
     end
 end
@@ -914,8 +913,10 @@ local function action(context, model, event)
     elseif id == "details" then
         openPopover(model, nil, "details")
     elseif id == "details.dock" then
-        model.nextPopover = nil
-        widget.openPanel(dockPanelOptions())
+        local pending = model.nextPopover
+        if not widget.openSurface(context.orientation == "vertical" and "dock-panel-vertical" or "dock-panel") then
+            model.nextPopover = pending
+        end
     elseif id == "bar.options" then
         if model.barUsesNativeSettings then widget.openSettings()
         else
@@ -1195,32 +1196,43 @@ local function popup(context, model)
     return detail.details(context, model)
 end
 
-local function previewSurface(_, model, surface, variant)
+local function surfaceOptions(_, model, surface, variant, payload)
     local dock = surface == "dock-panel" or surface == "dock-panel-vertical"
     if not dock and surface ~= "popover" then return nil end
     local kind, key, accountKey = nil, "details", nil
     if variant == "account" or variant == "order" then
         if dock or model.overviewMode ~= "quota" then return nil end
-        local accounts = readings.accountPage(model, model.overviewAccountPage or 1, 12)
-        if variant == "order" then
-            if #accounts < 2 then return nil end
-            kind, key = "order", "summary.order"
+        kind = variant
+        if payload then
+            key, accountKey = payload.key, payload.accountKey
         else
-            local index = tonumber(storage.get("previewAccount")) or 1
-            local account = accounts[index]
-            if not account then return nil end
-            kind, key, accountKey = "account", "summary.account." .. index, readings.orderKey(account.id)
+            local accounts = readings.accountPage(model, model.overviewAccountPage or 1, 12)
+            if variant == "order" then
+                if #accounts < 2 then return nil end
+                key = "summary.order"
+            else
+                local index = tonumber(storage.get("previewAccount")) or 1
+                local account = accounts[index]
+                if not account then return nil end
+                key, accountKey = "summary.account." .. index, readings.orderKey(account.id)
+            end
         end
     elseif pageSlots[variant] then
         model.page = variant
     elseif variant and variant ~= "details" then
         return nil
     end
-    model.popupKind, model.accountKey = kind, accountKey
-    model.detailOpen = kind ~= "order"
-    requestCurves(model)
+    if model.preview then
+        model.popupKind, model.accountKey = kind, accountKey
+        model.detailOpen = kind ~= "order"
+        requestCurves(model)
+        if not dock then model.activePopoverKey = key end
+    elseif dock then
+        model.nextPopover = nil
+    else
+        model.nextPopover = { key = key, kind = kind, accountKey = accountKey }
+    end
     if dock then return dockPanelOptions() end
-    model.activePopoverKey = key
     return popoverOptions(kind, key)
 end
 
@@ -1254,7 +1266,7 @@ return widget.define({
     view = summary.build,
     popover = popup,
     panel = detail.bar,
-    previewSurface = previewSurface,
+    surfaceOptions = surfaceOptions,
     statusBar = {
         mode = "both", size = bar.size, render = bar.render,
         panelWidth = 456, panelHeight = 510, panelOptions = panelOptions, panel = detail.bar,

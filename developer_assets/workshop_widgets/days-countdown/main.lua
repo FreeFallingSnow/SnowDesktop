@@ -55,9 +55,12 @@ local function setup()
     m.navigation=navigation.new({
         changePage=function(page)
             leavePage(m);m.mode=page;m.error=nil
-            if page=="choose" then browse(m,m.first or today()) end
+            if page=="choose" and m.navigation.isOpen then browse(m,m.first or today()) end
         end,
-        openPanel=function() widget.openPanel(managePanelOptions()) end,
+        openPanel=function()
+            if not widget.openSurface("panel",m.mode,true) then m.navigation:closed()
+            elseif m.mode=="choose" then browse(m,m.first or today()) end
+        end,
         leavePage=function() leavePage(m) end})
     m.link=logic.new({getId=function() return storage.get("eventId") end,
         setId=function(id) if id=="" then storage.remove("eventId") else storage.set("eventId",id) end end,
@@ -67,6 +70,18 @@ local function setup()
         start=function(args) return task.start("calendar.create",args) end,cancel=function(id) task.cancel(id) end})
     schedule.every("countdown.day",30000,{whenHidden="pause"})
     return m
+end
+local function measure(value,size,bold)
+    local bounds=draw.measureText(value,{fontSize=size,weight=bold and 700 or nil,singleLine=true})
+    return math.max(bounds.width,bounds.ink and bounds.ink.width or 0),bounds
+end
+local function fitNumber(value,size,limit)
+    local width,bounds=measure(value,size,true)
+    if width>limit and width>0 then
+        size=math.max(1,size*limit/width)
+        width,bounds=measure(value,size,true)
+    end
+    return size,math.ceil(width),bounds
 end
 local function desktop(context,m)
     local c=copyText();local w,h=layout.contentWidth(),layout.contentHeight()
@@ -79,49 +94,48 @@ local function desktop(context,m)
             title.fontSize=unit*0.09;title.textAlign="center"
             local value=delta==0 and c.today or tostring(math.abs(delta))
             local number=text("event.days",value,unit*0.38,false)
-            number.fontSize=delta==0 and unit*0.16 or math.min(unit*0.34,(w-pad*2)/math.max(1,#value)*1.3)
             number.bold=true;number.textAlign="center";number.overflowText="clip"
             number.textInkAligned=true
-            local state=delta>0 and c.remaining or c.elapsed
             local date=text("event.date",item.date,unit*0.14,false);date.fontSize=title.fontSize;date.textAlign="center"
-            local sideHeight=math.max(0,(h-pad*2-unit*0.38)/2)
-            local heading=view.column({key="event.heading",height=sideHeight,gap=unit*0.015,
-                justifyContent="center",children={title}})
-            local footer=view.column({key="event.footer",height=sideHeight,
-                justifyContent="center",children={date}})
-            if delta~=0 then
-                local function labelUnits(s)
-                    local characters=#(s:gsub("[\128-\191]",""))
-                    local _,ascii=s:gsub("[\1-\127]","")
-                    return math.max(1.1,ascii*0.65+(characters-ascii)*1.1)
+            local contentWidth=math.max(1,w-pad*2)
+            local countRow=number
+            if delta==0 then
+                number.fontSize=fitNumber(value,math.max(1,unit*0.16),contentWidth)
+            else
+                local state=delta>0 and c.remaining or c.elapsed
+                local function sideSize(size)
+                    local left=measure(state,size)
+                    local right=measure(c.days,size)
+                    return math.max(left,right)
                 end
-                local labelWidth=math.max(labelUnits(state),labelUnits(c.days))
-                local labelSize=math.min(unit*0.08,(w-pad*2)*0.30/labelWidth)
-                local sideWidth=labelSize*labelWidth
+                local labelSize=math.max(1,unit*0.08)
+                local sideWidth=sideSize(labelSize)
+                if sideWidth>contentWidth*0.30 then
+                    labelSize=math.max(1,labelSize*contentWidth*0.30/sideWidth)
+                    sideWidth=sideSize(labelSize)
+                end
+                sideWidth=math.ceil(sideWidth)
                 local prefix=text("event.status",state,unit*0.20,false)
                 local suffix=text("event.unit",c.days,unit*0.20,false)
                 prefix.fontSize=labelSize;prefix.width=sideWidth;prefix.flexShrink=0;prefix.textAlign="end"
                 suffix.fontSize=labelSize;suffix.width=sideWidth;suffix.flexShrink=0
-                number.fontSize=math.min(unit*0.34,(w-pad*2-sideWidth*2-unit*0.05)/(#value*0.72))
-                number.width="auto";number.minWidth=number.fontSize*#value*0.72;number.flexShrink=0
-                -- Reserve the full font line before centering; large digits otherwise overflow below it.
-                number.height=math.max(number.height,number.fontSize*1.5)
-                -- Segoe UI numerals sit slightly below the center of their line box.
-                -- Segoe UI numeral ink is about 0.7em high; place label centers 20% above its bottom.
-                local labelOffset=number.fontSize*0.70*0.30
-                -- A centered child's top margin moves its center by half that margin without squeezing the text.
+                prefix.textInkAligned=true;suffix.textInkAligned=true
+                local gap=unit*0.025
+                local bounds
+                number.fontSize,number.width,bounds=fitNumber(value,math.max(1,unit*0.34),
+                    math.max(1,math.floor(contentWidth-sideWidth*2-gap*2)))
+                number.flexShrink=0
+                number.height=math.max(number.height,math.ceil(bounds.height))
+                -- Center both labels 20% above the bottom of the visible digits.
+                local labelOffset=(bounds.ink and bounds.ink.height or bounds.height)*0.30
                 prefix.margin={top=labelOffset*2}
                 suffix.margin={top=labelOffset*2}
-                sideHeight=math.max(0,(h-pad*2-number.height)/2)
-                -- Scale the label position with the visible number as longer counts shrink.
-                local countRow=view.row({key="event.count",height=number.height,gap=unit*0.025,
+                countRow=view.row({key="event.count",height=number.height,gap=gap,
                     justifyContent="center",alignItems="center",children={prefix,number,suffix}})
-                children={heading,countRow,footer}
-            else children={heading,number,footer} end
-            -- Balance the visible glyph, whose baseline sits below the text line center.
-            local opticalOffset=0
-            heading.height=math.max(0,sideHeight-opticalOffset)
-            footer.height=sideHeight+opticalOffset
+            end
+            local sideHeight=math.max(0,(h-pad*2-number.height)/2)
+            children={view.column({key="event.heading",height=sideHeight,justifyContent="center",children={title}}),
+                countRow,view.column({key="event.footer",height=sideHeight,justifyContent="center",children={date}})}
         end
     end
     if status~="ready" then
@@ -282,11 +296,11 @@ end
 return widget.define({name=l10n.tr("countdown.name"),useCustomStyle=true,followPersonalizationDefault=true,
     bg=0x18202A,border=0xFFFFFF,alpha=0.42,borderAlpha=0.18,gradientEndA=0.28,
     setup=setup,view=desktop,panel=panel,event=event,dispose=dispose,
-    previewSurface=function(_,m,surface,variant)
+    surfaceOptions=function(_,m,surface,variant,live)
         if surface~="panel" then return nil end
-        if not variant or variant=="manage" then return managePanelOptions() end
-        if variant~="create" and variant~="date" then return nil end
-        m.mode="create"
+        local page=variant or "manage"
+        if page~="manage" and page~="create" and page~="date" and not (page=="choose" and live) then return nil end
+        m.mode=page=="date" and "create" or page
         if variant=="date" then
             preparePicker(m,"create")
             if not m.picker then return nil end

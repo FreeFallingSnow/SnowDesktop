@@ -331,7 +331,7 @@ local function menu(_context,m,request)
     return ui.menu(items)
 end
 
-local function event(context,m,value)
+local function event(_context,m,value)
     if value.kind=="schedule" and value.id=="monitor.sample" then reconcile(m);sample(m)
     elseif value.kind=="settings.changed" or value.kind=="environment" or value.kind=="data.change" or
             (value.kind=="visibility" and value.visible) then reconcile(m);sample(m)
@@ -342,8 +342,7 @@ local function event(context,m,value)
             sample(m)
             widget.invalidate()
         elseif value.id=="selector.open" then
-            m.detailsOpen=false
-            widget.openPopover(selectorOptions(context,m))
+            widget.openSurface("popover")
         elseif value.id:sub(1,5)=="mode." then chooseMode(m,value.id:sub(6))
         elseif value.id=="selector.back" then
             m.detailsOpen=false
@@ -380,9 +379,10 @@ return widget.define({
             agentDescription="Shows available temperature, power and frequency in CPU or GPU mode, and battery readings and the Battery Details entry in battery mode. Enabling this from the widget settings UI requests the current metric's read scope if missing. Disabling this restores the percentage layout and releases optional CPU and GPU telemetry subscriptions."},
     }},
     setup=setup,render=render,popover=popover,menu=menu,event=event,
-    previewSurface=function(context,m,surface,variant)
+    surfaceOptions=function(context,m,surface,variant)
         if variant~=nil then return nil end
         if (context.surface=="desktop" or context.surface=="preview") and surface=="popover" then
+            m.detailsOpen=false
             return selectorOptions(context,m)
         end
         return nil

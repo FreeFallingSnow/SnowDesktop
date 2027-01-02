@@ -39,7 +39,8 @@ void DrawLuaScrollbars(ID2D1DeviceContext* context, const RECT& frame,
     for (const auto& ctrl : controls)
     {
         if (ctrl.surface != surface || !ctrl.DrawHostThumb(hovered, dragging) ||
-            (surface != "desktop" && ctrl.type != LuaWidget::HostControl::Type::Scroll)) continue;
+            (ctrl.type != LuaWidget::HostControl::Type::Scroll &&
+                !(ctrl.type == LuaWidget::HostControl::Type::Input && ctrl.multiline))) continue;
         const int content = ctrl.horizontal ? ctrl.contentWidth : ctrl.contentHeight;
         const int visible = ctrl.horizontal ? ctrl.viewportWidth : ctrl.viewportHeight;
         if (content <= visible || visible <= 0) continue;
@@ -47,7 +48,17 @@ void DrawLuaScrollbars(ID2D1DeviceContext* context, const RECT& frame,
             frame.left + ctrl.rect.right, frame.top + ctrl.rect.bottom };
         const int offset = engine.RuntimeGetScrollOffset(widgetId, ctrl.id, surface);
         const auto draw = ctrl.horizontal ? DrawHorizontalScrollbarAt : DrawScrollbarAt;
+        if (ctrl.clipRect)
+        {
+            RECT clip{};
+            if (!IntersectRect(&clip, &ctrl.rect, &*ctrl.clipRect)) continue;
+            context->PushAxisAlignedClip(D2D1::RectF(
+                static_cast<float>(frame.left + clip.left), static_cast<float>(frame.top + clip.top),
+                static_cast<float>(frame.left + clip.right), static_cast<float>(frame.top + clip.bottom)),
+                D2D1_ANTIALIAS_MODE_ALIASED);
+        }
         draw(context, viewport, content, visible, offset, true, lightTheme, cellScale);
+        if (ctrl.clipRect) context->PopAxisAlignedClip();
     }
 }
 

@@ -53,6 +53,22 @@ local function palette(context, tone)
         heat = { 0x343B50, 0x4B5686, 0x6472C4, 0x8897F2, 0xB9C4FF } }
 end
 
+-- View nodes use local pixels. Leave regular weight to the same host setting
+-- as the rendered label. The bar converts its logical size before calling.
+local function textWidth(value, size, bold)
+    local bounds = draw.measureText(value, {
+        fontSize = size, singleLine = true, weight = bold and 700 or nil,
+    })
+    return math.max(bounds.width, bounds.ink and bounds.ink.width or 0)
+end
+
+local function fitAmount(value, size, width, minimum)
+    if not width then return size end
+    local measured = textWidth(value, size, true)
+    if measured <= width or measured == 0 then return size, measured end
+    return math.min(size, math.max(minimum, size * width / measured))
+end
+
 local function text(key, value, size, color, options)
     local p = options or {}
     p.key, p.text, p.fontSize = key, value, size
@@ -119,5 +135,5 @@ end
 return {
     labels = labels, palette = palette, text = text, column = column, row = row,
     card = card, rule = rule, button = button, iconButton = iconButton, buttons = buttons,
-    statusCard = statusCard,
+    statusCard = statusCard, textWidth = textWidth, fitAmount = fitAmount,
 }

@@ -63,11 +63,14 @@ local function syncCollection(model)
     artwork.refreshItems(model.covers)
 end
 
-local function region(card, item, clip)
+local function cardKey(card,item)
+    return (card.wrapSide and "game.wrap."..card.wrapSide.."." or "game.item.")..item.id
+end
+
+local function region(card, item)
     interaction.region({
-        key=(card.wrapSide and "game.wrap."..card.wrapSide.."." or "game.item.")..item.id,
+        key=cardKey(card,item),
         shape={type="roundedRect",x=card.x,y=card.y,width=card.w,height=card.h,radius=card.radius},
-        clip=clip,
         cursor="hand", tooltip=item.title, focusable=true,
         events={click={id="cover.select",value=item.id},doubleClick={id="cover.launch",value=item.id},
             wheel={id="carousel.wheel"},contextMenu={id="cover.menu",value=item.id,scope="component"},
@@ -82,17 +85,36 @@ local function pointerAxis(geometry, pointer)
     return pointer.y and pointer.y-geometry.cy
 end
 
-local function resolveFocus(model, index, offset, strength, side)
+local function pointerState(model, event)
+    if not event then return nil,nil end
+    local item = event.value
+    if event.targetKey and not item and model.hitCards then
+        for _,card in ipairs(model.hitCards) do
+            local candidate = model.items[card.index]
+            if cardKey(card,candidate)==event.targetKey then item=candidate.id;break end
+        end
+    end
+    local pointer = {item=item,x=event.x,y=event.y}
+    if not item and model.hitLayout then
+        local nearest = carousel.closest(model.hitCards,pointerAxis(model.hitLayout,pointer))
+        item = nearest and model.items[nearest.index].id
+        pointer.nearest,pointer.position = item,model.position
+    end
+    return pointer,item
+end
+
+local function resolveFocus(model, index, offset, strength, side, elapsed)
     local item = index and model.items[index].id
     if item ~= model.focusedItem or strength ~= model.targetStrength or side ~= model.focusedSide then
         model.focusedItem,model.targetStrength,model.focusedSide = item,strength,side
-        if strength > 0 and model.hitCards and animation.requestFrame(HOVER_FRAME) then
+        if strength > 0 and model.hitCards and ((model.preview and elapsed ~= nil) or
+                (not model.preview and animation.requestFrame(HOVER_FRAME))) then
             local snapshot = {}
             for _,card in ipairs(model.hitCards) do snapshot[card.visualKey] = card end
-            model.focusTransition = {snapshot=snapshot,started=time.monotonic()}
+            model.focusTransition = {snapshot=snapshot,started=time.monotonic()-(elapsed or 0)}
         else
             model.focusTransition = nil
-            animation.cancelFrame(HOVER_FRAME)
+            if not model.preview then animation.cancelFrame(HOVER_FRAME) end
         end
     end
     local transition = model.focusTransition
@@ -112,7 +134,7 @@ local function galleryLayout(w,h,count)
     }),uniformSize
 end
 
-local function render(_, model)
+local function render(context, model)
     syncCollection(model)
     local w,h = layout.width(),layout.height()
     if w < 4 or h < 4 then return end
@@ -142,12 +164,15 @@ local function render(_, model)
     local images, pending = {}, {}
     if not model.preview then artwork.readPermissions(model.covers) end
     local pointer = model.pointer
+    if context.previewPointer then pointer = pointerState(model,context.previewPointer) end
     local match = pointer and (pointer.item or pointer.position == model.position and pointer.nearest)
     local focus = {
         matches=match and function(index) return model.items[index].id == match end,
         axis=pointerAxis(geometry,pointer),
         defaultHover=storage.get("defaultHover") == "1",
-        resolve=function(index,offset,amount,side) return resolveFocus(model,index,offset,amount,side) end,
+        resolve=function(index,offset,amount,side)
+            return resolveFocus(model,index,offset,amount,side,context.previewElapsedMs)
+        end,
     }
     local function imageAt(index)
         local item = model.items[index]
@@ -159,8 +184,8 @@ local function render(_, model)
         return images[index]
     end
     local cards,_,fade = carousel.cards(geometry,model.position,count,imageAt,focus)
+    model.hitLayout,model.hitCards = geometry,cards
     if not model.preview then
-        model.hitLayout,model.hitCards = geometry,cards
         local firstMissing
         for i=#cards,1,-1 do
             firstMissing = pending[cards[i].index]
@@ -168,16 +193,18 @@ local function render(_, model)
         end
         artwork.visible(model.covers,firstMissing)
     end
-    if fade then draw.pushClip(0,0,w,h,fade) end
+    local clip = fade or {}
+    clip.interaction = true
+    draw.pushClip(0,0,w,h,clip)
     local imageFit = uniformSize and "cover" or "contain"
     for _,card in ipairs(cards) do
         local item = model.items[card.index]
         local launch = model.launch
         local progress = launch and launch.item == item.id and launch.elapsed/LAUNCH_MS or nil
         cardStyle.paint(card,item,images[card.index],progress,imageFit)
-        region(card,item,viewport)
+        region(card,item)
     end
-    if fade then draw.popClip() end
+    draw.popClip()
 end
 
 local function snap(model)
@@ -220,14 +247,8 @@ local function animateLaunch(model, event)
 end
 
 local function pointerChanged(model, event)
-    local pointer = event and {item=event.value,x=event.x,y=event.y} or nil
-    model.pointer = pointer
-    local item = pointer and pointer.item
-    if not item and pointer and model.hitLayout then
-        local nearest = carousel.closest(model.hitCards,pointerAxis(model.hitLayout,pointer))
-        item = nearest and model.items[nearest.index].id
-        pointer.nearest,pointer.position = item,model.position
-    end
+    local item
+    model.pointer,item = pointerState(model,event)
     if model.focusedItem ~= item then widget.invalidate() end
 end
 
@@ -246,14 +267,15 @@ local function menuItem(model, id)
     return index and model.items[index]
 end
 
-local function previewSurface(ctx,model,surface,variant)
+local function surfaceOptions(ctx,model,surface,variant,payload)
     if surface ~= "panel" or variant ~= nil then return nil end
     if ctx.surface ~= "desktop" and ctx.surface ~= "preview" then return nil end
-    local item = menuItem(model)
+    local item = payload or menuItem(model)
     if not item then return nil end
-    local geometry = galleryLayout(layout.width(),layout.height(),#model.items)
-    local options
-    model.online,options = online.prepare(item,geometry.format)
+    local geometry = model.hitLayout or galleryLayout(layout.width(),layout.height(),#model.items)
+    local state,options = online.prepare(item,geometry.format)
+    if ctx.preview then model.online = state
+    else model.pendingOnline = state end
     return options
 end
 
@@ -275,8 +297,7 @@ local function action(model, event)
         local item = menuItem(model,event.value)
         if not item then return end
         if id == "cover.search" then
-            online.cancel(model.online)
-            model.online = online.open(item,model.hitLayout and model.hitLayout.format)
+            widget.openSurface("panel",nil,item)
         elseif edit == "choose" then
             artwork.choose(model.covers,item.id,format)
         elseif edit == "clear" then
@@ -325,6 +346,12 @@ local function event(_, model, e)
             return model.byId and model.byId[id] and artwork.useOnline(model.covers,id,format,path,value)
         end)
         artwork.complete(model.covers,e)
+    elseif e.kind == "panel" and e.action == "opened" and model.pendingOnline then
+        -- A queued replacement can close the old panel after resolving the next one.
+        online.cancel(model.online)
+        model.online,model.pendingOnline = model.pendingOnline,nil
+        online.search(model.online)
+        widget.invalidate()
     elseif e.kind == "panel" and e.action == "closed" then
         online.cancel(model.online)
         model.online = nil
@@ -390,6 +417,6 @@ return widget.define({
         preferences.migrate(oldVersion)
         artwork.migrate(oldVersion)
     end,
-    setup=setup,render=render,event=event,menu=menu,previewSurface=previewSurface,
-    panel=function(_,model) return online.panel(model.online) end,
+    setup=setup,render=render,event=event,menu=menu,surfaceOptions=surfaceOptions,
+    panel=function(_,model) return online.panel(model.online or model.pendingOnline) end,
 })
