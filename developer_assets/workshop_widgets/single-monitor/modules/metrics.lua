@@ -59,18 +59,20 @@ local function readVolumes(out,volumes)
     out.volumes={}
     local used,total=0,0
     for _,item in ipairs(volumes) do
-        local mount=item.mountPoint or ""
-        local name=item.displayName or ""
-        if name==mount or name==mount:gsub("[/\\]+$","") then name="" end
-        local volume={source=mount~="" and mount or name,label=mount~="" and name or ""}
-        if item.capacityAvailable and M.number(item.capacityBytes) and item.capacityBytes>0
-            and M.number(item.freeBytes) then
-            volume.total=item.capacityBytes
-            volume.used=math.max(0,volume.total-item.freeBytes)
-            volume.percent=M.ratio(volume.used,volume.total)
-            used,total=used+volume.used,total+volume.total
+        if item.kind~="network" then
+            local mount=item.mountPoint or ""
+            local name=item.displayName or ""
+            if name==mount or name==mount:gsub("[/\\]+$","") then name="" end
+            local volume={source=mount~="" and mount or name,label=mount~="" and name or ""}
+            if item.capacityAvailable and M.number(item.capacityBytes) and item.capacityBytes>0
+                and M.number(item.freeBytes) then
+                volume.total=item.capacityBytes
+                volume.used=math.max(0,volume.total-item.freeBytes)
+                volume.percent=M.ratio(volume.used,volume.total)
+                used,total=used+volume.used,total+volume.total
+            end
+            out.volumes[#out.volumes+1]=volume
         end
-        out.volumes[#out.volumes+1]=volume
     end
     if #out.volumes==0 then out.status="not_present";return end
     if #out.volumes==1 then out.source=out.volumes[1].source end

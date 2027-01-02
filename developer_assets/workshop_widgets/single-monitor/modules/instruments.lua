@@ -115,7 +115,7 @@ local function history(historyValues, field, now, x, y, width, height, maximum, 
     local latest = historyValues[#historyValues]
     if not latest then return end
     -- Keep both rate channels on the same sample clock between timer ticks.
-    local gapMs = 3000
+    local gapMs = field=="diskTemperature" and 18000 or 3000
     local age = now - latest.time
     local finish = latest.timestamp + (age > gapMs and age or 0)
     local points, lastTime, endpoint = {}, nil, nil
@@ -132,6 +132,7 @@ local function history(historyValues, field, now, x, y, width, height, maximum, 
     end
     for _, entry in ipairs(historyValues) do
         local value = entry[field]
+        if field=="diskTemperature" and value then value=math.max(0,value) end
         if value and entry.time >= now - 60000 then
             if lastTime and (entry.timestamp <= lastTime or entry.timestamp - lastTime > gapMs) then flush() end
             local point = { x + width * math.max(0, 1 - (finish - entry.timestamp) / 60000),
@@ -416,6 +417,32 @@ local function gauge(mode,reading,readings,values,now,x,y,w,h,s,t,p,c,format,asp
     end
 end
 
+local function diskSensors(devices,now,x,y,w,h,s,p,c)
+    if not devices or #devices==0 then
+        label(x,y,w,h,c.unavailable,s*.062,p.sub,"center")
+        return
+    end
+    local row=math.min(s*.40,math.max(s*.27,h/#devices))
+    local clip={type="rect",x=x,y=y,width=w,height=h}
+    local scroll=interaction.scroll({key="monitor.disks",shape=clip,contentHeight=math.ceil(row*#devices)})
+    draw.pushClip(x,y,w,h,{scroll=scroll})
+    for i,drive in ipairs(devices) do
+        local top=y+(i-1)*row-scroll.offset
+        if top+row>y and top<y+h then
+            local size=math.min(row*.22,s*.065)
+            local temp=drive.temperature and string.format("%.0f °C",drive.temperature) or "—"
+            label(x,top,w*.72,row*.40,drive.id.." · "..drive.model,size,p.text,"start",true)
+            label(x+w*.73,top,w*.27,row*.40,temp,size*1.12,p.text,"end",true)
+            if #drive.points>0 then
+                history(drive.points,"diskTemperature",now,x,top+row*.45,w-s*.015,row*.38,100,p.disk,s,p)
+            else
+                label(x,top+row*.41,w,row*.42,c.history,size*.74,p.sub)
+            end
+        end
+    end
+    draw.popClip()
+end
+
 function M.render(mode, reading, values, now, c, format)
     local w,h=layout.contentWidth(),layout.contentHeight()
     local s=math.min(w,h)
@@ -431,9 +458,7 @@ function M.render(mode, reading, values, now, c, format)
     local selectorX=x+bw-selectorW
     local titleX=selectorX+iconSize+t*0.028
     local source=reading.source or c[mode.."_source"] or ""
-    if mode=="disk" and reading.volumes and #reading.volumes>1 and reading.percent then
-        source=c.used.."  "..format.capacity(reading.used,reading.total)
-    end
+    if mode=="disk" then source=reading.diskModel or c.disk_source end
     if reading.stale then source=source=="" and c.stale or source.." · "..c.stale end
     if source~="" then
         draw.marqueeText({key="monitor.source",x=x,y=pad,width=selectorX-x-t*0.045,height=titleH,
@@ -451,7 +476,23 @@ function M.render(mode, reading, values, now, c, format)
     local y=pad+titleH+s*0.056
     local bh=h-pad-y
     local readings=detailRows(mode,reading.info,c,format)
-    if reading.status~="ready" then
+    local diskTabs
+    if mode=="disk" and reading.status~="permission" then
+        local tabH=math.min(s*.135,bh*.25)
+        local tabW=bw/2
+        diskTabs={y=y,h=tabH,w=tabW}
+        local selected=reading.temperatureView and 2 or 1
+        draw.rect(x,y,bw,tabH,p.track,tabH*.32,p.trackAlpha)
+        draw.rect(x+(selected-1)*tabW,y,tabW,tabH,p.disk,tabH*.32,.27)
+        for i,title in ipairs({c.diskCapacity,c.temperature}) do
+            label(x+(i-1)*tabW,y,tabW,tabH,title,tabH*.49,i==selected and p.text or p.sub,"center",i==selected)
+        end
+        y=y+tabH+s*.025
+        bh=math.max(1,h-pad-y)
+    end
+    if diskTabs and reading.temperatureView then
+        diskSensors(reading.devices,now,x,y,bw,bh,s,p,c)
+    elseif reading.status~="ready" then
         local groupH=math.min(bh,s*0.60)
         local gy=y+(bh-groupH)/2
         label(x,gy,bw,groupH*0.48,"—",s*0.25,p.sub,"center",true)
@@ -495,7 +536,13 @@ function M.render(mode, reading, values, now, c, format)
     end
     local flow=rateFields[mode]
     local summary
-    if reading.status~="ready" then
+    if diskTabs and reading.temperatureView then
+        local items={c.temperature}
+        for _,drive in ipairs(reading.devices or {}) do
+            items[#items+1]=drive.model.." "..(drive.temperature and string.format("%.0f °C",drive.temperature) or "—")
+        end
+        summary=table.concat(items,", ")
+    elseif reading.status~="ready" then
         summary=c[reading.status] or c.unavailable
     elseif reading.volumes then
         local items={}
@@ -515,6 +562,13 @@ function M.render(mode, reading, values, now, c, format)
     interaction.region({key="monitor.body",shape={type="rect",x=0,y=0,width=w,height=h},
         events={contextMenu={id="monitor.menu",scope="component"}},
         accessibility={role="group",label=announced}})
+    if diskTabs then
+        for i,title in ipairs({c.diskCapacity,c.temperature}) do
+            local id=i==1 and "disk.capacity" or "disk.temperature"
+            interaction.region({key=id,shape={type="rect",x=x+(i-1)*diskTabs.w,y=diskTabs.y,width=diskTabs.w,height=diskTabs.h},
+                cursor="hand",events={click={id=id}},accessibility={role="button",label=title}})
+        end
+    end
     interaction.region({key="monitor.selector",shape={type="rect",x=selectorX,y=pad*0.5,
         width=selectorW,height=titleH+pad},cursor="hand",
         events={click={id="selector.open"},contextMenu={id="monitor.menu",scope="component"}},

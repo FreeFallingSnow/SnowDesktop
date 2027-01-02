@@ -23,6 +23,7 @@ local function copy()
         network_source=l10n.tr("monitor.realtime_speed"),
         disk_io_source=l10n.tr("monitor.realtime_io"),
         more_info=l10n.tr("monitor.more_info"), battery_details=l10n.tr("monitor.battery_details"),
+        diskCapacity=l10n.tr("monitor.disk_capacity"),
         temperature=l10n.tr("monitor.temperature"), power=l10n.tr("monitor.power"), frequency=l10n.tr("monitor.frequency"),
         charge_rate=l10n.tr("monitor.charge_rate"), discharge_rate=l10n.tr("monitor.discharge_rate"),
         remaining=l10n.tr("monitor.remaining"), voltage=l10n.tr("monitor.voltage"), current=l10n.tr("monitor.current"),
@@ -96,6 +97,7 @@ local function reconcile(m)
     local setting=storage.get("moreInfo")
     m.showDetails=setting~=false and setting~="false" and setting~=0 and setting~="0"
     local extra=m.showDetails and not m.blocked and metrics.detailTopics[mode] or nil
+    if mode=="disk" and not m.blocked then extra="system.storage.io" end
     if m.detailTopic~=extra then
         if m.detailHandle then m.detailHandle:unsubscribe();m.detailHandle=nil end
         m.detailTopic=extra
@@ -103,10 +105,35 @@ local function reconcile(m)
     end
 end
 
+local function diskReadings(m)
+    local reading=m.current
+    reading.temperatureView=storage.get("diskView")=="temperature"
+    local snapshot=m.detailHandle and m.detailHandle:value()
+    local disks=snapshot and snapshot.available and not snapshot.warmingUp and snapshot.value and snapshot.value.disks or {}
+    reading.devices={}
+    local names={}
+    for _,disk in ipairs(disks) do
+        local model=disk.model or disk.name
+        local row={id=disk.id,model=model,temperature=disk.temperatureCelsius,points={}}
+        if reading.temperatureView then
+            local points,reason=m.detailHandle:history({metric="temperatureCelsius",diskId=disk.id})
+            if not reason then
+                for _,point in ipairs(points) do
+                    row.points[#row.points+1]={diskTemperature=point.value,timestamp=point.timestamp,time=m.now-point.ageMs}
+                end
+            end
+        end
+        reading.devices[#reading.devices+1]=row
+        if disk.model and disk.model~="" then names[#names+1]=disk.model end
+    end
+    if #names>0 then reading.diskModel=names[1+math.floor(m.now/7000)%#names] end
+end
+
 local function sample(m)
     m.now=time.monotonic()
     m.snapshot=m.handle and m.handle:value() or nil
     m.current=m.blocked and {status=m.blocked} or metrics.read(m.mode,m.snapshot,selected(m.mode))
+    if m.mode=="disk" and not m.blocked then diskReadings(m) end
     if m.showDetails and (m.mode=="battery" or m.mode=="cpu" or m.mode=="gpu") then
         m.current.info=metrics.details(m.mode,m.current,m.snapshot,m.detailHandle and m.detailHandle:value())
     end
@@ -332,7 +359,11 @@ local function event(context,m,value)
             (value.kind=="visibility" and value.visible) then reconcile(m);sample(m)
     elseif value.kind=="popover" and value.action=="closed" then m.detailsOpen=false
     elseif value.kind=="action" then
-        if value.id=="selector.open" then
+        if m.mode=="disk" and (value.id=="disk.capacity" or value.id=="disk.temperature") then
+            storage.set("diskView",value.id=="disk.temperature" and "temperature" or "capacity")
+            sample(m)
+            widget.invalidate()
+        elseif value.id=="selector.open" then
             m.detailsOpen=false
             local scale=popupScale(context)
             local width=math.min(720,math.ceil(352*scale))
@@ -369,7 +400,7 @@ return widget.define({
     settings={fields={
         {key="metric",label=c.choose,type="select",default="cpu",options=metrics.order,optionLabels=labels,
             permissionByValue=metricPermissions,
-            agentDescription="Chooses the displayed metric. Disk shows all mounted volumes together, with a dash for unavailable capacity. GPU and VRAM share the selected adapter. In the widget settings UI, selecting a metric with missing read permission requests only its scope and switches after approval."},
+            agentDescription="Chooses the displayed metric. Disk switches between local volume capacities and physical drive temperatures. It cycles through available drive models and excludes network drives. GPU and VRAM share the selected adapter. In the widget settings UI, selecting a metric with missing read permission requests only its scope and switches after approval."},
         {key="moreInfo",label=c.more_info,type="bool",default=true,
             permissionValueFrom="metric",permissionByValue=detailPermissions,
             agentDescription="Shows available temperature, power and frequency in CPU or GPU mode, and battery readings and the Battery Details entry in battery mode. Enabling this from the widget settings UI requests the current metric's read scope if missing. Disabling this restores the percentage layout and releases optional CPU and GPU telemetry subscriptions."},
