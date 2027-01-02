@@ -18,6 +18,7 @@ LUA = "widgets/snowdesktop-lua-widget/library/snowdesktop-v2.lua"
 DOCS = "src/widget/authoring/widget_author_docs.inc"
 MANIFEST = "src/widget/packages/widget_package_validation.cpp"
 FIELDS = "src/widget/packages/widget_package_manifest_fields.cpp"
+SCRIPT_MANIFEST = "src/widget/packages/widget_script_manifest.cpp"
 COMMANDS = "tools/snowwidget/commands.h"
 MAIN = "tools/snowwidget/main.cpp"
 CONTROL = "src/platform/control/control_protocol.cpp"
@@ -78,6 +79,14 @@ def extract(files):
         item.update(fields.get(("PackageManifest", name), {}))
         item["constraints"] = sorted(set(re.findall(
             r'if\s*\(([^;\n]*?\bmanifest\.' + re.escape(name) + r'\b[^\n;]*)', files[MANIFEST])))
+    # Script fields are read when loading a widget, independently of package validation.
+    # Keep the validator's type and rules when both layers see a key.
+    script = files.get(SCRIPT_MANIFEST, "")
+    script_keys = set(re.findall(r'root\.Find\("(\w+)"', script))
+    script_keys.update(re.findall(r'\bread\w+\(root,\s*"(\w+)"', script))
+    for name in sorted(script_keys - manifest.keys()):
+        manifest[name] = dict(reader="ReadWidgetScriptManifest",
+                              **fields.get(("LuaWidgetManifest", name), {}))
     commands = {name: "".join(re.findall(r'"([^"]*)"', args)) for name, args in re.findall(
         r'^\s*\{"([\w-]+)",\s*((?:"[^"]*"\s*)+)\}', files.get(COMMANDS, ""), re.M)}
     packages = {}
@@ -181,8 +190,13 @@ def check(review):
     files = sources("src", "tools/snowwidget")
     for path in [LUA, PROTOCOL, *sorted(worktree("widgets/*/widget.json"))]:
         files[path] = Path(path).read_text(encoding="utf-8-sig")
+    has_script = bool(files.get(SCRIPT_MANIFEST, "").strip())
+    if not has_script:
+        review.uncovered.append(f"Missing runtime manifest reader: {SCRIPT_MANIFEST}")
     tables = extract(files)
-    review.scope.update(release=args.release, widgetChecks=args.widget_checks)
+    review.scope.update(release=args.release, widgetChecks=args.widget_checks, manifestReaders=2)
+    review.evidence["scriptOnlyManifestFields"] = sorted(
+        name for name, value in tables["manifest"].items() if value["reader"] == "ReadWidgetScriptManifest")
     review.evidence["contracts"] = tables
     review.evidence["sizes"] = {k: len(v) for k, v in tables.items()}
     if not all(tables.values()):
@@ -197,7 +211,13 @@ def check(review):
                 if f'L"{name}"' in files[MAIN]:
                     continue
                 review.add("legacy-cli-dispatch", MAIN, name, "Check legacy alias against published commands")
-        compare_release(review, extract(baseline), tables)
+        previous = extract(baseline)
+        had_script = bool(baseline.get(SCRIPT_MANIFEST, "").strip())
+        if not had_script:
+            review.uncovered.append(f"{args.release}: runtime manifest reader unavailable for comparison")
+        if not has_script or not had_script:
+            previous["manifest"] = {}
+        compare_release(review, previous, tables)
     if args.widget_checks:
         widget_checks(review, tables)
     review.limits.extend([

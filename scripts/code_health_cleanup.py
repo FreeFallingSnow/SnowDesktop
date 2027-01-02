@@ -131,6 +131,37 @@ def icon_sources(review, files, images):
     return declared
 
 
+def preview_icon_consumers(files):
+    """Recover only the names passed to the two WinUI preview URI builders."""
+    path = "src/winui/desktop_style_page_presenter.cpp"
+    text = files.get(path, "")
+    used = {}
+    # A glyph fallback does not load an image. Require the SVG consumer as well.
+    source = re.search(r"(?ms)^mux::UIElement PreviewAppIcon\(.*?^\}", text)
+    if not source or "SvgImageSource" not in source[0] or "hstring(asset)" not in source[0]:
+        return used
+
+    def record(name, offset, via):
+        image = f"assets/settings/icons/preview-{name}.svg"
+        used.setdefault(image, []).append(dict(path=path, line=position(text, offset), via=via))
+
+    uri = r'L"ms-appx:///Assets/Settings/Icons/preview-"\s*\+\s*std::wstring\(%s\)\s*\+\s*L"\.svg"'
+    collection = re.search(r"(?ms)^    mux::UIElement PreviewCollection\(.*?^    \}", text)
+    if (collection and re.search(uri % r"icons\[i\]\.first", collection[0])
+            and "PreviewAppIcon(asset," in collection[0] and "append(PreviewCollection(" in text):
+        table = re.search(r"\bicons\s*\{\{(.*?)\}\};", collection[0], re.S)
+        if table:
+            for item in re.finditer(r'\{\s*L"([\w-]+)"\s*,', table[1]):
+                record(item[1], collection.start() + table.start(1) + item.start(), "PreviewCollection")
+
+    apps = re.search(r"(?ms)^    muxc::StackPanel PreviewApps\(.*?^    \}", text)
+    if apps and re.search(uri % "name", apps[0]) and "PreviewAppIcon(asset," in apps[0]:
+        for call in re.finditer(r"\bapp\(([^,\n]+),", apps[0]):
+            for name in re.findall(r'L"([\w-]+)"', call[1]):
+                record(name, apps.start() + call.start(), "PreviewApps")
+    return used
+
+
 def language_consumers(files, keys):
     """Resolve specific catalog readers. Do not treat an entire dynamic prefix as referenced."""
     uses = {}
@@ -223,7 +254,12 @@ def resources(review, files, counts):
     images = [p for p in worktree("assets") if Path(p).suffix.lower() in
               (".png", ".jpg", ".ico", ".svg", ".webp", ".bmp", ".jpeg") and Path(p).is_file()]
     declared = icon_sources(review, files, set(images))
-    for path in sorted(set(images) - declared):
+    previews = preview_icon_consumers(files)
+    review.evidence["previewIconConsumers"] = previews
+    for path, consumers in previews.items():
+        if path not in images:
+            review.add("image-reference-missing", path, Path(path).name, consumers)
+    for path in sorted(set(images) - declared - previews.keys()):
         if path.lower() not in corpus:
             basename = Path(path).name.lower() in corpus
             review.add("image-indirect" if basename else "image-no-literal", path, Path(path).name,
@@ -245,7 +281,7 @@ def resources(review, files, counts):
 def check(review):
     inventory = audit(review.args.build_dir)
     review.scope.update(inventory=inventory["scope"], buildTesting=inventory["buildTesting"],
-                        iconSources=1, languageConsumers=1, definitionFilter=2)
+                        iconSources=2, languageConsumers=1, definitionFilter=2)
     review.evidence["sources"] = inventory
     for key in ("unlisted", "headersWithoutPath", "missingFiles"):
         for path in inventory[key]:
@@ -256,5 +292,5 @@ def check(review):
     review.limits.extend([
         "Text candidates only. Overloads, declarations, callbacks, external exports, macros, tests and strings affect counts.",
         "Check conditional compilation, generated headers, API compatibility, dynamic keys and packaging before removal.",
-        "Settings sampled through SD_IPC_FIELDS. Icon sources are checked against declared derivatives and resource bindings. Other assets and English keys use literal searches."
+        "Settings sampled through SD_IPC_FIELDS. Icon sources are checked against declared derivatives and resource bindings. WinUI preview icons and known language key builders are resolved separately. Other dynamic names require review."
     ])
