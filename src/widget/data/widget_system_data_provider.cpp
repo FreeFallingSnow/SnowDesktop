@@ -1328,6 +1328,12 @@ void WidgetSystemDataProvider::WorkerMain(std::stop_token stopToken)
         winrt::uninit_apartment();
 }
 
+const std::string& WidgetSystemDataProvider::CpuModelName()
+{
+    static const std::string name = CpuName();
+    return name;
+}
+
 WidgetCpuDataSnapshot WidgetSystemDataProvider::SampleCpu()
 {
     performance::Scope performanceScope("shared.system", "SampleCpu");
@@ -1336,8 +1342,7 @@ WidgetCpuDataSnapshot WidgetSystemDataProvider::SampleCpu()
     SYSTEM_INFO systemInfo{};
     GetNativeSystemInfo(&systemInfo);
     snapshot.logicalProcessors = systemInfo.dwNumberOfProcessors;
-    static const std::string cpuName = CpuName();
-    snapshot.name = cpuName;
+    snapshot.name = CpuModelName();
 
     if (resetCpuBaseline_.exchange(false))
     {

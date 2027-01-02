@@ -8,6 +8,7 @@
 #include "settings/settings_search_index.h"
 #include "backup_data_page_backend.h"
 #include "general_page_types.h"
+#include "system/thermal_reading.h"
 #include "general_advanced_feature_status.h"
 #include "steam/steam_room_status.h"
 #include "platform/window_support/window_capabilities.h"
@@ -54,7 +55,7 @@ struct SettingsWindowHostOptions
     RuntimeModulesQuery runtimeModulesStatus;
     /** Runtime-only ownership warnings for the Windows auto-start setting. */
     std::function<GeneralStartupConflict()> startupConflict;
-    std::function<std::uint32_t(bool start, bool authorizationChanged)> thermalReadings;
+    std::function<ThermalProbeResult(bool start, bool authorizationChanged)> thermalReadings;
     std::function<window_support::SupportStatus()> windowSupportStatus;
     std::function<void(bool, HWND)> configureWindowSupport;
     /** Font actually active in the desktop host, independent of a settings child restart. */

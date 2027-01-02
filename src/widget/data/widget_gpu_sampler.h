@@ -1,4 +1,5 @@
 #pragma once
+#include "system/thermal_reading.h"
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -57,6 +58,7 @@ struct WidgetGpuAdapterDataSnapshot
     // Host-only selection key derived from a proven physical PnP identity.
     std::string persistentId;
     std::shared_ptr<WidgetGpuTemperatureDemand> temperatureDemand;
+    TemperatureSource temperatureSource = TemperatureSource::Unknown;
 
     std::optional<double> ReadTemperature() const noexcept
     {

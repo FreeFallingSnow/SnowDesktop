@@ -426,6 +426,7 @@ public:
     void StopAll();
     std::shared_ptr<system_control::Service> Controls() const { return controls_; }
 
+    static const std::string& CpuModelName();
     std::optional<WidgetCpuDataSnapshot> Cpu() const;
     std::optional<WidgetCpuTelemetryDataSnapshot> CpuTelemetry() const;
     std::optional<WidgetMemoryDataSnapshot> Memory() const;

@@ -1,10 +1,10 @@
 #pragma once
 
-#include "thermal_authorization.h"
+#include "thermal_reading.h"
 #include "thermal_reader.h"
 #include "system/status_bar/status_bar_presentation.h"
 #include "widget/data/widget_system_data_provider.h"
-#include <atomic>
+#include <utility>
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -19,8 +19,15 @@ namespace snowdesktop
 class ThermalDetection
 {
     using Provider = widget_runtime::WidgetSystemDataProvider;
-    std::atomic<ThermalReading> result_{ThermalReading::Unknown};
+    std::mutex resultMutex_;
+    ThermalProbeResult result_;
     std::jthread worker_;
+
+    void Publish(ThermalProbeResult result)
+    {
+        const std::lock_guard lock(resultMutex_);
+        result_ = std::move(result);
+    }
 
     static bool MissingPawnIo()
     {
@@ -42,7 +49,7 @@ class ThermalDetection
     }
 
     static ThermalReading Read(const Provider& provider, const StatusBarSettings& preference, bool settled,
-        std::int64_t after)
+        std::int64_t after, ThermalProbeResult& result)
     {
         using namespace std::chrono;
         const auto cpu = provider.CpuTelemetry();
@@ -56,8 +63,14 @@ class ThermalDetection
             (selected->vendor == 0x1002 || selected->vendor == 0x10de || selected->vendor == 0x8086);
         const bool cpuOk = hasCpu && cpu->metrics.temperatureCelsius.has_value();
         const bool gpuOk = selected && selected->ReadTemperature().has_value() && hasGpu;
+        if (!(cpuOk && gpuOk) && !settled) return ThermalReading::Checking;
+
+        // Keep model and source from the same check, even if selection changes later.
+        result.cpuName = Provider::CpuModelName();
+        if (selected) result.gpuName = selected->name;
+        if (cpuOk) result.cpuSource = cpu->metrics.temperatureSource;
+        if (gpuOk) result.gpuSource = selected->temperatureSource;
         if (cpuOk && gpuOk) return ThermalReading::Available;
-        if (!settled) return ThermalReading::Checking;
         if (hasCpu && !cpuOk && MissingPawnIo()) return ThermalReading::DriverMissing;
         if ((hasCpu && !cpuOk) || (hasGpu && !gpuOk)) return ThermalReading::Incomplete;
         // The other sampler may be warming up or have no supported sensor.
@@ -67,23 +80,28 @@ class ThermalDetection
     }
 
 public:
-    std::uint32_t Query(const std::shared_ptr<Provider>& provider, const std::string& gpuId,
+    ThermalProbeResult Query(const std::shared_ptr<Provider>& provider, const std::string& gpuId,
         bool start, bool authorizationChanged)
     {
         if (authorizationChanged)
         {
             // A settings visit may still be probing the previous authorization.
             worker_ = std::jthread{};
-            result_ = ThermalReading::Unknown;
+            Publish({});
             ThermalReader::AuthorizationChanged();
         }
-        if (start && provider && result_.load() != ThermalReading::Checking)
         {
-            result_ = ThermalReading::Checking;
+            const std::lock_guard lock(resultMutex_);
+            if (!start || !provider || result_.state == ThermalReading::Checking) return result_;
+            result_ = {};
+            result_.state = ThermalReading::Checking;
+        }
+        try
+        {
             worker_ = std::jthread([this, provider, gpuId, authorizationChanged](std::stop_token stop) {
                 using namespace std::chrono_literals;
                 constexpr auto consumer = "settings.thermal";
-                ThermalReading sample = ThermalReading::Unknown;
+                ThermalProbeResult sample;
                 try
                 {
                     StatusBarSettings preference;
@@ -101,17 +119,19 @@ public:
                     std::unique_lock lock(mutex);
                     while (!stop.stop_requested())
                     {
-                        sample = Read(*provider, preference, std::chrono::steady_clock::now() >= deadline, after);
-                        if (sample != ThermalReading::Checking) break;
+                        sample.state = Read(*provider, preference, std::chrono::steady_clock::now() >= deadline, after, sample);
+                        if (sample.state != ThermalReading::Checking) break;
                         wake.wait_for(lock, stop, 500ms, [] { return false; });
                     }
                 }
-                catch (...) { sample = ThermalReading::Unknown; }
+                catch (...) { sample = {}; }
                 provider->RemoveConsumer(consumer);
-                result_ = sample;
+                Publish(std::move(sample));
             });
         }
-        return static_cast<std::uint32_t>(result_.load());
+        catch (...) { Publish({}); }
+        const std::lock_guard lock(resultMutex_);
+        return result_;
     }
 };
 }

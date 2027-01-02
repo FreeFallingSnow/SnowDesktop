@@ -1,5 +1,6 @@
 #pragma once
 
+#include "thermal_reading.h"
 #include <memory>
 #include <optional>
 
@@ -10,6 +11,7 @@ struct SystemCpuTelemetry
     std::optional<double> temperatureCelsius;
     std::optional<double> frequencyMHz;
     std::optional<double> packagePowerWatts;
+    TemperatureSource temperatureSource = TemperatureSource::Unknown;
 };
 
 class SystemCpuTelemetrySampler

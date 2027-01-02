@@ -145,7 +145,7 @@ struct AuthorizationCard
     std::array<muxc::TextBlock, 3> descriptions{nullptr, nullptr, nullptr};
 
     void Initialize(const mux::Style& style, const muxc::StackPanel& page,
-        const muxc::HyperlinkButton& detailsLink = nullptr)
+        const muxc::HyperlinkButton& detailsLink = nullptr, const muxc::TextBlock& note = nullptr)
     {
         InitializeCard(card, style, page, false);
         expander = muxc::Expander{};
@@ -199,6 +199,7 @@ struct AuthorizationCard
             }
             else features.Children().Append(feature);
         }
+        if (note) features.Children().Append(note);
         expander.Content(features);
         const auto weakFeatures = winrt::make_weak(features);
         expander.SizeChanged([weakFeatures](const auto&, const mux::SizeChangedEventArgs& args) {
@@ -312,10 +313,11 @@ struct GeneralPagePresenter::Impl
     SettingsCard startupCard;
     AuthorizationCard thermalCard, windowSupportCard;
     muxc::HyperlinkButton thermalDriver{nullptr};
+    muxc::TextBlock thermalHelp{nullptr};
     winrt::event_token enableThermalToken{}, disableThermalToken{}, thermalTick{}, thermalLoaded{};
     std::shared_ptr<int> thermalLifetime = std::make_shared<int>(0);
     ThermalAuthorization thermalStatus = ThermalAuthorization::Disabled;
-    ThermalReading thermalReading = ThermalReading::Unknown;
+    ThermalProbeResult thermalResult;
     mux::DispatcherTimer thermalTimer{nullptr};
     ULONGLONG thermalDeadline = 0;
     bool thermalBusy = false, thermalQuery = false, thermalFailed = false, hostElevated = false;
@@ -578,7 +580,10 @@ struct GeneralPagePresenter::Impl
 
         thermalDriver = muxc::HyperlinkButton{};
         thermalDriver.NavigateUri(winrt::Windows::Foundation::Uri(L"https://pawnio.eu/"));
-        thermalCard.Initialize(cardStyle, root, thermalDriver);
+        thermalHelp = muxc::TextBlock{};
+        thermalHelp.FontSize(12.0);
+        thermalHelp.TextWrapping(mux::TextWrapping::Wrap);
+        thermalCard.Initialize(cardStyle, root, thermalDriver, thermalHelp);
         enableThermalToken = thermalCard.enable.Click([this](const auto&, const auto&) { ConfigureThermal(1); });
         disableThermalToken = thermalCard.revoke.Click([this](const auto&, const auto&) { ConfigureThermal(-1); });
         thermalTimer = mux::DispatcherTimer{};
@@ -1663,8 +1668,35 @@ struct GeneralPagePresenter::Impl
         dockStorageProgress.Value(status.completed);
     }
 
+    void SetThermalDevice(std::size_t index, const std::string& model, TemperatureSource source)
+    {
+        auto title = L(index ? "settings.general.thermal.gpu.title" : "settings.general.thermal.cpu.title");
+        if (!model.empty())
+        {
+            title += L" \u00b7 ";
+            title += winrt::to_hstring(model).c_str();
+        }
+        std::wstring description;
+        if (source != TemperatureSource::Unknown)
+        {
+            const auto method = source == TemperatureSource::IntelIpf ? L"Intel IPF" :
+                source == TemperatureSource::WindowsGraphics ? L"Windows (D3DKMT)" : L"LibreHardwareMonitor";
+            description = L("settings.general.thermal.readVia");
+            if (const auto marker = description.find(L"{0}"); marker != std::wstring::npos)
+                description.replace(marker, 3, method);
+        }
+        else if (!actions.thermalReadings)
+            description = L(index ? "settings.general.thermal.gpu.description" : "settings.general.thermal.cpu.description");
+        else if (thermalResult.state == ThermalReading::Checking)
+            description = L("settings.general.thermal.checking");
+        else
+            description = L(model.empty() ? "settings.general.thermal.unknown" : "settings.general.thermal.missing");
+        thermalCard.SetFeature(index, title, description);
+    }
+
     void RefreshThermal()
     {
+        const auto thermalReading = thermalResult.state;
         const bool authorized = thermalStatus == ThermalAuthorization::Enabled;
         const bool update = thermalStatus == ThermalAuthorization::Update;
         const bool repair = thermalStatus == ThermalAuthorization::Repair;
@@ -1677,16 +1709,17 @@ struct GeneralPagePresenter::Impl
             : thermalReading == ThermalReading::DriverMissing ? "settings.general.thermal.recommendDriver"
             : thermalReading == ThermalReading::Incomplete ? (authorized || hostElevated
                 ? "settings.general.thermal.partial" : "settings.general.thermal.recommendEnable")
-            : authorized || hostElevated ? "settings.general.windowSupport.helper"
+            : thermalReading == ThermalReading::Available ? (authorized || hostElevated
+                ? "settings.general.thermal.available" : "settings.general.thermal.notRequired")
             : thermalReading == ThermalReading::SomeAvailable ? "settings.general.thermal.someAvailable"
             : thermalReading == ThermalReading::Checking ? "settings.general.thermal.checking"
-            : thermalReading == ThermalReading::Available ? "settings.general.thermal.notRequired"
             : actions.thermalReadings ? "settings.general.thermal.unknown" : "settings.general.windowSupport.disabled";
         thermalCard.Refresh(L("settings.general.thermal.title"), L(key),
             {registered, authorized, hostElevated, update, !thermalBusy, !thermalBusy},
             [this](const char* name) { return L(name); });
-        thermalCard.SetFeature(0, L("settings.general.thermal.cpu.title"), L("settings.general.thermal.cpu.description"));
-        thermalCard.SetFeature(1, L("settings.general.thermal.gpu.title"), L("settings.general.thermal.gpu.description"));
+        SetThermalDevice(0, thermalResult.cpuName, thermalResult.cpuSource);
+        SetThermalDevice(1, thermalResult.gpuName, thermalResult.gpuSource);
+        thermalHelp.Text(L("settings.general.thermal.description"));
         thermalCard.SetFeature(2, L("settings.general.thermal.pawnio.title"), L("settings.general.thermal.pawnio.description"));
         thermalDriver.Content(winrt::box_value(L("settings.general.thermal.driver")));
     }
@@ -1705,12 +1738,12 @@ struct GeneralPagePresenter::Impl
         }
         try
         {
-            thermalReading = static_cast<ThermalReading>(actions.thermalReadings(start, authorizationChanged));
+            thermalResult = actions.thermalReadings(start, authorizationChanged);
         }
-        catch (...) { thermalReading = ThermalReading::Unknown; }
-        if (thermalReading == ThermalReading::Checking && GetTickCount64() >= thermalDeadline)
-            thermalReading = ThermalReading::Unknown;
-        if (thermalReading != ThermalReading::Checking) thermalTimer.Stop();
+        catch (...) { thermalResult = {}; }
+        if (thermalResult.state == ThermalReading::Checking && GetTickCount64() >= thermalDeadline)
+            thermalResult = {};
+        if (thermalResult.state != ThermalReading::Checking) thermalTimer.Stop();
         else if (start) thermalTimer.Start();
         RefreshThermal();
     }

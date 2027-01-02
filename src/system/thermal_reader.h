@@ -1,4 +1,5 @@
 #pragma once
+#include "thermal_reading.h"
 #include <windows.h>
 #include <objbase.h>
 #include <algorithm>
@@ -181,6 +182,7 @@ public:
                 if (const auto value = Read(i))
                 {
                     adapters[i].temperatureCelsius = value;
+                    adapters[i].temperatureSource = TemperatureSource::LibreHardwareMonitor;
                     probes_[i] = {};
                     continue;
                 }

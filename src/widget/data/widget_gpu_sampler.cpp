@@ -402,6 +402,7 @@ struct WidgetGpuSampler::Impl
         {
             auto& gpu = topology[i];
             auto& sample = temperatures[i];
+            gpu.temperatureSource = TemperatureSource::Unknown;
             if (!gpu.temperatureDemand->Active(now))
             {
                 gpu.temperatureCelsius.reset();
@@ -415,6 +416,7 @@ struct WidgetGpuSampler::Impl
             }
             // Never mistake a previous helper reading for a native result.
             gpu.temperatureCelsius = sample.native;
+            if (sample.native) gpu.temperatureSource = TemperatureSource::WindowsGraphics;
             if (!sample.native && i < 32 &&
                 (gpu.vendor == 0x10de || gpu.vendor == 0x8086 || gpu.vendor == 0x1002))
                 missing |= DWORD{1} << i;

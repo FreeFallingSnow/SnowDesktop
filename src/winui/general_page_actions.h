@@ -11,6 +11,7 @@
 #include <vector>
 #include "settings/settings_host_actions.h"
 #include "general_page_types.h"
+#include "system/thermal_reading.h"
 #include "general_advanced_feature_status.h"
 #include "start_page_actions.h"
 #include "hotkey_recorder_types.h"
@@ -44,7 +45,7 @@ struct GeneralPageActions
         setAutoStart;
     std::function<bool(std::uint64_t generation, int priority)> setAutoStartPriority;
     std::function<GeneralStartupConflict()> queryStartupConflict;
-    std::function<std::uint32_t(bool start, bool authorizationChanged)> thermalReadings;
+    std::function<ThermalProbeResult(bool start, bool authorizationChanged)> thermalReadings;
     std::function<window_support::SupportStatus()> queryWindowSupport;
     std::function<void(bool)> configureWindowSupport;
     std::function<GeneralAdvancedFeatureStatus()> queryAdvancedFeatureStatus;

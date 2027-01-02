@@ -16,6 +16,7 @@ namespace snowdesktop::settings_ipc
         template<class Value> static auto Tie(Value& v) { return std::tie(__VA_ARGS__); } \
     }
 
+SD_IPC_FIELDS(ThermalProbeResult, v.state, v.cpuName, v.gpuName, v.cpuSource, v.gpuSource);
 SD_IPC_FIELDS(calendar::FeishuBinding, v.account, v.calendarId, v.calendarName, v.region, v.eventIds);
 SD_IPC_FIELDS(calendar::CalendarEvent, v.id, v.revision, v.title, v.date, v.allDay, v.startMinutes, v.endMinutes, v.notes, v.reminderMinutes, v.notifiedTrigger, v.seriesId, v.occurrenceDate, v.occurrenceOverride, v.feishuBinding);
 SD_IPC_FIELDS(calendar::CalendarSeriesRule, v.kind, v.dates, v.startDate, v.endDate, v.interval, v.weekdays, v.monthDay);

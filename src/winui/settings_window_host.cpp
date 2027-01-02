@@ -2153,7 +2153,7 @@ struct SettingsWindowHost::Impl
         general.thermalReadings = [weak](bool start, bool authorizationChanged) {
             const auto state = weak.lock();
             return state && state->alive.load() && state->owner && state->owner->options.thermalReadings
-                ? state->owner->options.thermalReadings(start, authorizationChanged) : 0u;
+                ? state->owner->options.thermalReadings(start, authorizationChanged) : ThermalProbeResult{};
         };
         general.queryWindowSupport = [weak]() {
             const auto state = weak.lock();

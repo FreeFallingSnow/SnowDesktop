@@ -111,7 +111,13 @@ struct SystemCpuTelemetrySampler::Impl
                 CloseQuery();
         }
         metrics.temperatureCelsius = intelTemperature.Sample();
-        if (!metrics.temperatureCelsius) metrics.temperatureCelsius = fallback.Cpu();
+        if (metrics.temperatureCelsius)
+            metrics.temperatureSource = TemperatureSource::IntelIpf;
+        else if (const auto value = fallback.Cpu())
+        {
+            metrics.temperatureCelsius = value;
+            metrics.temperatureSource = TemperatureSource::LibreHardwareMonitor;
+        }
         return metrics;
     }
 
