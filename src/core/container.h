@@ -5,7 +5,7 @@
  * 本文件定义了容器（Container）继承体系，用于管理桌面图标与 Widget 的布局：
  * - Container       —— 抽象基类，提供插槽缓存、拖放、绘制等通用接口
  * - GridContainer   —— 二维网格布局，专用于 DesktopGrid，可容纳任意 Item（含 Widget）
- * - ListContainer   —— 一维列表布局，专用于 Widget，仅接受普通 Item，提供三种渲染模式
+ * - ListContainer   —— 一维列表布局，专用于 Widget，仅接受普通 Item
  *
  * 核心设计：Container 通过 BuildSlots() 构建插槽（Slot）并缓存，直到 InvalidateSlots()
  * 被调用才会重建。派生类只需实现 BuildSlots() 即可自定义布局。
@@ -188,11 +188,6 @@ public:
  * 专用于 Widget 容器，将 Item 排列为单行或单列的线性列表。仅接受
  * 普通 Item，不接受嵌套 Widget。
  *
- * 提供三种运行时渲染模式，由 RenderMode 枚举控制：
- * - Fixed          —— 固定尺寸平铺
- * - ScrollingIcon  —— 可滚动的图标模式
- * - ScrollingRow   —— 可滚动的行模式
- *
  * 派生类通过重写 GetSlotCount()、GetItemHeight()、GetItemWidth()、
  * SingleColumn() 等虚方法自定义布局参数。插入指示条样式固定为 HBar
  * （水平条），表示在行与行之间插入。
@@ -202,19 +197,8 @@ class ListContainer : public Container
 public:
     BarStyle GetInsertionStyle() const override { return BarStyle::HBar; }
 
-    /// 根据当前渲染模式构建插槽列表
+    /// 根据列表布局参数构建插槽列表
     std::vector<std::unique_ptr<Slot>> BuildSlots() override;
-
-    /** 渲染模式 */
-    enum class RenderMode
-    {
-        Fixed,          ///< 固定尺寸平铺模式
-        ScrollingIcon,  ///< 可滚动的图标模式
-        ScrollingRow    ///< 可滚动的行模式
-    };
-
-    /// 返回当前渲染模式
-    virtual RenderMode GetRenderMode() const { return RenderMode::Fixed; }
 
     // ── 布局参数（子类重写以控制布局） ──────────────────
 

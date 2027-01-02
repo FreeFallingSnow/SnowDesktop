@@ -85,29 +85,6 @@ inline void ConfigureMoreManagementRow(std::vector<modern_menu::Item> &items, UI
         visible.pop_back();
     items = std::move(visible);
 }
-inline void InsertBeforeMore(std::vector<modern_menu::Item> &items,
-                             const std::vector<modern_menu::Item> &additions, UINT moreCommand,
-                             bool separateFallback = true)
-{
-    MoveMoreToBottom(items, moreCommand);
-    if (additions.empty())
-        return;
-    const auto anchor = std::find_if(items.begin(), items.end(), [moreCommand](const auto &item) {
-        return moreCommand && item.command == moreCommand;
-    });
-    if (anchor != items.end())
-        items.insert(anchor, additions.begin(), additions.end());
-    else
-    {
-        if (separateFallback && !items.empty() && !items.back().separator)
-        {
-            modern_menu::Item divider;
-            divider.separator = true;
-            items.push_back(divider);
-        }
-        items.insert(items.end(), additions.begin(), additions.end());
-    }
-}
 // Caller owns this bridge for the entire synchronous custom menu.
 class Presentation
 {

@@ -76,16 +76,6 @@ public:
 
     PublishLifecycleState State() const { return state_; }
     std::uint64_t PublishedFileId() const { return publishedFileId_; }
-    bool CanCancel() const
-    {
-        return state_ == PublishLifecycleState::Preparing ||
-            state_ == PublishLifecycleState::ItemCreated;
-    }
-    bool MustPersistCreatedItem() const
-    {
-        return creating_ && publishedFileId_ != 0;
-    }
-
 private:
     PublishLifecycleState state_ = PublishLifecycleState::Idle;
     bool creating_ = false;

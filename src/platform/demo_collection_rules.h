@@ -261,16 +261,6 @@ inline const Category& ResolveCategory(
     return InferCategory(title, itemKeys);
 }
 
-inline std::size_t VisualIndex(
-    const Category& category, std::wstring_view identity) noexcept
-{
-    if (category.visualIndices.empty())
-        return demo_mode_rules::VisualIdentityIndex(identity);
-    return category.visualIndices[
-        demo_mode_rules::StableIdentityHash(identity) %
-        category.visualIndices.size()];
-}
-
 inline IdentityPresentation PresentationForSlot(
     const Category& category, std::size_t slot,
     std::size_t subjectOffset = 0) noexcept
@@ -307,16 +297,6 @@ inline std::size_t ExposedItemCount(
     if (itemCount <= inlineCapacity)
         return itemCount;
     return std::min(itemCount, inlineCapacity + 4);
-}
-
-inline std::size_t ItemOrdinal(
-    std::span<const std::wstring> itemKeys,
-    std::wstring_view identity) noexcept
-{
-    for (std::size_t index = 0; index < itemKeys.size(); ++index)
-        if (EqualsAsciiInsensitive(itemKeys[index], identity))
-            return index;
-    return static_cast<std::size_t>(-1);
 }
 
 } // namespace snowdesktop::demo_collection_rules

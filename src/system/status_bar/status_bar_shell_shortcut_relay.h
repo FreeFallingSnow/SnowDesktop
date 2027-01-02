@@ -139,7 +139,6 @@ public:
         return snapshot;
     }
     UINT AcceptedCount() const noexcept { return state_->accepted.load(std::memory_order_acquire); }
-    UINT SentCount() const noexcept { return AcceptedCount(); }
     bool Running() const noexcept { return state_->running.load(std::memory_order_acquire); }
     HWND Window() const noexcept { return state_->window.load(std::memory_order_acquire); }
     DWORD ThreadId() const noexcept { return state_->thread.load(std::memory_order_acquire); }

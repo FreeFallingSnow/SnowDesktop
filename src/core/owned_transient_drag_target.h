@@ -92,8 +92,6 @@ public:
     }
 
     Slot* Get() const { return slot_.get(); }
-    std::size_t OwnedItemCount() const { return itemCount_; }
-
 private:
     struct OwnedItem
     {

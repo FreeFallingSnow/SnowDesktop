@@ -106,22 +106,6 @@ inline GenieStripProjection GenieProjection(const dock_genie::Rect& window,
     return result;
 }
 
-inline dock_genie::Rect GenieBandClip(const GenieStripProjection& projection,
-    std::size_t index, dock_genie::Edge edge) noexcept
-{
-    // Clip only the internal joins. The child bitmap owns antialiasing of the
-    // outside silhouette, so leave room around its perimeter for edge coverage.
-    const bool vertical = dock_genie::Vertical(edge);
-    const double crossPadding = vertical ? projection.width : projection.height;
-    const double capPadding = 2.0;
-    const double begin = index == 0 ? -capPadding : 0.0;
-    const double end = (vertical ? projection.height : projection.width) +
-        (index + 1 == dock_genie::StripCount ? capPadding : 0.0);
-    return vertical
-        ? dock_genie::Rect{-crossPadding, begin, projection.width + crossPadding, end}
-        : dock_genie::Rect{begin, -crossPadding, end, projection.height + crossPadding};
-}
-
 inline dock_genie::Rect GenieRasterBandClip(const dock_genie::Rect& window,
     const dock_genie::Rect& dock, dock_genie::Edge edge, double collapsed,
     double width, double height, std::size_t index,

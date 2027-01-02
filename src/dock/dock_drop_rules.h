@@ -5,7 +5,6 @@
 
 #include <windows.h>
 
-#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 #include <filesystem>
@@ -80,21 +79,6 @@ inline bool IsFolderSourceTarget(
 {
     return kind !=
         snowdesktop::item_location::FolderTargetKind::None;
-}
-
-inline std::vector<std::wstring> OrderedMaterializedPaths(
-    const std::vector<size_t>& sourceOrder,
-    const std::unordered_map<size_t, std::wstring>& pathsBySource)
-{
-    std::vector<std::wstring> paths;
-    paths.reserve(sourceOrder.size());
-    for (const size_t sourceIndex : sourceOrder)
-    {
-        const auto found = pathsBySource.find(sourceIndex);
-        if (found != pathsBySource.end() && !found->second.empty())
-            paths.push_back(found->second);
-    }
-    return paths;
 }
 
 // Desktop shortcut creation is asynchronous. Keep names selected by queued

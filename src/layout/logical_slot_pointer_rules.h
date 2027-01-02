@@ -119,20 +119,6 @@ ResolveLogicalSlotInsertionTarget(std::span<const RECT> items,
         insertionIndex, insertionIndex, indicator, horizontal };
 }
 
-inline std::optional<LogicalSlotPointerTarget>
-ResolveLogicalSlotPointerTarget(std::span<const RECT> items,
-    std::size_t sourceIndex, POINT point, const RECT& surface) noexcept
-{
-    if (items.size() < 2 || sourceIndex >= items.size())
-        return std::nullopt;
-    auto target = ResolveLogicalSlotInsertionTarget(items, point, surface);
-    if (!target) return std::nullopt;
-    target->targetIndex = std::min(items.size() - 1,
-        target->insertionIndex > sourceIndex
-            ? target->insertionIndex - 1 : target->insertionIndex);
-    return target;
-}
-
 // The rectangles describe a clipped projection. Translate its anchor identity
 // into the complete model before applying Move/Transfer or persisting an order.
 inline std::optional<LogicalSlotPointerTarget>

@@ -86,11 +86,6 @@ public:
         wakeQueued_.store(false, std::memory_order_release);
     }
 
-    bool IsWakeQueued() const noexcept
-    {
-        return wakeQueued_.load(std::memory_order_acquire);
-    }
-
 private:
     std::atomic_bool requested_ = false;
     std::atomic_bool wakeQueued_ = false;

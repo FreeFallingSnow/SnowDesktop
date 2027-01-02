@@ -37,14 +37,6 @@ inline RECT QuickNavigationRetainedAllocation(const RECT& previous, const RECT& 
         std::max(previous.right, required.right), std::max(previous.bottom, required.bottom)};
 }
 
-inline RECT QuickNavigationSearchInputRect(RECT search, int inset)
-{
-    InflateRect(&search, -inset, -inset);
-    search.right = std::max<LONG>(search.left + 1, search.right);
-    search.bottom = std::max<LONG>(search.top + 1, search.bottom);
-    return search;
-}
-
 inline float QuickNavigationItemTextLineSpacing(float fontSize)
 {
     return std::max(1.0f, std::floor(fontSize * 1.08f));
@@ -104,11 +96,6 @@ inline int QuickNavigationSearchDesktopSectionHeight(int rows, int gridHeight,
     int headerHeight, int gap)
 {
     return rows > 0 ? headerHeight + gap + gridHeight + gap : 0;
-}
-
-inline bool QuickNavigationHasFileTime(const FILETIME& value)
-{
-    return value.dwLowDateTime != 0 || value.dwHighDateTime != 0;
 }
 
 inline std::wstring QuickNavigationFormatModifiedTime(const FILETIME& value)

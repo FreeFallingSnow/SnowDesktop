@@ -372,14 +372,4 @@ inline bool OccludesSurface(const State& state)
     return state.IsInteractive() || !state.IsHidden();
 }
 
-/**
- * @brief 可见弹窗遮挡坐标点时，该输入应被弹窗消费而不是穿透到下层元素。
- * @param popupVisible    弹窗仍可见（含开/关动画）
- * @param pointInsidePopup 坐标点位于弹窗矩形内
- */
-inline bool ShouldConsumePointerInsidePopup(
-    bool popupVisible, bool pointInsidePopup)
-{
-    return popupVisible && pointInsidePopup;
-}
 }

@@ -39,11 +39,6 @@ struct AutoHideAdapter
     {
         return functions[static_cast<std::size_t>(symbol)];
     }
-    bool IsActivationCaller(bool secondary, DWORD caller) const noexcept
-    {
-        const auto& function = Get(secondary ? AutoHideSymbol::SecondaryWndProc : AutoHideSymbol::PrimaryWndProc);
-        return caller > function.begin && caller < function.end;
-    }
 };
 
 // A SEC_IMAGE mapping or the loaded Explorer image, never a raw file layout.

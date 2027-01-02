@@ -35,45 +35,6 @@ inline int GridColumnCount(int contentWidth, int cellWidth, int minimumGap)
     return columns;
 }
 
-inline QuickNavigationDesktopViewMode
-NextQuickNavigationDesktopViewMode(
-    QuickNavigationDesktopViewMode mode)
-{
-    switch (mode)
-    {
-    case QuickNavigationDesktopViewMode::Tile:
-        return QuickNavigationDesktopViewMode::Source;
-    case QuickNavigationDesktopViewMode::Source:
-        return QuickNavigationDesktopViewMode::Initial;
-    case QuickNavigationDesktopViewMode::Initial:
-        return QuickNavigationDesktopViewMode::Frequency;
-    case QuickNavigationDesktopViewMode::Frequency:
-    default:
-        return QuickNavigationDesktopViewMode::Tile;
-    }
-}
-
-inline std::wstring_view
-QuickNavigationDesktopViewModeGlyph(
-    QuickNavigationDesktopViewMode mode)
-{
-    switch (mode)
-    {
-    case QuickNavigationDesktopViewMode::Frequency:
-        return menu_fluent_glyphs::kShowFrequent;
-    case QuickNavigationDesktopViewMode::Source:
-        return menu_fluent_glyphs::
-            kQuickNavigationSourceView;
-    case QuickNavigationDesktopViewMode::Initial:
-        return menu_fluent_glyphs::
-            kQuickNavigationInitialView;
-    case QuickNavigationDesktopViewMode::Tile:
-    default:
-        return menu_fluent_glyphs::
-            kQuickNavigationTileView;
-    }
-}
-
 // Inputs are in Tile order. Equal counts (including missing records) keep it.
 inline std::vector<size_t> LaunchFrequencyOrder(
     const std::vector<int>& launchCounts, bool recordedOnly = false,

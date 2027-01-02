@@ -29,12 +29,6 @@ inline float ReferenceSpanHeight(int rows) noexcept
         (safeRows - 1) * kReferenceCellGap;
 }
 
-inline float ReferenceSpanShortEdge(int columns, int rows) noexcept
-{
-    return std::min(
-        ReferenceSpanWidth(columns), ReferenceSpanHeight(rows));
-}
-
 inline float ScaleReferencePixel(float value, float contentWidth,
     float contentHeight, float referenceContentWidth,
     float referenceContentHeight) noexcept

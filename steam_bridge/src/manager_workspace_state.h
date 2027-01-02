@@ -51,14 +51,6 @@ struct ManagerPublishedPageSnapshot
     bool loaded = false;
     std::optional<CoreError> error;
 
-    bool CanPrevious() const
-    {
-        return !loading && loaded && totalPages != 0 && page > 1;
-    }
-    bool CanNext() const
-    {
-        return !loading && loaded && page < totalPages;
-    }
 };
 
 // Call under the manager mutex. A request is bound to both its account and

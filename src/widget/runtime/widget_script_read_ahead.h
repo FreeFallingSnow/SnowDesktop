@@ -99,13 +99,6 @@ public:
         return state_->snapshot;
     }
 
-    std::uint64_t PreparedCount(const std::wstring& path) const
-    {
-        std::lock_guard lock(state_->mutex);
-        const auto found = state_->prepared.find(path);
-        return found == state_->prepared.end() ? 0 : found->second;
-    }
-
 private:
     static constexpr std::size_t MaximumInstances = 256;
     static constexpr std::size_t MaximumWatches = MAXIMUM_WAIT_OBJECTS - 1;
@@ -123,7 +116,6 @@ private:
         std::mutex mutex;
         HANDLE wake = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         std::map<std::wstring, Tracking> instances;
-        std::map<std::wstring, std::uint64_t> prepared;
         std::uint64_t revision = 0;
         Snapshot snapshot;
         bool stopped = false;
@@ -312,7 +304,6 @@ private:
                     state->snapshot.appliedRevision = revision;
                     state->snapshot.files = files.size();
                     state->snapshot.watches = watches.size();
-                    std::erase_if(state->prepared, [&](const auto& item) { return !files.contains(item.first); });
                 }
                 // New watches are armed before rereading; an edit that occurs
                 // during preparation signals the next pass. Reopen after a hint
@@ -338,8 +329,6 @@ private:
                     if (Warm(file, state) && ReadStamp(file) == stamp)
                     {
                         stamps.insert_or_assign(file, *stamp);
-                        std::lock_guard lock(state->mutex);
-                        if (!state->stopped) ++state->prepared[file];
                     }
                     else
                     {

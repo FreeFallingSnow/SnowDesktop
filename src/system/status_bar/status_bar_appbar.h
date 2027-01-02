@@ -1,5 +1,4 @@
 #pragma once
-#include "platform/foreground_fullscreen.h"
 #include "platform/taskbar_monitor.h"
 #include <windows.h>
 #include <shellapi.h>
@@ -93,20 +92,6 @@ private:
     UINT edge_ = ABE_TOP;
     bool registered_ = false, positioned_ = false;
 };
-
-// Existing geometry callers forward to the platform rules. Native observation
-// uses the complete WindowSample so it can also validate the outer frame.
-inline bool StatusBarFullscreenCandidate(LONG_PTR style, LONG_PTR extended,
-    bool maximized, bool shell)
-{
-    return fullscreen::IsCandidate(style, extended, maximized, shell);
-}
-inline bool StatusBarFullscreenClient(RECT client, RECT monitor, bool visible,
-    bool minimized, bool cloaked, bool shell)
-{
-    return visible && !minimized && fullscreen::IsFullscreen(
-        {nullptr, client, 0, 0, false, cloaked, shell}, monitor);
-}
 
 // Shared by the production fullscreen observer and its lifecycle regression.
 // An explicit Dock summon may activate our input proxy and minimize an

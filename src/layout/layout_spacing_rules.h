@@ -23,23 +23,6 @@ struct ContentSpacing
         : horizontal(x), vertical(y) {}
 };
 
-enum class DeferredChangeAction
-{
-    None,
-    Preview,
-    Commit,
-};
-
-inline DeferredChangeAction ResolveDeferredChangeAction(
-    bool previewPending, bool commitPending)
-{
-    if (commitPending)
-        return DeferredChangeAction::Commit;
-    if (previewPending)
-        return DeferredChangeAction::Preview;
-    return DeferredChangeAction::None;
-}
-
 inline float ClampScale(float value)
 {
     if (!std::isfinite(value)) return 1.0f;

@@ -77,12 +77,6 @@ inline std::vector<std::string> ResolveMenuReadProjection(const std::vector<std:
     return {ids.begin(), ids.end()};
 }
 
-inline std::vector<std::string> MenuReadProjection(const Preferences &prefs,
-                                                  const Catalogue &catalogue, Category category)
-{
-    return ResolveMenuReadProjection(MenuReadPolicy(prefs, category), catalogue, 0);
-}
-
 inline bool ReadMenuRootDetails(const Request &request, const std::string &canonicalProvider,
                                 const std::string &legacyPrefix)
 {

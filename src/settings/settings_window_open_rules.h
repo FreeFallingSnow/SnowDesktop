@@ -32,7 +32,6 @@ public:
     std::uint64_t Revision() const { return revision_; }
     bool IsCurrent(std::uint64_t revision) const { return pending_ && revision_ == revision; }
     bool Pending() const { return pending_; }
-    unsigned RetryCount() const { return retryCount_; }
     const SettingsRoute& Route() const { return route_; }
     bool Activate() const { return activate_; }
 

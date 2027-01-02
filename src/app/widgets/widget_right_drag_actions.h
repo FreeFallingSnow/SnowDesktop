@@ -15,12 +15,6 @@ struct PairChoice
     const char* label;
 };
 
-// Shift is the ordinary file-move verb, but it means merge for components.
-constexpr DWORD MoveModifiers(bool hasWidgets) noexcept
-{
-    return hasWidgets ? 0 : MK_SHIFT;
-}
-
 // A menu pumps messages while runtime containers may be rebuilt. Validate only
 // captured model identities before rebinding; never dereference the old Items.
 inline bool CapturedIconsCurrent(const DragSourceList& source,

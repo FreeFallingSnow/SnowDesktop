@@ -425,54 +425,6 @@ constexpr bool SurfaceSupports(
             CapabilityBit(capability)) != 0;
 }
 
-struct SurfaceFrame
-{
-    double screenOriginX = 0.0;
-    double screenOriginY = 0.0;
-    double parentScale = 1.0;
-};
-
-struct SurfacePoint
-{
-    double x = 0.0;
-    double y = 0.0;
-};
-
-constexpr SurfacePoint ScreenToParent(
-    SurfacePoint point, SurfaceFrame frame)
-{
-    const double scale = frame.parentScale > 0.0
-        ? frame.parentScale : 1.0;
-    return {
-        (point.x - frame.screenOriginX) / scale,
-        (point.y - frame.screenOriginY) / scale,
-    };
-}
-
-constexpr SurfacePoint ParentToScreen(
-    SurfacePoint point, SurfaceFrame frame)
-{
-    const double scale = frame.parentScale > 0.0
-        ? frame.parentScale : 1.0;
-    return {
-        frame.screenOriginX + point.x * scale,
-        frame.screenOriginY + point.y * scale,
-    };
-}
-
-constexpr double ResolvePreviewScale(
-    SlotSurfaceKind target,
-    double sourceParentScale,
-    double targetParentScale)
-{
-    return SurfaceSupports(
-            target,
-            InteractionCapability::ParentVisualMetrics) &&
-            targetParentScale > 0.0
-        ? targetParentScale
-        : sourceParentScale;
-}
-
 constexpr DragRelation ClassifyRelation(
     SlotSurfaceKind source,
     SlotSurfaceKind target,

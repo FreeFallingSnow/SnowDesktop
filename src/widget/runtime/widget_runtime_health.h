@@ -90,11 +90,6 @@ public:
         return recoveryProbe_;
     }
 
-    std::uint32_t RecoveryAttempts() const noexcept
-    {
-        return recoveryAttempts_;
-    }
-
 private:
     static constexpr std::chrono::milliseconds RecoveryDelay(
         std::uint32_t attempts) noexcept

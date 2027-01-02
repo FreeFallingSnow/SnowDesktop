@@ -8,7 +8,9 @@
 #include "common/l10n.h"
 #include <algorithm>
 #include <cmath>
+#include <commctrl.h>
 #include <cstring>
+#include <windowsx.h>
 #include <stdexcept>
 
 namespace snowdesktop
@@ -308,7 +310,7 @@ struct Prompt
             if(m==WM_ERASEBKGND)return TRUE;
             if(m==WM_CTLCOLOREDIT||m==WM_CTLCOLORSTATIC||m==WM_CTLCOLORLISTBOX)
             {
-                const auto dc=reinterpret_cast<HDC>(wp);if(const auto brush=native_form::EditControlColor(reinterpret_cast<HWND>(lp),dc))return reinterpret_cast<INT_PTR>(brush);
+                const auto dc=reinterpret_cast<HDC>(wp);
                 const bool field=m==WM_CTLCOLORLISTBOX;SetTextColor(dc,self->palette.foreground);SetBkColor(dc,field?self->palette.field:self->palette.background);
                 return reinterpret_cast<INT_PTR>(field?self->fieldBrush:self->backgroundBrush);
             }

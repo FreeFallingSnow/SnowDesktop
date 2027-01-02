@@ -22,7 +22,6 @@ public:
     void SetLanguage(const char* language);
     const char* GetLanguage() const { return currentLanguage_.c_str(); }
     std::string GetEffectiveLanguage() const;
-    bool IsSystemDefault() const { return currentLanguage_ == "system"; }
     const std::vector<LanguageInfo>& GetAvailableLanguages() const
     { return availableLanguages_; }
     std::string GetLocalizedLanguageName(

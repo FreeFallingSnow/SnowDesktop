@@ -41,7 +41,6 @@ public:
         HWND owner,
         const std::string& notificationId);
 
-    bool IsAdded() const { return added_; }
     TrayCallbackAction ClassifyCallback(LPARAM value);
     static TrayCallbackAction ClassifyCallback(LPARAM value, UINT version);
 

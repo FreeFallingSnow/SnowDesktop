@@ -8,7 +8,9 @@
 #include "ui/render/native_form_style.h"
 
 #include <algorithm>
+#include <commctrl.h>
 #include <cstring>
+#include <windowsx.h>
 #include <dwmapi.h>
 #include <stdexcept>
 #include <utility>

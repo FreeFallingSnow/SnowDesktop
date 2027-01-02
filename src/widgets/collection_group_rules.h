@@ -273,26 +273,6 @@ constexpr int ResolveCategorizedContentTop(
     return std::clamp(contentTop, bodyTop, bodyBottom);
 }
 
-enum class DragSourceSelection
-{
-    Captured,
-    Rebuild,
-};
-
-/**
- * @brief 选择提交拖放时的来源。
- *
- * 悬停切换标签只改变目标视图；只要仍是同一拖拽会话，就必须使用开始
- * 拖动时捕获的来源，不得从当前标签重新推导。
- */
-constexpr DragSourceSelection SelectDragSource(
-    bool capturedAvailable, bool sameDragSession)
-{
-    return capturedAvailable && sameDragSession
-        ? DragSourceSelection::Captured
-        : DragSourceSelection::Rebuild;
-}
-
 template <typename T, typename IsAllowed>
 std::vector<T> ClaimUniqueAllowedItems(
     const std::vector<T>& candidates,

@@ -24,14 +24,6 @@ public:
         else UnionRect(&current_, &current_, &bounds);
     }
     void AcceptDraw() { previous_ = current_; }
-    // The content HWND must expose exactly the tooltip pixels drawn in this
-    // frame, including changes caused by popup dismissal without pointer input.
-    void UpdateWindowRegionBounds(RECT& visible, bool& pending) const
-    {
-        if (EqualRect(&visible, &current_)) return;
-        visible = current_;
-        pending = true;
-    }
 private:
     static RECT Include(RECT update, RECT tooltip, RECT client)
     {

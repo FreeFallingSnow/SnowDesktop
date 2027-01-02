@@ -13,13 +13,6 @@ inline bool IsPowerUserMenuHotkey(UINT message, LPARAM parameters) noexcept
         (LOWORD(parameters) & modifiers) == MOD_WIN;
 }
 
-inline bool IsRecentTaskbarInput(DWORD recorded, DWORD lastInput, DWORD now) noexcept
-{
-    // A pointer merely resting over the taskbar is not an input-origin signal.
-    // A later click/key/movement elsewhere invalidates the recorded operation.
-    return recorded != 0 && recorded == lastInput && now - recorded <= 500;
-}
-
 class TaskbarMinimizeExemptions
 {
 public:

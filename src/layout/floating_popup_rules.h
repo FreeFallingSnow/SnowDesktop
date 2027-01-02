@@ -145,17 +145,6 @@ constexpr bool ContainsHostedPopupPoint(
         point.y < bounds.bottom + padding;
 }
 
-constexpr bool IsPointOnHostedPopupSurface(
-    POINT point,
-    const RECT& collectionBounds,
-    const RECT& luaPanelBounds)
-{
-    return ContainsHostedPopupPoint(
-            collectionBounds, point) ||
-        ContainsHostedPopupPoint(
-            luaPanelBounds, point);
-}
-
 /**
  * Application-level windows owned by the SnowDesktop process behave like
  * external applications for desktop popup dismissal. Other same-process

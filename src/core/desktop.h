@@ -92,12 +92,6 @@ public:
      */
     std::vector<DesktopItem>& GetItems() { return *items_; }
     /**
-     * @brief 获取分页列表
-     * @return GridPage 向量的常量引用
-     */
-    const std::vector<GridPage>& GetPages() const { return *pages_; }
-
-    /**
      * @brief 直接命中测试（O(1)，无需槽位分配）
      * @param pt      鼠标点击坐标
      * @param outSlot 输出参数，返回命中的槽位指针

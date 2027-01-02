@@ -82,9 +82,4 @@ inline int CellStart(const AxisGeometry& axis, int index)
     return TrackCenter(axis, index) - std::max(1, axis.cell) / 2;
 }
 
-inline int CellEnd(const AxisGeometry& axis, int index)
-{
-    return CellStart(axis, index) + std::max(1, axis.cell);
-}
-
 } // namespace snowdesktop::grid_spacing_rules

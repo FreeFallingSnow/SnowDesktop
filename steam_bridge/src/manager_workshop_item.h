@@ -149,10 +149,6 @@ struct ManagerWorkshopBindingDecision
 {
     ManagerWorkshopBindingIssue issue = ManagerWorkshopBindingIssue::None;
     bool Allowed() const noexcept { return issue == ManagerWorkshopBindingIssue::None; }
-    bool RequiresReplacementConfirmation() const noexcept
-    {
-        return issue == ManagerWorkshopBindingIssue::ReplacementConfirmationRequired;
-    }
 };
 
 // verifiedLocalPackageId must come from a successful current source inspection,

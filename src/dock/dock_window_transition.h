@@ -191,7 +191,6 @@ public:
     void CompleteImmediately();
     bool IsActive() const;
     bool IsFinishing() const noexcept { return finishing_; }
-    bool RequiresNativeAnimationFallback() const noexcept { return nativeFallbackRequested_; }
     bool IsActiveFor(HWND window) const;
     bool IsPresentationWindow(HWND window) const noexcept;
     DockWindowTransitionDirection GetDirection() const;

@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <optional>
 #include <string_view>
 
 namespace snowdesktop::list_detail_rules
@@ -46,16 +45,6 @@ inline constexpr Column FromLegacyFolderSortMode(int mode)
     case 3: return Column::Size;
     default: return Column::None;
     }
-}
-
-inline float ResolveFontSize(
-    const std::optional<float>& savedListSizeCu,
-    float iconTitleSizeCu)
-{
-    return savedListSizeCu && *savedListSizeCu >= 10.0f &&
-            *savedListSizeCu <= 24.0f
-        ? *savedListSizeCu
-        : iconTitleSizeCu;
 }
 
 inline int RowHeight(

@@ -254,12 +254,6 @@ public:
         // sibling consumers may still be waiting across a precise rebuild.
         if (changed_) handles.push_back(changed_);
     }
-    bool FilteredReady() const
-    {
-        std::lock_guard lock(stateMutex_);
-        return ready_.load() && WaitForSingleObject(filteredEvent_, 0) == WAIT_TIMEOUT;
-    }
-
 private:
     MenuRegistryWatch baseline_;
     HANDLE filteredEvent_ = nullptr, changed_ = nullptr, stop_ = nullptr;

@@ -67,11 +67,6 @@ public:
         std::filesystem::path activeData, std::string hostVersion,
         std::string sourceType);
 
-    const std::filesystem::path& BackupRoot() const
-    {
-        return backupRoot_;
-    }
-
     std::vector<BackupInfo> List() const;
     OperationResult Create(
         const CancellationContext& cancellation = {});

@@ -313,11 +313,4 @@ inline MergedStatusBarLayout LayoutRightStatusBar(LONG width, LONG height, float
     }
     return result;
 }
-inline MergedStatusBarLayout LayoutMergedStatusBar(LONG width, LONG height, float scale,
-    LONG padding, LONG clockWidth, LONG notificationWidth, std::span<const LONG> rightWidths,
-    std::optional<std::size_t> controlIndex)
-{
-    return LayoutRightStatusBar(width, height, scale, padding, clockWidth, notificationWidth,
-        rightWidths, controlIndex, true);
-}
 }

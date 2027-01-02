@@ -172,13 +172,6 @@ inline std::wstring FindDockSteamAppInstallDirectory(const std::wstring& appId)
     return {};
 }
 
-inline bool IsDockPathInsideDirectory(
-    const std::wstring& path, const std::wstring& directory)
-{
-    return snowdesktop::dock_app_identity_rules::
-        IsPathInsideDirectory(path, directory);
-}
-
 inline std::wstring ReadDockStringProperty(
     IPropertyStore* propertyStore, REFPROPERTYKEY propertyKey)
 {
