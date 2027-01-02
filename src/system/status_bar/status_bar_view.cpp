@@ -420,9 +420,10 @@ static void AppendSystemReadouts(std::vector<StatusBarItem>& items, const Status
     if (s.gpu)
     {
         const auto usage = gpuReady && primary->usageAvailable ? Percent(primary->usagePercent) : L"—";
-        const auto temperature = gpuReady ? primary->temperatureCelsius : std::nullopt;
+        const auto temperature = primary && presentation.gpuReadoutMode != StatusBarReadoutMode::FirstOnly
+            ? primary->ReadTemperature() : std::nullopt;
         addMetric("gpu", StatusBarAction::Gpu, presentation.gpuReadoutMode,
-            {L"GPU", usage}, {L"GPU", StatusBarHardwareQuantity(temperature, L"°C", 0)});
+            {L"GPU", usage}, {L"GPU", StatusBarHardwareQuantity(gpuReady ? temperature : std::nullopt, L"°C", 0)});
     }
     if (s.memory)
     {

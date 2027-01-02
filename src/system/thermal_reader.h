@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <objbase.h>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <optional>
@@ -24,10 +25,27 @@ class ThermalReader
     struct Page
     {
         LONG heartbeat;
-        DWORD reserved;
+        LONG gpuMask; // formerly reserved, zero means legacy all-GPU mode
         Slot slots[32];
     };
     static_assert(sizeof(Slot) == 160 && offsetof(Slot, sample) == 136);
+    static_assert(offsetof(Page, slots) == 8);
+    // One failed adapter must neither keep a useless worker alive nor evict a
+    // healthy peer. Time out even if the library never matched a sensor slot.
+    struct Probe
+    {
+        ULONGLONG deadline = 0, retryAt = 0;
+
+        bool Expired(ULONGLONG now)
+        {
+            if (!deadline) deadline = now + 12000;
+            if (now < deadline) return false;
+            deadline = 0;
+            retryAt = now + (retryAt ? 1800000 : 300000);
+            return true;
+        }
+    };
+    std::array<Probe, 32> probes_{};
     HANDLE mapping_ = nullptr, process_ = nullptr;
     Page* page_ = nullptr;
     ULONGLONG retry_ = 0;
@@ -43,7 +61,7 @@ class ThermalReader
             InterlockedExchange(&page_->heartbeat, static_cast<LONG>(now));
             return true;
         }
-        Reset();
+        Disconnect();
         if (now < retry_) return false;
         retry_ = now + 30000;
         GUID id{};
@@ -95,30 +113,53 @@ public:
         const auto revision = authorizationRevision_.load();
         if (revision == revision_) return false;
         revision_ = revision;
-        if (page_) InterlockedExchange(&page_->heartbeat, static_cast<LONG>(GetTickCount64() - 12000));
         Reset();
-        retry_ = 0;
         return true;
     }
-    void Reset()
+private:
+    void Disconnect()
     {
-        if (page_) UnmapViewOfFile(page_);
+        if (page_)
+        {
+            InterlockedExchange(&page_->heartbeat, static_cast<LONG>(GetTickCount64() - 12000));
+            UnmapViewOfFile(page_);
+        }
         if (mapping_) CloseHandle(mapping_);
         if (process_) CloseHandle(process_);
         page_ = nullptr;
         mapping_ = process_ = nullptr;
+    }
+public:
+    void Reset()
+    {
+        Disconnect();
+        retry_ = 0;
+        probes_ = {};
     }
     std::optional<double> Cpu()
     {
         return Ensure(true, [](Page&) {}) ? Read(0) : std::nullopt;
     }
     template<class Adapter>
-    void FillMissing(std::vector<Adapter>& adapters)
+    void FillMissing(std::vector<Adapter>& adapters, DWORD missing)
     {
-        if (adapters.size() > 32 || std::all_of(adapters.begin(), adapters.end(),
-            [](const auto& a) { return a.temperatureCelsius.has_value(); })) return;
-        if (!Ensure(false, [&](Page& page) {
-            for (size_t i = 0; i < adapters.size(); ++i)
+        const auto now = GetTickCount64();
+        const auto count = (std::min)(adapters.size(), probes_.size());
+        DWORD mask = 0;
+        for (size_t i = 0; i < count; ++i)
+        {
+            const DWORD bit = DWORD{1} << i;
+            auto& probe = probes_[i];
+            if (!(missing & bit))
+            {
+                probe.deadline = 0;
+                if (adapters[i].temperatureCelsius) probe = {};
+            }
+            else if (now >= probe.retryAt) mask |= bit;
+        }
+        const bool running = mask && Ensure(false, [&](Page& page) {
+            page.gpuMask = static_cast<LONG>(mask);
+            for (size_t i = 0; i < count; ++i)
             {
                 auto& slot = page.slots[i];
                 const auto& gpu = adapters[i];
@@ -127,9 +168,32 @@ public:
                     [&](const auto& a) { return a.vendor == gpu.vendor; }));
                 MultiByteToWideChar(CP_UTF8, 0, gpu.name.c_str(), -1, slot.name, 64);
             }
-        })) return;
-        for (size_t i = 0; i < adapters.size(); ++i)
-            if (!adapters[i].temperatureCelsius) adapters[i].temperatureCelsius = Read(i);
+        });
+        const DWORD previous = running ? static_cast<DWORD>(page_->gpuMask) : 0;
+        for (size_t i = 0; i < count && mask; ++i)
+        {
+            const DWORD bit = DWORD{1} << i;
+            if (!(mask & bit)) continue;
+            if (running)
+            {
+                // Do not reuse a sample from a previous demand period.
+                if (!(previous & bit)) InterlockedExchange64(&page_->slots[i].sample, 0);
+                if (const auto value = Read(i))
+                {
+                    adapters[i].temperatureCelsius = value;
+                    probes_[i] = {};
+                    continue;
+                }
+            }
+            if (probes_[i].Expired(now)) mask &= ~bit;
+        }
+        if (running && mask != 0 && mask != previous)
+            InterlockedExchange(&page_->gpuMask, static_cast<LONG>(mask));
+        if (!mask && (process_ || mapping_))
+        {
+            Disconnect();
+            retry_ = 0;
+        }
     }
 };
 }

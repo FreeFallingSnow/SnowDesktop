@@ -2819,7 +2819,7 @@ void SystemPanelModel::Resources()
             if(sampled&&a.dedicatedUsageAvailable)values[1]=Bytes(a.dedicatedUsedBytes);
             if(sampled&&a.sharedUsageAvailable)values[2]=Bytes(a.sharedUsedBytes);
             if(a.dedicatedMemoryBytes)values[3]=Bytes(a.dedicatedMemoryBytes);
-            if (fresh(v->timestampMs)) temperature = a.temperatureCelsius;
+            if (fresh(v->timestampMs)) temperature = a.ReadTemperature();
         }
         if(page_=="gpu-select")
         {

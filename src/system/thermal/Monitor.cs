@@ -94,7 +94,15 @@ internal static class Monitor
             while (unchecked((uint)(Environment.TickCount - view.ReadInt32(0))) < 12000)
             {
                 if (cpu) Publish(view, 0, devices.Select(h => Read(h, true)).DefaultIfEmpty().Max());
-                else foreach (var pair in targets) Publish(view, pair.Key, Read(pair.Value, false));
+                else
+                {
+                    // The host keeps stable slot identities when the selected
+                    // GPU changes. Older hosts leave the mask at zero.
+                    uint mask = view.ReadUInt32(4);
+                    foreach (var pair in targets)
+                        if (mask == 0 || (mask & (1u << pair.Key)) != 0)
+                            Publish(view, pair.Key, Read(pair.Value, false));
+                }
                 Thread.Sleep(2000);
                 if (ordinary && ++polls % 5 == 0 && Authorization.Ready()) return;
             }

@@ -263,7 +263,13 @@ struct WidgetGpuSampler::Impl
     HQUERY query = nullptr;
     std::array<Counter, 5> counters;
     bool primed = false;
-    Clock::time_point nextCounterAttempt{}, previousSample{}, nextTemperatureSample{};
+    Clock::time_point nextCounterAttempt{}, previousSample{};
+    struct TemperatureSample
+    {
+        Clock::time_point next{};
+        std::optional<double> native;
+    };
+    std::vector<TemperatureSample> temperatures;
     std::uint64_t wall = 0, awake = 0;
     std::uint64_t profileGeneration = 0;
     WidgetGpuSamplingStatistics statistics;
@@ -286,7 +292,7 @@ struct WidgetGpuSampler::Impl
         if (registered) notifications->UnregisterAdaptersChangedEvent(cookie);
         registered = false; notifications.Reset();
         if (changed) CloseHandle(changed);
-        changed = nullptr; factory.Reset(); topology.clear();
+        changed = nullptr; factory.Reset(); topology.clear(); temperatures.clear();
     }
     bool RefreshTopology()
     {
@@ -294,7 +300,6 @@ struct WidgetGpuSampler::Impl
         CloseTopology();
         CloseQuery();
         nextCounterAttempt = {};
-        nextTemperatureSample = {};
         ResetTelemetry();
         thermalReader.Reset();
         ++statistics.topologyRefreshes;
@@ -320,6 +325,9 @@ struct WidgetGpuSampler::Impl
         }
         if (FAILED(topologyStatus)) { CloseTopology(); return true; }
         topology = identities.Resolve(std::move(entries));
+        temperatures.resize(topology.size());
+        for (auto& gpu : topology)
+            gpu.temperatureDemand = std::make_shared<WidgetGpuTemperatureDemand>();
         if (SUCCEEDED(factory.As(&notifications)))
         {
             changed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -382,6 +390,37 @@ struct WidgetGpuSampler::Impl
         }
         if (!any) CloseQuery();
     }
+    void SampleTemperatures(Clock::time_point now, bool reset)
+    {
+        if (thermalReader.RefreshAuthorization() || reset)
+        {
+            thermalReader.Reset();
+            std::fill(temperatures.begin(), temperatures.end(), TemperatureSample{});
+        }
+        DWORD missing = 0;
+        for (size_t i = 0; i < topology.size(); ++i)
+        {
+            auto& gpu = topology[i];
+            auto& sample = temperatures[i];
+            if (!gpu.temperatureDemand->Active(now))
+            {
+                gpu.temperatureCelsius.reset();
+                sample = {};
+                continue;
+            }
+            if (now >= sample.next)
+            {
+                sample.native = QueryTemperature(gpu.luid);
+                sample.next = now + std::chrono::seconds(3);
+            }
+            // Never mistake a previous helper reading for a native result.
+            gpu.temperatureCelsius = sample.native;
+            if (!sample.native && i < 32 &&
+                (gpu.vendor == 0x10de || gpu.vendor == 0x8086 || gpu.vendor == 0x1002))
+                missing |= DWORD{1} << i;
+        }
+        thermalReader.FillMissing(topology, missing);
+    }
     WidgetGpuDataSnapshot Sample(bool resetBaseline, bool captureRaw, bool readTemperature)
     {
         const auto start = Clock::now();
@@ -397,14 +436,8 @@ struct WidgetGpuSampler::Impl
         wall = haveAwake ? wallNow : 0; awake = awakeNow / 10000;
         RefreshTopology();
         if (resetBaseline || resumed)
-        { CloseQuery(); nextCounterAttempt = {}; nextTemperatureSample = {}; }
-        if (readTemperature && (thermalReader.RefreshAuthorization() || start >= nextTemperatureSample))
-        {
-            for (auto& adapter : topology)
-                adapter.temperatureCelsius = QueryTemperature(adapter.luid);
-            thermalReader.FillMissing(topology);
-            nextTemperatureSample = start + std::chrono::seconds(3);
-        }
+        { CloseQuery(); nextCounterAttempt = {}; }
+        if (readTemperature) SampleTemperatures(start, resetBaseline || resumed);
         result.adapters = topology;
         LONGLONG collectedAt = 0;
         PDH_STATUS collected = PDH_NO_DATA;

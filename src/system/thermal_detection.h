@@ -55,7 +55,7 @@ class ThermalDetection
         const bool hasGpu = selected && !gpu->warmingUp &&
             (selected->vendor == 0x1002 || selected->vendor == 0x10de || selected->vendor == 0x8086);
         const bool cpuOk = hasCpu && cpu->metrics.temperatureCelsius.has_value();
-        const bool gpuOk = hasGpu && selected->temperatureCelsius.has_value();
+        const bool gpuOk = selected && selected->ReadTemperature().has_value() && hasGpu;
         if (cpuOk && gpuOk) return ThermalReading::Available;
         if (!settled) return ThermalReading::Checking;
         if (hasCpu && !cpuOk && MissingPawnIo()) return ThermalReading::DriverMissing;

@@ -147,11 +147,13 @@ static void PushReadOnlyGlobal(lua_State* state, const char* name)
 void WidgetEngine::PushSafeEnvironment(lua_State* L, const LuaWidget& widget)
 {
     static const char* funcs[] = {
-        "assert", "error", "ipairs", "next", "pairs", "pcall", "select",
+        "assert", "error", "ipairs", "pairs", "pcall", "select",
         "tonumber", "tostring", "type", "xpcall"
     };
 
     lua_newtable(L);
+    lua_pushcfunction(L, snowdesktop::widget_runtime::gpu_temperature::Next);
+    lua_setfield(L, -2, "next");
     for (const char* name : funcs)
     {
         lua_getglobal(L, name);

@@ -1,4 +1,6 @@
 #pragma once
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -7,6 +9,25 @@
 
 namespace snowdesktop::widget_runtime
 {
+// Snapshots share only the last read time with the sampler, never driver state.
+// A new topology gets new tokens, so a retained Lua value cannot select a
+// different device after a hot plug or restart.
+struct WidgetGpuTemperatureDemand
+{
+    using Clock = std::chrono::steady_clock;
+    std::atomic<Clock::rep> lastRead{0};
+
+    void Request() noexcept
+    {
+        lastRead.store(Clock::now().time_since_epoch().count(), std::memory_order_relaxed);
+    }
+    bool Active(Clock::time_point now) const noexcept
+    {
+        const auto tick = lastRead.load(std::memory_order_relaxed);
+        return tick && now - Clock::time_point{Clock::duration{tick}} < std::chrono::seconds(6);
+    }
+};
+
 struct WidgetGpuEngineDataSnapshot
 {
     std::uint32_t physical = 0, engine = 0;
@@ -35,6 +56,13 @@ struct WidgetGpuAdapterDataSnapshot
     std::optional<double> temperatureCelsius;
     // Host-only selection key derived from a proven physical PnP identity.
     std::string persistentId;
+    std::shared_ptr<WidgetGpuTemperatureDemand> temperatureDemand;
+
+    std::optional<double> ReadTemperature() const noexcept
+    {
+        if (temperatureDemand) temperatureDemand->Request();
+        return temperatureCelsius;
+    }
 };
 struct WidgetGpuDataSnapshot
 {
