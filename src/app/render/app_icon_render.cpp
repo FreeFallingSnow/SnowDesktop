@@ -463,6 +463,11 @@ void DesktopApp::DrawShortcutArrowOverlay(ID2D1RenderTarget* ctx, RECT iconRect,
 
 namespace
 {
+snowdesktop::IconBeautifyShape ResolveIconPlateShape(const snowdesktop::IconBeautifySettings& settings)
+{
+    return settings.enabled ? settings.shape : snowdesktop::IconBeautifyShape::ContinuousRounded;
+}
+
 ComPtr<ID2D1PathGeometry> CreateIconPlateGeometry(
     ID2D1RenderTarget* ctx, RECT rect, snowdesktop::IconBeautifyShape shape, bool preserveCorners = false)
 {
@@ -506,9 +511,7 @@ void DesktopApp::DrawDockControlSubjectShadow(ID2D1DeviceContext* target, RECT b
     if (strength <= 0) return;
     auto* recorder = GetIconShadowRecorder();
     if (!recorder || recorder == target) return;
-    const auto shape = iconBeautifySettings_.enabled
-        ? iconBeautifySettings_.shape : snowdesktop::IconBeautifyShape::LegacyRounded;
-    const auto plate = CreateIconPlateGeometry(target, bounds, shape);
+    const auto plate = CreateIconPlateGeometry(target, bounds, ResolveIconPlateShape(iconBeautifySettings_));
     if (!plate) return;
 
     snowdesktop::icon_shadow::Drawing drawing;
@@ -525,9 +528,9 @@ void DesktopApp::DrawBeautifiedIconPlate(ID2D1RenderTarget* ctx, RECT rect,
     D2D1_COLOR_F fill, D2D1_COLOR_F border, float strokeWidth, std::uintptr_t ownerKey,
     bool roundedRectangle, float opacity)
 {
-    const auto shape = iconBeautifySettings_.enabled && !roundedRectangle
-        ? iconBeautifySettings_.shape
-        : snowdesktop::IconBeautifyShape::LegacyRounded;
+    const auto shape = roundedRectangle
+        ? snowdesktop::IconBeautifyShape::LegacyRounded
+        : ResolveIconPlateShape(iconBeautifySettings_);
     const auto geometry = CreateIconPlateGeometry(ctx, rect, shape, roundedRectangle);
     fill.a *= opacity;
     border.a *= opacity;
