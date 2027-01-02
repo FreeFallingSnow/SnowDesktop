@@ -323,6 +323,10 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
         const auto snapshot = settingsController_ ? settingsController_->Snapshot() : nullptr;
         const HWND settings = settingsWindow_ ? settingsWindow_->Window() : nullptr;
         const bool settingsVisible = settings && IsWindowVisible(settings);
+        const HWND navigation = quickNavigation_->hwnd;
+        RECT navigationFrame{};
+        const bool hasFrame = navigation && IsWindowVisible(navigation) &&
+            GetWindowRect(navigation, &navigationFrame);
         const auto migration = snapshot ? snapshot->desktopContentMigration : snowdesktop::DesktopContentMigrationStatus{};
         auto bars = Array();
         if (statusBar_)
@@ -358,6 +362,11 @@ snowdesktop::control::Value DesktopApp::HandleApplicationControl(
                 {"storing", Boolean(migration.storing)}, {"completed", Number(migration.completed)},
                 {"total", Number(migration.total)}, {"locationLocked", Boolean(migration.locationLocked)}})},
             {"navigationOpen", Boolean(quickNavigation_->open)},
+            {"navigationWindow", hasFrame ? Object({
+                {"bounds", Rect(navigationFrame)},
+                {"foreground", Boolean(GetForegroundWindow() == navigation)},
+                {"resizing", Boolean(quickNavigation_->animation.Resize().IsAnimating())}
+            }) : Value{}},
             {"menuOpen", Boolean(snowdesktop::modern_menu::IsActive())},
             {"floatingDockVisible", Boolean(floatingDockVisible_)},
             {"popupWidgetId", String(popupId)},

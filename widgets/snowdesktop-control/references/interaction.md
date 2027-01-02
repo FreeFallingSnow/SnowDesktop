@@ -1,5 +1,12 @@
 # Input, capture and rendering
 
+With capability `navigationWindow:1`, read `app.getState.navigationWindow` for
+the visible Quick Navigation host's screen-pixel `bounds` and Windows
+`foreground` status. It is null when hidden or unavailable. Wait for
+`navigationAnimating` and `navigationWindow.resizing` to clear. Compare the
+host with `capture.monitors` and target the pane in `ui.snapshot` for input.
+Private focus does not imply Windows foreground activation.
+
 With capability `desktopPresentationState:1`, read `desktop.inspect` for
 `items[].iconAvailable` (bitmap cached) and `iconLoading`. For a Windows desktop
 widget, inspect `nativePresentation` on the owner. Compare `contentVisible`,

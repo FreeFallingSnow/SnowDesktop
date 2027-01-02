@@ -749,6 +749,42 @@ void DesktopApp::ApplyQuickNavigationEverythingSearchResult(
     InvalidateQuickNavigationWindow();
 }
 
+namespace
+{
+RECT QuickNavigationMotionBounds(const snowdesktop::quick_navigation::State& nav, RECT panel)
+{
+    namespace rules = snowdesktop::quick_navigation_animation_rules;
+    using rules::Effect;
+    const auto effect = nav.animation.GetEffect();
+    if (effect == Effect::None || effect == Effect::Fade)
+        return panel;
+    if (effect == Effect::Scale)
+    {
+        // A nonzero hidden scale keeps the nearest edge short of the pointer.
+        const auto anchor = nav.animationAnchorPoint;
+        const auto scaled = [scale = nav.animation.HiddenScale()](LONG value, LONG center) {
+            return rules::ScaleCoordinate(static_cast<float>(value), static_cast<float>(center), scale);
+        };
+        return QuickNavigationRetainedAllocation(panel,
+            {static_cast<LONG>(std::floor(scaled(panel.left, anchor.x))),
+             static_cast<LONG>(std::floor(scaled(panel.top, anchor.y))),
+             static_cast<LONG>(std::ceil(scaled(panel.right, anchor.x))),
+             static_cast<LONG>(std::ceil(scaled(panel.bottom, anchor.y)))});
+    }
+    if (effect == Effect::Attraction)
+    {
+        const auto asRect = [](const RECT& r) {
+            return snowdesktop::dock_attraction::Rect{static_cast<double>(r.left),
+                static_cast<double>(r.top), static_cast<double>(r.right), static_cast<double>(r.bottom)};
+        };
+        const auto motion = snowdesktop::dock_attraction::Bounds(asRect(panel), asRect(nav.animationDockRect));
+        return {static_cast<LONG>(motion.left), static_cast<LONG>(motion.top),
+            static_cast<LONG>(motion.right), static_cast<LONG>(motion.bottom)};
+    }
+    return QuickNavigationRetainedAllocation(panel, nav.animationDockRect);
+}
+}
+
 /**
  * @brief 定位并显示快捷导航窗口
  */
@@ -758,29 +794,27 @@ void DesktopApp::PositionQuickNavigationWindow(bool present)
         !quickNavigation_->hwnd || !IsWindow(quickNavigation_->hwnd))
         return;
 
+    const RECT area = QuickNavigationPanelArea(gridPages_, quickNavigation_->openPoint,
+        {virtualLeft_, virtualTop_, virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_},
+        layoutWorkArea_, QuickNavScale(24));
     const RECT previousHost = quickNavigation_->hostRect;
-    RECT placementBounds{};
-    const POINT invocationPoint{
-        quickNavigation_->openPoint.x + virtualLeft_,
-        quickNavigation_->openPoint.y + virtualTop_};
-    MONITORINFO monitorInfo{};
-    monitorInfo.cbSize = sizeof(monitorInfo);
-    if (GetMonitorInfoW(MonitorFromPoint(invocationPoint, MONITOR_DEFAULTTONEAREST), &monitorInfo))
-    {
-        placementBounds = monitorInfo.rcMonitor;
-        OffsetRect(&placementBounds, -virtualLeft_, -virtualTop_);
-    }
+    const RECT previousPanel = quickNavigation_->rect;
+    const POINT previousCenter{(previousPanel.left + previousPanel.right) / 2,
+        (previousPanel.top + previousPanel.bottom) / 2};
+    const bool sameDisplay = !IsRectEmpty(&previousPanel) && PtInRect(&area, previousCenter);
     RECT nextRect = GetQuickNavigationRect();
     auto& resize = quickNavigation_->animation.Resize();
+    // A Dock invocation can move an already open or closing panel to another output.
+    if (!sameDisplay) resize.Stop();
     const auto now = static_cast<std::uint64_t>(
         snowdesktop::UiAnimationScheduler::MonotonicMilliseconds());
     // The selected Dock effect persists after its opening animation finishes.
     const bool deforming = quickNavigation_->animation.IsAnimating() &&
         snowdesktop::quick_navigation_animation_rules::IsDeformationEffect(
             quickNavigation_->animation.GetEffect());
-    if (!resize.IsAnimating() && quickNavigation_->open && quickNavigation_->collapsed &&
+    if (sameDisplay && !resize.IsAnimating() && quickNavigation_->open && quickNavigation_->collapsed &&
         quickNavigation_->fixedTop && quickNavigation_->animation.IsInteractive() &&
-        !deforming && !IsRectEmpty(&quickNavigation_->rect) &&
+        !deforming &&
         quickNavigation_->rect.left == nextRect.left && quickNavigation_->rect.top == nextRect.top &&
         quickNavigation_->rect.right == nextRect.right && quickNavigation_->rect.bottom != nextRect.bottom)
     {
@@ -810,43 +844,31 @@ void DesktopApp::PositionQuickNavigationWindow(bool present)
     if (!resize.IsAnimating())
         quickNavigation_->anchorTop = quickNavigation_->rect.top;
     quickNavigation_->fixedTop = true;
-    RECT anchorRect = MakeRect(
-        quickNavigation_->animationAnchorPoint.x - 1,
-        quickNavigation_->animationAnchorPoint.y - 1,
-        quickNavigation_->animationAnchorPoint.x + 2,
-        quickNavigation_->animationAnchorPoint.y + 2);
-    if (!IsRectEmpty(&quickNavigation_->animationDockRect))
-        UnionRect(&anchorRect, &anchorRect, &quickNavigation_->animationDockRect);
-    UnionRect(
-        &quickNavigation_->hostRect,
-        &quickNavigation_->rect,
-        &anchorRect);
+    // Reserve both widths before showing the HWND so its origin stays fixed
+    // through expansion. A short centered query may later grow down from its
+    // header. Keep the unused monitor margins outside the foreground window.
+    const auto& layout = navigationSettings_.layout;
+    const int maxHeight = QuickNavScale(layout.maximumHeight);
+    RECT allocation = snowdesktop::quick_navigation_rules::PlacePanel(area,
+        QuickNavScale(std::max(layout.expandedWidth, layout.collapsedWidth)), maxHeight, 0);
+    const LONG latestTop = area.top + std::max<LONG>(0, area.bottom - area.top - QuickNavScale(layout.searchHeight)) / 2;
+    allocation.bottom = std::min(area.bottom, latestTop + maxHeight);
+    allocation = QuickNavigationRetainedAllocation(allocation, nextRect);
     if (resize.IsAnimating())
     {
-        // Keep the native host stable while the panel, input and backdrop resize.
         const auto bounds = resize.Envelope();
-        const RECT envelope{bounds.left, bounds.top, bounds.right, bounds.bottom};
-        UnionRect(&quickNavigation_->hostRect, &quickNavigation_->hostRect, &envelope);
+        allocation = QuickNavigationRetainedAllocation(allocation,
+            {bounds.left, bounds.top, bounds.right, bounds.bottom});
     }
-    if (quickNavigation_->animation.GetEffect() ==
-        snowdesktop::quick_navigation_animation_rules::Effect::Attraction)
-    {
-        // Reserve from the same monitor-sized source for every panel size, so
-        // a later resize cannot move the native origin for a future Dock warp.
-        const auto rect = [](const RECT& r) {
-            return snowdesktop::dock_attraction::Rect{static_cast<double>(r.left),
-                static_cast<double>(r.top), static_cast<double>(r.right), static_cast<double>(r.bottom)};
-        };
-        const auto bounds = snowdesktop::dock_attraction::Bounds(
-            rect(IsRectEmpty(&placementBounds) ? quickNavigation_->rect : placementBounds),
-            rect(quickNavigation_->animationDockRect));
-        const RECT envelope{static_cast<LONG>(std::floor(bounds.left)),
-            static_cast<LONG>(std::floor(bounds.top)), static_cast<LONG>(std::ceil(bounds.right)),
-            static_cast<LONG>(std::ceil(bounds.bottom))};
-        UnionRect(&quickNavigation_->hostRect, &quickNavigation_->hostRect, &envelope);
-    }
-    quickNavigation_->hostRect = QuickNavigationHostAllocation(
-        previousHost, quickNavigation_->hostRect, placementBounds);
+    // The warp depends on the source aspect ratio. Use the actual panel for
+    // deformations and the maximum layout for ordinary scale transitions.
+    const bool warp = snowdesktop::quick_navigation_animation_rules::IsDeformationEffect(
+        quickNavigation_->animation.GetEffect());
+    allocation = QuickNavigationRetainedAllocation(allocation,
+        QuickNavigationMotionBounds(*quickNavigation_, warp ? nextRect : allocation));
+    InflateRect(&allocation, 2, 2);
+    quickNavigation_->hostRect = sameDisplay
+        ? QuickNavigationRetainedAllocation(previousHost, allocation) : allocation;
     const bool hostChanged = !EqualRect(&previousHost, &quickNavigation_->hostRect);
     const int width = std::max<LONG>(
         1,
@@ -888,26 +910,9 @@ void DesktopApp::PositionQuickNavigationWindow(bool present)
 
 RECT snowdesktop::quick_navigation::State::WindowFence(bool expanded) const
 {
-    RECT animationPath{};
-    if (expanded)
-    {
-        animationPath = MakeRect(animationAnchorPoint.x - 1, animationAnchorPoint.y - 1,
-            animationAnchorPoint.x + 2, animationAnchorPoint.y + 2);
-        animationPath = QuickNavigationRetainedAllocation(animationPath, animationDockRect);
-        if (animation.GetEffect() == quick_navigation_animation_rules::Effect::Attraction)
-        {
-            const auto asRect = [](const RECT& r) {
-                return dock_attraction::Rect{static_cast<double>(r.left),
-                    static_cast<double>(r.top), static_cast<double>(r.right), static_cast<double>(r.bottom)};
-            };
-            const auto bounds = dock_attraction::Bounds(asRect(rect), asRect(animationDockRect));
-            const RECT envelope{static_cast<LONG>(std::floor(bounds.left)),
-                static_cast<LONG>(std::floor(bounds.top)), static_cast<LONG>(std::ceil(bounds.right)),
-                static_cast<LONG>(std::ceil(bounds.bottom))};
-            animationPath = QuickNavigationRetainedAllocation(animationPath, envelope);
-        }
-    }
-    RECT fence = QuickNavigationWindowFence(rect, animationPath, hostRect, expanded);
+    RECT fence = expanded ? QuickNavigationMotionBounds(*this, rect) : rect;
+    if (expanded) InflateRect(&fence, 2, 2);
+    OffsetRect(&fence, -hostRect.left, -hostRect.top);
     ++fence.right;
     ++fence.bottom;
     return fence;
@@ -921,8 +926,7 @@ void DesktopApp::UpdateQuickNavigationWindowRegion(
         !IsWindow(quickNavigation_->hwnd))
         return;
 
-    // Even while opening/closing, the input fence covers only the visible
-    // animation path, not the monitor-sized native coordinate reservation.
+    // Keep hit testing local to the current panel or its opening/closing path.
     const RECT panelRegionRect = quickNavigation_->WindowFence(expanded);
     // Keep the native region rectangular. The DComp surface owns the rounded
     // alpha edge; applying a binary Win32 rounded region here clips away its
@@ -1492,8 +1496,9 @@ void DesktopApp::CloseQuickNavigation(bool restoreDesktopFocus, bool returnKeybo
     quickNavigation_->animation.Advance(static_cast<std::uint64_t>(
         snowdesktop::UiAnimationScheduler::MonotonicMilliseconds()));
     StopQuickNavigationAnimationTimeline();
+    const auto previousEffect = quickNavigation_->animation.GetEffect();
     ConfigureQuickNavigationAnimation();
-    bool animationAnchorChanged = false;
+    bool animationAnchorChanged = previousEffect != quickNavigation_->animation.GetEffect();
     const bool dockAnchorValid = quickNavigationDockHost_ &&
         quickNavigationDockHost_->active && quickNavigationDockHost_->container &&
         !IsRectEmptyRect(quickNavigationDockHost_->container->GetSearchRect()) &&

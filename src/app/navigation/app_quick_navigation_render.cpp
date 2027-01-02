@@ -77,8 +77,7 @@ bool snowdesktop::quick_navigation::State::PublishPrecomposedFrame(
     POINT panelOffset{};
     if (deformed)
     {
-        // The native HWND retains monitor coordinates. Rasterize only the
-        // fixed envelope visible through its expanded region for both effects.
+        // Rasterize only the current warp inside the retained host.
         const RECT fence = WindowFence(true);
         const double clientPixels = static_cast<double>(bounds.right) * bounds.bottom;
         if (!IntersectRect(&bounds, &bounds, &fence))

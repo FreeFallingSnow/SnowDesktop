@@ -69,6 +69,16 @@ Record these together with the authenticated server EXE identity when validating
 real-file demonstrations. A test utility can prepare a copy of an existing demo
 desktop; it must not substitute generated preview fixtures for the article data.
 
+With capability `navigationWindow:1`, `app.getState.navigationWindow` reports the
+visible Quick Navigation host, including during a closing transition. It is
+`null` while hidden or if the native rectangle is unavailable. Its `bounds`
+are the outer window rectangle in physical screen pixels (left, top, right,
+bottom). Compare these with `capture.monitors`, and use the navigation pane in
+`ui.snapshot` for panel bounds and input. `foreground` checks the Windows
+foreground window independently of private input focus. Wait for both
+`navigationAnimating` and `navigationWindow.resizing` to clear before comparing
+settled geometry.
+
 The private device routes coordinates through the real desktop, widget, popup,
 Quick Navigation, Dock, modern menus and their product component-preview window
 procedures. Existing native hit

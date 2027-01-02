@@ -17,49 +17,39 @@ namespace
 constexpr int kListTopInsetDip = 12;
 }
 
+RECT QuickNavigationPanelArea(std::span<const GridPage> pages, POINT anchor,
+    RECT desktop, RECT fallbackWork, int margin)
+{
+    const auto page = std::find_if(pages.begin(), pages.end(), [anchor](const GridPage& candidate) {
+        return PtInRect(&candidate.bounds, anchor) || PtInRect(&candidate.workArea, anchor);
+    });
+    RECT work = fallbackWork;
+    if (page != pages.end())
+        work = page->workArea;
+    else
+    {
+        const POINT screenAnchor{anchor.x + desktop.left, anchor.y + desktop.top};
+        MONITORINFO monitorInfo{sizeof(monitorInfo)};
+        if (GetMonitorInfoW(MonitorFromPoint(screenAnchor, MONITOR_DEFAULTTONEAREST), &monitorInfo))
+        {
+            work = monitorInfo.rcWork;
+            OffsetRect(&work, -desktop.left, -desktop.top);
+        }
+    }
+    if (IsRectEmptyRect(work))
+        work = {0, 0, desktop.right - desktop.left, desktop.bottom - desktop.top};
+    margin = std::min<int>(margin, std::min(work.right - work.left, work.bottom - work.top) / 8);
+    InflateRect(&work, -margin, -margin);
+    return work;
+}
+
 RECT DesktopApp::GetQuickNavigationRect() const
 {
-    RECT work{};
-    bool foundWorkArea = false;
-    POINT anchor = quickNavigation_->openPoint;
-    for (const auto& page : gridPages_)
-    {
-        if (PtInRect(&page.bounds, anchor) || PtInRect(&page.workArea, anchor))
-        {
-            work = page.workArea;
-            foundWorkArea = true;
-            break;
-        }
-    }
-
-    if (!foundWorkArea)
-    {
-        POINT screenAnchor{ anchor.x + virtualLeft_, anchor.y + virtualTop_ };
-        HMONITOR monitor = MonitorFromPoint(screenAnchor, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO monitorInfo{};
-        monitorInfo.cbSize = sizeof(monitorInfo);
-        if (monitor && GetMonitorInfoW(monitor, &monitorInfo))
-        {
-            work = MakeRect(
-                monitorInfo.rcWork.left - virtualLeft_,
-                monitorInfo.rcWork.top - virtualTop_,
-                monitorInfo.rcWork.right - virtualLeft_,
-                monitorInfo.rcWork.bottom - virtualTop_);
-            foundWorkArea = true;
-        }
-    }
-
-    if (!foundWorkArea)
-        work = layoutWorkArea_;
-    if (IsRectEmptyRect(work))
-        work = MakeRect(0, 0, virtualWidth_, virtualHeight_);
-
-    const int workWidth = std::max(1, static_cast<int>(work.right - work.left));
-    const int workHeight = std::max(1, static_cast<int>(work.bottom - work.top));
+    const RECT work = QuickNavigationPanelArea(gridPages_, quickNavigation_->openPoint,
+        {virtualLeft_, virtualTop_, virtualLeft_ + virtualWidth_, virtualTop_ + virtualHeight_},
+        layoutWorkArea_, QuickNavScale(24));
     const auto& layout = navigationSettings_.layout;
-    const int margin = std::min(QuickNavScale(24), std::min(workWidth, workHeight) / 8);
-    const int width = std::min(workWidth - margin * 2,
-        QuickNavScale(quickNavigation_->collapsed ? layout.collapsedWidth : layout.expandedWidth));
+    const int width = QuickNavScale(quickNavigation_->collapsed ? layout.collapsedWidth : layout.expandedWidth);
     const int base = QuickNavScale(layout.searchHeight);
     int height = QuickNavScale(layout.maximumHeight);
     int minimumHeight = base + QuickNavScale(48);
@@ -93,9 +83,9 @@ RECT DesktopApp::GetQuickNavigationRect() const
                 std::max(minimumHeight - chromeHeight, QuickNavScale(layout.visibleRows * layout.resultRowHeight)));
         }
     }
-    height = std::min({height, QuickNavScale(layout.maximumHeight), workHeight - margin * 2});
+    height = std::min(height, QuickNavScale(layout.maximumHeight));
     // Center the actual opening height; subsequent searches retain the header anchor.
-    return snowdesktop::quick_navigation_rules::PlacePanel(work, width, height, margin,
+    return snowdesktop::quick_navigation_rules::PlacePanel(work, width, height, 0,
         quickNavigation_->fixedTop ? std::optional<int>(quickNavigation_->anchorTop) : std::nullopt, minimumHeight);
 }
 
