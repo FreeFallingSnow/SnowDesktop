@@ -1050,7 +1050,6 @@ local function previewSurface(context, model, surface, variant)
         if page=="player" then return root end
         return localPlayback.preparePage(playback,page)
     end
-    if context.surface~="desktop" then return nil end
     if surface=="panel" then
         local page = variant or "options"
         -- The desktop context menu also exposes the playlist in system mode.
