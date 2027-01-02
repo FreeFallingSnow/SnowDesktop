@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 674,
+  "revision": 691,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1965,13 +1965,69 @@
       "batch": "d2cef2b0972042028d1cadf973fa82d6",
       "edit": 0,
       "taskName": "修复扩展回包打断子菜单动画、父行高亮丢失及悬停失效并用 Perfetto 对照"
+    },
+    "a97b1cc1ba7abf34aed6b32aef81847c2a9d8d2e": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r674 / Back up release notes v1.0.22.0 r674",
+      "ledgerBackup": true
+    },
+    "db35d21742df2472d256296c48c1fb550dfab324": {
+      "subject": "try(widget): 统一组件布局测量、裁剪和弹窗预览（编译通过，待验证） / Unify widget measurements, clipping and surface previews (build passed, validation pending)",
+      "task": "widget-api-design-followthrough",
+      "batch": "5cbf5376886f430f8a59e2c64a03b0e6",
+      "edit": 0,
+      "taskName": "落实组件 API 待重构项及设计标准，补齐仓库规则"
+    },
+    "2f64de06836ff9e5462c2b37af846adf913eb5c2": {
+      "subject": "fix(l10n): 让本地化检查识别电源面板的三种模式 / Bind all three power modes to explicit localization keys",
+      "task": "task-87f9e2ab35a14b76a134da2e12fe3d29",
+      "batch": "4a5a9e2131f14423b9ebfa95a9c4f1ee",
+      "edit": 2,
+      "taskName": "继续清理静态审查遗留函数与资源并合并重复实现"
+    },
+    "5c2f269710e87180a58354fbeb1401a1150a8f0c": {
+      "subject": "fix(audit): 识别动态预览图标和脚本读取的清单字段 / Recognize dynamic preview icons and script manifest fields",
+      "task": "task-87f9e2ab35a14b76a134da2e12fe3d29",
+      "batch": "4a5a9e2131f14423b9ebfa95a9c4f1ee",
+      "edit": 2,
+      "taskName": "继续清理静态审查遗留函数与资源并合并重复实现"
+    },
+    "db3721a4c68f1064edafc10c37a8d55fc38831c8": {
+      "subject": "chore(backup): 备份静态审查 SR-2961 r2 / Back up static reviews SR-2961 r2",
+      "ledgerBackup": true
+    },
+    "ae3f3e67fae97aa56b9aa949e440a306a93fc02d": {
+      "subject": "chore(backup): 备份静态审查 SR-2867 r2 / Back up static reviews SR-2867 r2",
+      "ledgerBackup": true
+    },
+    "80fc90df846c5bcc6d03d3bc37d2b977b742a0b6": {
+      "subject": "chore(backup): 备份静态审查 SR-856 r2 / Back up static reviews SR-856 r2",
+      "ledgerBackup": true
+    },
+    "be0f023066bf94d87f93ca66c30a598bedacdc30": {
+      "subject": "fix(widget): 分别校验共享裁剪与独立点击区域，恢复五个组件预览 / Validate shared and explicit clips separately and restore five widget previews",
+      "task": "widget-api-design-followthrough",
+      "batch": "5ebe4215d0f54d34906383fa2c07ffc2",
+      "edit": 0,
+      "taskName": "落实组件 API 待重构项及设计标准，补齐仓库规则"
+    },
+    "044a962a905967c37efad3d84ca8eaa038cb9e90": {
+      "subject": "chore(backup): 备份协作反馈 CF-075 r1 / Back up feedback CF-075 r1",
+      "ledgerBackup": true
+    },
+    "985e40520782fe6739af7f27e51d15c9022b8a41": {
+      "subject": "verify(widget): 核对组件预览、裁剪和两个真实弹窗入口 / Verify widget previews, clipping and two live popup entry points",
+      "task": "widget-api-design-followthrough",
+      "batch": "5ebe4215d0f54d34906383fa2c07ffc2",
+      "edit": 0,
+      "taskName": "落实组件 API 待重构项及设计标准，补齐仓库规则",
+      "acceptance": "54c629c35284460c8c0863b927bfeaa9"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "7cf610a243a28daf893adbc21dc856698ee6b2a4",
+      "target": "985e40520782fe6739af7f27e51d15c9022b8a41",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -2306,7 +2362,17 @@
         "4e8a37363f20e548c38b3ee1cd15a7727a506181",
         "8d5da78e45e7f62bc18745bec73e9db90b47b3b0",
         "abf71a95df2c2334b0ee90975cb80c9eba2cc5be",
-        "7cf610a243a28daf893adbc21dc856698ee6b2a4"
+        "7cf610a243a28daf893adbc21dc856698ee6b2a4",
+        "a97b1cc1ba7abf34aed6b32aef81847c2a9d8d2e",
+        "db35d21742df2472d256296c48c1fb550dfab324",
+        "2f64de06836ff9e5462c2b37af846adf913eb5c2",
+        "5c2f269710e87180a58354fbeb1401a1150a8f0c",
+        "db3721a4c68f1064edafc10c37a8d55fc38831c8",
+        "ae3f3e67fae97aa56b9aa949e440a306a93fc02d",
+        "80fc90df846c5bcc6d03d3bc37d2b977b742a0b6",
+        "be0f023066bf94d87f93ca66c30a598bedacdc30",
+        "044a962a905967c37efad3d84ca8eaa038cb9e90",
+        "985e40520782fe6739af7f27e51d15c9022b8a41"
       ],
       "prior": []
     }
@@ -11316,6 +11382,34 @@
         "action": "edit",
         "utc": "2027-01-01T03:47:05.761894+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "43a74e1158166fed6f07fba9e40d7ab1f64c4a06",
+          "db35d21742df2472d256296c48c1fb550dfab324"
+        ],
+        "at": "db35d21742df2472d256296c48c1fb550dfab324",
+        "changeAt": "db35d21742df2472d256296c48c1fb550dfab324",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 44,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Lua widgets can set font weight, alignment, line height, baseline and digit width.",
+        "enDetail": "draw.text.layout provides text styling. Declare draw.text.options to pass the same options table to draw.measureText and draw.text, including font size, bounds and wrapping. Positional arguments still work.",
+        "title": "Lua 组件可以设置文字的字重、对齐方式、行高、基线和数字宽度。",
+        "detail": "draw.text.layout 提供排版选项。声明 draw.text.options 后，draw.measureText 和 draw.text 可共用同一张参数表，包括字号、宽高和换行方式。原有按顺序传参的写法仍可用。",
+        "reason": "按当前推荐入口、兼容行为与实测结果更新同一用途的说明",
+        "evidence": "checked",
+        "proof": "混排文本的共用参数测量和绘制、声明及目录核对通过。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T12:52:51.247734+00:00",
+        "rev": 3
       }
     ],
     "widget-api-docs": [
@@ -14623,6 +14717,36 @@
         "action": "edit",
         "utc": "2027-01-02T10:46:53.873505+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "e6df985debd8e2091b273ed5be50e4c395d5320b",
+          "b626c2e7d43170e252727e04d8b08287eeea97a9",
+          "db35d21742df2472d256296c48c1fb550dfab324",
+          "be0f023066bf94d87f93ca66c30a598bedacdc30"
+        ],
+        "at": "be0f023066bf94d87f93ca66c30a598bedacdc30",
+        "changeAt": "be0f023066bf94d87f93ca66c30a598bedacdc30",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Lua lists can reserve space for a scrollbar or overlay it on the content.",
+        "enDetail": "Overflowing lists show a thumb on hover by default. It can stay visible or hidden. Declare draw.clip.interaction and pass interaction=true to draw.pushClip to clip painting, hit targets and editors together. Use interaction.region.clip for a separate hit rectangle that preserves rounded or circular shapes.",
+        "title": "Lua 列表可以为滚动条留位，也可以让它覆盖内容。",
+        "detail": "interaction.scrollList 默认在内容溢出时悬停显示滑块，也可设为常驻或隐藏。声明 draw.clip.interaction 后，给 draw.pushClip 传入 interaction=true 即可同步裁剪绘制、点击区域和输入框。单独限制点击范围时，仍可用 interaction.region.clip 保留圆角或圆形。",
+        "reason": "按当前推荐入口、兼容行为与实测结果更新同一用途的说明",
+        "evidence": "checked",
+        "proof": "共享和独立裁剪四种组合实测，列表按下及滚动后目标与可见项一致。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T12:52:47.746987+00:00",
+        "rev": 3
       }
     ],
     "builtin-list-bounds": [
@@ -14853,6 +14977,36 @@
         "action": "edit",
         "utc": "2027-01-02T10:52:14.060579+00:00",
         "rev": 3
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "b626c2e7d43170e252727e04d8b08287eeea97a9",
+          "866ed94a59cf0707bf581d28695219adf250dde3",
+          "61f6c07b53ac0401f53e77d25ae073a754a2bd24",
+          "db35d21742df2472d256296c48c1fb550dfab324"
+        ],
+        "at": "db35d21742df2472d256296c48c1fb550dfab324",
+        "changeAt": "db35d21742df2472d256296c48c1fb550dfab324",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget previews can show specific bar choices, states, history samples, pointer positions and stages of a hover animation.",
+        "enDetail": "Set hover, press or scroll positions in snowwidget preview. Use --elapsed-ms to sample a later frame. Widgets can read previewPointer and previewElapsedMs without triggering real clicks.",
+        "title": "组件预览可以指定栏位、状态、历史样本和鼠标位置，还能查看悬停动画的不同阶段。",
+        "detail": "用 snowwidget preview 设置悬停、按下或滚动位置。配合 --elapsed-ms 可查看经过指定时间的画面。组件可以读取 previewPointer 和 previewElapsedMs，预览不会触发真实点击。",
+        "reason": "按当前推荐入口、兼容行为与实测结果更新同一用途的说明",
+        "evidence": "checked",
+        "proof": "游戏封面悬停 0、80、300 毫秒三帧不同，监控滚动与按下命中、三种栏位历史输入已核对。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T12:52:48.879727+00:00",
+        "rev": 4
       }
     ],
     "widget-compensation-rule": [
@@ -15040,6 +15194,44 @@
         "action": "edit",
         "utc": "2027-01-02T11:51:49.802889+00:00",
         "rev": 3
+      },
+      {
+        "tasks": [
+          "audit-reachability"
+        ],
+        "commits": [
+          "9a2453ec4f9d7000f88645dc5d12196fdac8e0ee",
+          "808ef8dfe3c2f43feab6351c08f8ea70746f1577",
+          "f1dc5cab4ffa0b1a4dd991b3ac48244f54f02ed2",
+          "f377f8f34d2c39d35e627a94cd794a68a8d85938",
+          "7489181050153f250eed3a41a9fde420fef487da",
+          "c493ac7d3891b6027f94932be22eef9551f1745e",
+          "0f7b2e7250279656fa945d52f0990280fba6e86b",
+          "f24958071819219179853135e77d55116ff7c886",
+          "4e8a37363f20e548c38b3ee1cd15a7727a506181",
+          "2f64de06836ff9e5462c2b37af846adf913eb5c2",
+          "5c2f269710e87180a58354fbeb1401a1150a8f0c"
+        ],
+        "at": "5c2f269710e87180a58354fbeb1401a1150a8f0c",
+        "changeAt": "5c2f269710e87180a58354fbeb1401a1150a8f0c",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "按需静态审查适配图标、语言、接口与脚本清单。清理未调用的内部实现、旧编辑框分支和文案，归并重复分派，保留原有操作与公开契约。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T12:38:55.984627+00:00",
+        "rev": 4
       }
     ],
     "widget-layout-ownership": [
@@ -15156,6 +15348,212 @@
         "utc": "2027-01-02T12:32:11.109771+00:00",
         "rev": 1
       }
+    ],
+    "menu-extension-entrance": [
+      {
+        "tasks": [],
+        "commits": [
+          "7cf610a243a28daf893adbc21dc856698ee6b2a4"
+        ],
+        "at": "7cf610a243a28daf893adbc21dc856698ee6b2a4",
+        "changeAt": "7cf610a243a28daf893adbc21dc856698ee6b2a4",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "3416a51e7747f8871945e88be15ebec5990cffbf",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Loading context menu extensions no longer interrupts the submenu opening animation with extra menu redraws.",
+        "enDetail": "",
+        "title": "右键菜单加载扩展项时，正在展开的子菜单不再因菜单重绘而卡顿。",
+        "detail": "",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "1.0.20.0 同时引入子菜单入场与异步刷新重叠路径。Release 私有输入与 Perfetto 对照，12 次点击入场中整窗重绘从 9 次降至 0 次。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T12:35:08.711706+00:00",
+        "rev": 1
+      }
+    ],
+    "menu-extension-highlight": [
+      {
+        "tasks": [],
+        "commits": [
+          "7cf610a243a28daf893adbc21dc856698ee6b2a4"
+        ],
+        "at": "7cf610a243a28daf893adbc21dc856698ee6b2a4",
+        "changeAt": "7cf610a243a28daf893adbc21dc856698ee6b2a4",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "3416a51e7747f8871945e88be15ebec5990cffbf",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "The parent item of an open submenu stays highlighted when new context menu extensions appear.",
+        "enDetail": "",
+        "title": "右键菜单中途补入扩展项时，已展开子菜单的父项会保持高亮。",
+        "detail": "",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "1.0.20.0 展开后限制静止鼠标重新悬停，旧恢复调用会被拦截。12 次点击后的父行高亮从 7 次恢复到 12 次，原行位置保持不变。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T12:35:09.769289+00:00",
+        "rev": 1
+      }
+    ],
+    "menu-extension-hover": [
+      {
+        "tasks": [],
+        "commits": [
+          "7cf610a243a28daf893adbc21dc856698ee6b2a4"
+        ],
+        "at": "7cf610a243a28daf893adbc21dc856698ee6b2a4",
+        "changeAt": "7cf610a243a28daf893adbc21dc856698ee6b2a4",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "3416a51e7747f8871945e88be15ebec5990cffbf",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Hovering over a context menu item with an arrow now opens its submenu on time while extensions are still loading.",
+        "enDetail": "",
+        "title": "右键菜单还在加载扩展项时，鼠标停在带箭头的菜单项上也能按时展开子菜单。",
+        "detail": "",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "1.0.20.0 引入悬停定时器，发布回包时高亮恢复会取消定时。加载中悬停 800 毫秒从 0/2 到 2/2，加载完成对照 2/2。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T12:35:10.781622+00:00",
+        "rev": 1
+      }
+    ],
+    "widget-surface-options": [
+      {
+        "tasks": [],
+        "commits": [
+          "db35d21742df2472d256296c48c1fb550dfab324"
+        ],
+        "at": "db35d21742df2472d256296c48c1fb550dfab324",
+        "changeAt": "db35d21742df2472d256296c48c1fb550dfab324",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widgets can share popup dimensions, headers and padding between live use and offline previews.",
+        "enDetail": "Declare widget.surfaceOptions, return window options from surfaceOptions and open the surface with widget.openSurface. Unsupported preview states return an error. Existing widgets can keep the original open methods and previewSurface.",
+        "title": "组件弹窗可以在实际打开和离线预览时共用尺寸、标题栏和内边距。",
+        "detail": "声明 widget.surfaceOptions，通过 surfaceOptions 返回窗口选项，用 widget.openSurface 打开。未支持的状态会明确报错。旧组件仍可用原来的打开接口和 previewSurface。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "对比 Dock 天气和状态栏系统状态实机入口、离线日期及音乐弹窗、旧回调和拒绝样例。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T12:52:50.093443+00:00",
+        "rev": 1
+      }
+    ],
+    "widget-multiline-measure": [
+      {
+        "tasks": [],
+        "commits": [
+          "db35d21742df2472d256296c48c1fb550dfab324"
+        ],
+        "at": "db35d21742df2472d256296c48c1fb550dfab324",
+        "changeAt": "db35d21742df2472d256296c48c1fb550dfab324",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widgets can size a multiline editor to fit its contents.",
+        "enDetail": "Declare control.textArea.measure to use control.measureTextArea. It measures wrapped text using the editor style and returns the area left after padding and the scrollbar gutter.",
+        "title": "组件可以根据输入内容自动调整多行输入框的高度。",
+        "detail": "声明 control.textArea.measure 后，control.measureTextArea 会按输入框样式计算换行高度，并返回扣除内边距和滚动条后的文字区域。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "对比多行文本、尾部换行和提醒事项长草稿的桌面与栏位预览。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T12:52:52.402812+00:00",
+        "rev": 1
+      }
+    ],
+    "widget-grid-frame": [
+      {
+        "tasks": [],
+        "commits": [
+          "db35d21742df2472d256296c48c1fb550dfab324"
+        ],
+        "at": "db35d21742df2472d256296c48c1fb550dfab324",
+        "changeAt": "db35d21742df2472d256296c48c1fb550dfab324",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widgets can get pixel bounds for individual cells or spans.",
+        "enDetail": "layout.gridFrame rounds shared edges to distribute leftover pixels. Painting and hit testing can use the same rectangle.",
+        "title": "组件可以直接获取单个网格或跨格区域的像素边界。",
+        "detail": "layout.gridFrame 按共享边界分配不能整除的像素，绘制和点击可使用相同的矩形。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "三列跨格与相邻边界断言、系统监控 144 DPI 布局通过。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T12:52:53.587945+00:00",
+        "rev": 1
+      }
+    ],
+    "widget-shrink-priority": [
+      {
+        "tasks": [],
+        "commits": [
+          "db35d21742df2472d256296c48c1fb550dfab324"
+        ],
+        "at": "db35d21742df2472d256296c48c1fb550dfab324",
+        "changeAt": "db35d21742df2472d256296c48c1fb550dfab324",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widgets can choose which items shrink first when a row or column runs out of space.",
+        "enDetail": "Declare view.flex.shrinkPriority. Items with lower shrinkPriority values yield first down to their minimum size. Ties retain the existing weighting. Use flexShrink=0 to keep an item fixed.",
+        "title": "组件可以指定行或列放不下时先缩小哪些内容。",
+        "detail": "声明 view.flex.shrinkPriority 后，shrinkPriority 较小的项优先收缩到最小尺寸。同级仍按原有权重分配，flexShrink=0 可保持尺寸。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "292 像素行中等权为 146 和 146，分级为 92 和 200，最小宽度限制下为 160 和 132。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T12:52:54.759131+00:00",
+        "rev": 1
+      }
     ]
   },
   "checks": {
@@ -15254,10 +15652,18 @@
       "edit": 0,
       "status": "passed",
       "utc": "2027-01-02T11:50:52.5672608Z"
+    },
+    "54c629c35284460c8c0863b927bfeaa9": {
+      "id": "54c629c35284460c8c0863b927bfeaa9",
+      "task": "widget-api-design-followthrough",
+      "batch": "5ebe4215d0f54d34906383fa2c07ffc2",
+      "edit": 0,
+      "status": "passed",
+      "utc": "2027-01-02T12:54:59.5444533Z"
     }
   },
   "publications": [],
-  "updated": "2027-01-02T12:34:24.187866+00:00",
+  "updated": "2027-01-02T12:55:34.484009+00:00",
   "steam": {
     "builds": [
       {
