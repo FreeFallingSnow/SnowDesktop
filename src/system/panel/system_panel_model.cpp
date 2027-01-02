@@ -1202,8 +1202,17 @@ void SystemPanelModel::Power(float& y)
     if(j::Flag(value,"modeSupported"))
     {
         Add("power.modes.heading",ui::Role::Text,Rect(16,y,scene_.width-32,28),_LW("controlCenter.powerMode")).bold=true;y+=34;
-        for(const auto* mode:{"efficiency","balanced","performance"})
-        {auto& n=Add(std::string("power.mode:")+mode,ui::Role::ListItem,Rect(16,y,scene_.width-32,42),_LW((std::string("controlCenter.")+mode).c_str()));n.selected=j::String(value,j::Flag(value,"onAC")?"acMode":"dcMode")==mode;BindAction(n.id,"power.mode",mode);Command(n.id,[this,mode]{Start("system.power.setMode",{{"mode",mode}});});y+=46;}
+        const auto addMode = [&](const char* mode, const wchar_t* label) {
+            auto& node = Add(std::string("power.mode:") + mode, ui::Role::ListItem,
+                Rect(16, y, scene_.width - 32, 42), label);
+            node.selected = j::String(value, j::Flag(value, "onAC") ? "acMode" : "dcMode") == mode;
+            BindAction(node.id, "power.mode", mode);
+            Command(node.id, [this, mode] { Start("system.power.setMode", {{"mode", mode}}); });
+            y += 46;
+        };
+        addMode("efficiency", _LW("controlCenter.efficiency"));
+        addMode("balanced", _LW("controlCenter.balanced"));
+        addMode("performance", _LW("controlCenter.performance"));
     }
     else if(plans.empty())
     {Add("power.unavailable",ui::Role::Text,Rect(16,y,scene_.width-32,32),_LW("controlCenter.unavailable"));y+=40;}
