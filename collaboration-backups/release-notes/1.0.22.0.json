@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 637,
+  "revision": 656,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1788,13 +1788,80 @@
       "batch": "055ed80eb30b47719979259b38428a35",
       "edit": 0,
       "taskName": "实现静态架构依赖全量检查并纳入协作审查记录"
+    },
+    "8ed01ce103411a010743601de73ac9ca713a25dc": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r637 / Back up release notes v1.0.22.0 r637",
+      "ledgerBackup": true
+    },
+    "7357a34913269d894b2ee0c33ec8874b44bbfeab": {
+      "subject": "chore(backup): 备份静态审查 SR-2861 r2 / Back up static reviews SR-2861 r2",
+      "ledgerBackup": true
+    },
+    "01517a9e626164b44e8672c5c7c61af172814504": {
+      "subject": "chore(backup): 备份协作反馈 CF-073 r1 / Back up feedback CF-073 r1",
+      "ledgerBackup": true
+    },
+    "c9000a65e59e95e6cd4a2874afe0fd2280a3d08d": {
+      "subject": "chore(backup): 备份协作反馈 CF-034 r4 / Back up feedback CF-034 r4",
+      "ledgerBackup": true
+    },
+    "8117a505860d19d46f7d3f09abe86d2f0168c7b9": {
+      "subject": "chore(backup): 备份协作反馈 CF-072 r3 / Back up feedback CF-072 r3",
+      "ledgerBackup": true
+    },
+    "11e3c23f335c295304922650577fa0f02bf65516": {
+      "subject": "feat(icon): 关闭美化时为集合和 Dock 按钮使用连续圆角 / Use continuous corners for collection and Dock buttons with beautification off",
+      "task": "plain-continuous-corners",
+      "batch": "47f165dc70004c97996955648de5f51f",
+      "edit": 0,
+      "taskName": "关闭图标美化时统一集合与 Dock 按钮的连续圆角"
+    },
+    "61f6c07b53ac0401f53e77d25ae073a754a2bd24": {
+      "subject": "try(widget): 监控曲线只显示实际提供的历史样本（组件验证通过，待实机验证） / Plot only supplied monitor history (widget checks passed, runtime validation pending)",
+      "task": "resource-demand-audit-270102",
+      "batch": "055ed80eb30b47719979259b38428a35",
+      "edit": 0,
+      "taskName": "统一离线预览与实际行为、整改易错 API 和官方组件、优化真静载内存"
+    },
+    "86b74f2736d0065efc7f757714d4f976febb2b5f": {
+      "subject": "chore(backup): 备份协作反馈 CF-055 r15 / Back up feedback CF-055 r15",
+      "ledgerBackup": true
+    },
+    "808ef8dfe3c2f43feab6351c08f8ea70746f1577": {
+      "subject": "feat(review): 在协作系统管理和查询静态审查问题 / Track and query static review issues in the collaboration system",
+      "task": "audit-reachability",
+      "batch": "055ed80eb30b47719979259b38428a35",
+      "edit": 0,
+      "taskName": "搭建静态审查与项目看板并清理首轮工程外源码和孤立头文件"
+    },
+    "48f8cccdb9b82b10dab92337cb15a5bba8ce2349": {
+      "subject": "docs(rules): 明确重构中的实现复用和职责迁移验收 / Define reuse and ownership checks for refactoring",
+      "task": "refactor-ownership-proof",
+      "batch": "055ed80eb30b47719979259b38428a35",
+      "edit": 1,
+      "taskName": "明确重构验收中的重复实现、旧路径清理与职责归属要求"
+    },
+    "ae0e8e3ffa1f7ec25d88f137eda9933c176dbc28": {
+      "subject": "chore(backup): 备份协作反馈 CF-025 r5 / Back up feedback CF-025 r5",
+      "ledgerBackup": true
+    },
+    "7d6d9fd39a570d8fa0f3aaba773828c8eb9d1dd6": {
+      "subject": "chore(backup): 备份静态审查 SR-169 r2 / Back up static reviews SR-169 r2",
+      "ledgerBackup": true
+    },
+    "f1dc5cab4ffa0b1a4dd991b3ac48244f54f02ed2": {
+      "subject": "refactor(cleanup): 移除已脱离工程的旧面板及未引用头文件 / Remove the disconnected legacy panel and unused headers",
+      "task": "audit-reachability",
+      "batch": "4e649517986f4e5c970ed6fda31969aa",
+      "edit": 0,
+      "taskName": "搭建静态审查与项目看板并清理首轮工程外源码和孤立头文件"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "bbbe64bfb4023b4de58ca4eafe84899da8830a30",
+      "target": "f1dc5cab4ffa0b1a4dd991b3ac48244f54f02ed2",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -2096,7 +2163,20 @@
         "e89381c1d7c778ca3dda699c598cb47a59aee48c",
         "ce925766b0fd222e2ea7a3e63141d30f6ccb379c",
         "3e616d92bef37ba6f2598b8b78146d1ec1437c2a",
-        "bbbe64bfb4023b4de58ca4eafe84899da8830a30"
+        "bbbe64bfb4023b4de58ca4eafe84899da8830a30",
+        "8ed01ce103411a010743601de73ac9ca713a25dc",
+        "7357a34913269d894b2ee0c33ec8874b44bbfeab",
+        "01517a9e626164b44e8672c5c7c61af172814504",
+        "c9000a65e59e95e6cd4a2874afe0fd2280a3d08d",
+        "8117a505860d19d46f7d3f09abe86d2f0168c7b9",
+        "11e3c23f335c295304922650577fa0f02bf65516",
+        "61f6c07b53ac0401f53e77d25ae073a754a2bd24",
+        "86b74f2736d0065efc7f757714d4f976febb2b5f",
+        "808ef8dfe3c2f43feab6351c08f8ea70746f1577",
+        "48f8cccdb9b82b10dab92337cb15a5bba8ce2349",
+        "ae0e8e3ffa1f7ec25d88f137eda9933c176dbc28",
+        "7d6d9fd39a570d8fa0f3aaba773828c8eb9d1dd6",
+        "f1dc5cab4ffa0b1a4dd991b3ac48244f54f02ed2"
       ],
       "prior": []
     }
@@ -14325,6 +14405,37 @@
         "action": "edit",
         "utc": "2027-01-02T09:25:14.011797+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [
+          "resource-demand-audit-270102"
+        ],
+        "commits": [
+          "b57743917713e65d858fc0c608b3a757777b962c",
+          "89e2bbe00ad6fdef770bec7cfba8222da7a62c7c",
+          "8a5ff0790af6e6d241c2a0388413dde8c121c084",
+          "268105661430cb6373e66dc9acf9b5c2fdfe364f"
+        ],
+        "at": "268105661430cb6373e66dc9acf9b5c2fdfe364f",
+        "changeAt": "268105661430cb6373e66dc9acf9b5c2fdfe364f",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "单项监控温度页移除曲线，独立社区组件随创意工坊更新",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T10:47:03.384725+00:00",
+        "rev": 3
       }
     ],
     "widget-scroll-list": [
@@ -14354,6 +14465,34 @@
         "action": "add",
         "utc": "2027-01-02T09:25:09.667621+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "e6df985debd8e2091b273ed5be50e4c395d5320b",
+          "b626c2e7d43170e252727e04d8b08287eeea97a9"
+        ],
+        "at": "b626c2e7d43170e252727e04d8b08287eeea97a9",
+        "changeAt": "b626c2e7d43170e252727e04d8b08287eeea97a9",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Lua lists can reserve space for a scrollbar or overlay it on the content.",
+        "enDetail": "Overflowing lists show a thumb on hover by default. Authors can keep it visible or hidden independently of the bottom bar. Clip an interaction.region to a visible rectangle while retaining the original rounded or circular target. Direct lookups and advisory migration hints remain available for legacy APIs.",
+        "title": "Lua 列表可以为滚动条留位，也可以让它覆盖内容。",
+        "detail": "interaction.scrollList 默认在溢出时悬停显示滑块，可选常驻或隐藏，独立于底栏。interaction.region 可按可见矩形裁剪点击范围，保留原来的圆角或圆形。旧接口仍可精确查询，迁移提示不阻止使用。",
+        "reason": "补充独立显隐、覆盖布局与区域裁剪",
+        "evidence": "checked",
+        "proof": "文档、35 包检查及显隐、覆盖、精确裁剪和隐藏命中对照通过",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T10:46:53.873505+00:00",
+        "rev": 2
       }
     ],
     "builtin-list-bounds": [
@@ -14382,6 +14521,33 @@
         "action": "add",
         "utc": "2027-01-02T09:25:11.852444+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "dd4b268e2f2fe2e58b0814de524111fb73aa5841",
+          "866ed94a59cf0707bf581d28695219adf250dde3"
+        ],
+        "at": "866ed94a59cf0707bf581d28695219adf250dde3",
+        "changeAt": "866ed94a59cf0707bf581d28695219adf250dde3",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "System monitor scrollbars overlay the card edge to keep both margins even.",
+        "enDetail": "Agenda, Quick Launcher, Reminders and RSS respond to clicks within visible rows. Rounding no longer adds scrolling when content fits.",
+        "title": "系统监控的滚动条覆盖在卡片边缘，左右留白保持一致。",
+        "detail": "日程、快捷启动、提醒和 RSS 的列表按可见区域响应点击。内容刚好放下时，避免因取整多出一段滚动距离。",
+        "reason": "按组件用途区分覆盖与留位",
+        "evidence": "checked",
+        "proof": "横竖和多 DPI 卡片、列表末端离线预览，58 个内置用例通过",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T10:46:56.373410+00:00",
+        "rev": 2
       }
     ],
     "architecture-current-scan": [
@@ -14411,6 +14577,240 @@
         "reviewedFailures": [],
         "action": "add",
         "utc": "2027-01-02T10:40:10.451501+00:00",
+        "rev": 1
+      },
+      {
+        "tasks": [
+          "architecture-current-scan"
+        ],
+        "commits": [
+          "1485aab40ffe0c31626cab82d9a748d556fc2968",
+          "bbbe64bfb4023b4de58ca4eafe84899da8830a30"
+        ],
+        "at": "bbbe64bfb4023b4de58ca4eafe84899da8830a30",
+        "changeAt": "bbbe64bfb4023b4de58ca4eafe84899da8830a30",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "两次提交均在内部工具中生成原生依赖图及协作审查证据，未改变产品或组件公开接口。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T10:45:28.790300+00:00",
+        "rev": 2
+      }
+    ],
+    "plain-icon-continuous-corners": [
+      {
+        "tasks": [],
+        "commits": [
+          "11e3c23f335c295304922650577fa0f02bf65516"
+        ],
+        "at": "11e3c23f335c295304922650577fa0f02bf65516",
+        "changeAt": "11e3c23f335c295304922650577fa0f02bf65516",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "With icon beautification off, collection icons on the desktop and Dock now use continuous corners, as do the Start and Search buttons on the Dock.",
+        "enDetail": "",
+        "title": "关闭图标美化后，桌面和 Dock 上的集合图标、Dock 的开始和搜索按钮也会使用连续圆角。",
+        "detail": "",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "内置 Agent 的 Dock 固定场景和原生收纳图标普通、悬停对照仅四角有差异，文件夹映射与浅色毛玻璃对照图逐像素一致。验收 f2d84c7248554d89b069cd8890104cbb。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T10:46:45.639278+00:00",
+        "rev": 1
+      }
+    ],
+    "widget-preview-states": [
+      {
+        "tasks": [],
+        "commits": [
+          "b626c2e7d43170e252727e04d8b08287eeea97a9",
+          "866ed94a59cf0707bf581d28695219adf250dde3"
+        ],
+        "at": "866ed94a59cf0707bf581d28695219adf250dde3",
+        "changeAt": "866ed94a59cf0707bf581d28695219adf250dde3",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget previews accept bar choices, popup states, history samples and pointer positions.",
+        "enDetail": "Preview hover, press and scroll offsets. Dynamic popups share their opening dimensions, header and padding through previewSurface. An unresolved opener returns an error.",
+        "title": "组件预览可以指定栏位、弹窗状态、历史样本和鼠标位置。",
+        "detail": "可预览悬停、按下和滚到指定位置的效果。动态弹窗通过 previewSurface 复用打开时的尺寸、标题栏和内边距，无法确定入口时会给出错误。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "已验证三种栏位磁盘预览、历史与空数据、日程日期、三种浮窗和无效入口",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T10:46:58.804475+00:00",
+        "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "b626c2e7d43170e252727e04d8b08287eeea97a9",
+          "866ed94a59cf0707bf581d28695219adf250dde3",
+          "61f6c07b53ac0401f53e77d25ae073a754a2bd24"
+        ],
+        "at": "61f6c07b53ac0401f53e77d25ae073a754a2bd24",
+        "changeAt": "61f6c07b53ac0401f53e77d25ae073a754a2bd24",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "",
+        "enDetail": "Preview hover, press and scroll offsets. Dynamic popups use previewSurface to share opening dimensions, header and padding. An unresolved opener returns an error. Compare the system dashboard with insufficient history and with a full sample series.",
+        "title": "组件预览可以指定栏位、弹窗状态、历史样本和鼠标位置。",
+        "detail": "可预览悬停、按下和滚动位置。动态弹窗通过 previewSurface 复用实际尺寸、标题栏和内边距，无法确定入口时会给出错误。系统仪表盘可对比历史不足和收到连续样本时的曲线。",
+        "reason": "补充内置监控曲线使用指定历史，保留缺少样本状态",
+        "evidence": "checked",
+        "proof": "空历史、单点和 61 点预览对照通过，13 语种本地化通过。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T10:51:35.373782+00:00",
+        "rev": 2
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "b626c2e7d43170e252727e04d8b08287eeea97a9",
+          "866ed94a59cf0707bf581d28695219adf250dde3",
+          "61f6c07b53ac0401f53e77d25ae073a754a2bd24"
+        ],
+        "at": "61f6c07b53ac0401f53e77d25ae073a754a2bd24",
+        "changeAt": "61f6c07b53ac0401f53e77d25ae073a754a2bd24",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Widget previews accept bar choices, popup states, history samples and pointer positions.",
+        "enDetail": "Preview hover, press and scroll offsets. Dynamic popups use previewSurface to share opening dimensions, header and padding. An unresolved opener returns an error. Compare the system dashboard with insufficient history and with a full sample series.",
+        "title": "组件预览可以指定栏位、弹窗状态、历史样本和鼠标位置。",
+        "detail": "可预览悬停、按下和滚动位置。动态弹窗通过 previewSurface 复用实际尺寸、标题栏和内边距，无法确定入口时会给出错误。系统仪表盘可对比历史不足和收到连续样本时的曲线。",
+        "reason": "按最新中文确认英标题及说明",
+        "evidence": "checked",
+        "proof": "空历史、单点和 61 点预览对照通过，13 语种本地化通过。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T10:52:14.060579+00:00",
+        "rev": 3
+      }
+    ],
+    "widget-compensation-rule": [
+      {
+        "tasks": [],
+        "commits": [
+          "24bfd06c91c328c3fc1a89d92e3558bbdaef0ba1"
+        ],
+        "at": "24bfd06c91c328c3fc1a89d92e3558bbdaef0ba1",
+        "changeAt": "24bfd06c91c328c3fc1a89d92e3558bbdaef0ba1",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "仓库内开发规范，仅约束问题报告及宿主职责",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T10:47:01.100386+00:00",
+        "rev": 1
+      }
+    ],
+    "workshop-preview-entries": [
+      {
+        "tasks": [
+          "resource-demand-audit-270102"
+        ],
+        "commits": [
+          "e89381c1d7c778ca3dda699c598cb47a59aee48c",
+          "ce925766b0fd222e2ea7a3e63141d30f6ccb379c"
+        ],
+        "at": "ce925766b0fd222e2ea7a3e63141d30f6ccb379c",
+        "changeAt": "ce925766b0fd222e2ea7a3e63141d30f6ccb379c",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "社区组件的入口与资源使用改动独立随创意工坊发布，含 Aurora 桌面预览续修",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T10:47:05.654871+00:00",
+        "rev": 1
+      }
+    ],
+    "refactor-ownership-proof": [
+      {
+        "tasks": [
+          "refactor-ownership-proof"
+        ],
+        "commits": [
+          "48f8cccdb9b82b10dab92337cb15a5bba8ce2349"
+        ],
+        "at": "48f8cccdb9b82b10dab92337cb15a5bba8ce2349",
+        "changeAt": "48f8cccdb9b82b10dab92337cb15a5bba8ce2349",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "仅修订仓库内部重构验收和导航，不改变用户功能或组件开发接口。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T10:59:42.176005+00:00",
         "rev": 1
       }
     ]
@@ -14495,10 +14895,18 @@
       "edit": 0,
       "status": "passed",
       "utc": "2026-12-31T14:55:12.3788699Z"
+    },
+    "f2d84c7248554d89b069cd8890104cbb": {
+      "id": "f2d84c7248554d89b069cd8890104cbb",
+      "task": "plain-continuous-corners",
+      "batch": "47f165dc70004c97996955648de5f51f",
+      "edit": 0,
+      "status": "passed",
+      "utc": "2027-01-02T10:45:50.0846166Z"
     }
   },
   "publications": [],
-  "updated": "2027-01-02T10:44:44.442785+00:00",
+  "updated": "2027-01-02T11:04:50.745302+00:00",
   "steam": {
     "builds": [
       {
@@ -14897,6 +15305,36 @@
       }
     },
     "parents": {
+      "61f6c07b53ac0401f53e77d25ae073a754a2bd24": [
+        "11e3c23f335c295304922650577fa0f02bf65516"
+      ],
+      "11e3c23f335c295304922650577fa0f02bf65516": [
+        "8117a505860d19d46f7d3f09abe86d2f0168c7b9"
+      ],
+      "8117a505860d19d46f7d3f09abe86d2f0168c7b9": [
+        "c9000a65e59e95e6cd4a2874afe0fd2280a3d08d"
+      ],
+      "c9000a65e59e95e6cd4a2874afe0fd2280a3d08d": [
+        "01517a9e626164b44e8672c5c7c61af172814504"
+      ],
+      "01517a9e626164b44e8672c5c7c61af172814504": [
+        "7357a34913269d894b2ee0c33ec8874b44bbfeab"
+      ],
+      "7357a34913269d894b2ee0c33ec8874b44bbfeab": [
+        "8ed01ce103411a010743601de73ac9ca713a25dc"
+      ],
+      "8ed01ce103411a010743601de73ac9ca713a25dc": [
+        "bbbe64bfb4023b4de58ca4eafe84899da8830a30"
+      ],
+      "bbbe64bfb4023b4de58ca4eafe84899da8830a30": [
+        "3e616d92bef37ba6f2598b8b78146d1ec1437c2a"
+      ],
+      "3e616d92bef37ba6f2598b8b78146d1ec1437c2a": [
+        "ce925766b0fd222e2ea7a3e63141d30f6ccb379c"
+      ],
+      "ce925766b0fd222e2ea7a3e63141d30f6ccb379c": [
+        "e89381c1d7c778ca3dda699c598cb47a59aee48c"
+      ],
       "e89381c1d7c778ca3dda699c598cb47a59aee48c": [
         "866ed94a59cf0707bf581d28695219adf250dde3"
       ],
