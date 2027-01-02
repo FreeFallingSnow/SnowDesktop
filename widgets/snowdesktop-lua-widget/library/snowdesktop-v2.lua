@@ -3068,7 +3068,7 @@ function draw.strokeRect(x, y, width, height, color, radius, thickness, alpha) e
 function draw.pushClip(x, y, width, height, options) end
 
 ---@class SnowDrawClipOptions
----@field interaction? boolean Requires draw.clip.interaction. Also clip immediate regions and editable controls until draw.popClip(). Defaults to false.
+---@field interaction? boolean True requires draw.clip.interaction. Clip immediate regions and editable controls until draw.popClip(). Only an explicit region clip also needs interaction.region.clip. Defaults to false.
 ---@field scroll? SnowInteractionScrollState Required for a positive fadeLength.
 ---@field fadeLength? number Requires draw.clip.edgeFade. Fade length in local pixels, 0..4096.
 

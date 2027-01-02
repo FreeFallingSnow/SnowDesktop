@@ -449,6 +449,14 @@ int lua_DrawPushClip(lua_State* L)
             return luaL_argerror(L, 5, "interaction must be a boolean");
         interaction = lua_toboolean(L, -1) != 0;
         lua_pop(L, 1);
+        if (interaction)
+        {
+            lua_getfield(L, LUA_REGISTRYINDEX, "draw.clip.interaction");
+            const bool declared = lua_toboolean(L, -1) != 0;
+            lua_pop(L, 1);
+            if (!declared)
+                return luaL_error(L, "draw.pushClip: declare draw.clip.interaction for interaction=true");
+        }
         if (interaction && (!std::isfinite(x) || !std::isfinite(y) ||
             !std::isfinite(x + width) || !std::isfinite(y + height)))
             return luaL_error(L, "draw.pushClip: interaction requires finite coordinates");

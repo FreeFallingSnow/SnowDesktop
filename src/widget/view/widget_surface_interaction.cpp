@@ -2,6 +2,7 @@
 #include "widget/api/widget_api_registry.h"
 
 #include "widget/runtime/widget_engine.h"
+#include "widget/runtime/lua_runtime.h"
 #include "widget/runtime/widget_lua_binding_context.h"
 #include "widget/data/widget_resource_lua.h"
 #include "widget/view/widget_render_host_context.h"
@@ -60,9 +61,10 @@ static std::string ReadRequiredStringField(lua_State* state, int table,
     return result;
 }
 
-int lua_InteractionRegion(lua_State* state)
+static int SubmitLuaInteractionRegion(lua_State* state)
 {
     using namespace snowdesktop::widget_runtime;
+    using snowdesktop::lua_runtime::DeferLuaError;
     auto* d2d = GetD2D(state);
     if (d2d && d2d->backgroundLayerActive)
         return luaL_error(state,
@@ -83,7 +85,7 @@ int lua_InteractionRegion(lua_State* state)
     else if (type == "circle")
         region.shape.type = InteractionShapeType::Circle;
     else
-        return luaL_error(state, "interaction.region: unsupported shape type");
+        return DeferLuaError(state, "interaction.region: unsupported shape type");
     lua_getfield(state, shape, "x");
     region.shape.x = static_cast<float>(luaL_checknumber(state, -1));
     lua_pop(state, 1);
@@ -114,17 +116,28 @@ int lua_InteractionRegion(lua_State* state)
     lua_getfield(state, descriptor, "clip");
     if (!lua_isnil(state, -1))
     {
-        luaL_checktype(state, -1, LUA_TTABLE);
-        const auto coordinate = [state](const char* key) {
+        // Only an explicit rectangle needs this feature. A shared scope is
+        // checked by draw.pushClip before the two rectangles can be combined.
+        lua_getfield(state, LUA_REGISTRYINDEX, "interaction.region.clip");
+        const bool declared = lua_toboolean(state, -1) != 0;
+        lua_pop(state, 1);
+        if (!declared)
+            return DeferLuaError(state, "interaction.region: declare interaction.region.clip to clip a hit target");
+        if (!lua_istable(state, -1))
+            return DeferLuaError(state, "interaction.region: clip must be a table");
+        InteractionClipRect clip{};
+        for (const auto& [key, dst] : { std::pair{"x", &clip.x}, std::pair{"y", &clip.y},
+            std::pair{"width", &clip.width}, std::pair{"height", &clip.height} })
+        {
             lua_getfield(state, -1, key);
-            const float value = static_cast<float>(luaL_checknumber(state, -1));
+            int numeric = 0;
+            *dst = static_cast<float>(lua_tonumberx(state, -1, &numeric));
             lua_pop(state, 1);
-            if (!std::isfinite(value)) luaL_error(state, "interaction.region: invalid clip.%s", key);
-            return value;
-        };
-        const InteractionClipRect clip{coordinate("x"), coordinate("y"), coordinate("width"), coordinate("height")};
+            if (!numeric || !std::isfinite(*dst))
+                return DeferLuaError(state, std::string("interaction.region: invalid clip.") + key);
+        }
         if (clip.width < 0 || clip.height < 0)
-            return luaL_error(state, "interaction.region: negative clip extent");
+            return DeferLuaError(state, "interaction.region: negative clip extent");
         region.clip = clip;
     }
     lua_pop(state, 1);
@@ -165,7 +178,7 @@ int lua_InteractionRegion(lua_State* state)
         const auto* image = TestResourceHandle(state, -1);
         if (!image || image->type != LuaResourceType::Image ||
             !IsWidgetRuntimeImageToken(image->name))
-            return luaL_error(state, "interaction.region: dragImage must be a runtime image handle");
+            return DeferLuaError(state, "interaction.region: dragImage must be a runtime image handle");
         region.dragImage = image->name;
     }
     lua_pop(state, 1);
@@ -191,7 +204,7 @@ int lua_InteractionRegion(lua_State* state)
                     (field != "title" && field != "text"))
                 {
                     lua_pop(state, 3);
-                    return luaL_error(state,
+                    return DeferLuaError(state,
                         "interaction.region: tooltip supports only title and text");
                 }
                 lua_pop(state, 1);
@@ -208,7 +221,7 @@ int lua_InteractionRegion(lua_State* state)
             if (!lua_isstring(state, -1))
             {
                 lua_pop(state, 2);
-                return luaL_error(state,
+                return DeferLuaError(state,
                     "interaction.region: rich tooltip requires string text");
             }
             std::size_t length = 0;
@@ -218,14 +231,14 @@ int lua_InteractionRegion(lua_State* state)
             if (region.tooltip.empty())
             {
                 lua_pop(state, 1);
-                return luaL_error(state,
+                return DeferLuaError(state,
                     "interaction.region: rich tooltip text must not be empty");
             }
         }
         else
         {
             lua_pop(state, 1);
-            return luaL_error(state,
+            return DeferLuaError(state,
                 "interaction.region: tooltip must be a string or tooltip descriptor");
         }
     }
@@ -252,14 +265,14 @@ int lua_InteractionRegion(lua_State* state)
     lua_pop(state, 1);
     lua_getfield(state, descriptor, "dragWindow");
     if (!lua_isnil(state, -1) && !lua_isboolean(state, -1))
-        return luaL_error(state, "interaction.region: dragWindow must be a boolean");
+        return DeferLuaError(state, "interaction.region: dragWindow must be a boolean");
     region.dragWindow = lua_toboolean(state, -1) != 0;
     lua_pop(state, 1);
     lua_getfield(state, descriptor, "capturePointer");
     if (!lua_isnil(state, -1))
     {
         if (!lua_isboolean(state, -1))
-            return luaL_error(state,
+            return DeferLuaError(state,
                 "interaction.region: capturePointer must be a boolean");
         region.capturePointer = lua_toboolean(state, -1) != 0;
     }
@@ -268,7 +281,7 @@ int lua_InteractionRegion(lua_State* state)
     if (!lua_isnil(state, -1))
     {
         if (!lua_isboolean(state, -1))
-            return luaL_error(state,
+            return DeferLuaError(state,
                 "interaction.region: focusable must be a boolean");
         region.focusable = lua_toboolean(state, -1) != 0;
     }
@@ -277,11 +290,11 @@ int lua_InteractionRegion(lua_State* state)
     if (!lua_isnil(state, -1))
     {
         if (!lua_isinteger(state, -1))
-            return luaL_error(state,
+            return DeferLuaError(state,
                 "interaction.region: tabIndex must be an integer");
         const lua_Integer value = lua_tointeger(state, -1);
         if (value < -1 || value > 32767)
-            return luaL_error(state,
+            return DeferLuaError(state,
                 "interaction.region: tabIndex must be between -1 and 32767");
         region.tabIndex = static_cast<int>(value);
     }
@@ -307,7 +320,7 @@ int lua_InteractionRegion(lua_State* state)
             if (!supported)
             {
                 lua_pop(state, 2);
-                return luaL_error(state,
+                return DeferLuaError(state,
                     "interaction.region: unsupported accessibility field");
             }
         }
@@ -349,7 +362,7 @@ int lua_InteractionRegion(lua_State* state)
                 region.accessibilityPositionInSet) ||
             !readAccessibilityInteger("setSize",
                 region.accessibilitySetSize))
-            return luaL_error(state,
+            return DeferLuaError(state,
                 "interaction.region: accessibility indices must be integers");
         std::string live;
         readAccessibilityString("live", live);
@@ -360,13 +373,13 @@ int lua_InteractionRegion(lua_State* state)
         else if (live == "assertive")
             region.accessibilityLive = AccessibilityLive::Assertive;
         else
-            return luaL_error(state,
+            return DeferLuaError(state,
                 "interaction.region: accessibility live must be off, polite, or assertive");
         lua_getfield(state, accessibility, "hidden");
         if (!lua_isnil(state, -1))
         {
             if (!lua_isboolean(state, -1))
-                return luaL_error(state,
+                return DeferLuaError(state,
                     "interaction.region: accessibility hidden must be a boolean");
             region.accessibilityHidden =
                 lua_toboolean(state, -1) != 0;
@@ -374,7 +387,7 @@ int lua_InteractionRegion(lua_State* state)
         lua_pop(state, 1);
     }
     else if (!lua_isnil(state, -1))
-        return luaL_error(state,
+        return DeferLuaError(state,
             "interaction.region: accessibility must be a table");
     lua_pop(state, 1);
 
@@ -404,7 +417,7 @@ int lua_InteractionRegion(lua_State* state)
                     action.contextMenuScope =
                         InteractionAction::ContextMenuScope::Component;
                 else if (std::strcmp(scope, "element") != 0)
-                    return luaL_error(state,
+                    return DeferLuaError(state,
                         "interaction.region: action scope must be element or component");
             }
             lua_pop(state, 1);
@@ -415,7 +428,7 @@ int lua_InteractionRegion(lua_State* state)
             std::string error;
             if (!ReadInteractionValue(state, -1, action.value, 0,
                     nodes, bytes, ancestors, error))
-                return luaL_error(state, "interaction.region: %s", error.c_str());
+                return DeferLuaError(state, "interaction.region: " + error);
             lua_pop(state, 1);
             region.events.emplace(eventName, std::move(action));
             lua_pop(state, 1);
@@ -427,7 +440,7 @@ int lua_InteractionRegion(lua_State* state)
         !region.events.contains("pointerMove") &&
         !region.events.contains("pointerUp"))
     {
-        return luaL_error(state,
+        return DeferLuaError(state,
             "interaction.region: capturePointer requires pointerMove or pointerUp");
     }
 
@@ -436,10 +449,16 @@ int lua_InteractionRegion(lua_State* state)
         !d2d->engine->RuntimeSubmitInteractionRegion(
             BoundWidgetId(state), std::move(region), error))
     {
-        return luaL_error(state, "interaction.region: %s",
-            error.empty() ? "host context is unavailable" : error.c_str());
+        if (error.empty()) error = "host context is unavailable";
+        return DeferLuaError(state, "interaction.region: " + error);
     }
     return 0;
+}
+
+int lua_InteractionRegion(lua_State* state)
+{
+    const int result = SubmitLuaInteractionRegion(state);
+    return result < 0 ? lua_error(state) : result;
 }
 
 int lua_InteractionIsHovered(lua_State* state)
@@ -2163,11 +2182,6 @@ bool WidgetEngine::RuntimeSubmitInteractionRegion(
     if (index < 0)
     {
         error = "interaction regions require API v2";
-        return false;
-    }
-    if (region.clip && !WidgetDeclaresFeature(widgets_[index], "interaction.region.clip"))
-    {
-        error = "interaction.region: declare interaction.region.clip to clip a hit target";
         return false;
     }
     if (d2dState_ && d2dState_->barSurface)

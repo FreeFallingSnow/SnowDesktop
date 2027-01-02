@@ -1162,6 +1162,12 @@ bool WidgetEngine::LoadWidget(const std::wstring& path,
     snowdesktop::widget_runtime::BindWidgetLuaEngine(state,
         d2dState_ ? d2dState_->engine : nullptr);
     BindWidgetDrawHost(state, d2dState_);
+    // The drawing context is shared, but clip options belong to this Lua package.
+    for (const char* feature : { "draw.clip.interaction", "interaction.region.clip" })
+    {
+        lua_pushboolean(state, WidgetDeclaresFeature(pending, feature));
+        lua_setfield(state, LUA_REGISTRYINDEX, feature);
+    }
     snowdesktop::widget_runtime::BindWidgetLayoutContext(state, d2dState_);
     BindWidgetHostStorage(state, d2dState_ != nullptr);
     lua_pushlightuserdata(state, quota.get());
