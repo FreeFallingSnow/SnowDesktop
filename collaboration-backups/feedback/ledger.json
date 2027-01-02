@@ -2246,6 +2246,24 @@
       "rev": 1,
       "action": "add",
       "utc": "2027-01-01T11:04:10.466319+00:00"
+    },
+    {
+      "title": "激活时宿主控制窗口暂不可用",
+      "area": "打包与激活",
+      "priority": "P2",
+      "status": "closed",
+      "summary": "已复核正常退出超时后的恢复提示，保留旧运行目录并允许复用同一 Run 安装。",
+      "next": "",
+      "proof": "ready-and-wait 激活提示 Application did not exit gracefully，原进程随后已结束。按提示使用 scripts/build_activate.ps1 -ArtifactRun 45adc1948ef145b29a70254ed2bc7fb8 返回 installed，恢复桌面并确认 27 项产物一致。",
+      "impact": "需要复用已有产物切换并恢复原运行状态，无需额外编译。",
+      "source": "observed",
+      "task": "helper-icons-270102",
+      "batch": "8d13b565347f49fe9d6faab00d60ce65",
+      "run": "45adc1948ef145b29a70254ed2bc7fb8",
+      "id": "CF-034",
+      "rev": 3,
+      "action": "update",
+      "utc": "2027-01-02T05:22:08.621435+00:00"
     }
   ]
 }
