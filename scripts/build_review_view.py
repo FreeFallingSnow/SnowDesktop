@@ -19,6 +19,8 @@ def detail(view, key):
 
 def listing(view, args):
     result = []
+    query = (args.query or "").strip().casefold()
+    exact = re.fullmatch(r"sr-[0-9]{3,9}", query)
     for row in view["records"]:
         if args.status == "pending" and row["status"] not in ("open", "recheck"):
             continue
@@ -27,7 +29,9 @@ def listing(view, args):
         if any(getattr(args, field) and getattr(args, field) != row[field]
                for field in ("section", "rule", "priority")):
             continue
-        if args.query and args.query.casefold() not in json.dumps(row, ensure_ascii=False).casefold():
+        if exact and row["id"].casefold() != query:
+            continue
+        if query and not exact and query not in json.dumps(row, ensure_ascii=False).casefold():
             continue
         result.append({k: row[k] for k in ("id", "rev", "priority", "status", "section", "rule",
                                            "title", "path", "line", "summary")})

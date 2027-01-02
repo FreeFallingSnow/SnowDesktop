@@ -98,11 +98,12 @@ function prepare() {
 }
 function render() {
   const query = $("srSearch").value.trim().toLowerCase();
+  const exact = /^sr-[0-9]{3,9}$/.test(query);
   const section = $("srSection").value, rule = $("srRule").value, level = $("srPriority").value;
   const rows = view.records.filter(r => (state === "all" || state === r.status ||
     (state === "pending" && ["open","recheck"].includes(r.status))) &&
     (!section || section === r.section) && (!rule || rule === r.rule) &&
-    (!level || level === r.priority) && (!query || index.get(r.id).includes(query)));
+    (!level || level === r.priority) && (exact ? r.id.toLowerCase() === query : index.get(r.id).includes(query)));
   const order = Object.keys(view.priorities);
   const compare = {path:(a,b) => a.path.localeCompare(b.path) || a.line-b.line,
     latest:(a,b) => b.updated.localeCompare(a.updated),
@@ -152,8 +153,12 @@ async function refresh(force = false) {
     }
     $("srContent").hidden = false;
     const id = location.hash.split("/")[1] || "";
-    if (id && !index.has(id)) throw new Error("没有找到审查记录 " + id);
-    if (id && id !== linked) {
+    if (id && !index.has(id)) {
+      reset();
+      state = "all";
+      $("srSearch").value = id;
+      filter();
+    } else if (id && id !== linked) {
       reset();
       state = "all";
       linked = id;
