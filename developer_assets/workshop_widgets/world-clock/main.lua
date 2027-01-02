@@ -97,6 +97,12 @@ local function selectCity(model, city)
     widget.closePanel()
 end
 
+local function cityPanelOptions()
+    local row = ui.metrics().layoutRowHeight
+    return { title = l10n.tr("lua_widget.world_clock.choose_city"),
+        width = math.ceil(row * 11), height = math.ceil(row * 12) }
+end
+
 local function event(context, model, change)
     if (change.kind == "schedule" and change.id == "minute")
         or change.kind == "environment" or (change.kind == "visibility" and change.visible) then
@@ -114,9 +120,7 @@ local function event(context, model, change)
         if change.id == "open.city" and model.cities[change.value] then
             if model.pickerSlot == change.value then return end
             model.pendingPickerSlot = change.value
-            local row = ui.metrics().layoutRowHeight
-            widget.openPanel({ title = l10n.tr("lua_widget.world_clock.choose_city"),
-                width = math.ceil(row * 11), height = math.ceil(row * 12) })
+            widget.openPanel(cityPanelOptions())
         elseif change.id == "query.change" then
             updateQuery(model, change.text or "")
         elseif change.id == "query.submit" and #model.results == 1 then
@@ -339,4 +343,14 @@ return widget.define({
     event = event,
     render = render,
     panel = panel,
+    previewSurface = function(_, model, surface, variant)
+        if surface ~= "panel" then return nil end
+        for slot in ipairs(model.cities) do
+            if not variant or variant == "city-" .. slot then
+                model.pickerSlot = slot
+                return cityPanelOptions()
+            end
+        end
+        return nil
+    end,
 })

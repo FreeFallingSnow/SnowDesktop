@@ -84,10 +84,6 @@ local function text(x,y,value,size,color,width,bold,height)
     local measured=draw.measureText(tostring(value),size,0,bold or false)
     local boxHeight=height or size*1.6
     local originY=y+boxHeight*0.5
-    if not CENTER_TEXT then
-        local ink=measured.ink
-        originY=originY-ink.height*0.5-ink.top
-    end
     draw.text(x,originY,tostring(value),size,color,width,bold or false,true,
         measured.height+size*0.25,nil,nil,CENTER_TEXT)
 end

@@ -225,6 +225,13 @@ local function popupScale(context)
     return math.max(1,context.dpi.scaleX*context.accessibility.textScale)
 end
 
+local function selectorOptions(context,m)
+    local scale=popupScale(context)
+    local width=math.min(720,math.ceil(352*scale))
+    local height=math.min(720,math.ceil((selectorRows(m)*28+32)*scale))
+    return {anchorKey="monitor.selector",width=width,height=height,placement="bottomEnd"}
+end
+
 local function choiceButton(key,label,active,r,action)
     return view.button({key=key,label=label,height=r*rowHeight,width="fill",fontSize=r*0.46,
         textAlign="start",padding={horizontal=r*0.38,vertical=0},bold=active,selected=active,
@@ -358,10 +365,7 @@ local function event(context,m,value)
             widget.invalidate()
         elseif value.id=="selector.open" then
             m.detailsOpen=false
-            local scale=popupScale(context)
-            local width=math.min(720,math.ceil(352*scale))
-            local height=math.min(720,math.ceil((selectorRows(m)*28+32)*scale))
-            widget.openPopover({anchorKey="monitor.selector",width=width,height=height,placement="bottomEnd"})
+            widget.openPopover(selectorOptions(context,m))
         elseif value.id:sub(1,5)=="mode." then chooseMode(m,value.id:sub(6))
         elseif value.id=="selector.back" then
             m.detailsOpen=false
@@ -399,6 +403,13 @@ return widget.define({
             agentDescription="Shows available temperature, power and frequency in CPU or GPU mode, and battery readings and the Battery Details entry in battery mode. Enabling this from the widget settings UI requests the current metric's read scope if missing. Disabling this restores the percentage layout and releases optional CPU and GPU telemetry subscriptions."},
     }},
     setup=setup,render=render,popover=popover,menu=menu,event=event,
+    previewSurface=function(context,m,surface,variant)
+        if variant~=nil then return nil end
+        if (context.surface=="desktop" or context.surface=="preview") and surface=="popover" then
+            return selectorOptions(context,m)
+        end
+        return nil
+    end,
     dispose=function(_context,m)
         if m.handle then m.handle:unsubscribe() end
         if m.detailHandle then m.detailHandle:unsubscribe() end

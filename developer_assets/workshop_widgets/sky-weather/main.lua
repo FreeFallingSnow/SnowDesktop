@@ -10,7 +10,7 @@ local fluent={
 -- Reserve the fixed controls plus three complete city results in the panel.
 local cityPanelRows=14
 local function skyImage(name)
-    return resource.image(name,{lazy=true})
+    return resource.image(name,{onDemand=true})
 end
 local skies={sky=skyImage("sky"),cloudy=skyImage("cloudy"),rain=skyImage("rain"),
     snow=skyImage("snow"),fog=skyImage("fog"),night=skyImage("night")}
@@ -270,7 +270,7 @@ local function renderBar(context, model)
     })
 end
 local function background(_context,m)
-    if not skyBackgroundEnabled() then return end
+    if not skyBackgroundEnabled() then previousSky=nil; return end
     local w,h=layout.contentWidth(),layout.contentHeight()
     local data=m.weather.weather
     local scene=weather.background(data and data.code,nil)
@@ -714,6 +714,24 @@ local function choose(m,p)
     if m.pickingCity then returnToWeather(m)
     elseif not p.device then widget.closePanel() end
 end
+local function cityPanelOptions(m)
+    m.cityOnly=true
+    return {title=l10n.tr("lua_widget.sky_weather.choose_city"),width=440,height=520}
+end
+local function weatherPanelOptions(m)
+    m.cityOnly=false
+    return {width=388,height=392,showHeader=false}
+end
+local function previewSurface(context,m,surface,variant)
+    if variant~=nil then return nil end
+    if (context.surface=="desktop" or context.surface=="preview") and surface=="panel" then
+        return cityPanelOptions(m)
+    end
+    if context.surface=="dock" and (surface=="dock-panel" or surface=="dock-panel-vertical") then
+        return weatherPanelOptions(m)
+    end
+    return nil
+end
 local function event(_context,m,e)
     if e.kind=="task.complete" then
         if m.citySearch:complete(e) then
@@ -742,11 +760,9 @@ local function event(_context,m,e)
         local id=e.id
         if id=="keyboard" then if e.key~="Enter" and e.key~="Space" then return end;id=e.value end
         if id=="cities" or id=="cities.empty" then
-            m.cityOnly=true
-            widget.openPanel({title=l10n.tr("lua_widget.sky_weather.choose_city"),width=440,height=520})
+            widget.openPanel(cityPanelOptions(m))
         elseif id=="weather.details" then
-            m.cityOnly=false
-            widget.openPanel({width=388,height=392,showHeader=false})
+            widget.openPanel(weatherPanelOptions(m))
         elseif id=="weather.cities" or id=="weather.choose" then
             schedule.cancel("weather.details")
             m.pickingCity=true
@@ -780,7 +796,7 @@ local function dispose(_context,m)
     schedule.cancel("weather.tick");schedule.cancel("city.search");schedule.cancel("weather.details")
 end
 return widget.define({name=l10n.tr("lua_widget.sky_weather.name"),useCustomStyle=true,followPersonalizationDefault=true,showTitle=false,
-    backgroundLayer={render=background,blurRadius=0},render=render,panel=weatherPanel,setup=setup,event=event,dispose=dispose,
+    backgroundLayer={render=background,blurRadius=0},render=render,panel=weatherPanel,previewSurface=previewSurface,setup=setup,event=event,dispose=dispose,
     statusBar={mode="both",size=measureBar,render=renderBar,
         panel=weatherPanel,panelWidth=388,panelHeight=392,panelOptions={showHeader=false}},
     dock={mode="both",size=measureBar,render=renderBar},

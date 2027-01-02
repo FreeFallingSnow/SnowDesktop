@@ -122,25 +122,6 @@ end
 
 local CENTER_TEXT = { x = "center", y = "center" }
 
-local function inkBounds(text, size, bold)
-    local metrics = draw.measureText(text, size, 0, bold)
-    local ink = metrics.ink
-    if ink and ink.width > 0 and ink.height > 0 then
-        return {
-            left = ink.left,
-            top = ink.top,
-            width = ink.width,
-            height = ink.height,
-        }
-    end
-    return {
-        left = 0,
-        top = 0,
-        width = metrics.width,
-        height = metrics.height,
-    }
-end
-
 local function fitTextSize(text, size, maximumWidth, bold)
     local metrics = draw.measureText(text, size, 0, bold)
     if maximumWidth and maximumWidth > 0 and metrics.width > maximumWidth then
@@ -151,11 +132,6 @@ end
 
 local function drawTextOptical(text, centerX, centerY, size, color,
         maximumWidth, bold, alpha)
-    if not CENTER_TEXT then
-        local bounds = inkBounds(text, size, bold)
-        centerX = centerX - bounds.left - bounds.width * 0.5
-        centerY = centerY - bounds.top - bounds.height * 0.5
-    end
     draw.text(centerX, centerY, text, size, color, maximumWidth, bold, true,
         nil, alpha or 1, nil, CENTER_TEXT)
 end

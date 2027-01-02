@@ -738,10 +738,8 @@ end
 
 local function setup(context)
     local initialPage = context.preview and storage.get("previewPage") or "quota"
-    local previewDetails = context.preview and storage.get("previewDetails")
     local model = {
         preview = context.preview, page = pageSlots[initialPage] and initialPage or "quota",
-        previewDetails = previewDetails == true or previewDetails == "true",
         port = port(), cardTone = cardTone(), period = "today", provider = "", metric = "tokens",
         group = "providers", slots = newSlots(), providerChoices = {}, needs = {},
         curves = {}, curveImages = {}, barIndex = 1, curveAccountIndex = 1, curveWindowIndex = 1,
@@ -768,13 +766,7 @@ local function setup(context)
     end
     if model.preview then
         demo.populate(model, storage.get("previewState"), api)
-        local accountPreview = tonumber(storage.get("previewAccount"))
-        local account = accountPreview and model.slots.quota.data and model.slots.quota.data[accountPreview]
-        if account then
-            model.popupKind, model.accountKey = "account", readings.orderKey(account.id)
-            model.previewDetails = true
-        end
-        if model.previewDetails or storage.get("previewPage") then
+        if storage.get("previewPage") then
             model.detailOpen = true
             requestCurves(model)
         end
@@ -830,15 +822,24 @@ local function setAccountOrder(model, selected, offset)
     widget.invalidate()
 end
 
+local function dockPanelOptions()
+    return { title = l10n.tr("lua_widget.magpie_dashboard.name"),
+        width = 456, height = 510, showHeader = panelOptions.showHeader }
+end
+
+local function popoverOptions(kind, key)
+    local width, height = 456, 510
+    if kind == "account" then width, height = 416, 400
+    elseif kind == "order" then width, height = 315, 295 end
+    return { anchorKey = key, width = width, height = height, placement = "auto" }
+end
+
 local function openPopover(model, kind, key, accountKey)
     if type(key) ~= "string" then return end
     if model.activePopoverKey == key then return end
     local pending = model.nextPopover
     model.nextPopover = { key = key, kind = kind, accountKey = accountKey }
-    local width, height = 456, 510
-    if kind == "account" then width, height = 416, 400
-    elseif kind == "order" then width, height = 315, 295 end
-    if not widget.openPopover({ anchorKey = key, width = width, height = height, placement = "auto" }) then
+    if not widget.openPopover(popoverOptions(kind, key)) then
         model.nextPopover = pending
     end
 end
@@ -914,8 +915,7 @@ local function action(context, model, event)
         openPopover(model, nil, "details")
     elseif id == "details.dock" then
         model.nextPopover = nil
-        widget.openPanel({ title = l10n.tr("lua_widget.magpie_dashboard.name"),
-            width = 456, height = 510, showHeader = panelOptions and panelOptions.showHeader })
+        widget.openPanel(dockPanelOptions())
     elseif id == "bar.options" then
         if model.barUsesNativeSettings then widget.openSettings()
         else
@@ -1195,9 +1195,33 @@ local function popup(context, model)
     return detail.details(context, model)
 end
 
-local function desktop(context, model)
-    if model.previewDetails then return popup(context, model) end
-    return summary.build(context, model)
+local function previewSurface(_, model, surface, variant)
+    local dock = surface == "dock-panel" or surface == "dock-panel-vertical"
+    if not dock and surface ~= "popover" then return nil end
+    local kind, key, accountKey = nil, "details", nil
+    if variant == "account" or variant == "order" then
+        if dock or model.overviewMode ~= "quota" then return nil end
+        local accounts = readings.accountPage(model, model.overviewAccountPage or 1, 12)
+        if variant == "order" then
+            if #accounts < 2 then return nil end
+            kind, key = "order", "summary.order"
+        else
+            local index = tonumber(storage.get("previewAccount")) or 1
+            local account = accounts[index]
+            if not account then return nil end
+            kind, key, accountKey = "account", "summary.account." .. index, readings.orderKey(account.id)
+        end
+    elseif pageSlots[variant] then
+        model.page = variant
+    elseif variant and variant ~= "details" then
+        return nil
+    end
+    model.popupKind, model.accountKey = kind, accountKey
+    model.detailOpen = kind ~= "order"
+    requestCurves(model)
+    if dock then return dockPanelOptions() end
+    model.activePopoverKey = key
+    return popoverOptions(kind, key)
 end
 
 local fields, groups = display.fields()
@@ -1227,9 +1251,10 @@ return widget.define({
     alpha = 0.91,
     showTitle = false,
     setup = setup,
-    view = desktop,
+    view = summary.build,
     popover = popup,
     panel = detail.bar,
+    previewSurface = previewSurface,
     statusBar = {
         mode = "both", size = bar.size, render = bar.render,
         panelWidth = 456, panelHeight = 510, panelOptions = panelOptions, panel = detail.bar,

@@ -43,6 +43,13 @@ local function leavePage(m)
     m.picker=nil
     if m.browse then m.browse:unsubscribe();m.browse=nil end
 end
+local function managePanelOptions()
+    return {title=copyText().manage,width=520,height=640}
+end
+local function preparePicker(m,target)
+    m.pickerTarget=target
+    m.picker=ui.datePicker({key="countdown.date",value=target=="month" and m.first or m.date,todayDate=today(),allowClear=false})
+end
 local function setup()
     local m={mode="manage",title="",date=today(),filter="",today=today(),alive=true}
     m.navigation=navigation.new({
@@ -50,7 +57,7 @@ local function setup()
             leavePage(m);m.mode=page;m.error=nil
             if page=="choose" then browse(m,m.first or today()) end
         end,
-        openPanel=function() widget.openPanel({title=copyText().manage,width=520,height=640}) end,
+        openPanel=function() widget.openPanel(managePanelOptions()) end,
         leavePage=function() leavePage(m) end})
     m.link=logic.new({getId=function() return storage.get("eventId") end,
         setId=function(id) if id=="" then storage.remove("eventId") else storage.set("eventId",id) end end,
@@ -253,8 +260,7 @@ local function event(context,m,e)
                 end
             end
         elseif id=="pick.create" or id=="pick.month" then
-            m.pickerTarget=id=="pick.month" and "month" or "create"
-            m.picker=ui.datePicker({key="countdown.date",value=m.pickerTarget=="month" and m.first or m.date,todayDate=today(),allowClear=false})
+            preparePicker(m,id=="pick.month" and "month" or "create")
         elseif id=="previous" or id=="next" then
             local y,month=logic.parts(m.first);local n=(y-1)*12+month-1+(id=="next" and 1 or -1)
             if n>=0 and n<9999*12 then browse(m,string.format("%04d-%02d-01",math.floor(n/12)+1,n%12+1)) end
@@ -275,4 +281,15 @@ local function dispose(context,m)
 end
 return widget.define({name=l10n.tr("countdown.name"),useCustomStyle=true,followPersonalizationDefault=true,
     bg=0x18202A,border=0xFFFFFF,alpha=0.42,borderAlpha=0.18,gradientEndA=0.28,
-    setup=setup,view=desktop,panel=panel,event=event,dispose=dispose})
+    setup=setup,view=desktop,panel=panel,event=event,dispose=dispose,
+    previewSurface=function(_,m,surface,variant)
+        if surface~="panel" then return nil end
+        if not variant or variant=="manage" then return managePanelOptions() end
+        if variant~="create" and variant~="date" then return nil end
+        m.mode="create"
+        if variant=="date" then
+            preparePicker(m,"create")
+            if not m.picker then return nil end
+        end
+        return managePanelOptions()
+    end})

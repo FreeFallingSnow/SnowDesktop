@@ -156,23 +156,31 @@ local function send(model, name, args, endpoint)
     return true
 end
 
-function M.open(model,anchor,localActive)
-    if model.preview then return false end
-    M.sync(model,true)
+function M.preparePopover(model,anchor,localActive)
     local row=model.api.rowHeight()
     local current=M.state(model)
     local count=math.max(1,math.min(4,model.lastDeviceCount or 2))
     local height=row*(7.68+count*1.85+(localActive and 3.9 or 0))+28
     if current.needsPermission then height=height+row*1.57 end
-    local options={anchorKey=anchor,placement="bottomEnd",width=math.floor(row*12+28+0.5),height=math.floor(height+0.5),
-        dismissOnOutside=true,dismissOnEscape=true}
-    local previous=model.surface
     model.surface="popover"
+    return {anchorKey=anchor,placement="bottomEnd",width=math.floor(row*12+28+0.5),height=math.floor(height+0.5),
+        dismissOnOutside=true,dismissOnEscape=true},row
+end
+
+function M.preparePanel(model,options,row)
+    model.surface="panel"
+    return {title=model.api.translate("shared.audio"),width=options.width+8,
+        height=math.floor(options.height+46-row*1.6)}
+end
+
+function M.open(model,anchor,localActive)
+    if model.preview then return false end
+    M.sync(model,true)
+    local previous=model.surface
+    local options,row=M.preparePopover(model,anchor,localActive)
     if not model.api.openPopover(options) then
         model.openingPanel=previous~="panel"
-        model.surface="panel"
-        model.api.openPanel({title=model.api.translate("shared.audio"),width=options.width+8,
-            height=math.floor(options.height+46-row*1.6)})
+        model.api.openPanel(M.preparePanel(model,options,row))
     end
     M.sync(model,true)
     return true

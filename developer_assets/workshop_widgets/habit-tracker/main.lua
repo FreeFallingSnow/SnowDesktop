@@ -178,19 +178,23 @@ local function moveHabit(model, slot, offset)
     return false
 end
 
+local function historyPanelOptions(model, slot)
+    for _, key in ipairs(storage.keys()) do
+        local year = key:match("^history%.(%d%d%d%d)$")
+        if year then recordFor(model, year) end
+    end
+    model.detail = { slot = slot, date = model.today }
+    return {
+        title = l10n.tr("lua_widget.habit_tracker.history"),
+        width = 488, height = 484,
+    }
+end
+
 local function handleAction(model, value)
     local id = value.id
     if id == "habit.toggle" then return toggleDate(model, value.value, model.today) end
     if id == "habit.open" and fields[value.value] and habitName(value.value) ~= "" then
-        for _, key in ipairs(storage.keys()) do
-            local year = key:match("^history%.(%d%d%d%d)$")
-            if year then recordFor(model, year) end
-        end
-        model.detail = { slot = value.value, date = model.today }
-        widget.openPanel({
-            title = l10n.tr("lua_widget.habit_tracker.history"),
-            width = 488, height = 484,
-        })
+        widget.openPanel(historyPanelOptions(model, value.value))
         return true
     end
 
@@ -533,5 +537,14 @@ return widget.define({
     setup = setup,
     view = desktop,
     panel = function(context, model) return detailView(context, model, weekdays) end,
+    previewSurface = function(_, model, surface, variant)
+        if surface ~= "panel" or (variant and variant ~= "history" and variant ~= "order") then return nil end
+        local habit = model.habits[1]
+        if not habit then return nil end
+        local options = historyPanelOptions(model, habit.slot)
+        refreshDetail(model)
+        model.detail.sorting = variant == "order"
+        return options
+    end,
     event = event,
 })

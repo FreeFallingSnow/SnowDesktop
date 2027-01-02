@@ -149,13 +149,13 @@ end
 
 -- Keep the original title and opener so a panel action resizes that same
 -- window through the host transition, including a quick change back.
-function M.openPage(model, page, start)
+function M.preparePage(model, page, start)
     -- An external opener can queue a replacement before the host closes the
     -- current panel. In-panel navigation keeps the same root and anchor.
     if start then model.replacingPanel=model.panelOpen and model.panelRoot~=page end
     if start or not model.panelRoot then model.panelRoot=page end
+    model.returnPage=not start and page=="playlist" and model.panelKind or nil
     model.panelKind=page
-    if page=="player" then model.returnPage=nil end
     model.drag=nil
     local row=ui.metrics().layoutRowHeight
     local fromBar=model.panelRoot=="player"
@@ -184,8 +184,12 @@ function M.openPage(model, page, start)
     elseif page=="audio" then
         width,height=row*12+36,row*(model.source=="local" and 15 or 11)+74
     end
-    widget.openPanel({title=title,width=math.floor(width),height=math.floor(height),
-        showHeader=not fromBar,padding=fromBar and (page=="player" and 0 or 12) or nil})
+    return {title=title,width=math.floor(width),height=math.floor(height),
+        showHeader=not fromBar,padding=fromBar and (page=="player" and 0 or 12) or nil}
+end
+
+function M.openPage(model, page, start)
+    widget.openPanel(M.preparePage(model,page,start))
     widget.invalidate()
 end
 
@@ -369,7 +373,6 @@ function M.event(_context,model,e)
         if id=="options" or id=="playlist" or id=="back" then
             local inside=e.surface=="panel" and model.panelRoot~=nil
             local page=id=="back" and (model.returnPage or "player") or id
-            model.returnPage=inside and id=="playlist" and model.panelKind or nil
             M.openPage(model,page,not inside)
             return true
         end

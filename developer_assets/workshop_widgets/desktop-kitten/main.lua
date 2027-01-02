@@ -74,9 +74,6 @@ local function floating(ctx, model)
     elseif ctx.floatingId ~= petId then
         return
     end
-    if ctx.preview and not model.away then
-        model={away=true, pose=kitten.seatedPreview}
-    end
     local w=model.wand
     if w and w.cover then
         local b=w.cover
@@ -128,7 +125,7 @@ local function fitToBed(ctx,m)
     end
 end
 
-local function release(m, dragging, lure, scale)
+local function petOptions(scale, dragging, lure)
     local width,height=petSize(scale)
     -- One landing box for both facings. Exclude the transparent stride
     -- canvas, shadow and effects. Playing an animation never moves the box.
@@ -142,11 +139,16 @@ local function release(m, dragging, lure, scale)
     }
     if lure then options.placement={anchor="widget"} end
     if dragging then options.startDrag=true end
+    return options
+end
+
+local function release(m, dragging, lure, scale)
+    local options=petOptions(scale,dragging,lure)
     m.away = widget.openFloating(petId,options)==true
     m.failed = not m.away
     if m.away then
-        m.requestedHeight=height
-        m.petScale=height/petHeight
+        m.requestedHeight=options.height
+        m.petScale=options.height/petHeight
         m.right, m.held = false, dragging or false
         kitten.act(m,"rise")
     end
@@ -173,6 +175,31 @@ local function finishPlay(m,cancel)
     schedule.after("bed.sync",1,pauseHidden)
 end
 
+local function propOptions(id,scale)
+    local playing=id=="wand"
+    local held=playing and wand.pickup(scale)
+    local size=playing and held.width or 64
+    return {
+        width=size,height=size,padding=0,background="none",showHeader=false,focus="none",
+        hitTest="regions",startDrag=true,defaultTopmost=true,
+        followerId=playing and petId or nil,followSpeed=playing and 285 or nil,
+    },held
+end
+
+local function previewSurface(ctx,m,surface,id)
+    if surface~="floating" or (ctx.surface~="desktop" and ctx.surface~="preview") then return nil end
+    if id==petId then
+        m.away,m.pose=true,kitten.seatedPreview
+        return petOptions(sceneScale(ctx),false,false)
+    end
+    if id=="snack" or id=="wand" then
+        local options,held=propOptions(id,sceneScale(ctx))
+        if id=="wand" then m.wand=held end
+        return options
+    end
+    return nil
+end
+
 local function take(m,id,scale)
     local playing=id=="wand"
     if playing and not m.away then
@@ -180,13 +207,8 @@ local function take(m,id,scale)
         if not m.away then return end
         m.lured=true
     end
-    local held=playing and wand.pickup(scale)
-    local size=playing and held.width or 64
-    local accepted=widget.openFloating(id,{
-        width=size,height=size,padding=0,background="none",showHeader=false,focus="none",
-        hitTest="regions",startDrag=true,defaultTopmost=true,
-        followerId=playing and petId or nil,followSpeed=playing and 285 or nil,
-    })
+    local options,held=propOptions(id,scale)
+    local accepted=widget.openFloating(id,options)
     if not playing then
         m.snack=accepted==true
         if m.snack then props.lid(m,true) end
@@ -366,5 +388,5 @@ return widget.define({
         }},
     },
     setup = setup, render = render, event = event, menu = menu,
-    floating = floating,
+    floating = floating, previewSurface = previewSurface,
 })

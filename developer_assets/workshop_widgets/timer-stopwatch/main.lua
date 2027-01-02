@@ -95,6 +95,15 @@ local function desktop(_,m)
     end
     return view.column({key="timer",width="fill",height="fill",padding={left=pad,right=pad,top=topPad,bottom=pad},gap=gap,children=children})
 end
+local function durationPanelOptions(picker)
+    return {title=copy().custom,width=420,height=picker and 360 or 220}
+end
+local function customDuration(m)
+    m.error=false
+    m.picker=ui.durationPicker({key="timer.duration",value=(logic.parse(m.draft) or 300000)/1000,
+        minSeconds=1,maxSeconds=359999,needConfirm=false})
+    return durationPanelOptions(m.picker)
+end
 local function panel(_,m)
     local c=copy()
     local r=ui.metrics().layoutRowHeight
@@ -141,7 +150,7 @@ local function event(_,m,e)
     if e.kind=="schedule" and e.id=="deadline" and m.countdown.running then
         if not refresh(m) then
             logic.pause(m.countdown,time.monotonic(),true);refresh(m);m.error="schedule_failed"
-            widget.openPanel({title=copy().custom,width=420,height=220})
+            widget.openPanel(durationPanelOptions())
         end
     end
     if e.kind=="action" then
@@ -156,10 +165,7 @@ local function event(_,m,e)
         if id=="mode.countdown" or id=="mode.stopwatch" then m.mode=id:sub(6);storage.set("mode",m.mode)
         elseif id=="settings" then widget.openSettings()
         elseif id=="custom" then
-            m.error=false;m.picker=nil
-            m.picker=ui.durationPicker({key="timer.duration",value=(logic.parse(m.draft) or 300000)/1000,
-                minSeconds=1,maxSeconds=359999,needConfirm=false})
-            widget.openPanel({title=copy().custom,width=420,height=m.picker and 360 or 220})
+            widget.openPanel(customDuration(m))
         elseif id=="duration" then m.draft=e.text or m.draft;m.error=false
         elseif id=="custom.start" then
             local duration
@@ -181,7 +187,7 @@ local function event(_,m,e)
             elseif not t.done then logic.start(t,time.monotonic()) end
             if not refresh(m) then
                 m[m.mode]=previous;refresh(m);m.error="schedule_failed"
-                widget.openPanel({title=copy().custom,width=420,height=220})
+                widget.openPanel(durationPanelOptions())
             else m.error=nil end
         elseif id=="reset" then logic.reset(m[m.mode]);refresh(m) end
     end
@@ -190,4 +196,8 @@ end
 return widget.define({name=l10n.tr("timer.name"),useCustomStyle=true,followPersonalizationDefault=true,
     bg=0x18202A,border=0xFFFFFF,alpha=0.42,borderAlpha=0.18,gradientEndA=0.28,
     setup=setup,view=desktop,panel=panel,event=event,
+    previewSurface=function(_,m,surface,variant)
+        if surface~="panel" or (variant and variant~="custom") then return nil end
+        return customDuration(m)
+    end,
     dispose=function() schedule.cancel("visual");schedule.cancel("deadline") end})

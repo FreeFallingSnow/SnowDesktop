@@ -10,7 +10,7 @@
   "license": "GPL-3.0-only",
   "name": "Sky Weather",
   "nameKey": "lua_widget.sky_weather.name",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "description": "Current weather and a five-day forecast with global city search and system location.",
   "descriptionKey": "lua_widget.sky_weather.description",
   "locales": {
@@ -1011,7 +1011,7 @@
     "widget.size.aspectRatio",
     "draw.text.inkAlignment",
     "task.network.retryDirect",
-    "resource.image.lazy",
+    "resource.image.onDemand",
     "draw.glyph",
     "widget.bar",
     "widget.statusBar.modeChoice",

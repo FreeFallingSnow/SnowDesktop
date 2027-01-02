@@ -170,6 +170,10 @@ local function desktop(context,m)
     return view.stack({key="album",width="fill",height="fill",padding=unit*0.03,children=children,events=events})
 end
 
+local function albumPanelOptions(m,clear)
+    m.confirmClear=clear
+    return {title=copy().manage,width=560,height=600}
+end
 local function panel(context,m)
     local a,c=m.album,copy(); local row=ui.metrics().layoutRowHeight
     local canRead=widget.hasPermission("filesystem.userSelected.read")
@@ -291,14 +295,14 @@ local function event(context,m,e)
     elseif e.kind=="settings.changed" then a.elapsed=0
     elseif e.kind=="action" then
         local id=e.id or ""
-        if id=="manage" then m.confirmClear=false;widget.openPanel({title=copy().manage,width=560,height=600})
+        if id=="manage" then widget.openPanel(albumPanelOptions(m,false))
         elseif id=="addImages" then a:pick(false)
         elseif id=="addFolders" then a:pick(true)
         elseif id=="import" and e.action=="fileDrop" then
             if e.value==a.dropRevision then a:ingest(e.items) else a:discard(e.items) end
         elseif id=="mode.import" then a:setMode(false)
         elseif id=="mode.bind" then a:setMode(true)
-        elseif id=="clear" then m.confirmClear=true;widget.openPanel({title=copy().manage,width=560,height=600})
+        elseif id=="clear" then widget.openPanel(albumPanelOptions(m,true))
         elseif id=="clear.cancel" then m.confirmClear=false
         elseif id=="clear.confirm" and m.confirmClear and not m.preview then
             if a:clear() then m.confirmClear=false;m.tab="sources";m.page=1 end
@@ -346,6 +350,15 @@ return widget.define({name=l10n.tr("album.name"),useCustomStyle=true,followPerso
         {key="fill",label=l10n.tr("album.fill"),type="bool",default=true},
     }},
     setup=setup,view=desktop,panel=panel,event=event,
+    previewSurface=function(_,m,surface,variant)
+        if surface~="panel" then return nil end
+        if not variant or variant=="manage" then return albumPanelOptions(m,false) end
+        local a=m.album
+        if variant=="clear" and (#a.sources>0 or a.importing or a.picking) then
+            return albumPanelOptions(m,true)
+        end
+        return nil
+    end,
     menu=function(_context,m,request)
         if request.id~="album.menu" then return nil end
         local a=m.album

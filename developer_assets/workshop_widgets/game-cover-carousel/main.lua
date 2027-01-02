@@ -63,14 +63,11 @@ local function syncCollection(model)
     artwork.refreshItems(model.covers)
 end
 
-local function region(card, item, width, height)
-    local x,y = math.max(0,card.x),math.max(0,card.y)
-    local w = math.min(width,card.x+card.w)-x
-    local h = math.min(height,card.y+card.h)-y
-    if w <= 0 or h <= 0 then return end
+local function region(card, item, clip)
     interaction.region({
         key=(card.wrapSide and "game.wrap."..card.wrapSide.."." or "game.item.")..item.id,
-        shape={type="roundedRect",x=x,y=y,width=w,height=h,radius=math.min(card.radius,w/2,h/2)},
+        shape={type="roundedRect",x=card.x,y=card.y,width=card.w,height=card.h,radius=card.radius},
+        clip=clip,
         cursor="hand", tooltip=item.title, focusable=true,
         events={click={id="cover.select",value=item.id},doubleClick={id="cover.launch",value=item.id},
             wheel={id="carousel.wheel"},contextMenu={id="cover.menu",value=item.id,scope="component"},
@@ -104,20 +101,30 @@ local function resolveFocus(model, index, offset, strength, side)
     return offset,strength,transition.snapshot,1-(1-t)^3,math.min(1,t*8)
 end
 
+local function galleryLayout(w,h,count)
+    local preference = storage.get("coverFormat")
+    if preference ~= "portrait" and preference ~= "landscape" then preference = "auto" end
+    local uniformSize = storage.get("uniformCardSize") == "1"
+    return carousel.layout(w,h,{
+        format=preference,mode=storage.get("layoutMode"),count=count,
+        horizontal=storage.get("horizontalAlignment"),vertical=storage.get("verticalAlignment"),
+        scale=tonumber(storage.get("coverScale")),fadeEdges=true,uniformSize=uniformSize,
+    }),uniformSize
+end
+
 local function render(_, model)
     syncCollection(model)
     local w,h = layout.width(),layout.height()
     if w < 4 or h < 4 then return end
-    if not model.preview then
-        interaction.region({
-            key="collection.open", shape={type="rect",x=0,y=0,width=w,height=h},
-            events={click={id="collection.open"},wheel={id="carousel.wheel"},
-                pointerEnter={id="carousel.pointer"},pointerLeave={id="carousel.leave"},
-                contextMenu={id="carousel.menu",scope="component"},
-                pointerMove={id="carousel.pointer"}},
-            accessibility={role="button",label=l10n.tr("lua_widget.game_cover_carousel.open")},
-        })
-    end
+    local viewport={type="rect",x=0,y=0,width=w,height=h}
+    interaction.region({
+        key="collection.open", shape=viewport,
+        events={click={id="collection.open"},wheel={id="carousel.wheel"},
+            pointerEnter={id="carousel.pointer"},pointerLeave={id="carousel.leave"},
+            contextMenu={id="carousel.menu",scope="component"},
+            pointerMove={id="carousel.pointer"}},
+        accessibility={role="button",label=l10n.tr("lua_widget.game_cover_carousel.open")},
+    })
     local count = #model.items
     if count == 0 then
         model.focusedItem,model.focusTransition = nil,nil
@@ -131,14 +138,7 @@ local function render(_, model)
         end
         return
     end
-    local preference = storage.get("coverFormat")
-    if preference ~= "portrait" and preference ~= "landscape" then preference = "auto" end
-    local uniformSize = storage.get("uniformCardSize") == "1"
-    local geometry = carousel.layout(w,h,{
-        format=preference,mode=storage.get("layoutMode"),count=count,
-        horizontal=storage.get("horizontalAlignment"),vertical=storage.get("verticalAlignment"),
-        scale=tonumber(storage.get("coverScale")),fadeEdges=true,uniformSize=uniformSize,
-    })
+    local geometry,uniformSize = galleryLayout(w,h,count)
     local images, pending = {}, {}
     if not model.preview then artwork.readPermissions(model.covers) end
     local pointer = model.pointer
@@ -175,7 +175,7 @@ local function render(_, model)
         local launch = model.launch
         local progress = launch and launch.item == item.id and launch.elapsed/LAUNCH_MS or nil
         cardStyle.paint(card,item,images[card.index],progress,imageFit)
-        if not model.preview then region(card,item,w,h) end
+        region(card,item,viewport)
     end
     if fade then draw.popClip() end
 end
@@ -244,6 +244,17 @@ local function menuItem(model, id)
     if id ~= nil then return model.byId and model.byId[id] end
     local index = carousel.nearest(model.position,#model.items)
     return index and model.items[index]
+end
+
+local function previewSurface(ctx,model,surface,variant)
+    if surface ~= "panel" or variant ~= nil then return nil end
+    if ctx.surface ~= "desktop" and ctx.surface ~= "preview" then return nil end
+    local item = menuItem(model)
+    if not item then return nil end
+    local geometry = galleryLayout(layout.width(),layout.height(),#model.items)
+    local options
+    model.online,options = online.prepare(item,geometry.format)
+    return options
 end
 
 local function action(model, event)
@@ -379,6 +390,6 @@ return widget.define({
         preferences.migrate(oldVersion)
         artwork.migrate(oldVersion)
     end,
-    setup=setup,render=render,event=event,menu=menu,
+    setup=setup,render=render,event=event,menu=menu,previewSurface=previewSurface,
     panel=function(_,model) return online.panel(model.online) end,
 })

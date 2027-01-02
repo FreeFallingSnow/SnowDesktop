@@ -64,10 +64,16 @@ function online.cancel(state)
     end
 end
 
-local function request(state, path, kind)
-    if not widget.hasPermission("network.internet") then state.notice = labels.permission;return end
+local function serviceAccess()
+    if not widget.hasPermission("network.internet") then return nil,labels.permission end
     local secret = storage.get(online.settings.key)
-    if not secret then state.notice = labels.keyMissing;return end
+    if not secret then return nil,labels.keyMissing end
+    return secret
+end
+
+local function request(state, path, kind)
+    local secret,reason = serviceAccess()
+    if not secret then state.notice = reason;return end
     local id = task.start("network.request",{url=api..path,maxBytes=128*1024,timeoutMs=12000,
         headers={Authorization={secretRef=secret,prefix="Bearer "}}})
     if id then state.request = {id=id,kind=kind};state.notice = labels.loading
@@ -92,11 +98,16 @@ local function grids(state)
         "&types=static&nsfw=false&humor=false&epilepsy=false","covers")
 end
 
-function online.open(item, format)
+function online.prepare(item, format)
     local name = item.title
     if #name > 256 then name = name:sub(1,(utf8.offset(name,0,257) or 257)-1) end
     local state = {item=item.id,title=name,query=name,format=format or "portrait",games={},covers={},page=0}
-    widget.openPanel({title=labels.title,width=530,height=580})
+    return state,{title=labels.title,width=530,height=580}
+end
+
+function online.open(item, format)
+    local state,options = online.prepare(item, format)
+    widget.openPanel(options)
     search(state)
     return state
 end
@@ -287,9 +298,10 @@ function online.panel(state)
         table.insert(filters,1,button("online.backButton",labels.back,"online.back"))
     end
     children[#children+1] = view.row({key="online.filters",width="fill",height=34,gap=8,flexShrink=0,children=filters})
-    if state.notice then children[#children+1] = text("online.notice",state.notice,13,"textSecondary") end
-    local needsSetup = not widget.hasPermission("network.internet") or not storage.get(online.settings.key)
-        or state.notice == labels.keyHint
+    local _,setupReason = serviceAccess()
+    local notice = state.notice or setupReason
+    if notice then children[#children+1] = text("online.notice",notice,13,"textSecondary") end
+    local needsSetup = setupReason or state.notice == labels.keyHint
     local getKey = button("online.getKeyButton",labels.getKey,"online.getKey",
         nil,nil,not state.keyPageTask)
     if needsSetup then
