@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 623,
+  "revision": 631,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1706,13 +1706,56 @@
       "batch": "ac95836537b44987a0e94fa9e769f005",
       "edit": 0,
       "taskName": "新增 scrollList 并迁移全部内置及社区组件，保留旧接口查询和 lint 提示，审查离线预览"
+    },
+    "d26a24d0794894d55a1527d5a66a0b2d8533a512": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r623 / Back up release notes v1.0.22.0 r623",
+      "ledgerBackup": true
+    },
+    "8a5ff0790af6e6d241c2a0388413dde8c121c084": {
+      "subject": "try(widget): 单项监控温度列表使用宿主滚动安全区（组件验证通过，待实机验证） / Use host scroll bounds for Single Monitor temperatures (widget checks passed, runtime validation pending)",
+      "task": "resource-demand-audit-270102",
+      "batch": "ac95836537b44987a0e94fa9e769f005",
+      "edit": 0,
+      "taskName": "新增 scrollList 并迁移全部内置及社区组件，保留旧接口查询和 lint 提示，审查离线预览"
+    },
+    "268105661430cb6373e66dc9acf9b5c2fdfe364f": {
+      "subject": "try(widget): 磁盘温度页只显示当前读数（组件验证通过，待实机验证） / Show only current readings on the disk temperature tab (widget checks passed, runtime validation pending)"
+    },
+    "4000c64210f037350c15da33d3641611cb960b50": {
+      "subject": "chore(backup): 备份协作反馈 CF-072 r1 / Back up feedback CF-072 r1",
+      "ledgerBackup": true
+    },
+    "3960882c941fdfb1f5d7d9270b5ff34022ff93c2": {
+      "subject": "chore(backup): 备份协作反馈 CF-072 r2 / Back up feedback CF-072 r2",
+      "ledgerBackup": true
+    },
+    "9a2453ec4f9d7000f88645dc5d12196fdac8e0ee": {
+      "subject": "feat(tools): 增加按需静态审查及同范围报告对比 / Add on-demand static review and scoped report comparison",
+      "task": "audit-reachability",
+      "batch": "af98f00cdacb4974b1e66ad4bf701735",
+      "edit": 0,
+      "taskName": "实现源码资源、静态诊断、依赖重复和公共契约四项增量审查"
+    },
+    "24bfd06c91c328c3fc1a89d92e3558bbdaef0ba1": {
+      "subject": "docs(widget): 要求先报告组件为迁就宿主所做的额外调整 / Report component workarounds for host limitations first",
+      "task": "resource-demand-audit-270102",
+      "batch": "af98f00cdacb4974b1e66ad4bf701735",
+      "edit": 0,
+      "taskName": "统一离线预览与实际行为、整改易错 API 和官方组件、优化真静载内存"
+    },
+    "1485aab40ffe0c31626cab82d9a748d556fc2968": {
+      "subject": "feat(tools): 全量审查原生模块依赖与跨模块状态写入 / Review native dependencies and cross-module state writes across the working tree",
+      "task": "architecture-current-scan",
+      "batch": "c20d0285ed64443ca84c61020a0f72fc",
+      "edit": 0,
+      "taskName": "实现静态架构依赖全量检查并纳入协作审查记录"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "dd4b268e2f2fe2e58b0814de524111fb73aa5841",
+      "target": "1485aab40ffe0c31626cab82d9a748d556fc2968",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1999,7 +2042,15 @@
         "53d1fa8a396da4d99553aad100ca38fb227e7636",
         "89e2bbe00ad6fdef770bec7cfba8222da7a62c7c",
         "e6df985debd8e2091b273ed5be50e4c395d5320b",
-        "dd4b268e2f2fe2e58b0814de524111fb73aa5841"
+        "dd4b268e2f2fe2e58b0814de524111fb73aa5841",
+        "d26a24d0794894d55a1527d5a66a0b2d8533a512",
+        "8a5ff0790af6e6d241c2a0388413dde8c121c084",
+        "268105661430cb6373e66dc9acf9b5c2fdfe364f",
+        "4000c64210f037350c15da33d3641611cb960b50",
+        "3960882c941fdfb1f5d7d9270b5ff34022ff93c2",
+        "9a2453ec4f9d7000f88645dc5d12196fdac8e0ee",
+        "24bfd06c91c328c3fc1a89d92e3558bbdaef0ba1",
+        "1485aab40ffe0c31626cab82d9a748d556fc2968"
       ],
       "prior": []
     }
@@ -14200,6 +14251,91 @@
         "action": "add",
         "utc": "2027-01-02T09:16:52.811092+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "b57743917713e65d858fc0c608b3a757777b962c",
+          "89e2bbe00ad6fdef770bec7cfba8222da7a62c7c",
+          "8a5ff0790af6e6d241c2a0388413dde8c121c084"
+        ],
+        "at": "8a5ff0790af6e6d241c2a0388413dde8c121c084",
+        "changeAt": "8a5ff0790af6e6d241c2a0388413dde8c121c084",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "单项系统监控列表使用新接口，仅供社区包独立分发。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T09:25:14.011797+00:00",
+        "rev": 2
+      }
+    ],
+    "widget-scroll-list": [
+      {
+        "tasks": [],
+        "commits": [
+          "e6df985debd8e2091b273ed5be50e4c395d5320b"
+        ],
+        "at": "e6df985debd8e2091b273ed5be50e4c395d5320b",
+        "changeAt": "e6df985debd8e2091b273ed5be50e4c395d5320b",
+        "state": "include",
+        "kind": "feature",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Lua widgets can reserve scrollbar space automatically with interaction.scrollList.",
+        "enDetail": "The content bounds account for the draggable thumb area. Wrapped content can be measured again at the available width. Authoring tools recommend the new API and retain direct lookup for the old one. Migration tips are informational.",
+        "title": "Lua 组件可用 interaction.scrollList 为滚动条自动预留空间。",
+        "detail": "列表按滑块可拖动的范围计算内容边界，换行内容可按可用宽度重新测量。开发工具优先推荐新接口，旧接口仍可精确查询，迁移提示不影响检查结果。",
+        "reason": "新增接口与推荐路径",
+        "evidence": "checked",
+        "proof": "通过文档、旧接口对照与离线横竖滚动及测量断言。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T09:25:09.667621+00:00",
+        "rev": 1
+      }
+    ],
+    "builtin-list-bounds": [
+      {
+        "tasks": [],
+        "commits": [
+          "dd4b268e2f2fe2e58b0814de524111fb73aa5841"
+        ],
+        "at": "dd4b268e2f2fe2e58b0814de524111fb73aa5841",
+        "changeAt": "dd4b268e2f2fe2e58b0814de524111fb73aa5841",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Built-in widgets reserve space for dragging scrollbars.",
+        "enDetail": "Agenda, Quick Launcher, Reminders, RSS and the system monitors share list bounds and avoid extra scrolling from rounding when content fits.",
+        "title": "内置组件的滚动列表为滚动条留出操作空间。",
+        "detail": "日程、快捷启动、提醒、RSS 和系统监控组件使用统一的列表边界，内容刚好放下时减少因取整产生的多余滚动。",
+        "reason": "六个包离线验证通过，实机拖动待验",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T09:25:11.852444+00:00",
+        "rev": 1
       }
     ]
   },
@@ -14286,7 +14422,7 @@
     }
   },
   "publications": [],
-  "updated": "2027-01-02T09:23:54.305746+00:00",
+  "updated": "2027-01-02T10:39:51.864085+00:00",
   "steam": {
     "builds": [
       {
@@ -14685,6 +14821,18 @@
       }
     },
     "parents": {
+      "8a5ff0790af6e6d241c2a0388413dde8c121c084": [
+        "d26a24d0794894d55a1527d5a66a0b2d8533a512"
+      ],
+      "d26a24d0794894d55a1527d5a66a0b2d8533a512": [
+        "dd4b268e2f2fe2e58b0814de524111fb73aa5841"
+      ],
+      "dd4b268e2f2fe2e58b0814de524111fb73aa5841": [
+        "e6df985debd8e2091b273ed5be50e4c395d5320b"
+      ],
+      "e6df985debd8e2091b273ed5be50e4c395d5320b": [
+        "89e2bbe00ad6fdef770bec7cfba8222da7a62c7c"
+      ],
       "89e2bbe00ad6fdef770bec7cfba8222da7a62c7c": [
         "53d1fa8a396da4d99553aad100ca38fb227e7636"
       ],
