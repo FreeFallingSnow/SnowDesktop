@@ -2347,6 +2347,22 @@
       "rev": 3,
       "action": "update",
       "utc": "2027-01-02T10:45:57.930397+00:00"
+    },
+    {
+      "title": "同批同一源码文件不同函数无法分别认领提交",
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "open",
+      "summary": "同批补充重构验收时 claim 返回 Active file edit conflicts with audit-reachability: .agents/rules/validation.md / .agents/rules/validation.md。已把验收标准集中在源码归属规则并重报两份文件，验证文档仅作链接检查输入。",
+      "next": "保留整文件保护，评估认领前一次列出冲突，并在独立计划回执中提示哪些只读输入与其他成员写入重叠。",
+      "impact": "需缩小认领范围并再次 claim，独立文档计划的链接检查输入仍与其他成员的写入路径重叠，ready-and-wait 进入共同等待。",
+      "source": "observed",
+      "task": "refactor-ownership-proof",
+      "batch": "055ed80eb30b47719979259b38428a35",
+      "id": "CF-055",
+      "rev": 15,
+      "action": "repeat",
+      "utc": "2027-01-02T10:57:53.874324+00:00"
     }
   ]
 }
