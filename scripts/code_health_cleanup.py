@@ -34,6 +34,9 @@ def code_candidates(review, files):
             continue
         for match in functions.finditer(text):
             name = match[2]
+            # Calls with a lambda argument can look like a definition up to its first brace.
+            if re.search(r"\[[^]]*\]\s*\(", match[0]):
+                continue
             if counts[name] == 1 and name not in ("main", "wmain", "wWinMain", "DllMain"):
                 review.add("single-function", path, match[1], "Only identifier occurrence in scanned sources",
                            position(text, match.start()))
@@ -128,6 +131,82 @@ def icon_sources(review, files, images):
     return declared
 
 
+def language_consumers(files, keys):
+    """Resolve specific catalog readers. Do not treat an entire dynamic prefix as referenced."""
+    uses = {}
+
+    def record(key, path, text, offset, via):
+        if key in keys:
+            uses[key] = dict(path=path, line=position(text, offset), via=via)
+
+    for path in ("cmake/targets/Launcher.cmake", "cmake/SnowDesktop.ProcessNames.cmake"):
+        text = Path(path).read_text(encoding="utf-8-sig")
+        for m in re.finditer(r'^\s*string\(JSON\s+\S+\s+GET\s+"\$\{catalog_json\}"\s+"([\w.]+)"\)', text, re.M):
+            record(m[1], path, text, m.start(1), "CMake catalog_json")
+        roles = re.search(r"^set\(launcher_role_keys\b([^)]*)\)", text, re.M)
+        if roles and re.search(r'foreach\(key IN LISTS launcher_role_keys\)\s*'
+                               r'string\(JSON role GET "\$\{catalog_json\}" "\$\{key\}"\)', text):
+            for m in re.finditer(r'"([\w.]+)"', roles[1]):
+                record(m[1], path, text, roles.start(1) + m.start(1), "launcher_role_keys")
+
+    path = "steam_bridge/src/manager_main.cpp"
+    text = files[path]
+    loader = files["steam_bridge/src/manager_localization.cpp"]
+    if ('key.starts_with("workshop_manager.")' in loader and "byEnglishValue.emplace(englishValue," in loader
+            and "byEnglishValue.find(english)" in loader and "localization_.Translate(english, chinese)" in text):
+        reverse = {}
+        for key, value in keys.items():
+            if key.startswith("workshop_manager.") and isinstance(value, str):
+                reverse.setdefault(value, []).append(key)
+        for m in re.finditer(r'\bT\(\s*"(?:[^"\\]|\\.)*"\s*,\s*("(?:[^"\\]|\\.)*")\s*[,)]', text):
+            if "//" in text[text.rfind("\n", 0, m.start()) + 1:m.start()]:
+                continue
+            try:
+                matches = reverse.get(json.loads(m[1]), [])
+            except ValueError:
+                continue  # C++ escape without a JSON equivalent
+            if len(matches) == 1:
+                record(matches[0], path, text, m.start(), "ManagerLocalization::Translate")
+
+    path = "src/winui/edge_light_editor.h"
+    text = files[path]
+    if '"edgeLight." + std::string(name)' in text and 'row.SetText(L(key)' in text:
+        exclusions = re.search(r"const bool needsHelp = ([^;]+);", text)
+        for m in re.finditer(r'^\s*Number\(\w+,\s*"(\w+)",\s*&EdgeLightSettings::\w+', text, re.M):
+            key = "edgeLight." + m[1]
+            record(key, path, text, m.start(1), "EdgeLightEditor::Number")
+            if (exclusions and 'needsHelp ? L(key + ".description")' in text
+                    and key not in re.findall(r'key != "([^"]+)"', exclusions[1])):
+                record(key + ".description", path, text, m.start(1), "EdgeLightEditor::Number")
+
+    path = "src/winui/desktop_style_page_presenter.cpp"
+    text = files[path]
+    presets = re.search(r'\bkPresets\{([^}]+)\};', text)
+    if presets and '"settings.desktopStyle." + key' in text and 'L(prefix + ".changes")' in text:
+        for m in re.finditer(r'"([\w-]+)"', presets[1]):
+            record(f"settings.desktopStyle.{m[1]}.changes", path, text, presets.start(1) + m.start(), "kPresets")
+
+    path = "src/system/panel/system_panel_model.cpp"
+    text = files[path]
+    # Only accept a finite set when the loop body passes its own variable to localization.
+    for loop in re.finditer(r'for\s*\(const auto\*\s+(\w+)\s*:\s*\{([^}]+)\}\)\s*\{([^{}]+)', text):
+        lookup = re.search(r'_LW\(\(std::string\("([\w.]+)"\)\s*\+\s*(\w+)\)\.c_str\(\)\)', loop[3])
+        if lookup and loop[1] == lookup[2]:
+            for suffix in re.findall(r'"([\w-]+)"', loop[2]):
+                record(lookup[1] + suffix, path, text, loop.start(), "panel mode loop")
+    modes = re.search(r'if\((id!="\w+"(?:&&id!="\w+")*)\)continue;\s*'
+                      r'[^;]+;\s*[^;]*"controlCenter\.projection\."\+id', text)
+    if modes:
+        for mode in re.findall(r'id!="(\w+)"', modes[1]):
+            record("controlCenter.projection." + mode, path, text, modes.start(), "projection mode")
+    days = re.search(r'for\(int day=1;day<=(\d+);\+\+day\)\s*\{\s*[^;]*'
+                     r'key="settings\.calendar\.weekday\."\+std::to_string\(day\)', text)
+    if days and int(days[1]) == 7 and "_LW(key.c_str())" in text[days.end():days.end()+300]:
+        for day in range(1, 8):
+            record(f"settings.calendar.weekday.{day}", path, text, days.start(), "calendar weekday")
+    return uses
+
+
 def resources(review, files, counts):
     ids = "src/resources/resource.h"
     rc = "\n".join(t for p, t in files.items() if p.endswith(".rc"))
@@ -150,19 +229,23 @@ def resources(review, files, counts):
             review.add("image-indirect" if basename else "image-no-literal", path, Path(path).name,
                        "Check same-name references, directory packaging and dynamically formed paths")
     keys = json.loads(Path("lang/en-US.json").read_text(encoding="utf-8-sig"))
+    indirect = language_consumers(files, keys)
     literals = set(re.findall(r'"([\w.-]+)"', "\n".join(files.values())))
+    review.evidence["indirectLanguageKeys"] = {k: v for k, v in indirect.items() if k not in literals}
     prefixes = {k for k in literals if k.endswith(".")}
-    for key in sorted(keys.keys() - literals):
+    for key in sorted(keys.keys() - literals - indirect.keys()):
         pieces = key.split(".")
         dynamic = any(".".join(pieces[:i]) + "." in prefixes for i in range(1, len(pieces)))
         review.add("language-dynamic" if dynamic else "language-no-literal", "lang/en-US.json",
-                   key, "Check composed keys, generated catalogs and external consumers")
+                   key, dict(indirectReadersChecked=review.scope["languageConsumers"],
+                             dynamicPrefix=dynamic, english=keys[key]))
     review.evidence.update(images=len(images), languageKeys=len(keys), resourceFile=ids)
 
 
 def check(review):
     inventory = audit(review.args.build_dir)
-    review.scope.update(inventory=inventory["scope"], buildTesting=inventory["buildTesting"], iconSources=1)
+    review.scope.update(inventory=inventory["scope"], buildTesting=inventory["buildTesting"],
+                        iconSources=1, languageConsumers=1, definitionFilter=2)
     review.evidence["sources"] = inventory
     for key in ("unlisted", "headersWithoutPath", "missingFiles"):
         for path in inventory[key]:

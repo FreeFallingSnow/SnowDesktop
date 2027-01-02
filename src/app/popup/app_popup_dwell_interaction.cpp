@@ -4,7 +4,6 @@
 #include "app/navigation/quick_navigation_state.h"
 #include "theme/personalization.h"
 #include "common/l10n.h"
-#include "diagnostics/diagnostic_log.h"
 #include "common/utils.h"
 #include "app/dock/persistent_dock_host.h"
 #include "app/menus/sort_menu.h"
@@ -322,69 +321,6 @@ void DesktopApp::UpdatePopupHover(POINT point, bool allowOpen)
     armHoverTimer();
 }
 
-void DesktopApp::TraceCollectionPopupDwell(
-    const wchar_t* stage, const wchar_t* hit,
-    POINT point, size_t candidate)
-{
-    (void)stage;
-    (void)hit;
-    (void)point;
-    (void)candidate;
-
-    // The target drag paths have now been verified on the desktop. Keep the
-    // diagnostic body available for a future investigation, but do not pay
-    // its formatting or file-I/O cost during normal collection dwell.
-#if 0
-    if (!dragSession_.IsActive() &&
-        !dragDropController_.IsTransportActive() &&
-        popupDwellController_.IsIdle())
-        return;
-
-    const DragSourceList& sourceList =
-        dragSession_.SourceList();
-    const wchar_t* transport =
-        dragDropController_.IsSelfDragActive()
-        ? L"self-ole"
-        : dragDropController_.IsExternalDragActive()
-            ? L"external-ole" : L"native";
-    wchar_t signature[768]{};
-    swprintf_s(
-        signature,
-        L"stage=%ls transport=%ls active=%d entries=%llu desktop=%d folder=%d external=%d widget=%d collectionGroup=%d fileGroup=%d suppressed=%d hit=%ls candidate=%llu armed=%d observed=%d popup=%llu",
-        stage, transport,
-        dragSession_.IsActive() ? 1 : 0,
-        static_cast<unsigned long long>(
-            sourceList.entries.size()),
-        sourceList.hasDesktopIcons ? 1 : 0,
-        sourceList.hasFolderEntries ? 1 : 0,
-        sourceList.hasExternalFiles ? 1 : 0,
-        sourceList.hasWidgets ? 1 : 0,
-        sourceList.hasCollectionGroupEntries ? 1 : 0,
-        sourceList.hasFileGroupEntries ? 1 : 0,
-        SuppressDesktopWidgetDragTargets() ? 1 : 0,
-        hit,
-        static_cast<unsigned long long>(candidate),
-        collectionPopupDwellTimerArmed_ ? 1 : 0,
-        collectionPopupDwellTimerObserved_ ? 1 : 0,
-        static_cast<unsigned long long>(popupWidgetIndex_));
-
-    const DWORD now = GetTickCount();
-    if (collectionPopupDwellTraceSignature_ == signature &&
-        now - collectionPopupDwellTraceTick_ < 1000)
-        return;
-    collectionPopupDwellTraceSignature_ = signature;
-    collectionPopupDwellTraceTick_ = now;
-
-    wchar_t message[896]{};
-    swprintf_s(
-        message,
-        L"Collection dwell trace: %ls point=(%ld,%ld) mouseDown=%d capture=%p",
-        signature, point.x, point.y,
-        mouseDown_ ? 1 : 0, snowdesktop::private_pointer::Capture());
-    WriteModuleDiagnosticLogEntry(DiagnosticLogModule::Menus, message);
-#endif
-}
-
 bool DesktopApp::CanCurrentDragUseCollectionPopup() const
 {
     const DragSourceList& sourceList =
@@ -404,20 +340,10 @@ void DesktopApp::EnsureCollectionPopupDwellTimerArmed()
     if (collectionPopupDwellTimerArmed_ ||
         !hwnd_ || !IsWindow(hwnd_))
         return;
-#if 0
-    collectionPopupDwellTimerObserved_ = false;
-#endif
     collectionPopupDwellTimerArmed_ =
         SetTimer(
             hwnd_, kCollectionPopupDwellTimerId,
             kCollectionPopupDwellIntervalMs, nullptr) != 0;
-#if 0
-    TraceCollectionPopupDwell(
-        collectionPopupDwellTimerArmed_
-            ? L"timer-armed" : L"timer-arm-failed",
-        L"candidate", lastMousePoint_,
-        popupDwellController_.Candidate());
-#endif
 }
 
 void DesktopApp::CancelCollectionPopupDwell()
@@ -431,9 +357,6 @@ void DesktopApp::CancelCollectionPopupDwell()
     collectionPopupDwellSourceIdentity_.clear();
     const bool wasArmed = collectionPopupDwellTimerArmed_;
     collectionPopupDwellTimerArmed_ = false;
-#if 0
-    collectionPopupDwellTimerObserved_ = false;
-#endif
     if (wasArmed && hwnd_ && IsWindow(hwnd_))
         KillTimer(hwnd_, kCollectionPopupDwellTimerId);
 }
@@ -485,17 +408,11 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
     }
     if (!CanCurrentDragUseCollectionPopup())
     {
-        TraceCollectionPopupDwell(
-            L"blocked-eligibility", L"unchecked",
-            point);
         CancelCollectionPopupDwell();
         return;
     }
     if (SuppressDesktopWidgetDragTargets())
     {
-        TraceCollectionPopupDwell(
-            L"blocked-suppressed", L"unchecked",
-            point);
         CancelCollectionPopupDwell();
         return;
     }
@@ -505,28 +422,21 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
     if (popupDwellController_.CancelIfOccluded(
             IsPointInsideOpenPopup(point)))
     {
-        TraceCollectionPopupDwell(
-            L"blocked-popup", L"foreground-popup",
-            point);
         CancelCollectionPopupDwell();
         return;
     }
 
     size_t hoveredCollection = static_cast<size_t>(-1);
-    const wchar_t* hoverHit = L"none";
     DockContainer* hoveredDock =
         GetDockContainerAtPoint(point);
     if (hoveredDock)
     {
-        hoverHit = L"dock-gap";
         if (DockEntryItem* entry =
                 hoveredDock->EntryAtPoint(point);
             entry)
         {
-            hoverHit = L"dock-other-entry";
             if (IsLogicalDockEntryType(entry->GetEntryType()))
             {
-                hoverHit = L"dock-collection";
                 hoveredCollection =
                     FindWidgetIndexById(entry->GetReference());
             }
@@ -546,11 +456,6 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
         auto* collection = dynamic_cast<Collection*>(c.get());
         if (!rendered && !collection) continue;
 
-        const RECT collectionBounds = storage->GetBounds();
-        if (!IsRectEmptyRect(collectionBounds) &&
-            PtInRect(&collectionBounds, point))
-            hoverHit = L"desktop-collection-frame";
-
         const RECT opener = rendered ? GetStandaloneWidgetFrameRect(*data) : collection->GetAllButtonRect();
         if (!PtInRect(&opener, point))
             continue;
@@ -566,7 +471,6 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
             hoveredCollection = FindWidgetIndexById(data->id);
         else
             continue;
-        hoverHit = rendered ? L"desktop-rendered-collection" : L"desktop-collection-opener";
         break;
     }
 
@@ -577,10 +481,6 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
             FindPersistentDockHost(hoveredDock);
     if (hoveredCollection >= widgets_.size() || samePopupSource)
     {
-        TraceCollectionPopupDwell(
-            samePopupSource
-                ? L"blocked-same-popup" : L"sample",
-            hoverHit, point, hoveredCollection);
         CancelCollectionPopupDwell();
         return;
     }
@@ -596,10 +496,6 @@ void DesktopApp::UpdateCollectionPopupDwell(POINT point)
         popupDwellController_.Track(
             hoveredCollection, now);
     EnsureCollectionPopupDwellTimerArmed();
-    TraceCollectionPopupDwell(
-        candidateChanged
-            ? L"candidate-track" : L"candidate-hold",
-        hoverHit, point, hoveredCollection);
     if (candidateChanged)
         return;
 
@@ -617,10 +513,6 @@ bool DesktopApp::TryOpenDwellCollectionPopup(DWORD now,
     if (!CanCurrentDragUseCollectionPopup() ||
         SuppressDesktopWidgetDragTargets())
     {
-        TraceCollectionPopupDwell(
-            L"timer-blocked-eligibility", L"candidate",
-            lastMousePoint_,
-            popupDwellController_.Candidate());
         CancelCollectionPopupDwell();
         return false;
     }
@@ -629,10 +521,6 @@ bool DesktopApp::TryOpenDwellCollectionPopup(DWORD now,
     if (popupDwellController_.CancelIfOccluded(
             IsPointInsideOpenPopup(lastMousePoint_)))
     {
-        TraceCollectionPopupDwell(
-            L"timer-blocked-popup", L"candidate",
-            lastMousePoint_,
-            popupDwellController_.Candidate());
         CancelCollectionPopupDwell();
         return false;
     }
@@ -642,18 +530,12 @@ bool DesktopApp::TryOpenDwellCollectionPopup(DWORD now,
         widgets_[candidate].id != collectionPopupDwellWidgetId_ ||
         collectionPopupDwellSourceIdentity_ != DwellSourceIdentity(dragSession_.SourceList(), dragDropController_.IsExternalDragActive()))
     {
-        TraceCollectionPopupDwell(
-            L"timer-invalid-candidate", L"candidate",
-            lastMousePoint_, candidate);
         CancelCollectionPopupDwell();
         return false;
     }
     if (desktopIconsHidden_ &&
         !widgets_[candidate].keepWhenDesktopHidden)
     {
-        TraceCollectionPopupDwell(
-            L"timer-hidden-candidate", L"candidate",
-            lastMousePoint_, candidate);
         CancelCollectionPopupDwell();
         return false;
     }
@@ -667,11 +549,6 @@ bool DesktopApp::TryOpenDwellCollectionPopup(DWORD now,
         (!widgets_[candidate].HasCollectionRenderer() && widgets_[candidate].type != DesktopWidgetType::Collection &&
          widgets_[candidate].type != DesktopWidgetType::FileCategories))
     {
-        TraceCollectionPopupDwell(
-            samePopupSource
-                ? L"timer-same-popup"
-                : L"timer-wrong-widget-type",
-            L"candidate", lastMousePoint_, candidate);
         CancelCollectionPopupDwell();
         return false;
     }
@@ -689,9 +566,6 @@ bool DesktopApp::TryOpenDwellCollectionPopup(DWORD now,
             BeginCollectionPopupClose(false);
         },
         [this, candidate, &presenter] {
-            TraceCollectionPopupDwell(
-                L"open-ready", L"candidate",
-                lastMousePoint_, candidate);
             CancelCollectionPopupDwell();
             if (presenter) presenter(candidate, lastMousePoint_);
             else if (collectionPopupRequestPresenter_) collectionPopupRequestPresenter_(candidate, lastMousePoint_);

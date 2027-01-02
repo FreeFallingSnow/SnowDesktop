@@ -985,17 +985,6 @@ void DesktopApp::OnTimer(WPARAM timerId)
         if (!collectionPopupDwellTimerArmed_)
             return;
 
-#if 0
-        if (!collectionPopupDwellTimerObserved_)
-        {
-            collectionPopupDwellTimerObserved_ = true;
-            TraceCollectionPopupDwell(
-                L"timer-delivered", L"candidate",
-                lastMousePoint_,
-                popupDwellController_.Candidate());
-        }
-#endif
-
         if (TryOpenDwellCollectionPopup(GetTickCount()))
         {
             RefreshDwellDragTarget(lastMousePoint_);

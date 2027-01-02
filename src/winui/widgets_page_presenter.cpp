@@ -384,7 +384,6 @@ struct WidgetsPagePresenter::Impl
     muxc::TextBlock taskStatus{nullptr};
     muxc::Button cancelTaskButton{nullptr};
     muxc::StackPanel installedRows{nullptr};
-    muxc::StackPanel developerOverrideRows{nullptr};
     presenter_controls::SettingRow agentSkillActionsRow;
     muxc::ComboBox agentSkillEditionSelector{nullptr};
     muxc::StackPanel agentSkillActions{nullptr};
@@ -934,12 +933,6 @@ struct WidgetsPagePresenter::Impl
         agentSkillRows.HorizontalAlignment(
             mux::HorizontalAlignment::Stretch);
         developerOverridesCard.content.Children().Append(agentSkillRows);
-        developerOverrideRows = muxc::StackPanel{};
-        developerOverrideRows.Spacing(8.0);
-        developerOverrideRows.HorizontalAlignment(
-            mux::HorizontalAlignment::Stretch);
-        // Retained as an implementation cache for package rows used on the
-        // main Widgets page; DrawWidgetDeveloperTools did not surface them.
 
         InitializeCard(developerWorkspaceCard, cardStyle, developerRoot);
         openDevelopmentFolderButton = muxc::Button{};
@@ -1375,19 +1368,6 @@ struct WidgetsPagePresenter::Impl
             std::forward<Handler>(handler));
         revokers.emplace_back([control, token]() {
             control.Click(token);
-        });
-    }
-
-    template <typename Handler>
-    void HookToggled(
-        const muxc::ToggleSwitch& control,
-        Handler&& handler,
-        std::vector<std::function<void()>>& revokers)
-    {
-        const winrt::event_token token = control.Toggled(
-            std::forward<Handler>(handler));
-        revokers.emplace_back([control, token]() {
-            control.Toggled(token);
         });
     }
 
@@ -1889,92 +1869,6 @@ struct WidgetsPagePresenter::Impl
         return text;
     }
 
-    void AddDevelopmentOverrideRow(
-        const InstalledWidgetPackageSnapshot& package)
-    {
-        muxc::Expander row;
-        row.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        row.HorizontalContentAlignment(mux::HorizontalAlignment::Stretch);
-        row.IsExpanded(false);
-        muxc::StackPanel header;
-        header.Spacing(3.0);
-        muxc::TextBlock name;
-        name.Text(package.name.empty() ? package.packageId : package.name);
-        name.FontWeight(
-            winrt::Windows::UI::Text::FontWeights::SemiBold());
-        name.TextWrapping(mux::TextWrapping::Wrap);
-        header.Children().Append(name);
-        const std::wstring metadata = JoinMetadata(
-            {package.version, package.packageId, package.sourceName});
-        if (!metadata.empty())
-            header.Children().Append(MakeSecondaryText(metadata));
-        row.Header(header);
-
-        muxc::StackPanel body;
-        body.Spacing(8.0);
-        body.HorizontalAlignment(mux::HorizontalAlignment::Stretch);
-        if (!package.description.empty())
-            body.Children().Append(MakeSecondaryText(package.description));
-
-        if (developerOverridesVisible &&
-            package.canUseDevelopmentOverride)
-        {
-            muxc::ToggleSwitch development;
-            development.IsOn(package.developmentOverrideActive);
-            development.HorizontalAlignment(
-                mux::HorizontalAlignment::Right);
-            development.UseSystemFocusVisuals(true);
-            SetAutomation(development,
-                L("app.settings.widgets_development",
-                    L"Development version"),
-                L("settings.developer.overrides.description",
-                    L"Use the local development source."));
-            HookToggled(development,
-                [this, development, packageId = package.packageId](
-                    const winrt::Windows::Foundation::IInspectable&,
-                    const mux::RoutedEventArgs&) {
-                    if (updatingControls || closed || !active)
-                        return;
-                    WidgetsPageRequest request;
-                    request.command =
-                        WidgetsPageCommand::SetDevelopmentOverride;
-                    request.packageId = packageId;
-                    request.enabled = development.IsOn();
-                    Emit(std::move(request));
-                },
-                developerRevokers);
-            presenter_controls::SettingRow developmentRow;
-            developmentRow.Initialize(development, 180.0);
-            developmentRow.SetControlAlignment(
-                mux::HorizontalAlignment::Right);
-            developmentRow.SetText(L(
-                    "app.settings.widgets_development",
-                    L"Development version"),
-                L("settings.developer.overrides.description",
-                    L"Use the local development source."));
-            body.Children().Append(developmentRow.root);
-            if (!firstDeveloperOverrideTarget)
-                firstDeveloperOverrideTarget = development;
-        }
-        else
-        {
-            body.Children().Append(MakeSecondaryText(L(
-                package.developmentOverrideActive
-                    ? "app.settings.widgets_development_active"
-                    : "app.settings.widgets_development_inactive",
-                package.developmentOverrideActive
-                    ? L"Development version active"
-                    : L"Development version inactive")));
-        }
-
-        row.Content(body);
-        StretchExpanderBody(row, body);
-        SetAutomation(row, name.Text(), package.description);
-        if (!firstDeveloperOverrideTarget)
-            firstDeveloperOverrideTarget = row;
-        developerOverrideRows.Children().Append(row);
-    }
-
     void AddDiagnosticRow(
         const WidgetRuntimeDiagnosticSnapshot& diagnostic,
         const muxc::StackPanel& rows,
@@ -2254,7 +2148,6 @@ struct WidgetsPagePresenter::Impl
         agentSkillRows.Children().Clear();
         cliRows.Children().Clear();
         developerErrorRows.Children().Clear();
-        developerOverrideRows.Children().Clear();
         developerDiagnosticRows.Children().Clear();
         firstDeveloperOverrideTarget = nullptr;
         firstDeveloperDiagnosticTarget = nullptr;

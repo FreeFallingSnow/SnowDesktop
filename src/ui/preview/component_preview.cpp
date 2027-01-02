@@ -390,9 +390,8 @@ void DrawCenteredText(HDC dc, HFONT font, COLORREF color,
 }
 
 void DrawCenteredGlyph(HDC dc, HFONT font, COLORREF color,
-    wchar_t glyph, const RECT& rect, RECT& inkBounds)
+    wchar_t glyph, const RECT& rect)
 {
-    inkBounds = {};
     HGDIOBJ oldFont = SelectObject(dc, font);
     const COLORREF oldColor = SetTextColor(dc, color);
     const int oldMode = SetBkMode(dc, TRANSPARENT);
@@ -407,19 +406,17 @@ void DrawCenteredGlyph(HDC dc, HFONT font, COLORREF color,
     {
         const int inkWidth = static_cast<int>(metrics.gmBlackBoxX);
         const int inkHeight = static_cast<int>(metrics.gmBlackBoxY);
-        inkBounds.left = rect.left +
+        const int inkLeft = rect.left +
             (rect.right - rect.left - inkWidth) / 2;
-        inkBounds.top = rect.top +
+        const int inkTop = rect.top +
             (rect.bottom - rect.top - inkHeight) / 2;
-        inkBounds.right = inkBounds.left + inkWidth;
-        inkBounds.bottom = inkBounds.top + inkHeight;
 
         // DrawText centers the font's full line box.  Symbol glyphs have
         // asymmetric side bearings and ascender space, so their visible ink
         // can still look displaced.  Position the baseline from the glyph's
         // actual black box instead.
-        const int originX = inkBounds.left - metrics.gmptGlyphOrigin.x;
-        const int baselineY = inkBounds.top + metrics.gmptGlyphOrigin.y;
+        const int originX = inkLeft - metrics.gmptGlyphOrigin.x;
+        const int baselineY = inkTop + metrics.gmptGlyphOrigin.y;
         const UINT oldAlignment = SetTextAlign(
             dc, TA_LEFT | TA_BASELINE | TA_NOUPDATECP);
         ExtTextOutW(dc, originX, baselineY, ETO_CLIPPED, &rect,
@@ -938,17 +935,6 @@ void Window::Close()
     wallpaperEngineCacheBounds_ = {};
     desktopWallpaperEngineFrame_.reset();
     waitingForWallpaperEngineFrame_ = false;
-}
-
-RECT Window::OptionBoundsForTesting(
-    OptionSetting setting, bool value) const
-{
-    const auto match = std::find_if(
-        optionHits_.begin(), optionHits_.end(),
-        [&](const OptionHit& hit) {
-            return hit.setting == setting && hit.value == value;
-        });
-    return match == optionHits_.end() ? RECT{} : match->bounds;
 }
 
 std::wstring Window::ModelIdentity(const Model& model) const
@@ -1552,8 +1538,6 @@ bool Window::RenderCurrent(bool playEntrance)
     int controlsY = cardRect_.bottom;
     previousButton_ = {};
     nextButton_ = {};
-    previousGlyphRect_ = {};
-    nextGlyphRect_ = {};
     pagerRect_ = {};
     if (pagerHeight)
     {
@@ -1573,23 +1557,20 @@ bool Window::RenderCurrent(bool playEntrance)
             palette.hoverBackground, palette.separator, controlCoverage.data());
         DrawCenteredGlyph(dc, glyphFont,
             currentCard_ > 0 ? palette.text : palette.disabledText,
-            L'\u2039', previousButton_, previousGlyphRect_);
+            L'\u2039', previousButton_);
         DrawCenteredText(dc, bodyFont, palette.text,
             std::to_wstring(currentCard_ + 1) + L" / " +
                 std::to_wstring(model_.cards.size()), statusRect);
         DrawCenteredGlyph(dc, glyphFont,
             currentCard_ + 1 < model_.cards.size()
                 ? palette.text : palette.disabledText,
-            L'\u203a', nextButton_, nextGlyphRect_);
+            L'\u203a', nextButton_);
         controlsY = pagerRect_.bottom;
     }
 
-    metadataRect_ = {};
     if (metadataHeight)
     {
         controlsY += gap;
-        metadataRect_ = { padding, controlsY, width_ - padding,
-            controlsY + metadataHeight };
         const int metadataLeft = padding;
         const int metadataRight = width_ - padding;
         int metadataY = controlsY;
@@ -1733,9 +1714,6 @@ bool Window::RenderCurrent(bool playEntrance)
         }
     }
 
-    // Per-pixel alpha owns the rounded outline.
-    if (paintObserverForTesting_) paintObserverForTesting_(pixels, width_, height_);
-
     std::optional<modern_menu::SubmenuEntrance> motion;
     if (opening_)
         motion = opening_->motion;
@@ -1764,7 +1742,6 @@ bool Window::RenderCurrent(bool playEntrance)
     }
     if (updated)
     {
-        committedPositions_.push_back(destination);
         if (motion)
         {
             if (!opening_) opening_ = std::make_unique<OpeningFrame>(*motion);

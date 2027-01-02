@@ -1,4 +1,7 @@
 #include "window_support_runtime.h"
+#include "window_capabilities.h"
+#include "window_support_protocol.h"
+#include "window_support_pointer_metadata.h"
 #include "window_taskbar_proxy.h"
 #include "window_support_authorization.h"
 #include "window_support_security.h"
@@ -9,14 +12,21 @@
 #include "window_operation_failures.h"
 #include "platform/operation_feedback.h"
 
+#include <windows.h>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
-#include <cstddef>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdint>
 #include <deque>
+#include <functional>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>

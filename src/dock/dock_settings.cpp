@@ -1220,18 +1220,6 @@ public:
         return applied;
     }
 
-    SystemTaskbarBackdropRuntimeState RuntimeState()
-    {
-        std::lock_guard lock(mutex_);
-        if (!state_ || !state_->enabled)
-            return SystemTaskbarBackdropRuntimeState::Disabled;
-        if (state_->status >= snowdesktop::taskbar_hook::kStatusApplied)
-            return SystemTaskbarBackdropRuntimeState::Active;
-        if (state_->status < snowdesktop::taskbar_hook::kStatusIdle)
-            return SystemTaskbarBackdropRuntimeState::Failed;
-        return SystemTaskbarBackdropRuntimeState::Loading;
-    }
-
     LONG DrainAutoHideTrace(std::array<snowdesktop::taskbar_hook::AutoHideTraceRecord,
         snowdesktop::taskbar_hook::kAutoHideTraceCapacity>& records, LONG& dropped)
     {

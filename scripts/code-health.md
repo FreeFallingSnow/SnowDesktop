@@ -45,7 +45,8 @@ python -B scripts/code_health.py contracts --release v1.0.21.0 --widget-checks
 ```
 
 - `cleanup` 复用工程清单，再看标识符只出现一次的函数和成员、停用分支、引用较少的 IPC 设置、资源 ID、图片和语言键。核对同名符号、注册表、回调、动态键与打包消费者。词法结果仅供复核。
-  菜单和快速导航图标按 `sources.json` 核对 SVG、PNG 摘要，图标主题预览按来源表核对矢量路径。再查 `resource.rc` 注册、资源 ID 定义及使用方。匹配的图源只列入 `evidence.verifiedIconSources`。缺文件、摘要不符、派生关系或注册异常列为 `image-source-mismatch` 待核实。旧报告缺少 `scope.iconSources` 时另存新基线。
+  菜单和快速导航图标按 `sources.json` 核对 SVG、PNG 摘要，图标主题预览按来源表核对矢量路径。再查 `resource.rc` 注册、资源 ID 定义及使用方。匹配的图源只列入 `evidence.verifiedIconSources`。缺文件、摘要不符、派生关系或注册异常列为 `image-source-mismatch` 待核实。
+  语言键优先查直接字面量，再查 CMake 生成、Workshop Manager 的唯一英文反查、边缘光参数、桌面样式、星期、投影模式和面板枚举循环。`evidence.indirectLanguageKeys` 列出间接使用的位置与方式。只有前缀匹配时仍需复核。此检查不验证译文质量或运行时可达性。检查口径变更时另存新基线。
 - `logic` 从现有主工程提取 Release x64 的 C++20 参数。用 `--project` 指定共享源码所属目标名，可重复传 `--unit`。结合 Clang 不可达与恒定条件诊断、clang-tidy 和静态分析器检查分支、赋值、空指针、未初始化、移动、所有权及直接包含。核对前置条件是否排除主路径，不能根据一条提示断言必走回退。非标准单文件参数、解析错误或版本不匹配时回到真实工程复查。
 - `structure` 使用下文的 Lizard 和 jscpd，按 `--ccn` 筛选复杂函数（默认 20），对照重复片段两端和生成工程的目标引用及环。包含和职责检查复用 `code_health_architecture.py` 的 `scan()`，缺失时报告未覆盖。引用也可能仅约束构建顺序。
 - `contracts` 对照 Lua 注册、回调、声明、功能、清单读写、内置包权限、命令、控制协议、设置反射和指导。可选 `--release` 使用本地版本标签，仅静态读取。比较删除、疑似改名、参数必填性、约束、类型、初始值和权限变化，核对 `evidence.uncompared` 中缺少的旧格式。可选 `--widget-checks` 复用现有 Release 的 `api-contract`、`docs --list feature`、`docs --check` 和 `scripts/widget-api-check.ps1`。二进制与源码分别判断。动态注册、嵌套校验、迁移及运行语义仍需核查。

@@ -1380,18 +1380,6 @@ struct DockPagePresenter::Impl
         return result;
     }
 
-    std::vector<ColorControl*> AllColorControls()
-    {
-        std::vector<ColorControl*> result(
-            colorControls.begin(), colorControls.end());
-        for (DynamicRuleControl* rule : dynamicRules)
-        {
-            result.push_back(&rule->backgroundColor);
-            result.push_back(&rule->borderColor);
-        }
-        return result;
-    }
-
     void StopCardHighlights() noexcept
     {
         try

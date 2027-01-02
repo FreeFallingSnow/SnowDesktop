@@ -371,8 +371,6 @@ public:
     using QuickNavigationHoverRegion = snowdesktop::quick_navigation::HoverRegion;
 
     // ── OO 系统访问器（Object-Oriented System Accessors）────
-    /** @brief 获取所有容器的引用（网格、部件等）。 @return 容器指针的 vector 引用 */
-    std::vector<std::unique_ptr<Container>>& GetContainers() { return containers_; }
     /** @brief 失效所有槽位缓存，下次GetSlots触发重建（底栏高度变化等场景） */
     void InvalidateAllWidgetSlots();
     /** @brief 获取所有面向对象项的常量引用。 @return Item 唯一指针 vector 的 const 引用 */
@@ -1996,10 +1994,6 @@ private:
     bool CanCurrentDragUseCollectionPopup() const;
     /** @brief 更新集合弹出面板的悬停停留计时。 @param point 当前鼠标位置 */
     void UpdateCollectionPopupDwell(POINT point);
-    /** @brief 记录集合停留链路的低噪声状态切换，供实机拖放排查。 */
-    void TraceCollectionPopupDwell(const wchar_t* stage,
-        const wchar_t* hit, POINT point,
-        size_t candidate = static_cast<size_t>(-1));
     void EnsureCollectionPopupDwellTimerArmed();
     void CancelCollectionPopupDwell();
     /** Passive hover uses live hit testing and never shares drag dwell state. */
@@ -2482,7 +2476,6 @@ private:
     void SetItemIconSize(float value);
     /** @brief 轻量预览页面级图标大小，不保存布局。 */
     void PreviewItemIconSize(float value);
-    float GetItemIconSizeScale() const { return itemIconSizeScale_; }
     /** @brief 调整图标间距比例。 @param delta 间距增量 */
     void AdjustIconSpacing(float delta);
     /** @brief 设置图标标题字号（cu）。 @param valueCu cu 字号 */
@@ -2493,7 +2486,6 @@ private:
     void SetListItemFontSize(float valueCu);
     /** @brief 实时预览组件列表字号，不保存布局。 */
     void PreviewListItemFontSize(float valueCu);
-    float GetListItemFontSize() const { return listItemFontSizeCu_; }
     /** @brief 设置扇形展开标题字号（cu）。 */
     void SetFanTitleFontSize(float valueCu);
     /** @brief 实时预览扇形展开标题字号，不保存布局。 */
@@ -3636,11 +3628,6 @@ private:
     bool TryActivateDockPopupFromMenuPointerPress(
         POINT desktopPoint, POINT screenPoint,
         bool suppressPointerRelease);
-    bool IsDockFolderPopupOpen() const
-    {
-        return dockFolderPopupOpen_ &&
-            popupAnimation_.IsInteractive();
-    }
     bool IsCollectionPopupInteractive() const
     {
         return GetOpenPopupWidget() != nullptr &&
@@ -4327,7 +4314,6 @@ private:
     DockSettings dockSettings_;
     PersonalizationSettings personalizationSettings_ =
         PersonalizationSettings::DarkPreset();
-    bool dockSettingsLayoutCommitPending_ = false;
     CategorySettings categorySettings_ = CategorySettings::Defaults();
 
     bool collectionPopupLightTheme_ = false;
@@ -5040,7 +5026,6 @@ private:
     GridSpan widgetPreviewSpan_{};
     snowdesktop::widget_composition_layer_rules::WidgetDragFeedbackState
         presentedWidgetDragFeedback_{};
-    bool widgetPreviewOccupied_ = false;
     // Native cards own capture outside the software desktop's pointer session.
     std::wstring nativeStorageDragId_;
     bool widgetDockTarget_ = false;
@@ -5341,7 +5326,6 @@ private:
 
     /** @name 拖拽提示窗口 */
     /** @{ */
-    std::wstring dragHint_;
     HWND hintHwnd_ = nullptr;
     snowdesktop::NativeTooltip dragTooltip_;
     /** @brief 使拖拽提示的文字和绘制缓存失效。 */
@@ -5493,9 +5477,6 @@ private:
     bool popupMouseLeaveTimerArmed_ = false;
     bool popupHoverTimerArmed_ = false;
     bool collectionPopupDwellTimerArmed_ = false;
-    bool collectionPopupDwellTimerObserved_ = false;
-    std::wstring collectionPopupDwellTraceSignature_;
-    DWORD collectionPopupDwellTraceTick_ = 0;
     size_t collectionGroupTabDwellWidgetIndex_ =
         static_cast<size_t>(-1);
     std::wstring collectionGroupTabDwellId_;

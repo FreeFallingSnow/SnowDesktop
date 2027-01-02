@@ -42,13 +42,6 @@ std::optional<ViewRect> IntersectLogicalSlotFrames(
     return ViewRect{ left, top, right - left, bottom - top };
 }
 
-bool LogicalSlotScrollContainer(ViewNodeType type)
-{
-    return type == ViewNodeType::Scroll ||
-        type == ViewNodeType::VirtualList ||
-        type == ViewNodeType::VirtualGrid;
-}
-
 RECT LogicalSlotClientRect(const LuaWidget& widget, const ViewRect& frame)
 {
     RECT result{

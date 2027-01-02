@@ -191,42 +191,6 @@ public:
     void Close();
     bool IsOpen() const;
     HWND Handle() const { return hwnd_; }
-    const std::vector<POINT>& CommittedPositionsForTesting() const
-    {
-        return committedPositions_;
-    }
-    RECT OptionBoundsForTesting(
-        OptionSetting setting, bool value) const;
-    RECT ApplyBoundsForTesting() const { return applyRect_; }
-    RECT CardBoundsForTesting() const { return cardRect_; }
-    RECT PreviewBoundsForTesting() const { return previewRect_; }
-    RECT MetadataBoundsForTesting() const { return metadataRect_; }
-    RECT CloseBoundsForTesting() const { return closeRect_; }
-    RECT PreviousBoundsForTesting() const { return previousButton_; }
-    RECT PreviousGlyphBoundsForTesting() const
-    {
-        return previousGlyphRect_;
-    }
-    RECT NextBoundsForTesting() const { return nextButton_; }
-    RECT NextGlyphBoundsForTesting() const { return nextGlyphRect_; }
-    bool BlurEnabledForTesting() const { return blurEnabled_; }
-    bool HasWallpaperEngineCacheForTesting() const
-    {
-        return wallpaperEngineCache_ &&
-            !wallpaperEngineCache_->pixels.empty();
-    }
-    bool WaitingForWallpaperEngineFrameForTesting() const
-    {
-        return waitingForWallpaperEngineFrame_;
-    }
-    std::size_t CardFrameCacheBytesForTesting() const
-    {
-        return cardFrameCacheBytes_;
-    }
-    void SetPaintObserverForTesting(std::function<void(const std::uint32_t*, int, int)> observer)
-    {
-        paintObserverForTesting_ = std::move(observer);
-    }
 
 private:
     enum class WallpaperBackdropLoadResult
@@ -258,7 +222,6 @@ private:
         HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
 
     HWND hwnd_ = nullptr;
-    std::function<void(const std::uint32_t*, int, int)> paintObserverForTesting_;
     int width_ = 0;
     int height_ = 0;
     Model model_;
@@ -270,11 +233,8 @@ private:
     RECT pagerRect_{};
     RECT cardRect_{};
     RECT previewRect_{};
-    RECT metadataRect_{};
     RECT applyRect_{};
     RECT closeRect_{};
-    RECT previousGlyphRect_{};
-    RECT nextGlyphRect_{};
     struct OptionHit
     {
         RECT bounds{};
@@ -330,7 +290,6 @@ private:
     std::shared_ptr<const widget_preview::Wallpaper>
         desktopWallpaperEngineFrame_;
     bool waitingForWallpaperEngineFrame_ = false;
-    std::vector<POINT> committedPositions_;
 };
 
 } // namespace snowdesktop::component_preview
