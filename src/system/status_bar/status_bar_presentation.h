@@ -1,7 +1,7 @@
 #pragma once
 #include "status_bar_settings_types.h"
 #include "ui/render/native_tooltip_state.h"
-#include "widget/data/widget_gpu_sampler.h"
+#include "widget/data/widget_gpu_presentation.h"
 #include <windows.h>
 #include <algorithm>
 #include <cmath>
@@ -25,10 +25,7 @@ inline std::wstring StatusBarHardwareQuantity(std::optional<double> value, const
 inline const widget_runtime::WidgetGpuAdapterDataSnapshot* StatusBarPrimaryGpu(
     std::span<const widget_runtime::WidgetGpuAdapterDataSnapshot> adapters)
 {
-    const auto found = std::max_element(adapters.begin(), adapters.end(), [](const auto& left, const auto& right) {
-        return left.dedicatedMemoryBytes < right.dedicatedMemoryBytes;
-    });
-    return found == adapters.end() ? nullptr : &*found;
+    return widget_runtime::PrimaryGpuByDedicatedMemory(adapters);
 }
 
 inline std::string_view StatusBarGpuPreferenceKey(const widget_runtime::WidgetGpuAdapterDataSnapshot& adapter)

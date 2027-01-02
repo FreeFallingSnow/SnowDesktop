@@ -1,9 +1,19 @@
 #pragma once
 #include "widget_gpu_sampler.h"
 #include <algorithm>
+#include <span>
 
 namespace snowdesktop::widget_runtime
 {
+inline const WidgetGpuAdapterDataSnapshot* PrimaryGpuByDedicatedMemory(
+    std::span<const WidgetGpuAdapterDataSnapshot> adapters)
+{
+    const auto found = std::max_element(adapters.begin(), adapters.end(), [](const auto& left, const auto& right) {
+        return left.dedicatedMemoryBytes < right.dedicatedMemoryBytes;
+    });
+    return found == adapters.end() ? nullptr : &*found;
+}
+
 // Deduplicate topology by identity, never by display name or sample validity.
 // A real card remains selectable while warming up or temporarily unavailable.
 inline std::vector<WidgetGpuAdapterDataSnapshot> PresentGpuAdapters(

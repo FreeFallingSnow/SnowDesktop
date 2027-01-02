@@ -2,7 +2,7 @@
 
 #include "thermal_reading.h"
 #include "thermal_reader.h"
-#include "system/status_bar/status_bar_presentation.h"
+#include "widget/data/widget_gpu_presentation.h"
 #include "widget/data/widget_system_data_provider.h"
 #include <utility>
 #include <chrono>
@@ -48,7 +48,7 @@ class ThermalDetection
             missing(uninstall, KEY_WOW64_64KEY) && missing(uninstall, KEY_WOW64_32KEY);
     }
 
-    static ThermalReading Read(const Provider& provider, const StatusBarSettings& preference, bool settled,
+    static ThermalReading Read(const Provider& provider, bool settled,
         std::int64_t after, ThermalProbeResult& result)
     {
         using namespace std::chrono;
@@ -57,7 +57,7 @@ class ThermalDetection
         const auto now = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
         const auto fresh = [now, after](auto stamp) { return stamp > after && stamp <= now && now - stamp <= 4000; };
         const auto* selected = gpu && fresh(gpu->timestampMs)
-            ? StatusBarPreferredGpu(gpu->adapters, preference) : nullptr;
+            ? widget_runtime::PrimaryGpuByDedicatedMemory(gpu->adapters) : nullptr;
         const bool hasCpu = cpu && fresh(cpu->timestampMs);
         const bool hasGpu = selected && !gpu->warmingUp &&
             (selected->vendor == 0x1002 || selected->vendor == 0x10de || selected->vendor == 0x8086);
@@ -65,7 +65,7 @@ class ThermalDetection
         const bool gpuOk = selected && selected->ReadTemperature().has_value() && hasGpu;
         if (!(cpuOk && gpuOk) && !settled) return ThermalReading::Checking;
 
-        // Keep model and source from the same check, even if selection changes later.
+        // Probe the primary GPU independently of legacy preferences or any widget selection.
         result.cpuName = Provider::CpuModelName();
         if (selected) result.gpuName = selected->name;
         if (cpuOk) result.cpuSource = cpu->metrics.temperatureSource;
@@ -80,7 +80,7 @@ class ThermalDetection
     }
 
 public:
-    ThermalProbeResult Query(const std::shared_ptr<Provider>& provider, const std::string& gpuId,
+    ThermalProbeResult Query(const std::shared_ptr<Provider>& provider,
         bool start, bool authorizationChanged)
     {
         if (authorizationChanged)
@@ -98,15 +98,12 @@ public:
         }
         try
         {
-            worker_ = std::jthread([this, provider, gpuId, authorizationChanged](std::stop_token stop) {
+            worker_ = std::jthread([this, provider, authorizationChanged](std::stop_token stop) {
                 using namespace std::chrono_literals;
                 constexpr auto consumer = "settings.thermal";
                 ThermalProbeResult sample;
                 try
                 {
-                    StatusBarSettings preference;
-                    preference.gpu = true;
-                    preference.gpuAdapterId = gpuId;
                     const auto after = authorizationChanged ? std::chrono::duration_cast<std::chrono::milliseconds>(
                         std::chrono::system_clock::now().time_since_epoch()).count() : 0;
                     provider->StartTopic(consumer, "system.cpu.telemetry", 1000ms);
@@ -119,7 +116,7 @@ public:
                     std::unique_lock lock(mutex);
                     while (!stop.stop_requested())
                     {
-                        sample.state = Read(*provider, preference, std::chrono::steady_clock::now() >= deadline, after, sample);
+                        sample.state = Read(*provider, std::chrono::steady_clock::now() >= deadline, after, sample);
                         if (sample.state != ThermalReading::Checking) break;
                         wake.wait_for(lock, stop, 500ms, [] { return false; });
                     }
