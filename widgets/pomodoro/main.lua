@@ -17,6 +17,14 @@ local function panelOptions(options)
     return options
 end
 
+local function dockPanelOptions()
+    return panelOptions({
+        title = l10n.tr("lua_widget.pomodoro.name"),
+        width = PANEL_WIDTH,
+        height = PANEL_HEIGHT,
+    })
+end
+
 local fluent = {
     speaker = utf8.char(0xEB42), -- speaker_2_20_regular
     muted = utf8.char(0xEB4A), -- speaker_mute_20_regular
@@ -460,9 +468,6 @@ local function renderBar(context)
         registerRegion("pomodoro.bar.openPanel", splitX, splitY,
             width - splitX, height - splitY,
             "pomodoro.openPanel", panelLabel, panelLabel .. " · " .. stateText)
-    elseif dock then
-        registerRegion("pomodoro.bar", 0, 0, width, height,
-            action, actionLabel, actionLabel .. " · " .. stateText)
     else
         registerRegion("pomodoro.bar", 0, 0, width, height, nil, nil, stateText)
     end
@@ -704,11 +709,7 @@ local function event(_context, model, value)
     end
     if value.kind ~= "action" then return end
     if value.id == "pomodoro.openPanel" then
-        widget.openPanel(panelOptions({
-            title = l10n.tr("lua_widget.pomodoro.name"),
-            width = PANEL_WIDTH,
-            height = PANEL_HEIGHT,
-        }))
+        widget.openPanel(dockPanelOptions())
     elseif value.id == "pomodoro.sound" then
         if not soundEnabled() and
             not widget.hasPermission("audio.playback") then
@@ -808,7 +809,6 @@ descriptor = {
     name = l10n.tr("lua_widget.pomodoro.name"),
     useCustomStyle = true,
     followPersonalizationDefault = true,
-    bottomBarHover = false,
     bg = 0x151A21,
     border = 0xFFFFFF,
     alpha = 0.42,
@@ -817,6 +817,13 @@ descriptor = {
     setup = setup,
     view = buildView,
     panel = buildView,
+    previewSurface = function(context, _, surface, variant)
+        if variant ~= nil then return nil end
+        if context.surface == "dock" and (surface == "dock-panel" or surface == "dock-panel-vertical") then
+            return dockPanelOptions()
+        end
+        return nil
+    end,
     statusBar = {
         glyph = fluent.timer,
         size = barSize,

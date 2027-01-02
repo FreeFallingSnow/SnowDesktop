@@ -55,6 +55,7 @@
     "settings.select.localizedOptions",
     "widget.barChoices",
     "interaction.region",
+    "interaction.region.clip",
     "interaction.contextMenu",
     "interaction.contextMenu.submenu",
     "interaction.contextMenu.keepOpen",

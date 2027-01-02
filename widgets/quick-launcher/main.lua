@@ -239,17 +239,8 @@ local function syncQueryAndSources(model)
 end
 
 local function registerRegion(key, shape, events, label, viewport)
-    if viewport then
-        local left, top = math.max(shape.x, viewport.x), math.max(shape.y, viewport.y)
-        local right = math.min(shape.x + shape.width, viewport.x + viewport.width)
-        local bottom = math.min(shape.y + shape.height, viewport.y + viewport.height)
-        if right <= left or bottom <= top then return end
-        if left ~= shape.x or top ~= shape.y or right ~= shape.x + shape.width or bottom ~= shape.y + shape.height then
-            shape = { type = "rect", x = left, y = top, width = right - left, height = bottom - top }
-        end
-    end
     interaction.region({
-        key = key, shape = shape, cursor = "hand", events = events,
+        key = key, shape = shape, clip = viewport, cursor = "hand", events = events,
         accessibility = { role = "listitem", label = label },
     })
 end
@@ -350,7 +341,7 @@ local function render(context, model)
     local scrollViewport = { type = "rect", x = 0, y = listTop,
         width = width, height = viewportHeight }
     local scroll = interaction.scrollList({
-        key = "quick-results", shape = scrollViewport,
+        key = "quick-results", shape = scrollViewport, scrollbarLayout = "overlay",
         inset = contentInset, contentHeight = math.max(0, contentHeight),
     })
     viewport = scroll.content

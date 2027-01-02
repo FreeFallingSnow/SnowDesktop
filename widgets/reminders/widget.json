@@ -483,6 +483,7 @@
     "interaction.pointerActions",
     "interaction.pointerCapture",
     "interaction.region",
+    "interaction.region.clip",
     "interaction.scrollList",
     "lifecycle.event",
     "lifecycle.model",

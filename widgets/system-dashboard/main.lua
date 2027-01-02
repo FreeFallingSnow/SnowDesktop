@@ -289,7 +289,7 @@ local function dashboard(context, model)
     local overflow = horizontal or rows > down
     if overflow then
         local viewport = {type = "rect", x = 0, y = top - pad, width = w, height = h - top + pad}
-        local spec = {key = "dashboard.cards", shape = viewport, inset = pad}
+        local spec = {key = "dashboard.cards", shape = viewport, scrollbarLayout = "overlay"}
         if horizontal then
             spec.orientation = "horizontal"
             spec.contentWidth = w + (columns - across) * (cellW + gap)
@@ -297,14 +297,6 @@ local function dashboard(context, model)
             spec.contentHeight = viewport.height + (rows - down) * (cellH + gap)
         end
         local scroll = interaction.scrollList(spec)
-        if horizontal then
-            innerHeight = scroll.content.height
-            cellH = (innerHeight - (down - 1) * gap) / down
-        else
-            innerWidth = scroll.content.width
-            cellW = (innerWidth - (across - 1) * gap) / across
-        end
-        if cellW <= 0 or cellH <= 0 then return end
         local signature = table.concat(visible, ",") .. ":" .. scroll.orientation .. ":" .. down .. ":" .. across
         if scrollLayouts[placement] ~= signature then
             scroll.offset = interaction.setScrollOffset(spec.key, 0)
@@ -452,7 +444,7 @@ return widget.define({
         if request.id == "reading.menu" then return barMenu(context) end
         return dashboardMenu(model, request)
     end,
-    statusBar = bar, dock = bar, panel = details.render,
+    statusBar = bar, dock = bar, panel = details.render, previewSurface = details.previewSurface,
     event = function(context, model, event)
         if barAction(context, event) or details.action(model, event) then return end
         if event.kind == "schedule" and event.id == "cards.rotate" and next(rotating) then

@@ -1187,8 +1187,8 @@ local function render(_context, model)
     local horizontalGap = layout.cu(4)
     local verticalGap = layout.cu(4)
     local availableWidth = math.max(1, viewportWidth - inset * 2)
-    local cardWidth = math.max(1, math.floor((availableWidth -
-        horizontalGap * (columns - 1)) / columns))
+    local cardWidth = math.max(1, (availableWidth -
+        horizontalGap * (columns - 1)) / columns)
     local function layoutCards(cardList, ordered)
         local cells, packed, signature
         if horizontal then
@@ -1249,7 +1249,8 @@ local function render(_context, model)
     model.previousLayout = layoutKey
     local viewportShape = { type = "rect", x = 0, y = 0,
         width = viewportWidth, height = viewportHeight }
-    local scrollSpec = { key = "system.cards", shape = viewportShape }
+    -- The thumb floats above the card edges. Keep grid and drag frames identical.
+    local scrollSpec = { key = "system.cards", shape = viewportShape, scrollbarLayout = "overlay" }
     if horizontal then
         scrollSpec.orientation = "horizontal"
         scrollSpec.contentWidth = contentMain
@@ -1257,23 +1258,7 @@ local function render(_context, model)
         scrollSpec.contentHeight = contentMain
     end
     local scroll = interaction.scrollList(scrollSpec)
-    -- Keep the packing order and the scrolling axis stable. The last column
-    -- or row must leave the thumb hit area clear, including during a drag.
     local area = scroll.content
-    if area.width <= 0 or area.height <= 0 then return end
-    if scroll.maximum > 0 then
-        local function fitCrossAxis(items)
-            for _, frame in ipairs(items) do
-                if horizontal then
-                    frame.h = math.max(1, math.min(frame.h, area.height - frame.y))
-                else
-                    frame.w = math.max(1, math.min(frame.w, area.width - frame.x))
-                end
-            end
-        end
-        fitCrossAxis(restingFrames)
-        if frames ~= restingFrames then fitCrossAxis(frames) end
-    end
     if resetScroll then
         scroll.offset = interaction.setScrollOffset("system.cards", 0)
     end
@@ -1328,14 +1313,10 @@ local function render(_context, model)
                     draw.strokeRect(x, y, w, h, palette.cardText,
                         layout.cu(10), layout.cu(1.5), 0.85)
                 else
-                    local left = math.max(0, x)
-                    local top = math.max(0, y)
-                    local right = math.min(area.width, x + w)
-                    local bottom = math.min(area.height, y + h)
                     local region = {
                         key = "system.card." .. card.id,
-                        shape = { type = "rect", x = left, y = top,
-                            width = right - left, height = bottom - top },
+                    shape = { type = "rect", x = x, y = y, width = w, height = h },
+                    clip = area,
                         events = dragEvents(card.id),
                         accessibility = { role = "group", label = card.title },
                     }
@@ -1649,7 +1630,6 @@ return widget.define({
     useCustomStyle = true,
     followPersonalizationDefault = true,
     showTitle = false,
-    bottomBarHover = true,
     bg = style.bg,
     border = style.border,
     alpha = style.alpha,

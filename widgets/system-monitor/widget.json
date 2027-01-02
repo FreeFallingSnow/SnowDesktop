@@ -1113,6 +1113,7 @@
     "interaction.contextMenu",
     "interaction.pointerActions",
     "interaction.region",
+    "interaction.region.clip",
     "interaction.scrollList",
     "layout.relativeUnits",
     "lifecycle.event",

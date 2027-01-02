@@ -681,7 +681,6 @@ descriptor = {
     useCustomStyle = true,
     followPersonalizationDefault = true,
     showTitle = false,
-    bottomBarHover = false,
     bg = 0x151A21,
     border = 0xFFFFFF,
     alpha = 0.40,

@@ -119,22 +119,26 @@ function draft.clear()
     storage.transaction(draft.clearTransaction)
 end
 
-function draft.startNew(date, today)
+function draft.newFields(date, today)
     local startMinutes = 540
     if date == today then
         local now = time.parts()
         startMinutes = math.min(1410,
             math.floor((now.hour * 60 + now.min + 29) / 30) * 30)
     end
+    return {
+        [keys.title] = "", [keys.date] = date, [keys.allDay] = "0",
+        [keys.startTime] = draft.formatTime(startMinutes),
+        [keys.endTime] = draft.formatTime(math.min(1439, startMinutes + 60)),
+        [keys.reminder] = "15", [keys.mode] = "new",
+    }
+end
+
+function draft.startNew(date, today)
+    local fields = draft.newFields(date, today)
     storage.transaction(function(tx)
         draft.clearTransaction(tx)
-        tx:set(keys.title, "")
-        tx:set(keys.date, date)
-        tx:set(keys.allDay, "0")
-        tx:set(keys.startTime, draft.formatTime(startMinutes))
-        tx:set(keys.endTime, draft.formatTime(math.min(1439, startMinutes + 60)))
-        tx:set(keys.reminder, "15")
-        tx:set(keys.mode, "new")
+        for key, value in pairs(fields) do tx:set(key, value) end
     end)
 end
 

@@ -76,8 +76,8 @@ function cardLayout.cardHeight(rows, visibleRows, baseHeight,
     baseHeight = math.max(1, math.floor(baseHeight or 1))
     if rows == 0 then return baseHeight end
     local fittedRows = math.min(rows, visibleRows)
-    local fillHeight = math.floor((viewportHeight - inset * 2 -
-        gap * (fittedRows - 1)) / fittedRows)
+    local fillHeight = (viewportHeight - inset * 2 -
+        gap * (fittedRows - 1)) / fittedRows
     -- The viewport owns its top/bottom insets and inter-row gaps. Keeping the
     -- full grid-cell height here clips the last card even when every row fits.
     if fillHeight <= baseHeight then return math.max(1, fillHeight) end
@@ -119,11 +119,11 @@ function cardLayout.contentHeight(rows, visibleRows, cardHeight, gap,
     local requested = viewportHeight
     rows = math.max(0, math.floor(rows or 0))
     visibleRows = math.max(1, math.floor(visibleRows or 1))
-    viewportHeight = math.max(1, math.ceil(tonumber(viewportHeight) or 1))
+    viewportHeight = cardLayout.hostExtent(viewportHeight)
     if rows == 0 or rows <= visibleRows then
         return cardLayout.hostExtent(requested)
     end
-    local measured = math.ceil(inset + rows * cardHeight +
+    local measured = cardLayout.hostExtent(inset + rows * cardHeight +
         (rows - 1) * gap + inset + (continuous and 0 or
             overflowShift(rows, visibleRows, cardHeight, gap, inset,
                 viewportHeight)))
@@ -146,7 +146,10 @@ function cardLayout.gridFrame(cell, cardWidth, cardHeight, gapX, gapY, inset,
         math.max(0, cell.columns - 1) * gapX
     local height = cell.rows * cardHeight +
         math.max(0, cell.rows - 1) * gapY
-    return x, y, width, height
+    -- Round shared grid edges once, distributing spare pixels across cells.
+    local left, top = math.floor(x + 0.5), math.floor(y + 0.5)
+    return left, top, math.floor(x + width + 0.5) - left,
+        math.floor(y + height + 0.5) - top
 end
 
 -- Packing stays row-major. Horizontal grids swap each card, pack down the

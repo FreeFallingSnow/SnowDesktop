@@ -208,29 +208,50 @@ local function clearDraft(model)
     model.confirmSeriesChange = false
 end
 
-local function openEditor(model)
+local function draftValue(model, key)
+    if model.previewDraft then return model.previewDraft[key] end
+    return storage.get(key)
+end
+
+local function editorPanelOptions(model)
     local title = model.upload and l10n.tr("lua_widget.agenda.upload") or
-        storage.get(draftKeys.mode) == "edit" and
+        draftValue(model, draftKeys.mode) == "edit" and
         l10n.tr("lua_widget.agenda.edit") or
         l10n.tr("lua_widget.agenda.add")
-    model.editorError = nil
-    widget.openPanel({
+    return {
         title = title,
         width = math.min(720, math.max(460, layout.cu(460))),
         height = math.min(820, math.max(520, layout.cu(540))),
-    })
+    }
+end
+
+local function openEditor(model)
+    model.editorError = nil
+    widget.openPanel(editorPanelOptions(model))
     model.panelOpen = true
+end
+
+local function detailsPanelOptions(model, item)
+    model.details = item
+    return {
+        title = l10n.tr("lua_widget.agenda.details"),
+        width = 400,
+        height = 300,
+    }
 end
 
 local function openDetails(model, item)
     if model.panelOpen or not item or not isReadOnly(item) then return end
-    model.details = item
-    widget.openPanel({
-        title = l10n.tr("lua_widget.agenda.details"),
-        width = 400,
-        height = 300,
-    })
+    widget.openPanel(detailsPanelOptions(model, item))
     model.panelOpen = true
+end
+
+local function prepareNew(model, date)
+    model.rule = draft.defaultRule(date)
+    model.scope = "single"
+    model.mode = "single"
+    model.targets = writableCalendars()
+    model.destination = nil
 end
 
 local function startNew(model)
@@ -241,11 +262,7 @@ local function startNew(model)
     end
     local date = selectedDate(model)
     draft.startNew(date, todayDate())
-    model.rule=draft.defaultRule(date)
-    model.scope="single"
-    model.mode="single"
-    model.targets = writableCalendars()
-    model.destination = nil
+    prepareNew(model, date)
     openEditor(model)
 end
 
@@ -316,15 +333,19 @@ local function deleteEvent(model, item, wholeSeries)
     end
 end
 
+local function deletePanelOptions(model, item, wholeSeries)
+    model.confirmDelete = {item = item, wholeSeries = wholeSeries}
+    model.editorError = nil
+    return {title = l10n.tr("lua_widget.agenda.delete"), width = 400, height = 240}
+end
+
 local function requestDelete(model, item, wholeSeries)
     if not item or not item.boundCalendarId then
         deleteEvent(model, item, wholeSeries)
         return
     end
     if model.panelOpen or model.pendingDeleteTask then return end
-    model.confirmDelete = {item = item, wholeSeries = wholeSeries}
-    model.editorError = nil
-    widget.openPanel({title = l10n.tr("lua_widget.agenda.delete"), width = 400, height = 240})
+    widget.openPanel(deletePanelOptions(model, item, wholeSeries))
     model.panelOpen = true
 end
 
@@ -355,18 +376,10 @@ local function showLinkFailure(model, reason)
 end
 
 local function registerRegion(key, shape, eventsValue, label, enabled, viewport)
-    if viewport then
-        local left, top = math.max(shape.x, viewport.x), math.max(shape.y, viewport.y)
-        local right = math.min(shape.x + shape.width, viewport.x + viewport.width)
-        local bottom = math.min(shape.y + shape.height, viewport.y + viewport.height)
-        if right <= left or bottom <= top then return end
-        if left ~= shape.x or top ~= shape.y or right ~= shape.x + shape.width or bottom ~= shape.y + shape.height then
-            shape = { type = "rect", x = left, y = top, width = right - left, height = bottom - top }
-        end
-    end
     interaction.region({
         key = key,
         shape = shape,
+        clip = viewport,
         cursor = enabled == false and "default" or "hand",
         enabled = enabled ~= false,
         events = eventsValue,
@@ -539,7 +552,7 @@ local function render(context, model)
         width = width, height = viewportHeight }
     local scroll = interaction.scrollList({
         key = "agenda.scroll",
-        shape = scrollViewport,
+        shape = scrollViewport, scrollbarLayout = "overlay",
         inset = pad, contentHeight = math.max(0, contentHeight),
     })
     viewport = scroll.content
@@ -648,11 +661,11 @@ local function panel(context, model)
     elseif model.datePicker then
         children={model.datePicker:view({rowHeight=row}),button("picker.back",l10n.tr("lua_widget.agenda.cancel"))}
     else
-        local title=storage.get(draftKeys.title) or ""
-        local date=storage.get(draftKeys.date) or ""
-        local start=storage.get(draftKeys.startTime) or ""
-        local finish=storage.get(draftKeys.endTime) or ""
-        local allDay=storage.get(draftKeys.allDay)=="1"
+        local title=draftValue(model,draftKeys.title) or ""
+        local date=draftValue(model,draftKeys.date) or ""
+        local start=draftValue(model,draftKeys.startTime) or ""
+        local finish=draftValue(model,draftKeys.endTime) or ""
+        local allDay=draftValue(model,draftKeys.allDay)=="1"
         local titleError=draft.trim(title)=="" and l10n.tr("lua_widget.agenda.invalid_title") or nil
         local dateError=model.mode~="dates" and not calendar.dateInfo(date) and l10n.tr("lua_widget.agenda.invalid_date") or nil
         local startMinutes,endMinutes=draft.parseTime(start),draft.parseTime(finish)
@@ -673,7 +686,7 @@ local function panel(context, model)
             if err then children[#children+1]=view.text({key=key..".error",text=err,height=row,fontSize=row*0.42,style={foreground="textSecondary"}}) end
         end
         field(draftKeys.title,title,l10n.tr("lua_widget.agenda.title"),titleError)
-        if (storage.get(draftKeys.mode) == "new" or model.upload) and #model.targets > 0 then
+        if (draftValue(model,draftKeys.mode) == "new" or model.upload) and #model.targets > 0 then
             local options = {}
             if not model.upload then
                 options[1] = {key="local",value="local",label=l10n.tr("lua_widget.agenda.local_calendar")}
@@ -684,7 +697,7 @@ local function panel(context, model)
             end
             selectField("destination",l10n.tr("lua_widget.agenda.destination"),model.destination or "local",options)
         end
-        if (storage.get(draftKeys.mode)=="new" or model.seriesDefinition) then
+        if (draftValue(model,draftKeys.mode)=="new" or model.seriesDefinition) then
             if model.seriesDefinition then
                 selectField("scope",l10n.tr("lua_widget.agenda.scope"),model.scope,{
                     {key="occurrence",value="occurrence",label=l10n.tr("lua_widget.agenda.scope_occurrence")},
@@ -806,8 +819,8 @@ local function panel(context, model)
             reminders[#reminders+1]={key=key,value=key,label=reminderLabel(minutes)}
         end
         selectField("reminder",l10n.tr("lua_widget.agenda.reminder"),
-            storage.get(draftKeys.reminder) or "15",reminders)
-        field(draftKeys.notes,storage.get(draftKeys.notes) or "",l10n.tr("lua_widget.agenda.notes"),nil,true)
+            draftValue(model,draftKeys.reminder) or "15",reminders)
+        field(draftKeys.notes,draftValue(model,draftKeys.notes) or "",l10n.tr("lua_widget.agenda.notes"),nil,true)
         local err=editorErrorText(model.editorError)
         if err then children[#children+1]=view.text({key="agenda.save.error",text=err,height=row*2,fontSize=row*0.43,textWrap="wrap"}) end
         if model.confirmSeriesChange then
@@ -855,6 +868,46 @@ local function shiftSelectedDate(model, offset)
     end
 end
 
+local function prepareDatePicker(model)
+    if model.mode=="dates" and model.rule then
+        model.datePicker=ui.datePicker({key="agenda.date",mode="multiple",value=model.rule.dates,
+            todayDate=todayDate(),allowClear=false})
+    else
+        model.datePicker=ui.datePicker({key="agenda.date",value=draftValue(model,draftKeys.date) or "",
+            todayDate=todayDate(),allowClear=false})
+    end
+end
+
+local function prepareTimePicker(model)
+    model.timePicker=ui.timePicker({key="agenda.time",mode="range",allowClear=false,
+        value={startTime=draftValue(model,draftKeys.startTime) or "",endTime=draftValue(model,draftKeys.endTime) or ""}})
+end
+
+local function previewSurface(_, model, surface, variant)
+    if surface ~= "panel" then return nil end
+    if variant == "details" or variant == "delete" then
+        for _, item in ipairs(events(model)) do
+            if variant == "details" and isReadOnly(item) then return detailsPanelOptions(model, item) end
+            if variant == "delete" and item.boundCalendarId and not isReadOnly(item) then
+                return deletePanelOptions(model, item, false)
+            end
+        end
+        return nil
+    end
+    if variant and variant ~= "new" and variant ~= "date" and variant ~= "time" then return nil end
+    local date = selectedDate(model)
+    model.previewDraft = draft.newFields(date, todayDate())
+    prepareNew(model, date)
+    if variant == "date" then
+        prepareDatePicker(model)
+        if not model.datePicker then return nil end
+    elseif variant == "time" then
+        prepareTimePicker(model)
+        if not model.timePicker then return nil end
+    end
+    return editorPanelOptions(model)
+end
+
 local function handlePanelAction(model, id)
     if id == "cancel" then
         widget.closePanel()
@@ -892,17 +945,10 @@ local function handlePanelAction(model, id)
         model.rule.monthDay=model.rule.monthDay==0 and (info and info.day or 1) or 0
         model.confirmSeriesChange=false;widget.invalidate()
     elseif id == "openDatePicker" then
-        if model.mode=="dates" and model.rule then
-            model.datePicker=ui.datePicker({key="agenda.date",mode="multiple",value=model.rule.dates,
-                todayDate=todayDate(),allowClear=false})
-        else
-            model.datePicker=ui.datePicker({key="agenda.date",value=storage.get(draftKeys.date) or "",
-                todayDate=todayDate(),allowClear=false})
-        end
+        prepareDatePicker(model)
         widget.invalidate()
     elseif id == "openTimePicker" then
-        model.timePicker=ui.timePicker({key="agenda.time",mode="range",allowClear=false,
-            value={startTime=storage.get(draftKeys.startTime) or "",endTime=storage.get(draftKeys.endTime) or ""}})
+        prepareTimePicker(model)
         widget.invalidate()
     elseif id == "picker.back" then
         model.timePicker=nil
@@ -1212,7 +1258,6 @@ descriptor = {
     useCustomStyle = true,
     followPersonalizationDefault = true,
     showTitle = false,
-    bottomBarHover = false,
     bg = 0x151A21,
     border = 0xFFFFFF,
     alpha = 0.40,
@@ -1222,6 +1267,7 @@ descriptor = {
     setup = setup,
     render = render,
     panel = panel,
+    previewSurface = previewSurface,
     event = event,
     menu = menu,
     dispose = dispose,

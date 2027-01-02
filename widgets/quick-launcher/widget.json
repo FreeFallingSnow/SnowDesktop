@@ -328,6 +328,7 @@
     "interaction.contextMenu",
     "interaction.pointerActions",
     "interaction.region",
+    "interaction.region.clip",
     "interaction.scrollList",
     "lifecycle.event",
     "lifecycle.model",

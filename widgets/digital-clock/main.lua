@@ -133,7 +133,7 @@ local function render()
     local timeBaseSize = 28
     local secondaryBaseSize = 9
     local innerWidth = w * 0.88
-    local gap = h * 0.015
+    local gap = h * 0.015 * 0.35
     local lines = {
         { text = timeStr, size = timeBaseSize },
     }
@@ -177,17 +177,12 @@ local function render()
     end
 
     local y = (h - blockH) * 0.5
-    local secondaryGap = gap * 0.35
     for i = 1, #lines do
         local line = lines[i]
         local drawMaxW = line.metrics.width * 1.02
         draw.text(w * 0.5, y, line.text, line.size, textColor,
             drawMaxW, true, false, 0, textOpacity, nil, { x = "center" })
-        if i == 1 and #lines > 1 then
-            y = y + line.metrics.height + secondaryGap
-        else
-            y = y + line.metrics.height + gap
-        end
+        y = y + line.metrics.height + gap
     end
 end
 

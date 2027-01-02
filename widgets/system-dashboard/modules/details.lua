@@ -109,8 +109,8 @@ local function chart(data, scale, width, accent, grid)
     draw.popClip()
 end
 
-local function region(id, label, x, y, w, h, s)
-    interaction.region({key = id, cursor = "hand", tooltip = label,
+local function region(id, label, x, y, w, h, s, clip)
+    interaction.region({key = id, cursor = "hand", tooltip = label, clip = clip,
         shape = {type = "rect", x = x * s, y = y * s, width = w * s, height = h * s},
         events = {click = {id = id}}, accessibility = {role = "button", label = label}})
 end
@@ -121,8 +121,19 @@ local function height(data)
 end
 
 local choosing = false
-local function open(choice, data)
-    widget.openPanel({title = titles[choice], width = 440, height = height(data), showHeader = false, padding = 0})
+local function panelOptions(choice, model)
+    local data = content(choice, model)
+    return {title = titles[choice], width = 440, height = height(data), showHeader = false, padding = 0}
+end
+
+function details.previewSurface(context, model, surface, variant)
+    if variant ~= nil then return nil end
+    local status = context.surface == "statusBar" and surface == "status-panel"
+    local dock = context.surface == "dock" and (surface == "dock-panel" or surface == "dock-panel-vertical")
+    if (status or dock) and titles[context.barChoice] then
+        return panelOptions(context.barChoice, model)
+    end
+    return nil
 end
 
 function details.action(model, event)
@@ -131,7 +142,7 @@ function details.action(model, event)
     local choice = event.id:match("^details%.(%w+)$")
     if choice and titles[choice] then
         choosing = false
-        open(choice, content(choice, model))
+        widget.openPanel(panelOptions(choice, model))
         return true
     end
     if event.id == "gpu.select" then
@@ -181,7 +192,7 @@ function details.render(context, model)
                 draw.rect(16 * s, (top + 12) * s, 3 * s, 24 * s, accent, 1.5 * s)
             end
             text(item.name, 28, top, width - 56, 48, 14)
-            region("adapter." .. item.id, item.name, 16, top, width - 32, 48, s)
+            region("adapter." .. item.id, item.name, 16, top, width - 32, 48, s, scroll.content)
         end
         draw.popClip()
         return

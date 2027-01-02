@@ -359,13 +359,9 @@ local function dragEvents(id)
     }
 end
 
-local function clipShape(shape, viewport)
+local function visibleEditorRect(shape, viewport)
     local x, y = shape.x, shape.y
     local width, height = shape.width, shape.height
-    if shape.type == "circle" then
-        x, y = x - shape.radius, y - shape.radius
-        width, height = shape.radius * 2, shape.radius * 2
-    end
     local left = math.max(x, viewport.x)
     local top = math.max(y, viewport.y)
     local right = math.min(x + width, viewport.x + viewport.width)
@@ -379,12 +375,10 @@ end
 
 local function registerRegion(key, shape, cursor, events, accessibility,
     enabled, viewport, capturePointer)
-    -- Drawing clips do not clip immediate-mode hit regions in the host.
-    if viewport then shape = clipShape(shape, viewport) end
-    if not shape then return end
     interaction.region({
         key = key,
         shape = shape,
+        clip = viewport,
         cursor = cursor,
         events = events,
         accessibility = accessibility,
@@ -590,14 +584,15 @@ local function render(context, model)
     local first, last = taskLayout.visibleRange(rows, scroll.offset, viewportH)
     local selectedId = model.selectedId
 
-    draw.pushClip(viewportShape.x, listTop, viewportShape.width, viewportH,
+    -- Let the card background extend under the thumb. Keep controls and input in scroll.content.
+    local cardW = w - contentInset * 2
+    draw.pushClip(contentInset, listTop, cardW, viewportH,
         { scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 })
     for index = first, last do
         local row = rows[index]
         local task = row.task
         local cardH = row.height
         local cardY = listTop + row.top - scroll.offset
-        local cardW = viewportShape.width
         local rowKey = "task.row." .. task.id
         local selected = task.id == selectedId
         local rowHovered = interaction.isHovered(rowKey)
@@ -618,7 +613,7 @@ local function render(context, model)
         if not (model.drag and model.drag.active and model.drag.id == task.id) then
             registerRegion(rowKey, {
                 type = "roundedRect", x = contentInset, y = cardY,
-                width = cardW, height = cardH,
+                width = viewportShape.width, height = cardH,
                 radius = metrics.controlRadius,
             }, "hand", events, { role = "listitem", label = task.text .. ", " ..
                 urgencyLabels[task.priority] }, nil, viewportShape, not autoSort)
@@ -652,7 +647,7 @@ local function render(context, model)
         local measured = row.measured
         local textY = cardY + math.max(0, (cardH - measured.height) / 2)
         -- Expand equally around the text so focus keeps its origin and wrap width.
-        local editShape = clipShape({ type = "rect", x = textX - editPadding,
+        local editShape = visibleEditorRect({ type = "rect", x = textX - editPadding,
             y = textY - editPadding, width = editorW + 2 * editPadding,
             height = measured.height + 2 * editPadding }, viewportShape)
         local editing = selected and model.editingTaskId == task.id and
@@ -748,6 +743,10 @@ local function updateDrag(model, value)
     end
 end
 
+local function dockPanelOptions()
+    return { title = l10n.tr("lua_widget.reminders.name"), width = PANEL_WIDTH, height = PANEL_HEIGHT }
+end
+
 local function event(_context, model, value)
     if (value.kind == "visibility" and not value.visible) or value.kind == "resize" then
         cancelDrag(model)
@@ -790,11 +789,7 @@ local function event(_context, model, value)
     end
     if value.kind ~= "action" then return end
     if value.id == "task.openBarPanel" then
-        widget.openPanel({
-            title = l10n.tr("lua_widget.reminders.name"),
-            width = PANEL_WIDTH,
-            height = PANEL_HEIGHT,
-        })
+        widget.openPanel(dockPanelOptions())
         return
     end
     if automaticSorting() and type(value.id) == "string" and value.id:match("^task%.drag") then
@@ -1025,7 +1020,6 @@ descriptor = {
     useCustomStyle = true,
     followPersonalizationDefault = true,
     showTitle = false,
-    bottomBarHover = false,
     bg = 0x151A21,
     border = 0xFFFFFF,
     alpha = 0.42,
@@ -1035,6 +1029,12 @@ descriptor = {
     setup = setup,
     render = render,
     panel = render,
+    previewSurface = function(_, _, surface, variant)
+        if variant == nil and (surface == "dock-panel" or surface == "dock-panel-vertical") then
+            return dockPanelOptions()
+        end
+        return nil
+    end,
     statusBar = {
         glyph = fluent.taskList,
         size = barSize,

@@ -267,6 +267,14 @@ local function menu(_, _, request)
     })
 end
 
+local function dockPanelOptions()
+    return {
+        title = l10n.tr("lua_widget.screen_time.name"),
+        width = 380,
+        height = 280,
+    }
+end
+
 local function event(_, _, value)
     if value.kind ~= "action" then return end
     if value.id == "screenTime.switch" then
@@ -276,11 +284,7 @@ local function event(_, _, value)
     elseif value.id == "screenTime.open" then
         task.start("system.openSettings", { page = "screenTime" })
     elseif value.id == "screenTime.openBarPanel" then
-        widget.openPanel({
-            title = l10n.tr("lua_widget.screen_time.name"),
-            width = 380,
-            height = 280,
-        })
+        widget.openPanel(dockPanelOptions())
     end
 end
 
@@ -361,6 +365,13 @@ return widget.define({
     setup = setup,
     render = render,
     panel = render,
+    previewSurface = function(context, _, surface, variant)
+        if variant ~= nil then return nil end
+        if context.surface == "dock" and (surface == "dock-panel" or surface == "dock-panel-vertical") then
+            return dockPanelOptions()
+        end
+        return nil
+    end,
     dock = { size = dockSize, render = renderDock },
     statusBar = {
         mode = "placement",

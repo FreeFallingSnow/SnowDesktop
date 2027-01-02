@@ -239,17 +239,8 @@ local function errorText(model)
 end
 
 local function registerRegion(key, shape, events, label, enabled, viewport)
-    if viewport then
-        local left, top = math.max(shape.x, viewport.x), math.max(shape.y, viewport.y)
-        local right = math.min(shape.x + shape.width, viewport.x + viewport.width)
-        local bottom = math.min(shape.y + shape.height, viewport.y + viewport.height)
-        if right <= left or bottom <= top then return end
-        if left ~= shape.x or top ~= shape.y or right ~= shape.x + shape.width or bottom ~= shape.y + shape.height then
-            shape = { type = "rect", x = left, y = top, width = right - left, height = bottom - top }
-        end
-    end
     interaction.region({
-        key = key, shape = shape,
+        key = key, shape = shape, clip = viewport,
         cursor = enabled == false and "default" or "hand",
         enabled = enabled ~= false,
         events = events,
@@ -381,7 +372,7 @@ local function render(context, model)
     local rowHeight = itemHeight + itemGap
     local contentHeight = #model.articles * rowHeight - itemGap
     local scroll = interaction.scrollList({
-        key = "rss.scroll", shape = scrollViewport,
+        key = "rss.scroll", shape = scrollViewport, scrollbarLayout = "overlay",
         inset = listInset, contentHeight = math.max(0, contentHeight),
     })
     viewport = scroll.content
@@ -413,7 +404,7 @@ local function render(context, model)
             radius = rowRadius }, {
             doubleClick = { id = "rss.open", value = article.link },
             contextMenu = { id = "rss.menu", value = article.link },
-        }, article.title, article.link ~= "", scrollViewport)
+        }, article.title, article.link ~= "", viewport)
         local titleY = y + rowPadding
         -- The native marquee paints separately, so draw edge titles in the mask.
         if hovered and (((fadeTop == 0 or titleY >= listTop + fadeTop) and
@@ -575,7 +566,6 @@ descriptor = {
     name = l10n.tr("lua_widget.rss_reader.name"),
     useCustomStyle = true,
     followPersonalizationDefault = true,
-    bottomBarHover = false,
     bg = 0x0F172A,
     border = 0xFFFFFF,
     alpha = 0.38,
