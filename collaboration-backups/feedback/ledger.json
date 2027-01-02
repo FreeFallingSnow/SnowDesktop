@@ -2378,6 +2378,21 @@
       "rev": 5,
       "action": "update",
       "utc": "2027-01-02T11:01:34.880539+00:00"
+    },
+    {
+      "title": "文件交接后等待或冻结提交仍会中断",
+      "area": "文件与提交",
+      "priority": "P2",
+      "status": "open",
+      "summary": "批次5ceb915327594d8bae1b2b52379af03a修订2提交准备文件时中断。索引锁自然释放后原命令成功提交c493ac7d3，未清锁、未改动其他暂存项。",
+      "next": "检查认领提交在索引短暂占用时能否安全重试，保留路径和暂存身份校验。",
+      "proof": "git 报 .git/index.lock: File exists，Cannot prepare claimed path: src/app/render/app_bitmap_cache.cpp。核对锁已消失、暂存为空后重试成功。",
+      "source": "observed",
+      "task": "task-d30868eaf3d0483e9b35ff9750c482e6",
+      "id": "CF-025",
+      "rev": 6,
+      "action": "repeat",
+      "utc": "2027-01-02T11:51:19.199716+00:00"
     }
   ]
 }
