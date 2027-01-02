@@ -2422,6 +2422,22 @@
       "rev": 1,
       "action": "add",
       "utc": "2027-01-02T12:32:12.956621+00:00"
+    },
+    {
+      "area": "任务与等待",
+      "priority": "P2",
+      "status": "open",
+      "title": "按主题接手任务时 task-list 会返回大量无关的已关闭记录",
+      "summary": "接续组件开发时，用 task-list 查询 Lua 或组件相关的 displayName 和 progress，结果包含大量已关闭历史任务，经 PowerShell 关键词筛选后仍被终端截断。任务登记和构建正常。",
+      "next": "评估 task-list 增加仅活动任务与主题过滤、简短摘要的可选参数，保留完整账本查询。",
+      "proof": "lua-recent-0102 查找 widget-api-design-followthrough，task-list 经关键词筛选输出仍截断。后续已限制到指定 ID 和字段。",
+      "impact": "需在调用方先按状态、时间和字段裁剪再定位进行中任务。",
+      "source": "observed",
+      "task": "widget-api-design-followthrough",
+      "id": "CF-075",
+      "rev": 1,
+      "action": "add",
+      "utc": "2027-01-02T12:54:11.734402+00:00"
     }
   ]
 }
