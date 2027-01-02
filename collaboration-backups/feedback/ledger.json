@@ -2264,6 +2264,22 @@
       "rev": 3,
       "action": "update",
       "utc": "2027-01-02T05:22:08.621435+00:00"
+    },
+    {
+      "area": "任务与等待",
+      "priority": "P2",
+      "status": "open",
+      "title": "无需构建的新工具脚本在 begin 处等待已封口的编辑批次",
+      "summary": "scripts/build.bat begin architecture-current-scan 返回 editing phase; admission closed; not joined. editing peers audit-reachability。新增单独脚本不涉及其认领路径，计划 tool none Independent 尚无入口声明。",
+      "next": "沿原会话等下一批。可评估对非构建输入的独立分析工具在写入前声明路径并核对冲突，仍保护冻结输入。",
+      "impact": "须等其他编辑任务释放后才能写独立脚本，先做只读依赖核对。",
+      "source": "observed",
+      "task": "architecture-current-scan",
+      "batch": "af98f00cdacb4974b1e66ad4bf701735",
+      "id": "CF-072",
+      "rev": 1,
+      "action": "add",
+      "utc": "2027-01-02T10:20:34.975955+00:00"
     }
   ]
 }
