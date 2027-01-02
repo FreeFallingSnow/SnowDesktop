@@ -2332,6 +2332,21 @@
       "rev": 4,
       "action": "update",
       "utc": "2027-01-02T10:45:44.583123+00:00"
+    },
+    {
+      "title": "无需构建的新工具脚本在 begin 处等待已封口的编辑批次",
+      "area": "任务与等待",
+      "priority": "P2",
+      "status": "open",
+      "summary": "第一批因封口沿原 begin 等到新批次 c20d0285ed64443ca84c61020a0f72fc，claim 回执 beginWaitMs=550969。后续 055ed80eb30b47719979259b38428a35 内 tool none Independent 成功独立拆分，resultScope=participant，未启动宿主构建。",
+      "next": "本次等待已解除。保留待查项，分别评估封口前独立工具准入和原审查任务在已加入批次中未拆分的原因。",
+      "source": "observed",
+      "task": "architecture-current-scan",
+      "batch": "055ed80eb30b47719979259b38428a35",
+      "id": "CF-072",
+      "rev": 3,
+      "action": "update",
+      "utc": "2027-01-02T10:45:57.930397+00:00"
     }
   ]
 }
