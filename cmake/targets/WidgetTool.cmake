@@ -11,6 +11,7 @@ set(widget_declarations "${CMAKE_SOURCE_DIR}/widgets/snowdesktop-lua-widget/libr
 set_source_files_properties(tools/snowwidget/docs.rc PROPERTIES
     OBJECT_DEPENDS "${widget_declarations}")
 add_executable(snowwidget
+    src/resources/app_icon.rc
     tools/snowwidget/main.cpp
     tools/snowwidget/docs.cpp
     tools/snowwidget/docs.rc

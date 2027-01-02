@@ -47,7 +47,10 @@ target_compile_options(SnowDesktopWallpaperHook32 PRIVATE
 set_source_files_properties(${MINHOOK32_SOURCES} PROPERTIES
     COMPILE_OPTIONS "/wd4100;/wd4201;/wd4244;/wd4267;/wd4310;/wd4701")
 
-add_executable(SnowDesktopWallpaperInjector32 injector32.cpp)
+add_executable(SnowDesktopWallpaperInjector32
+    injector32.cpp ../resources/app_icon.rc)
+set_source_files_properties(../resources/app_icon.rc PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/..;${CMAKE_CURRENT_SOURCE_DIR}/../resources")
 snowdesktop_add_executable_version_resource(SnowDesktopWallpaperInjector32
     "SnowDesktop 32-bit Wallpaper Engine capture injector")
 target_compile_features(SnowDesktopWallpaperInjector32 PRIVATE cxx_std_20)

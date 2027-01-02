@@ -133,18 +133,30 @@ set(SNOWDESKTOP_ORIGINAL_FILENAME "SnowDesktop.Thermal.exe")
 set(SNOWDESKTOP_FILE_TYPE VFT_APP)
 set(SNOWDESKTOP_LEGAL_COPYRIGHT "Copyright (c) SnowDesktop contributors")
 snowdesktop_write_process_version("${thermal_rc}")
+# The managed compiler accepts a single Win32 resource bundle. Compile the
+# same icon groups as the native host alongside all localized version blocks.
+set(thermal_bundle "${SNOWDESKTOP_VERSION_RESOURCE_DIR}/SnowDesktop.Thermal.rc")
+file(CONFIGURE OUTPUT "${thermal_bundle}" CONTENT [=[
+#include "app_icon.rc"
+#include "SnowDesktop.Thermal.version.rc"
+]=] @ONLY)
 set(thermal_res "${CMAKE_BINARY_DIR}/thermal-obj/$<CONFIG>/SnowDesktop.Thermal.res")
 set(thermal_out "${CMAKE_BINARY_DIR}/$<CONFIG>/thermal")
 add_custom_command(OUTPUT "${thermal_out}/SnowDesktop.Thermal.exe"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/thermal-obj/$<CONFIG>"
-    COMMAND "${CMAKE_RC_COMPILER}" /nologo "/fo${thermal_res}" "${thermal_rc}"
+    COMMAND "${CMAKE_RC_COMPILER}" /nologo "/fo${thermal_res}"
+        /I "${CMAKE_SOURCE_DIR}/src" /I "${CMAKE_SOURCE_DIR}/src/resources"
+        /I "${SNOWDESKTOP_VERSION_RESOURCE_DIR}" "${thermal_bundle}"
     COMMAND "${THERMAL_DOTNET}" build "${thermal_src}/SnowDesktop.Thermal.csproj"
         -c "$<CONFIG>" -o "${thermal_out}" "-p:Version=${thermal_version}"
         "-p:Win32Resource=${thermal_res}"
         "-p:BaseIntermediateOutputPath=${CMAKE_BINARY_DIR}/thermal-obj/$<CONFIG>/"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_SOURCE_DIR}/third_party/librehardwaremonitor/LICENSE" "${thermal_out}/LICENSE"
-    DEPENDS "${thermal_rc}" "${thermal_src}/SnowDesktop.Thermal.csproj" "${thermal_src}/Monitor.cs" "${thermal_src}/Authorization.cs"
+    DEPENDS "${thermal_bundle}" "${thermal_rc}"
+        "${CMAKE_SOURCE_DIR}/src/resources/app_icon.rc" "${CMAKE_SOURCE_DIR}/src/resources/resource.h"
+        "${CMAKE_SOURCE_DIR}/assets/icon/icon.ico" "${CMAKE_SOURCE_DIR}/assets/icon/icon_small.ico"
+        "${thermal_src}/SnowDesktop.Thermal.csproj" "${thermal_src}/Monitor.cs" "${thermal_src}/Authorization.cs"
         "${CMAKE_SOURCE_DIR}/version.json" "${CMAKE_SOURCE_DIR}/third_party/librehardwaremonitor/LICENSE"
     VERBATIM)
 add_custom_target(SnowDesktopThermal DEPENDS "${thermal_out}/SnowDesktop.Thermal.exe")

@@ -16,6 +16,7 @@ target_link_libraries(SnowDesktopWindowSupport
 # A small, independently authorized HWND broker. No desktop composition root,
 # Lua engine, Shell extension loader or arbitrary command executor is linked.
 add_executable(SnowDesktopWindowHelper WIN32
+    src/resources/app_icon.rc
     src/platform/window_support/window_helper_main.cpp
     src/dock/dock_window_pin.cpp
     src/dock/dock_external_minimize.cpp

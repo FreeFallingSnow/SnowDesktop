@@ -63,6 +63,10 @@ target_link_libraries(SnowDesktopWorkshopManager PRIVATE
     d3d11 dxgi ole32 shell32 shlwapi user32 windowscodecs winhttp)
 
 if (MSVC)
+    set(bridge_icon "${CMAKE_CURRENT_SOURCE_DIR}/../src/resources/app_icon.rc")
+    set_source_files_properties("${bridge_icon}" PROPERTIES
+        INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../src;${CMAKE_CURRENT_SOURCE_DIR}/../src/resources")
+    target_sources(SnowDesktopSteamBridge PRIVATE "${bridge_icon}")
     snowdesktop_add_executable_version_resource(SnowDesktopSteamBridge "SnowDesktop Steam bridge")
     snowdesktop_add_executable_version_resource(SnowDesktopWorkshopManager "SnowDesktop Workshop Creator Manager")
     target_sources(SnowDesktopWorkshopManager PRIVATE

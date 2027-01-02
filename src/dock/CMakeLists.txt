@@ -25,9 +25,12 @@ set_source_files_properties(${MINHOOK32_SOURCES} PROPERTIES
     COMPILE_OPTIONS "/wd4100;/wd4201;/wd4244;/wd4267;/wd4310;/wd4701")
 add_library(SnowDesktopHookEntry32 SHARED ../taskbar_hook/hook_entry.cpp)
 add_executable(SnowDesktopDockMinimizeHost32 WIN32
+    ../resources/app_icon.rc
     dock_minimize_hook_host.cpp dock_cloak_dispatcher.cpp
     dock_minimize_target_policy.cpp ../platform/foreground_fullscreen.cpp
     ../platform/runtime_module_policy.cpp)
+set_source_files_properties(../resources/app_icon.rc PROPERTIES
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/..;${CMAKE_CURRENT_SOURCE_DIR}/../resources")
 snowdesktop_add_executable_version_resource(SnowDesktopDockMinimizeHost32
     "SnowDesktop 32-bit Dock minimize animation host")
 target_link_libraries(SnowDesktopDockMinimizeHost32 PRIVATE dwmapi shell32 user32)

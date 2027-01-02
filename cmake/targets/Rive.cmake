@@ -9,6 +9,7 @@ if(NOT _rive_dll STREQUAL "ebdf8c637467bd51a6cec3345750cb48c2d6f66d9462b37a027a4
 endif()
 
 add_executable(SnowDesktopRive
+    src/resources/app_icon.rc
     src/widget/runtime/widget_rive_worker.cpp
     src/widget/runtime/widget_rive_protocol.h
     src/widget/runtime/widget_rive_native.h
