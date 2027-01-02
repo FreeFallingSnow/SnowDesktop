@@ -83,6 +83,8 @@
     "data.system.gpu.telemetry",
     "data.system.gpu.history",
     "data.system.network.traffic",
+    "data.system.storage.io.disks",
+    "data.system.storage.io.identity",
     "data.system.storage.io",
     "l10n.basic",
     "module.package",
@@ -113,7 +115,7 @@
       "detail.cpu": "CPU 信息",
       "detail.cpuPackagePower": "CPU 封装功耗",
       "detail.dedicated": "专用显存占用",
-      "detail.diskIo": "磁盘读写",
+      "detail.diskIo": "磁盘",
       "detail.diskRead": "读",
       "detail.diskWrite": "写",
       "detail.download": "下载",
@@ -146,7 +148,7 @@
       "dash.memoryReadoutMode": "内存显示方式",
       "dash.processorPowerReadoutMode": "功耗显示方式",
       "dash.trafficReadoutMode": "网速显示方式",
-      "dash.diskIoReadoutMode": "磁盘读写显示方式",
+      "dash.diskIoReadoutMode": "磁盘显示方式",
       "dash.readoutAdaptive": "自适应",
       "dash.readoutSingleLine": "单行",
       "dash.readoutAlternating": "交替",
@@ -171,7 +173,7 @@
       "barChoice.memory": "内存",
       "barChoice.processorPower": "功耗",
       "barChoice.traffic": "网络",
-      "barChoice.diskIo": "磁盘 I/O"
+      "barChoice.diskIo": "磁盘"
     },
     "en-US": {
       "detail.available": "Available",
@@ -181,7 +183,7 @@
       "detail.cpu": "CPU information",
       "detail.cpuPackagePower": "CPU package power",
       "detail.dedicated": "Dedicated in use",
-      "detail.diskIo": "Disk read/write",
+      "detail.diskIo": "Disk",
       "detail.diskRead": "Read",
       "detail.diskWrite": "Write",
       "detail.download": "Download",
@@ -214,7 +216,7 @@
       "dash.memoryReadoutMode": "Memory display mode",
       "dash.processorPowerReadoutMode": "Power display mode",
       "dash.trafficReadoutMode": "Network speed display mode",
-      "dash.diskIoReadoutMode": "Disk read/write display mode",
+      "dash.diskIoReadoutMode": "Disk display mode",
       "dash.readoutAdaptive": "Adaptive",
       "dash.readoutSingleLine": "Single line",
       "dash.readoutAlternating": "Alternating",
@@ -239,7 +241,7 @@
       "barChoice.memory": "Memory",
       "barChoice.processorPower": "Power",
       "barChoice.traffic": "Network",
-      "barChoice.diskIo": "Disk I/O"
+      "barChoice.diskIo": "Disk"
     },
     "zh-TW": {
       "detail.available": "可用",
@@ -249,7 +251,7 @@
       "detail.cpu": "CPU 資訊",
       "detail.cpuPackagePower": "CPU 封裝功耗",
       "detail.dedicated": "專用顯示記憶體使用量",
-      "detail.diskIo": "磁碟讀寫",
+      "detail.diskIo": "磁碟",
       "detail.diskRead": "讀",
       "detail.diskWrite": "寫",
       "detail.download": "下載",
@@ -282,7 +284,7 @@
       "dash.memoryReadoutMode": "記憶體顯示方式",
       "dash.processorPowerReadoutMode": "功耗顯示方式",
       "dash.trafficReadoutMode": "網路速度顯示方式",
-      "dash.diskIoReadoutMode": "磁碟讀寫顯示方式",
+      "dash.diskIoReadoutMode": "磁碟顯示方式",
       "dash.readoutAdaptive": "自動調整",
       "dash.readoutSingleLine": "單行",
       "dash.readoutAlternating": "交替顯示",
@@ -307,7 +309,7 @@
       "barChoice.memory": "記憶體",
       "barChoice.processorPower": "功耗",
       "barChoice.traffic": "網路",
-      "barChoice.diskIo": "磁碟 I/O"
+      "barChoice.diskIo": "磁碟"
     },
     "ja-JP": {
       "detail.available": "利用可能",
@@ -317,7 +319,7 @@
       "detail.cpu": "CPU 情報",
       "detail.cpuPackagePower": "CPU パッケージ電力",
       "detail.dedicated": "専用メモリ使用量",
-      "detail.diskIo": "ディスク読み書き",
+      "detail.diskIo": "ディスク",
       "detail.diskRead": "読込",
       "detail.diskWrite": "書込",
       "detail.download": "ダウンロード",
@@ -350,7 +352,7 @@
       "dash.memoryReadoutMode": "メモリの表示形式",
       "dash.processorPowerReadoutMode": "消費電力の表示形式",
       "dash.trafficReadoutMode": "通信速度の表示形式",
-      "dash.diskIoReadoutMode": "ディスク転送速度の表示形式",
+      "dash.diskIoReadoutMode": "ディスクの表示形式",
       "dash.readoutAdaptive": "自動調整",
       "dash.readoutSingleLine": "1 行",
       "dash.readoutAlternating": "交互表示",
@@ -375,7 +377,7 @@
       "barChoice.memory": "メモリ",
       "barChoice.processorPower": "消費電力",
       "barChoice.traffic": "ネットワーク",
-      "barChoice.diskIo": "ディスク I/O"
+      "barChoice.diskIo": "ディスク"
     },
     "ko-KR": {
       "detail.available": "사용 가능",
@@ -385,7 +387,7 @@
       "detail.cpu": "CPU 정보",
       "detail.cpuPackagePower": "CPU 패키지 전력",
       "detail.dedicated": "전용 메모리 사용량",
-      "detail.diskIo": "디스크 읽기/쓰기",
+      "detail.diskIo": "디스크",
       "detail.diskRead": "읽기",
       "detail.diskWrite": "쓰기",
       "detail.download": "다운로드",
@@ -418,7 +420,7 @@
       "dash.memoryReadoutMode": "메모리 표시 방식",
       "dash.processorPowerReadoutMode": "전력 표시 방식",
       "dash.trafficReadoutMode": "네트워크 속도 표시 방식",
-      "dash.diskIoReadoutMode": "디스크 속도 표시 방식",
+      "dash.diskIoReadoutMode": "디스크 표시 방식",
       "dash.readoutAdaptive": "자동 조정",
       "dash.readoutSingleLine": "한 줄",
       "dash.readoutAlternating": "번갈아 표시",
@@ -443,7 +445,7 @@
       "barChoice.memory": "메모리",
       "barChoice.processorPower": "전력",
       "barChoice.traffic": "네트워크",
-      "barChoice.diskIo": "디스크 I/O"
+      "barChoice.diskIo": "디스크"
     },
     "de-DE": {
       "detail.available": "Verfügbar",
@@ -453,7 +455,7 @@
       "detail.cpu": "CPU-Informationen",
       "detail.cpuPackagePower": "CPU-Package-Leistung",
       "detail.dedicated": "Dediziert belegt",
-      "detail.diskIo": "Datenträger-E/A",
+      "detail.diskIo": "Datenträger",
       "detail.diskRead": "Lesen",
       "detail.diskWrite": "Schreiben",
       "detail.download": "Download",
@@ -486,7 +488,7 @@
       "dash.memoryReadoutMode": "RAM-Anzeigemodus",
       "dash.processorPowerReadoutMode": "Anzeige der Leistungsaufnahme",
       "dash.trafficReadoutMode": "Anzeigemodus für die Netzwerkgeschwindigkeit",
-      "dash.diskIoReadoutMode": "Anzeige der Datenträger-E/A",
+      "dash.diskIoReadoutMode": "Datenträgeranzeige",
       "dash.readoutAdaptive": "Adaptiv",
       "dash.readoutSingleLine": "Einzeilig",
       "dash.readoutAlternating": "Wechselnd",
@@ -511,7 +513,7 @@
       "barChoice.memory": "Speicher",
       "barChoice.processorPower": "Leistung",
       "barChoice.traffic": "Netzwerk",
-      "barChoice.diskIo": "Datenträger-I/O"
+      "barChoice.diskIo": "Datenträger"
     },
     "fr-FR": {
       "detail.available": "Disponible",
@@ -521,7 +523,7 @@
       "detail.cpu": "Informations sur le processeur",
       "detail.cpuPackagePower": "Puissance du boîtier CPU",
       "detail.dedicated": "Mémoire dédiée utilisée",
-      "detail.diskIo": "Lecture et écriture du disque",
+      "detail.diskIo": "Disque",
       "detail.diskRead": "Lecture",
       "detail.diskWrite": "Écriture",
       "detail.download": "Téléchargement",
@@ -554,7 +556,7 @@
       "dash.memoryReadoutMode": "Mode d’affichage de la mémoire",
       "dash.processorPowerReadoutMode": "Affichage de la consommation",
       "dash.trafficReadoutMode": "Mode d’affichage du débit réseau",
-      "dash.diskIoReadoutMode": "Affichage des débits disque",
+      "dash.diskIoReadoutMode": "Affichage du disque",
       "dash.readoutAdaptive": "Adaptatif",
       "dash.readoutSingleLine": "Une ligne",
       "dash.readoutAlternating": "Alterné",
@@ -579,7 +581,7 @@
       "barChoice.memory": "Mémoire",
       "barChoice.processorPower": "Puissance",
       "barChoice.traffic": "Réseau",
-      "barChoice.diskIo": "E/S disque"
+      "barChoice.diskIo": "Disque"
     },
     "es-ES": {
       "detail.available": "Disponible",
@@ -589,7 +591,7 @@
       "detail.cpu": "Información de la CPU",
       "detail.cpuPackagePower": "Potencia del paquete de la CPU",
       "detail.dedicated": "Memoria dedicada en uso",
-      "detail.diskIo": "Lectura y escritura del disco",
+      "detail.diskIo": "Disco",
       "detail.diskRead": "Lectura",
       "detail.diskWrite": "Escritura",
       "detail.download": "Descarga",
@@ -622,7 +624,7 @@
       "dash.memoryReadoutMode": "Modo de visualización de la RAM",
       "dash.processorPowerReadoutMode": "Modo de visualización del consumo",
       "dash.trafficReadoutMode": "Modo de visualización de la velocidad de red",
-      "dash.diskIoReadoutMode": "Modo de visualización de la actividad del disco",
+      "dash.diskIoReadoutMode": "Modo de visualización del disco",
       "dash.readoutAdaptive": "Adaptativo",
       "dash.readoutSingleLine": "Una línea",
       "dash.readoutAlternating": "Alternancia",
@@ -647,7 +649,7 @@
       "barChoice.memory": "Memoria",
       "barChoice.processorPower": "Potencia",
       "barChoice.traffic": "Red",
-      "barChoice.diskIo": "E/S de disco"
+      "barChoice.diskIo": "Disco"
     },
     "es-419": {
       "detail.available": "Disponible",
@@ -657,7 +659,7 @@
       "detail.cpu": "Información de la CPU",
       "detail.cpuPackagePower": "Potencia del paquete de la CPU",
       "detail.dedicated": "Memoria dedicada en uso",
-      "detail.diskIo": "Lectura y escritura del disco",
+      "detail.diskIo": "Disco",
       "detail.diskRead": "Lectura",
       "detail.diskWrite": "Escritura",
       "detail.download": "Descarga",
@@ -690,7 +692,7 @@
       "dash.memoryReadoutMode": "Modo de visualización de la RAM",
       "dash.processorPowerReadoutMode": "Modo de visualización del consumo",
       "dash.trafficReadoutMode": "Modo de visualización de la velocidad de red",
-      "dash.diskIoReadoutMode": "Modo de visualización de la actividad del disco",
+      "dash.diskIoReadoutMode": "Modo de visualización del disco",
       "dash.readoutAdaptive": "Adaptativo",
       "dash.readoutSingleLine": "Una línea",
       "dash.readoutAlternating": "Alternado",
@@ -715,7 +717,7 @@
       "barChoice.memory": "Memoria",
       "barChoice.processorPower": "Potencia",
       "barChoice.traffic": "Red",
-      "barChoice.diskIo": "E/S de disco"
+      "barChoice.diskIo": "Disco"
     },
     "pt-BR": {
       "detail.available": "Disponível",
@@ -725,7 +727,7 @@
       "detail.cpu": "Informações da CPU",
       "detail.cpuPackagePower": "Potência do pacote da CPU",
       "detail.dedicated": "Memória dedicada em uso",
-      "detail.diskIo": "Leitura e gravação do disco",
+      "detail.diskIo": "Disco",
       "detail.diskRead": "Leitura",
       "detail.diskWrite": "Gravação",
       "detail.download": "Download",
@@ -758,7 +760,7 @@
       "dash.memoryReadoutMode": "Modo de exibição da memória",
       "dash.processorPowerReadoutMode": "Modo de exibição do consumo",
       "dash.trafficReadoutMode": "Modo de exibição da velocidade de rede",
-      "dash.diskIoReadoutMode": "Modo de exibição da atividade do disco",
+      "dash.diskIoReadoutMode": "Modo de exibição do disco",
       "dash.readoutAdaptive": "Adaptável",
       "dash.readoutSingleLine": "Uma linha",
       "dash.readoutAlternating": "Alternado",
@@ -783,7 +785,7 @@
       "barChoice.memory": "Memória",
       "barChoice.processorPower": "Potência",
       "barChoice.traffic": "Rede",
-      "barChoice.diskIo": "E/S do disco"
+      "barChoice.diskIo": "Disco"
     },
     "ru-RU": {
       "detail.available": "Доступно",
@@ -793,7 +795,7 @@
       "detail.cpu": "CPU Информация",
       "detail.cpuPackagePower": "CPU Пакетная мощность",
       "detail.dedicated": "посвящены использованию",
-      "detail.diskIo": "Диск читать / писать",
+      "detail.diskIo": "Диск",
       "detail.diskRead": "Читать",
       "detail.diskWrite": "Писать",
       "detail.download": "Скачать",
@@ -826,7 +828,7 @@
       "dash.memoryReadoutMode": "Режим отображения памяти",
       "dash.processorPowerReadoutMode": "Модуль Power Display",
       "dash.trafficReadoutMode": "Метка скорости дисплея",
-      "dash.diskIoReadoutMode": "Дисковый режим чтения/писанного дисплея",
+      "dash.diskIoReadoutMode": "Режим отображения диска",
       "dash.readoutAdaptive": "Адаптивный",
       "dash.readoutSingleLine": "единая линия",
       "dash.readoutAlternating": "альтернативы",
@@ -851,7 +853,7 @@
       "barChoice.memory": "Память",
       "barChoice.processorPower": "Мощность",
       "barChoice.traffic": "Сеть",
-      "barChoice.diskIo": "Диск I/O"
+      "barChoice.diskIo": "Диск"
     },
     "pl-PL": {
       "detail.available": "Dostępne",
@@ -861,7 +863,7 @@
       "detail.cpu": "CPU Informacje",
       "detail.cpuPackagePower": "CPU moc opakowania",
       "detail.dedicated": "dedykowane do użytku",
-      "detail.diskIo": "Dysk czytania / pisania",
+      "detail.diskIo": "Dysk",
       "detail.diskRead": "Czytaj",
       "detail.diskWrite": "pisze",
       "detail.download": "Pobierz",
@@ -894,7 +896,7 @@
       "dash.memoryReadoutMode": "Pamięć w trybie wyświetlania",
       "dash.processorPowerReadoutMode": "Tryb wyświetlania mocy",
       "dash.trafficReadoutMode": "Szybkość wyświetlania sieci",
-      "dash.diskIoReadoutMode": "Tryb wyświetlania dysku czytania/pisania",
+      "dash.diskIoReadoutMode": "Tryb wyświetlania dysku",
       "dash.readoutAdaptive": "Adaptacja",
       "dash.readoutSingleLine": "Jednolita linia",
       "dash.readoutAlternating": "Alternatywa",
@@ -919,7 +921,7 @@
       "barChoice.memory": "Pamięć",
       "barChoice.processorPower": "Moc",
       "barChoice.traffic": "Sieć",
-      "barChoice.diskIo": "Dysk I/O"
+      "barChoice.diskIo": "Dysk"
     },
     "tr-TR": {
       "detail.available": "Mevcut",
@@ -929,7 +931,7 @@
       "detail.cpu": "CPU bilgi",
       "detail.cpuPackagePower": "CPU paket gücü",
       "detail.dedicated": "Kullanıma adanmış",
-      "detail.diskIo": "Disk okuma/yazma",
+      "detail.diskIo": "Disk",
       "detail.diskRead": "Okundu",
       "detail.diskWrite": "Yaz",
       "detail.download": "İndir",
@@ -962,7 +964,7 @@
       "dash.memoryReadoutMode": "Bellek görüntüleme modu",
       "dash.processorPowerReadoutMode": "Güç ekran modu",
       "dash.trafficReadoutMode": "Ağ hızı görüntüleme modu",
-      "dash.diskIoReadoutMode": "Disk okuma/yazma görüntüleme modu",
+      "dash.diskIoReadoutMode": "Disk görüntüleme modu",
       "dash.readoutAdaptive": "Adaptif",
       "dash.readoutSingleLine": "Tek satır",
       "dash.readoutAlternating": "Alternatifleme",
@@ -987,7 +989,7 @@
       "barChoice.memory": "Bellek",
       "barChoice.processorPower": "Güç",
       "barChoice.traffic": "Ağ",
-      "barChoice.diskIo": "Disk I/O"
+      "barChoice.diskIo": "Disk"
     }
   },
   "description": "Track CPU, GPU and memory load, network speeds and disk activity. Show individual readings on the bar."

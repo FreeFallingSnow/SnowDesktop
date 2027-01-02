@@ -9,7 +9,7 @@ local cards = {
     {key = "memory", setting = "showMemory", title = memory, name = "memory usage"},
     {key = "processorPower", setting = "showPower", title = power, name = "CPU and GPU power"},
     {key = "traffic", setting = "showTraffic", title = network, name = "network speeds"},
-    {key = "diskIo", setting = "showDisk", title = disk, name = "disk read and write rates"},
+    {key = "diskIo", setting = "showDisk", title = disk, name = "disk throughput"},
 }
 local rotationMs = 4000
 local rotating, scrollLayouts = {}, {}

@@ -83,7 +83,7 @@ local function values(choice, model)
     elseif choice == "diskIo" then
         local io = current(model.disk)
         return {{l10n.tr("detail.diskRead"), bytes(io.readBytesPerSecond, true)},
-            {l10n.tr("detail.diskWrite"), bytes(io.writeBytesPerSecond, true)}}
+            {l10n.tr("detail.diskWrite"), bytes(io.writeBytesPerSecond, true)}}, io
     end
     local network = current(model.traffic)
     return {{"↓", bytes(network.downloadBytesPerSecond, true)},
@@ -91,5 +91,5 @@ local function values(choice, model)
 end
 return {
     freshnessMs = freshnessMs, setup = setup, current = current, gpuData = gpuData, gpuInfo = gpuInfo,
-    values = values, bytes = bytes, watts = watts, clock = clock,
+    values = values, bytes = bytes, watts = watts, clock = clock, degrees = degrees, percent = percent,
 }

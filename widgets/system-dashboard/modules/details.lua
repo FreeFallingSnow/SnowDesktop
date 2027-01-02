@@ -63,7 +63,9 @@ local function content(choice, model)
             {l10n.tr("detail.download"), l10n.tr("detail.upload")}
         card(result.legend[1], a)
         card(result.legend[2], b)
-        if not disk then
+        if disk then
+            result.drives = first.disks or {}
+        else
             card(l10n.tr("detail.received"), bytes(first.receivedBytes))
             card(l10n.tr("detail.sent"), bytes(first.sentBytes))
         end
@@ -114,7 +116,8 @@ local function region(id, label, x, y, w, h, s)
 end
 
 local function height(data)
-    return 207 + #data.cards * 35 + (data.sensors and 70 or 0) + (data.available and 0 or 34)
+    local rows = data.drives and math.min(3, math.max(1, #data.drives)) or 0
+    return 207 + #data.cards * 35 + (data.sensors and 70 or 0) + (data.available and 0 or 34) + rows * 72
 end
 
 local choosing = false
@@ -228,6 +231,33 @@ function details.render(context, model)
     end
     cards(data.cards, 2)
     if data.sensors then cards(data.sensors, 3) end
+    if not data.drives then return end
+    local visibleHeight = layout.height() - (top + 6) * s
+    if visibleHeight <= 0 then return end
+    if #data.drives == 0 then
+        text(l10n.tr("detail.unavailable"), 16, top, width - 32, 40, 12, false, true)
+        return
+    end
+    local clip = {type = "rect", x = 0, y = top * s, width = layout.width(), height = visibleHeight}
+    local scroll = interaction.scroll({key = "drives", shape = clip, contentHeight = math.ceil(#data.drives * 72 * s)})
+    draw.pushClip(clip.x, clip.y, clip.width, clip.height, {scroll = scroll})
+    for i, drive in ipairs(data.drives) do
+        local y = top + (i - 1) * 72 - scroll.offset / s
+        if y + 64 > top and y < top + visibleHeight / s then
+            button(16, y, width - 32, 64)
+            local model = drive.model or drive.name
+            local temp = readings.degrees(drive.temperatureCelsius)
+            local id = data.title .. " " .. drive.id
+            local caption = id .. "  ·  " .. bytes(drive.capacityBytes)
+            local busy = l10n.tr("detail.usage") .. "  " .. readings.percent(drive.busyPercent)
+            local busyWidth = math.min(width * .40, measure(busy) + 6)
+            text(model, 28, y + 6, width - 146, 25, 15, true)
+            text(temp, width - 110, y + 6, 82, 25, 15, true, false, "end")
+            text(caption, 28, y + 31, width - 68 - busyWidth, 23, 12, false, true)
+            text(busy, width - 28 - busyWidth, y + 31, busyWidth, 23, 12, false, true, "end")
+        end
+    end
+    draw.popClip()
 end
 
 return details
