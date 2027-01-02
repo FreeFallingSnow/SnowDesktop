@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 595,
+  "revision": 605,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1589,13 +1589,56 @@
       "batch": "54ffaef0d88e4b76b9eafa3e3d3ecacc",
       "edit": 0,
       "taskName": "补齐 SnowDesktop 辅助程序图标并本地化右键菜单扩展项助手"
+    },
+    "3acd79e8aae71d1ad3ec4caf10d28c23998aba07": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r595 / Back up release notes v1.0.22.0 r595",
+      "ledgerBackup": true
+    },
+    "4c75b6ca7cc9d39be395c7ae83c7204866e2f72f": {
+      "subject": "chore(backup): 备份协作反馈 CF-034 r3 / Back up feedback CF-034 r3",
+      "ledgerBackup": true
+    },
+    "aa12b450d54f72054dc7c839125c2e97e23ef226": {
+      "subject": "fix(resources): 保留温度监控图标和全部本地化说明 / Preserve thermal icons and all localized descriptions",
+      "task": "helper-icons-270102",
+      "batch": "8d13b565347f49fe9d6faab00d60ce65",
+      "edit": 0,
+      "taskName": "补齐 SnowDesktop 辅助程序图标并本地化右键菜单扩展项助手"
+    },
+    "65d8d65d8cb472edfcc5ad7e0c04b6255e7f00cc": {
+      "subject": "perf(shell): 释放闲置的右键菜单助手 / Release idle context menu helpers",
+      "task": "idle-memory-270102-next",
+      "batch": "88061028731745ff8f1d2b6d0dd1e20c",
+      "edit": 0,
+      "taskName": "降低真实静载常驻内存并保留动效和流畅度"
+    },
+    "5351f6f3795294a9f28de8bd836b9649c2f30e45": {
+      "subject": "perf(memory): 桌面主程序使用 Windows 分段堆降低内存占用 / Reduce desktop process memory with the Windows segment heap",
+      "task": "idle-memory-270102-next",
+      "batch": "9dd4d0af368549219593aa3b3828372a",
+      "edit": 0,
+      "taskName": "降低真实静载常驻内存并保留动效和流畅度"
+    },
+    "8c9137d00c4b142498cbd90119540a6ced54f3c6": {
+      "subject": "perf(thermal): 按显卡温度字段读取采样并释放无效助手 / Sample GPU temperatures on field access and release unproductive helpers",
+      "task": "thermal-native-270102",
+      "batch": "be32fa6f4f1a4887afd4a45f8f9e7c5c",
+      "edit": 0,
+      "taskName": "显卡温度原生读取优先并保留 LibreHardwareMonitor 兜底"
+    },
+    "ab2fb1c61ba3eafb40a731db79de9129b8b4cd70": {
+      "subject": "feat(settings): 展示本次温度探测的设备与读取来源 / Show devices and sources for the temperature check",
+      "task": "resource-demand-audit-270102",
+      "batch": "48301bf5a94a416d8c1d355e6c0b0a40",
+      "edit": 0,
+      "taskName": "全量审查数据订阅，补足硬件指标历史、磁盘型号与仓库同类能力规则"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "90c1c45de7a43cab6ed058b40645037db61f9cf8",
+      "target": "ab2fb1c61ba3eafb40a731db79de9129b8b4cd70",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1863,7 +1906,14 @@
         "3a46afe24b932ddf1641b592fd849b325c376943",
         "d288197aa2009a54ba51de956a5366803e0fbda8",
         "195b862ad31df052f0b2d75e1ce7b1807a434ab7",
-        "90c1c45de7a43cab6ed058b40645037db61f9cf8"
+        "90c1c45de7a43cab6ed058b40645037db61f9cf8",
+        "3acd79e8aae71d1ad3ec4caf10d28c23998aba07",
+        "4c75b6ca7cc9d39be395c7ae83c7204866e2f72f",
+        "aa12b450d54f72054dc7c839125c2e97e23ef226",
+        "65d8d65d8cb472edfcc5ad7e0c04b6255e7f00cc",
+        "5351f6f3795294a9f28de8bd836b9649c2f30e45",
+        "8c9137d00c4b142498cbd90119540a6ced54f3c6",
+        "ab2fb1c61ba3eafb40a731db79de9129b8b4cd70"
       ],
       "prior": []
     }
@@ -13718,6 +13768,150 @@
         "action": "add",
         "utc": "2027-01-02T05:01:01.988800+00:00",
         "rev": 1
+      },
+      {
+        "tasks": [],
+        "commits": [
+          "216df034a2a8185db64cb4d27266b5d597d6808e",
+          "3a46afe24b932ddf1641b592fd849b325c376943",
+          "d288197aa2009a54ba51de956a5366803e0fbda8",
+          "195b862ad31df052f0b2d75e1ce7b1807a434ab7",
+          "90c1c45de7a43cab6ed058b40645037db61f9cf8",
+          "aa12b450d54f72054dc7c839125c2e97e23ef226"
+        ],
+        "at": "aa12b450d54f72054dc7c839125c2e97e23ef226",
+        "changeAt": "aa12b450d54f72054dc7c839125c2e97e23ef226",
+        "state": "include",
+        "kind": "feature",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "The SnowDesktop icon and descriptions help identify settings, animation rendering, temperature monitoring and the context menu extension helper in Windows Task Manager.",
+        "enDetail": "All 25 programs include the app icon and descriptions in 13 languages. Closing settings ends its process and releases its memory. If enhanced window interaction is enabled, update the administrator helper from that setting. Windows controls the names and grouping shown.",
+        "title": "在 Windows 任务管理器中，可以通过 SnowDesktop 图标和用途说明识别设置、动画渲染、温度监控和右键菜单扩展项助手等进程。",
+        "detail": "25 个程序均带有应用图标，支持 13 种语言的用途说明。关闭设置窗口后，设置进程会退出并释放内存。已启用窗口交互增强的用户可在该设置中更新管理员助手。实际名称和分组由 Windows 决定。",
+        "reason": "补齐 7 个辅助程序图标，采用右键菜单扩展项助手，合并本轮编译和验证记录。",
+        "evidence": "checked",
+        "proof": "Win32 比对 25 个 EXE 和 2 个随附副本的两组 7 种尺寸图标，提取和逐语言说明均通过。构建及部署清单、本地化契约通过，已核对设置关闭后进程退出。管理员助手已安装的副本须另行授权更新。",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T05:22:42.625897+00:00",
+        "rev": 2
+      }
+    ],
+    "idle-shell-workers": [
+      {
+        "tasks": [],
+        "commits": [
+          "65d8d65d8cb472edfcc5ad7e0c04b6255e7f00cc"
+        ],
+        "at": "65d8d65d8cb472edfcc5ad7e0c04b6255e7f00cc",
+        "changeAt": "65d8d65d8cb472edfcc5ad7e0c04b6255e7f00cc",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Idle context menu helpers now exit sooner to free memory.",
+        "enDetail": "Consecutive right-clicks can still reuse a helper. Open menus and commands in progress are exempt from the idle timeout.",
+        "title": "用完右键菜单后，闲置的扩展项助手会更早退出，释放内存。",
+        "detail": "连续右键时仍可复用助手，已打开的菜单和正在执行的命令不受闲置计时影响。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "Release 实测同一桌面项目连续右键两次复用同一助手，空闲约 20 秒后退出。菜单保留 22 秒后仍显示 10 项，可正常关闭。已走查命令监护分支。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T06:54:23.973308+00:00",
+        "rev": 1
+      }
+    ],
+    "desktop-segment-heap": [
+      {
+        "tasks": [],
+        "commits": [
+          "5351f6f3795294a9f28de8bd836b9649c2f30e45"
+        ],
+        "at": "5351f6f3795294a9f28de8bd836b9649c2f30e45",
+        "changeAt": "5351f6f3795294a9f28de8bd836b9649c2f30e45",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "The desktop uses less memory on systems that support the Windows segment heap.",
+        "enDetail": "Widgets and Dock animations keep their existing refresh rates. No settings changes are required.",
+        "title": "桌面主程序在支持 Windows 分段堆的系统上占用更少内存。",
+        "detail": "现有组件和 Dock 动效保持原有刷新频率，无需调整设置。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "Release 的启动与清单测试通过，仅桌面入口声明分段堆。同一媒体会话播放、无近期输入、相同启动时长约 19 秒内，主程序私有工作集及提交内存均下降。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T07:04:17.231419+00:00",
+        "rev": 1
+      }
+    ],
+    "gpu-temperature-on-demand": [
+      {
+        "tasks": [],
+        "commits": [
+          "8c9137d00c4b142498cbd90119540a6ced54f3c6"
+        ],
+        "at": "8c9137d00c4b142498cbd90119540a6ced54f3c6",
+        "changeAt": "8c9137d00c4b142498cbd90119540a6ced54f3c6",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Viewing only the dedicated GPU’s temperature no longer keeps the temperature helper running for an unused integrated GPU.",
+        "enDetail": "Panels share readings for the same GPU. If one GPU repeatedly fails to report a temperature, extra sampling for that GPU pauses while other GPUs continue updating.",
+        "title": "只查看独显温度时，未使用的核显不会再让温度监控进程常驻。",
+        "detail": "多个面板会共享同一张显卡的读数。某张显卡持续读不到温度时，会暂停对它的额外采集，其他显卡仍正常更新。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "双显卡实机核对 NVIDIA 状态栏温度与 Windows 数据。主动查询 Intel 无结果时仅它被补采，约 13 秒后助手退出，持续请求至 31 秒未重启。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T07:42:40.601902+00:00",
+        "rev": 1
+      }
+    ],
+    "gpu-temperature-field": [
+      {
+        "tasks": [],
+        "commits": [
+          "8c9137d00c4b142498cbd90119540a6ced54f3c6"
+        ],
+        "at": "8c9137d00c4b142498cbd90119540a6ced54f3c6",
+        "changeAt": "8c9137d00c4b142498cbd90119540a6ced54f3c6",
+        "state": "include",
+        "kind": "improvement",
+        "section": "widget-api",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Reading temperatureCelsius requests temperature sampling for that GPU.",
+        "enDetail": "Subscribe to system.gpu with includeDetails and select the adapter before reading its temperature. Iterating over all fields of an adapter also requests a reading. The first value may be nil. Check fresh snapshots for updates.",
+        "title": "组件读取显卡的 temperatureCelsius 字段时会按需请求该卡的温度。",
+        "detail": "订阅 system.gpu 并启用 includeDetails 后，先选显卡再读取温度。完整遍历单张显卡的字段同样会请求温度。首次读取可能为 nil，后续从新快照取值。",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "Lua 运行时、组件和组件焦点测试通过，现有 Lua 状态栏读数实机核对，已走查字段索引和遍历，内置指导检查通过。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T07:42:41.615988+00:00",
+        "rev": 1
       }
     ]
   },
@@ -13804,7 +13998,7 @@
     }
   },
   "publications": [],
-  "updated": "2027-01-02T05:15:17.509400+00:00",
+  "updated": "2027-01-02T08:15:59.797680+00:00",
   "steam": {
     "builds": [
       {
