@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 605,
+  "revision": 612,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1632,13 +1632,52 @@
       "batch": "48301bf5a94a416d8c1d355e6c0b0a40",
       "edit": 0,
       "taskName": "全量审查数据订阅，补足硬件指标历史、磁盘型号与仓库同类能力规则"
+    },
+    "0c08cfd65354e933bc739c62060cea2302f7f0d9": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r605 / Back up release notes v1.0.22.0 r605",
+      "ledgerBackup": true
+    },
+    "91e621a013f71e8a1b81839752ee917ca8cb11fb": {
+      "subject": "feat(l10n): 本地化温度探测结果和授权说明 / Localize temperature check results and authorization guidance",
+      "task": "resource-demand-audit-270102",
+      "batch": "48301bf5a94a416d8c1d355e6c0b0a40",
+      "edit": 0,
+      "taskName": "全量审查数据订阅，补足硬件指标历史、磁盘型号与仓库同类能力规则"
+    },
+    "5e3818b60d8e11015377320b52944c0da4c69c39": {
+      "subject": "docs(rules): 补充同类能力与迁移断路检查 / Check peer capabilities and disconnected migration paths",
+      "task": "resource-demand-audit-270102",
+      "batch": "d3cf2ea3079c43078e1b9f0a7b39d98c",
+      "edit": 0,
+      "taskName": "全量审查数据订阅，补足硬件指标历史、磁盘型号与仓库同类能力规则"
+    },
+    "676ce1372b00bd2429c77226c8ebfef4f2f326b5": {
+      "subject": "feat(widget): 公开分设备指标历史与物理盘信息 / Expose per-device metric history and physical disk information",
+      "task": "resource-demand-audit-270102",
+      "batch": "d3cf2ea3079c43078e1b9f0a7b39d98c",
+      "edit": 0,
+      "taskName": "全量审查数据订阅，补足硬件指标历史、磁盘型号与仓库同类能力规则"
+    },
+    "6f0a12dfb91c47d67afe52ee5795d6b15e8fe720": {
+      "subject": "fix(settings): 温度检测自动选择主要 GPU / Automatically select the primary GPU for temperature detection",
+      "task": "resource-demand-audit-270102",
+      "batch": "d3cf2ea3079c43078e1b9f0a7b39d98c",
+      "edit": 0,
+      "taskName": "全量审查数据订阅，补足硬件指标历史、磁盘型号与仓库同类能力规则"
+    },
+    "6aaf787f2aee80785202ec3fb68c08079ec7493e": {
+      "subject": "try(widget): 在系统状态磁盘详情展示各物理盘（编译通过，待验证） / Show physical drives in system disk details (build passed, validation pending)",
+      "task": "resource-demand-audit-270102",
+      "batch": "d3cf2ea3079c43078e1b9f0a7b39d98c",
+      "edit": 0,
+      "taskName": "全量审查数据订阅，补足硬件指标历史、磁盘型号与仓库同类能力规则"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "ab2fb1c61ba3eafb40a731db79de9129b8b4cd70",
+      "target": "6aaf787f2aee80785202ec3fb68c08079ec7493e",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -1913,7 +1952,13 @@
         "65d8d65d8cb472edfcc5ad7e0c04b6255e7f00cc",
         "5351f6f3795294a9f28de8bd836b9649c2f30e45",
         "8c9137d00c4b142498cbd90119540a6ced54f3c6",
-        "ab2fb1c61ba3eafb40a731db79de9129b8b4cd70"
+        "ab2fb1c61ba3eafb40a731db79de9129b8b4cd70",
+        "0c08cfd65354e933bc739c62060cea2302f7f0d9",
+        "91e621a013f71e8a1b81839752ee917ca8cb11fb",
+        "5e3818b60d8e11015377320b52944c0da4c69c39",
+        "676ce1372b00bd2429c77226c8ebfef4f2f326b5",
+        "6f0a12dfb91c47d67afe52ee5795d6b15e8fe720",
+        "6aaf787f2aee80785202ec3fb68c08079ec7493e"
       ],
       "prior": []
     }
@@ -13913,6 +13958,35 @@
         "utc": "2027-01-02T07:42:41.615988+00:00",
         "rev": 1
       }
+    ],
+    "thermal-device-sources": [
+      {
+        "tasks": [],
+        "commits": [
+          "ab2fb1c61ba3eafb40a731db79de9129b8b4cd70",
+          "91e621a013f71e8a1b81839752ee917ca8cb11fb"
+        ],
+        "at": "91e621a013f71e8a1b81839752ee917ca8cb11fb",
+        "changeAt": "91e621a013f71e8a1b81839752ee917ca8cb11fb",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Expand Enhanced temperature monitoring under General settings to see the CPU and selected GPU models and how their temperatures were read.",
+        "enDetail": "Each device shows its own result. The card also explains what the additional authorization allows.",
+        "title": "在设置的「常规」页展开「硬件温度增强」，可以查看 CPU 和当前显卡的型号及温度读取方式。",
+        "detail": "每台设备分别显示检测结果，方便确认哪些温度已经能读取，以及增强授权的作用。",
+        "reason": "设置展示与已有按需采集行为分别记录",
+        "evidence": "checked",
+        "proof": "Release 48301bf5，6/6 项通过，独立设置实机展开核对 Intel IPF 与 Windows D3DKMT 的设备名称及授权说明。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T08:17:00.600082+00:00",
+        "rev": 1
+      }
     ]
   },
   "checks": {
@@ -13998,7 +14072,7 @@
     }
   },
   "publications": [],
-  "updated": "2027-01-02T08:15:59.797680+00:00",
+  "updated": "2027-01-02T08:52:21.600132+00:00",
   "steam": {
     "builds": [
       {
@@ -14397,6 +14471,108 @@
       }
     },
     "parents": {
+      "91e621a013f71e8a1b81839752ee917ca8cb11fb": [
+        "0c08cfd65354e933bc739c62060cea2302f7f0d9"
+      ],
+      "0c08cfd65354e933bc739c62060cea2302f7f0d9": [
+        "ab2fb1c61ba3eafb40a731db79de9129b8b4cd70"
+      ],
+      "ab2fb1c61ba3eafb40a731db79de9129b8b4cd70": [
+        "8c9137d00c4b142498cbd90119540a6ced54f3c6"
+      ],
+      "8c9137d00c4b142498cbd90119540a6ced54f3c6": [
+        "5351f6f3795294a9f28de8bd836b9649c2f30e45"
+      ],
+      "5351f6f3795294a9f28de8bd836b9649c2f30e45": [
+        "65d8d65d8cb472edfcc5ad7e0c04b6255e7f00cc"
+      ],
+      "65d8d65d8cb472edfcc5ad7e0c04b6255e7f00cc": [
+        "aa12b450d54f72054dc7c839125c2e97e23ef226"
+      ],
+      "aa12b450d54f72054dc7c839125c2e97e23ef226": [
+        "4c75b6ca7cc9d39be395c7ae83c7204866e2f72f"
+      ],
+      "4c75b6ca7cc9d39be395c7ae83c7204866e2f72f": [
+        "3acd79e8aae71d1ad3ec4caf10d28c23998aba07"
+      ],
+      "3acd79e8aae71d1ad3ec4caf10d28c23998aba07": [
+        "90c1c45de7a43cab6ed058b40645037db61f9cf8"
+      ],
+      "90c1c45de7a43cab6ed058b40645037db61f9cf8": [
+        "195b862ad31df052f0b2d75e1ce7b1807a434ab7"
+      ],
+      "195b862ad31df052f0b2d75e1ce7b1807a434ab7": [
+        "d288197aa2009a54ba51de956a5366803e0fbda8"
+      ],
+      "d288197aa2009a54ba51de956a5366803e0fbda8": [
+        "3a46afe24b932ddf1641b592fd849b325c376943"
+      ],
+      "3a46afe24b932ddf1641b592fd849b325c376943": [
+        "216df034a2a8185db64cb4d27266b5d597d6808e"
+      ],
+      "216df034a2a8185db64cb4d27266b5d597d6808e": [
+        "b2efa6d1e7fc18ff61e0dbfaaf1e380634e9befb"
+      ],
+      "b2efa6d1e7fc18ff61e0dbfaaf1e380634e9befb": [
+        "58ea2fe93eae4b4139923d7f74604409cf75ca3d"
+      ],
+      "58ea2fe93eae4b4139923d7f74604409cf75ca3d": [
+        "ee781ef28acef7fe119c7b7a58a12e2af071f024"
+      ],
+      "ee781ef28acef7fe119c7b7a58a12e2af071f024": [
+        "d280871945e85d9097ac2096188feaf77a5cb61c"
+      ],
+      "d280871945e85d9097ac2096188feaf77a5cb61c": [
+        "6f26897841c9cf62c46e4bf1eb230c4b1f36b6f4"
+      ],
+      "6f26897841c9cf62c46e4bf1eb230c4b1f36b6f4": [
+        "e45d7d4fd8256ffb9eaca9e23a31c4ca17d1ffbb"
+      ],
+      "e45d7d4fd8256ffb9eaca9e23a31c4ca17d1ffbb": [
+        "c9a0d6929772fb37fb75bf11dc31090f604baa65"
+      ],
+      "c9a0d6929772fb37fb75bf11dc31090f604baa65": [
+        "fe274cf7acce8309535d0bfa99edc345687c51e1"
+      ],
+      "fe274cf7acce8309535d0bfa99edc345687c51e1": [
+        "bda481991ba09db553ef52517259e934f98b8830"
+      ],
+      "bda481991ba09db553ef52517259e934f98b8830": [
+        "ced36361064645cd086194aacf3cfbf9f45dffd5"
+      ],
+      "ced36361064645cd086194aacf3cfbf9f45dffd5": [
+        "a436e751f84cd481b42f19609dcc7639938e132a"
+      ],
+      "a436e751f84cd481b42f19609dcc7639938e132a": [
+        "6894bc04054a9fc550edd67ef6496bea0b1542df"
+      ],
+      "6894bc04054a9fc550edd67ef6496bea0b1542df": [
+        "ae399bb45470a31bd3a884d8415d9e66bc2077cb"
+      ],
+      "ae399bb45470a31bd3a884d8415d9e66bc2077cb": [
+        "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2"
+      ],
+      "b1ca0f1944918fea9dfa7496e18e0c6d04a9e4d2": [
+        "724e998f94013f080100f8763b9ceea707f80e83"
+      ],
+      "724e998f94013f080100f8763b9ceea707f80e83": [
+        "4368eb756d21aac415ba58d0897afb3176f37856"
+      ],
+      "4368eb756d21aac415ba58d0897afb3176f37856": [
+        "d9230f79fec8b4486fd4e327bb6ae4c65a6b7b0c"
+      ],
+      "d9230f79fec8b4486fd4e327bb6ae4c65a6b7b0c": [
+        "3eb451ddcb92d98dce623079df4f6000827c70f5"
+      ],
+      "3eb451ddcb92d98dce623079df4f6000827c70f5": [
+        "a1ca2a340f4447ace583300a2ef4656d18c34571"
+      ],
+      "a1ca2a340f4447ace583300a2ef4656d18c34571": [
+        "e9d46cf3cb6c06b359aeb0631b96d402efe580d0"
+      ],
+      "e9d46cf3cb6c06b359aeb0631b96d402efe580d0": [
+        "0a775122ee71fdc9910571d57cca8ce8836674f0"
+      ],
       "0a775122ee71fdc9910571d57cca8ce8836674f0": [
         "46d7ccbb351027366723ce3f6be008642cc4166f"
       ],
