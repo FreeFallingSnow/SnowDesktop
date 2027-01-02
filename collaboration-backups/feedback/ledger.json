@@ -2393,6 +2393,20 @@
       "rev": 6,
       "action": "repeat",
       "utc": "2027-01-02T11:51:19.199716+00:00"
+    },
+    {
+      "title": "按任务核对公告内容时不能筛选完整条目",
+      "area": "看板与适配器",
+      "priority": "P2",
+      "status": "open",
+      "summary": "跨任务找右键扩展更新条目时 notes list --query 右键 报 unrecognized arguments，需自行从整版条目过滤；本次已通过本地筛选核对。",
+      "next": "在条目或任务筛选时支持关键词及完整中英文内容，避免加载全版公告。",
+      "source": "observed",
+      "task": "task-5491703978204d2b89b74735c143bdeb",
+      "id": "CF-068",
+      "rev": 2,
+      "action": "repeat",
+      "utc": "2027-01-02T12:11:34.967327+00:00"
     }
   ]
 }
