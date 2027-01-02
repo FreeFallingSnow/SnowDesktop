@@ -347,16 +347,18 @@ local function render(context, model)
     if model.rows[#model.rows].kind ~= "header" then
         contentHeight = contentHeight - itemGap
     end
-    local scrollViewport = { type = "rect", x = contentInset, y = listTop,
-        width = width - contentInset, height = viewportHeight }
-    local scroll = interaction.scroll({
+    local scrollViewport = { type = "rect", x = 0, y = listTop,
+        width = width, height = viewportHeight }
+    local scroll = interaction.scrollList({
         key = "quick-results", shape = scrollViewport,
-        contentHeight = contentHeight > viewportHeight and math.ceil(contentHeight) or 0,
+        inset = contentInset, contentHeight = math.max(0, contentHeight),
     })
+    viewport = scroll.content
+    if viewport.width <= 0 then return end
     local iconSize = math.max(fontSize + metrics.spacingXs,
         metrics.spacingLg)
     draw.pushClip(contentInset, listTop,
-        width - contentInset * 2, viewportHeight,
+        viewport.width, viewportHeight,
         { scroll = scroll, fadeLength = itemHeight * 0.5 })
     for index, row in ipairs(model.rows) do
         local rowHeight = row.kind == "header" and headerHeight or itemStride
@@ -366,7 +368,7 @@ local function render(context, model)
                 draw.text(contentInset + metrics.spacingXs,
                     y + metrics.spacingXs, row.title,
                     smallFont, colors.muted,
-                    width - contentInset * 2 - metrics.spacingSm,
+                    viewport.width - metrics.spacingSm,
                     false, true)
             else
                 local item = row.item
@@ -374,13 +376,13 @@ local function render(context, model)
                 local selected = item.ref == model.selectedRef
                 local hovered = interaction.isHovered(key)
                 if selected or hovered then
-                    draw.rect(contentInset, y, width - contentInset * 2,
+                    draw.rect(contentInset, y, viewport.width,
                         itemHeight, colors.surface,
                         metrics.controlRadius, selected and 0.12 or 0.075)
                 end
                 if selected then
                     draw.strokeRect(contentInset + unit, y + unit,
-                        width - contentInset * 2 - unit * 2,
+                        viewport.width - unit * 2,
                         itemHeight - unit * 2, colors.accent,
                         math.max(0, metrics.controlRadius - unit),
                         metrics.strokeWidth, 0.42)
@@ -390,7 +392,7 @@ local function render(context, model)
                 }
                 registerRegion(key, {
                     type = "roundedRect", x = contentInset, y = y,
-                    width = width - contentInset * 2,
+                    width = viewport.width,
                     height = itemHeight,
                     radius = metrics.controlRadius,
                 }, {
@@ -411,7 +413,7 @@ local function render(context, model)
                 draw.text(textX, y + itemHeight / 2, item.title,
                     fontSize, colors.text,
                     math.max(unit,
-                        width - contentInset - textX - metrics.spacingXs),
+                        viewport.x + viewport.width - textX - metrics.spacingXs),
                     false, true, nil, nil, nil, { y = "center" })
             end
         end

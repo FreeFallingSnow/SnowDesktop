@@ -332,8 +332,8 @@ local function render(context, model)
     local viewportHeight = math.max(unit, listBottom - listTop)
     local viewport = { type = "rect", x = listInset, y = listTop,
         width = listWidth, height = viewportHeight }
-    local scrollViewport = { type = "rect", x = listInset, y = listTop,
-        width = width - listInset, height = viewportHeight }
+    local scrollViewport = { type = "rect", x = 0, y = listTop,
+        width = width, height = viewportHeight }
     interaction.region({
         key = "rss.surface", shape = viewport,
         events = { contextMenu = {
@@ -380,15 +380,17 @@ local function render(context, model)
         metrics.spacingXs * math.min(cfg.rowScale, 1.25))
     local rowHeight = itemHeight + itemGap
     local contentHeight = #model.articles * rowHeight - itemGap
-    local scroll = interaction.scroll({
+    local scroll = interaction.scrollList({
         key = "rss.scroll", shape = scrollViewport,
-        contentHeight = contentHeight > viewportHeight and math.ceil(contentHeight) or 0,
+        inset = listInset, contentHeight = math.max(0, contentHeight),
     })
+    viewport = scroll.content
+    if viewport.width <= 0 then return end
     local first = math.max(1, math.floor(scroll.offset / rowHeight) + 1)
     local last = math.min(#model.articles,
         math.ceil((scroll.offset + viewportHeight) / rowHeight))
     local textX = pad
-    local textWidth = math.max(unit, width - pad * 2)
+    local textWidth = math.max(unit, viewport.width - (pad - listInset) * 2)
     local fadeLength = metrics.layoutRowHeight * 0.5
     local fadeLimit = math.min(fadeLength, viewportHeight * 0.25)
     local fadeTop = math.min(fadeLimit, scroll.offset)

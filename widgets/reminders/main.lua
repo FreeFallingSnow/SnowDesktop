@@ -558,20 +558,26 @@ local function render(context, model)
         baseCardH - metrics.spacingSm)
     local checkboxX = contentInset + metrics.spacingSm
     local deleteSize = metrics.iconSize
-    local deleteX = w - contentInset - deleteSize - metrics.spacingSm
     local textX = checkboxX + checkboxSize + metrics.spacingSm
-    local editorW = math.max(unit, deleteX - textX - metrics.spacingSm)
     local editPadding = metrics.spacingXs / 2
-    local textW = math.max(unit, editorW - scrollbarReserve)
-    local rows, contentHeight = taskLayout.build(tasks, draw.measureText,
-        textW, fontSize, baseCardH, metrics.spacingXs, rowGap,
-        l10n.tr("lua_widget.reminders.untitled"))
+    local rows, deleteX, editorW, textW
     local singleLineHeight = draw.measureText(" ", fontSize, 0, false).height
-    local scroll = interaction.scroll({
-        key = "tasks.scroll",
-        shape = viewportShape,
-        contentHeight = contentHeight > viewportH and math.ceil(contentHeight) or 0,
+    local scroll = interaction.scrollList({
+        key = "tasks.scroll", shape = viewportShape, inset = contentInset,
+        contentHeight = function(rowWidth)
+            deleteX = contentInset + rowWidth - deleteSize - metrics.spacingSm
+            editorW = math.max(unit, deleteX - textX - metrics.spacingSm)
+            textW = math.max(unit, editorW - scrollbarReserve)
+            local extent
+            rows, extent = taskLayout.build(tasks, draw.measureText,
+                textW, fontSize, baseCardH, metrics.spacingXs, rowGap,
+                l10n.tr("lua_widget.reminders.untitled"))
+            return extent
+        end,
     })
+    viewportShape = scroll.content
+    if viewportShape.width <= 0 then return end
+    model.viewport = viewportShape
     if model.drag and model.drag.active and model.scrollStep then
         scroll.offset = interaction.setScrollOffset("tasks.scroll",
             math.floor(scroll.offset + model.scrollStep + 0.5))
@@ -584,14 +590,14 @@ local function render(context, model)
     local first, last = taskLayout.visibleRange(rows, scroll.offset, viewportH)
     local selectedId = model.selectedId
 
-    draw.pushClip(0, listTop, w, viewportH,
+    draw.pushClip(viewportShape.x, listTop, viewportShape.width, viewportH,
         { scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 })
     for index = first, last do
         local row = rows[index]
         local task = row.task
         local cardH = row.height
         local cardY = listTop + row.top - scroll.offset
-        local cardW = w - contentInset * 2
+        local cardW = viewportShape.width
         local rowKey = "task.row." .. task.id
         local selected = task.id == selectedId
         local rowHovered = interaction.isHovered(rowKey)
@@ -720,7 +726,7 @@ local function render(context, model)
                 local y = math.max(listTop + unit,
                     math.min(listBottom - unit, listTop + marker - scroll.offset))
                 draw.line(contentInset + metrics.spacingXs, y,
-                    w - contentInset - metrics.spacingXs, y,
+                    contentInset + viewportShape.width - metrics.spacingXs, y,
                     px(2), palette.accent, 0.85)
             end
         end

@@ -1256,7 +1256,24 @@ local function render(_context, model)
     else
         scrollSpec.contentHeight = contentMain
     end
-    local scroll = interaction.scroll(scrollSpec)
+    local scroll = interaction.scrollList(scrollSpec)
+    -- Keep the packing order and the scrolling axis stable. The last column
+    -- or row must leave the thumb hit area clear, including during a drag.
+    local area = scroll.content
+    if area.width <= 0 or area.height <= 0 then return end
+    if scroll.maximum > 0 then
+        local function fitCrossAxis(items)
+            for _, frame in ipairs(items) do
+                if horizontal then
+                    frame.h = math.max(1, math.min(frame.h, area.height - frame.y))
+                else
+                    frame.w = math.max(1, math.min(frame.w, area.width - frame.x))
+                end
+            end
+        end
+        fitCrossAxis(restingFrames)
+        if frames ~= restingFrames then fitCrossAxis(frames) end
+    end
     if resetScroll then
         scroll.offset = interaction.setScrollOffset("system.cards", 0)
     end
@@ -1271,6 +1288,7 @@ local function render(_context, model)
     end
     model.frames = restingFrames
     model.horizontal = horizontal
+    viewportShape = area
     model.viewport = viewportShape
     model.scrollOffset = scroll.offset
     model.scrollMaximum = scroll.maximum
@@ -1284,7 +1302,7 @@ local function render(_context, model)
         accessibility = { role = "group",
             label = l10n.tr("lua_widget.system_monitor.name") },
     })
-    draw.pushClip(0, 0, viewportWidth, viewportHeight)
+    draw.pushClip(area.x, area.y, area.width, area.height)
     if rows == 0 then
         local emptyText = l10n.tr(
             "lua_widget.system_monitor.no_visible_cards")
@@ -1303,8 +1321,8 @@ local function render(_context, model)
             local x = frame.x - (horizontal and scroll.offset or 0)
             local y = frame.y - (horizontal and 0 or scroll.offset)
             local w, h = frame.w, frame.h
-            if x + w > 0 and x < viewportWidth and
-                y + h > 0 and y < viewportHeight then
+            if x + w > 0 and x < area.width and
+                y + h > 0 and y < area.height then
                 drawCard(x, y, w, h, card, palette, frame.columns, frame.rows)
                 if draggingId == card.id then
                     draw.strokeRect(x, y, w, h, palette.cardText,
@@ -1312,8 +1330,8 @@ local function render(_context, model)
                 else
                     local left = math.max(0, x)
                     local top = math.max(0, y)
-                    local right = math.min(viewportWidth, x + w)
-                    local bottom = math.min(viewportHeight, y + h)
+                    local right = math.min(area.width, x + w)
+                    local bottom = math.min(area.height, y + h)
                     local region = {
                         key = "system.card." .. card.id,
                         shape = { type = "rect", x = left, y = top,

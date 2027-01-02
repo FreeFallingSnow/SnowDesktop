@@ -171,7 +171,8 @@ function details.render(context, model)
         text("‹  " .. data.title, 16, 8, width - 32, 40, 17, true)
         region("gpu.back", l10n.tr("detail.back"), 16, 8, width - 32, 40, s)
         local clip = {type = "rect", x = 0, y = 52 * s, width = layout.width(), height = layout.height() - 60 * s}
-        local scroll = interaction.scroll({key = "adapters", shape = clip, contentHeight = math.ceil(#options * 52 * s)})
+        local scroll = interaction.scrollList({key = "adapters", shape = clip, inset = 16 * s, contentHeight = #options * 52 * s})
+        width = scroll.content.width / s + 32
         draw.pushClip(clip.x, clip.y, clip.width, clip.height, {scroll = scroll})
         for i, item in ipairs(options) do
             local top = 52 * i - scroll.offset / s
@@ -239,7 +240,8 @@ function details.render(context, model)
         return
     end
     local clip = {type = "rect", x = 0, y = top * s, width = layout.width(), height = visibleHeight}
-    local scroll = interaction.scroll({key = "drives", shape = clip, contentHeight = math.ceil(#data.drives * 72 * s)})
+    local scroll = interaction.scrollList({key = "drives", shape = clip, inset = 16 * s, contentHeight = #data.drives * 72 * s})
+    width = scroll.content.width / s + 32
     draw.pushClip(clip.x, clip.y, clip.width, clip.height, {scroll = scroll})
     for i, drive in ipairs(data.drives) do
         local y = top + (i - 1) * 72 - scroll.offset / s

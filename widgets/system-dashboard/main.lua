@@ -283,34 +283,44 @@ local function dashboard(context, model)
     end
     local cellW = (w - pad * 2 - (across - 1) * gap) / across
     local cellH = (h - top - pad - (down - 1) * gap) / down
-    -- Single-column strips can use the full row. Keep compact grids stacked
-    -- and use the same arrangement even when the last row stretches.
-    local wide = (across == 1 and cellW >= 2.5 * cellH)
-        or (cellW >= 2.8 * cellH and cellW >= 200 * scale)
     local dx, dy = 0, 0
+    local innerWidth, innerHeight = w - pad * 2, h - top - pad
     local horizontal = columns > across
     local overflow = horizontal or rows > down
     if overflow then
         local viewport = {type = "rect", x = 0, y = top - pad, width = w, height = h - top + pad}
-        local spec = {key = "dashboard.cards", shape = viewport}
+        local spec = {key = "dashboard.cards", shape = viewport, inset = pad}
         if horizontal then
             spec.orientation = "horizontal"
-            spec.contentWidth = math.ceil(w + (columns - across) * (cellW + gap))
+            spec.contentWidth = w + (columns - across) * (cellW + gap)
         else
-            spec.contentHeight = math.ceil(viewport.height + (rows - down) * (cellH + gap))
+            spec.contentHeight = viewport.height + (rows - down) * (cellH + gap)
         end
-        local scroll = interaction.scroll(spec)
+        local scroll = interaction.scrollList(spec)
+        if horizontal then
+            innerHeight = scroll.content.height
+            cellH = (innerHeight - (down - 1) * gap) / down
+        else
+            innerWidth = scroll.content.width
+            cellW = (innerWidth - (across - 1) * gap) / across
+        end
+        if cellW <= 0 or cellH <= 0 then return end
         local signature = table.concat(visible, ",") .. ":" .. scroll.orientation .. ":" .. down .. ":" .. across
         if scrollLayouts[placement] ~= signature then
             scroll.offset = interaction.setScrollOffset(spec.key, 0)
             scrollLayouts[placement] = signature
         end
         if horizontal then dx = scroll.offset else dy = scroll.offset end
-        draw.pushClip(0, viewport.y, w, viewport.height, {scroll = scroll, fadeLength = pad})
+        local clip = scroll.content
+        draw.pushClip(clip.x, clip.y, clip.width, clip.height, {scroll = scroll, fadeLength = pad})
     else
         scrollLayouts[placement] = nil
     end
 
+    -- Single-column strips can use the full row. Keep compact grids stacked
+    -- and use the same arrangement even when the last row stretches.
+    local wide = (across == 1 and cellW >= 2.5 * cellH)
+        or (cellW >= 2.8 * cellH and cellW >= 200 * scale)
     local loadColors = {cpu = cpuColor, gpu = gpuColor, memory = memoryColor}
     for n, key in ipairs(visible) do
         local index = n - 1
@@ -318,9 +328,9 @@ local function dashboard(context, model)
         if horizontal then column, row = math.floor(index / rows), index % rows end
         local width, height = cellW, cellH
         if horizontal and column == columns - 1 then
-            height = (h - top - pad + gap) / (count - column * rows) - gap
+            height = (innerHeight + gap) / (count - column * rows) - gap
         elseif not horizontal and row == rows - 1 then
-            width = (w - 2 * pad + gap) / (count - row * columns) - gap
+            width = (innerWidth + gap) / (count - row * columns) - gap
         end
         local x = pad + column * (width + gap) - dx
         local y = top + row * (height + gap) - dy

@@ -535,18 +535,20 @@ local function render(context, model)
     local rowGap = metrics.spacingXs
     local rowHeight = cardHeight + rowGap
     local contentHeight = #items * rowHeight - rowGap
-    local scrollViewport = { type = "rect", x = pad, y = listTop,
-        width = width - pad, height = viewportHeight }
-    local scroll = interaction.scroll({
+    local scrollViewport = { type = "rect", x = 0, y = listTop,
+        width = width, height = viewportHeight }
+    local scroll = interaction.scrollList({
         key = "agenda.scroll",
         shape = scrollViewport,
-        contentHeight = contentHeight > viewportHeight and math.ceil(contentHeight) or 0,
+        inset = pad, contentHeight = math.max(0, contentHeight),
     })
+    viewport = scroll.content
+    if viewport.width <= 0 then return end
     local first = math.max(1, math.floor(scroll.offset / rowHeight) + 1)
     local last = math.min(#items,
         math.ceil((scroll.offset + viewportHeight) / rowHeight))
     local selectedId = storage.get(SELECTED_ID)
-    draw.pushClip(pad, listTop, width - pad * 2, viewportHeight,
+    draw.pushClip(pad, listTop, viewport.width, viewportHeight,
         { scroll = scroll, fadeLength = metrics.layoutRowHeight * 0.5 })
     for index = first, last do
         local item = items[index]
@@ -555,17 +557,17 @@ local function render(context, model)
         local key = "agenda.event." .. item.id
         local highlighted = context.selected and selectedId == item.id
         local hovered = interaction.isHovered(key)
-        draw.rect(pad, y, width - pad * 2, cardHeight,
+        draw.rect(pad, y, viewport.width, cardHeight,
             colors.card, metrics.controlRadius,
             highlighted and 0.12 or (hovered and 0.085 or 0.05))
         if highlighted then
             draw.strokeRect(pad + unit, y + unit,
-                width - pad * 2 - unit * 2, cardHeight - unit * 2,
+                viewport.width - unit * 2, cardHeight - unit * 2,
                 colors.accent, math.max(0, metrics.controlRadius - unit),
                 metrics.strokeWidth, 0.40)
         end
         registerRegion(key, { type = "roundedRect", x = pad, y = y,
-            width = width - pad * 2, height = cardHeight,
+            width = viewport.width, height = cardHeight,
             radius = metrics.controlRadius }, {
             click = { id = readOnly and "agenda.details" or "agenda.select", value = item.id },
             doubleClick = not readOnly and { id = "agenda.edit", value = item.id } or nil,
@@ -573,7 +575,7 @@ local function render(context, model)
         }, item.title or l10n.tr("lua_widget.agenda.untitled"), true, viewport)
 
         local textX = pad + metrics.spacingSm
-        local textWidth = width - pad * 2 - metrics.spacingLg
+        local textWidth = viewport.width - metrics.spacingLg
         draw.text(textX, y + metrics.spacingXs,
             item.title ~= "" and item.title or
                 l10n.tr("lua_widget.agenda.untitled"),
