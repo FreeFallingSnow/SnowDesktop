@@ -767,7 +767,7 @@ const PackageImageSource* WidgetPackageImageCache::Request(
 void WidgetPackageImageCache::Schedule(const std::string& key, Entry& entry,
     Clock::time_point now, bool synchronous)
 {
-    if (entry.pending || entry.decodeFailed) return;
+    if (entry.pending) return;
     constexpr auto delay = std::chrono::seconds(2);
     if (!entry.wantedEdge)
     {
@@ -785,6 +785,8 @@ void WidgetPackageImageCache::Schedule(const std::string& key, Entry& entry,
         }
         return;
     }
+    // An unsuccessful resize must not pin the previous bitmap after demand ends.
+    if (entry.decodeFailed) return;
     const auto edge = entry.wantedEdge;
     const auto currentEdge = entry.source.pixels.empty() ? 0 :
         std::max(entry.source.width, entry.source.height);

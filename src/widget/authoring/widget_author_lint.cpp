@@ -12,6 +12,7 @@ extern "C" {
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -215,7 +216,7 @@ std::vector<Token> MaskFunctionParameters(const std::vector<Token>& source)
         {
             const bool root = index == 0 ||
                 (!IsSymbol(source[index - 1], ".") && !IsSymbol(source[index - 1], ":"));
-            const bool access = IsSymbol(source[index + 1], ".") ||
+            const bool access = IsSymbol(source[index + 1], ".") || IsSymbol(source[index + 1], "[") ||
                 IsSymbol(source[index + 1], ":") || IsSymbol(source[index + 1], "(");
             // Do not mask property names such as view.text merely because a
             // parameter is named text. Intermediate obj.view.text roots are
@@ -462,6 +463,80 @@ void CheckPermission(LintReport& report,
             permission);
 }
 
+// Require an entire literal value. A string or number at the start of a
+// comparison does not imply that the result is non-boolean.
+bool IsNonBooleanLiteral(const std::vector<Token>& tokens, TokenRange value)
+{
+    while (value.begin + 1 < value.end && IsSymbol(tokens[value.begin], "(") &&
+        IsSymbol(tokens[value.end - 1], ")"))
+    {
+        ++value.begin;
+        --value.end;
+    }
+    if (IsSingleTokenKind(tokens, value, TokenKind::String)) return true;
+    if (value.begin >= value.end) return false;
+    if (IsSymbol(tokens[value.begin], "-")) ++value.begin;
+    if (value.begin >= value.end || tokens[value.begin].kind != TokenKind::Symbol ||
+        tokens[value.begin].text.find_first_of(".0123456789") != 0) return false;
+    std::string number;
+    for (auto i = value.begin; i < value.end; ++i)
+    {
+        if (tokens[i].kind == TokenKind::String) return false;
+        number += tokens[i].text;
+    }
+    const bool hex = number.starts_with("0x") || number.starts_with("0X");
+    const auto* end = number.data() + number.size();
+    double parsed{};
+    const auto result = std::from_chars(number.data() + (hex ? 2 : 0), end, parsed,
+        hex ? std::chars_format::hex : std::chars_format::general);
+    return result.ec == std::errc{} && result.ptr == end;
+}
+
+void LintInlineDescriptor(LintReport& report, const std::filesystem::path& path,
+    const std::vector<Token>& tokens, std::size_t start, bool region)
+{
+    if (start < tokens.size() && IsSymbol(tokens[start], "(")) ++start;
+    if (start >= tokens.size() || !IsSymbol(tokens[start], "{")) return;
+
+    // Inspect only direct fields of this constructor's argument, never
+    // nested payloads, event.visible or unrelated Lua variables and tables.
+    std::size_t field = start + 1;
+    std::size_t depth = 0;
+    for (auto i = field; i < tokens.size(); ++i)
+    {
+        const auto& token = tokens[i];
+        if (IsSymbol(token, "{") || IsSymbol(token, "(") || IsSymbol(token, "["))
+            ++depth;
+        else if (depth && (IsSymbol(token, "}") || IsSymbol(token, ")") || IsSymbol(token, "]")))
+            --depth;
+        else if (depth == 0 && (IsSymbol(token, ",") || IsSymbol(token, ";") || IsSymbol(token, "}")))
+        {
+            const auto begin = field;
+            field = i + 1;
+            const bool indexed = begin + 4 < i && IsSymbol(tokens[begin], "[") &&
+                tokens[begin + 1].kind == TokenKind::String && IsSymbol(tokens[begin + 2], "]");
+            const auto equals = begin + (indexed ? 3 : 1);
+            if (equals + 1 < i && (indexed || tokens[begin].kind == TokenKind::Identifier) &&
+                IsSymbol(tokens[equals], "=") && !IsSymbol(tokens[equals + 1], "="))
+            {
+                const auto& key = tokens[begin + (indexed ? 1 : 0)];
+                if (region)
+                {
+                    if (key.text == "enabled" && IsNonBooleanLiteral(tokens, { equals + 1, i }))
+                        AddIssue(report, LintSeverity::Info, "interaction.enabled-type", path,
+                            key.line, "Use a boolean for interaction.region.enabled. "
+                            "Lua treats all numbers and strings, including 0 and 'false', as enabled.");
+                }
+                else if (const auto* migration = snowdesktop::widget_api::FindApiMigration("property", key.text))
+                    AddIssue(report, LintSeverity::Info, "api.migration", path, key.line,
+                        "View property " + key.text + " remains supported. Prefer " +
+                        std::string(migration->replacement) + ". " + std::string(migration->advice));
+            }
+            if (IsSymbol(token, "}")) return;
+        }
+    }
+}
+
 void LintApiCalls(LintReport& report,
     const snowdesktop::widget::PackageManifest& manifest,
     const std::filesystem::path& path, const std::vector<Token>& tokens)
@@ -503,6 +578,9 @@ void LintApiCalls(LintReport& report,
         const std::string& library = tokens[index].text;
         const std::string& function = tokens[index + 2].text;
         const std::string qualified = library + "." + function;
+        if (qualified == "interaction.region" ||
+            (library == "view" && snowdesktop::widget_runtime::FindViewNodeContract(function)))
+            LintInlineDescriptor(report, path, tokens, index + (direct ? 3 : 4), library == "interaction");
         if (const auto* migration = snowdesktop::widget_api::FindApiMigration("function", qualified))
             AddIssue(report, LintSeverity::Info, "api.migration", path, tokens[index].line,
                 qualified + " remains supported. Prefer " + std::string(migration->replacement) +

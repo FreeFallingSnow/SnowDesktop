@@ -1,4 +1,5 @@
 #include "widget_surface_host.h"
+#include "widgets/lua_scrollbars.h"
 #include "ui/render/d2d_color_text.h"
 
 #include "common/constants.h"
@@ -1023,6 +1024,8 @@ static LuaWidget::HostControl BuildViewScrollHostControl(
     LuaWidget::HostControl control;
     control.type = LuaWidget::HostControl::Type::Scroll;
     control.id = viewport.key;
+    control.scrollbar = viewport.showScrollbar ? LuaWidget::HostControl::Scrollbar::View
+                                              : LuaWidget::HostControl::Scrollbar::Hidden;
     control.rect = {
         static_cast<LONG>(std::lround(viewport.frame.x)),
         static_cast<LONG>(std::lround(viewport.frame.y)),
@@ -2894,7 +2897,24 @@ bool WidgetEngine::RenderWidgetPanel(
             RuntimeInvalidateHost(widgetId);
     }
     if (panelAccepted)
+    {
+        // Declarative views paint their own tracks. Immediate panel lists
+        // share the desktop painter and their own surface's pointer state.
+        const int currentIndex = FindWidget(widgetId);
+        if (currentIndex >= 0)
+        {
+            const auto& current = widgets_[currentIndex];
+            const auto& regions = InteractionRegionsForSurface(current, normalizedSurface);
+            float px = 0.0f, py = 0.0f;
+            const bool hovered = regions.LastPointer(px, py) && px >= 0 && py >= 0 &&
+                px < static_cast<float>(bounds.right - bounds.left) &&
+                py < static_cast<float>(bounds.bottom - bounds.top);
+            DrawLuaScrollbars(context, bounds, *this, widgetId, current.hostControls,
+                hovered, RuntimeGetWidgetTheme(widgetId).contentTheme == 1,
+                CalculateWidgetCellScale(d2dState_->gridCellW, d2dState_->gridCellH), normalizedSurface);
+        }
         RuntimeRecordSuccess(widgetId);
+    }
     if (!panelAccepted)
     {
         if (!floating) RuntimeInvalidateHost(widgetId);

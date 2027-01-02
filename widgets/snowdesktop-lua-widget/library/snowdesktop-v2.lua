@@ -412,7 +412,7 @@
 ---@field padding? number|SnowViewEdgeInsets Inner spacing from 0 through 4096 per edge.
 ---@field offset? SnowViewOffset Visual translation allowed only on direct stack children; it does not consume layout space.
 ---@field zIndex? integer Stable paint and hit-test order from -1024 through 1024, allowed only on direct stack children.
----@field clip? boolean Compatibility clipping flag; use matching overflow='clip' in new widgets.
+---@field clip? boolean Deprecated view clipping flag; use matching overflow='clip' in new widgets.
 ---@field overflow? SnowViewOverflow Container descendant overflow behavior; defaults to visible.
 ---@field shadow? SnowViewShadow Bounded host-rendered frame shadow that does not change layout or hit bounds.
 ---@field transform? SnowViewTransform Post-layout transform inherited by descendants. Probe view.transform.basic for translation/uniform scale and view.transform.affine for non-uniform scale, rotation, and skew.
@@ -464,7 +464,7 @@
 ---@field selected? boolean Generic controlled selection state used by selectedStyle and SelectionItem semantics where the node contract provides them.
 ---@field sticky? boolean ListItem-only opt-in that pins headers inside the nearest vertical scroll while their eager list remains visible. Requires view.collection.stickyHeaders.
 ---@field busy? boolean Common host-observable busy state; collection loadingContent becomes active when supplied.
----@field showScrollbar? boolean Scroll or virtual-collection host scrollbar visibility; defaults to true.
+---@field showScrollbar? boolean Scroll and virtual collection scrollbar, default true. False also disables thumb dragging and keeps wheel input.
 ---@field edgeFade? number Fade length for scroll and virtual collections, 0..4096. Requires view.scroll.edgeFade.
 ---@field textAlign? 'start'|'center'|'end'
 ---@field verticalAlign? 'start'|'center'|'end' Text block alignment inside the node; defaults to center.
@@ -472,7 +472,7 @@
 ---@field textWrap? SnowViewTextWrap Defaults to noWrap, except styledText defaults to wrap.
 ---@field maxLines? integer Maximum rendered lines from 0/unlimited through 64.
 ---@field overflowText? SnowViewTextOverflow Defaults to ellipsis, except styledText defaults to clip.
----@field visible? boolean Compatibility visibility flag; false means collapsed.
+---@field visible? boolean Deprecated view visibility flag; false means collapsed.
 ---@field visibility? SnowViewVisibility Explicit layout/paint/input visibility; probe view.state.visibility before use.
 ---@field enabled? boolean
 ---@field focusable? boolean Override whether the semantic node can receive host pointer/UIA focus; defaults to the node contract.
@@ -583,6 +583,7 @@
 ---@field hidden? boolean Only valid for a region without controls, actions, key events, or focusability.
 
 ---@class SnowInteractionRegion
+---@field clip? {x:number,y:number,width:number,height:number} Intersect input with this local rectangle without changing the shape. Requires interaction.region.clip. Empty intersections drop the region.
 ---@field key string Stable key, 1..128 UTF-8 bytes.
 ---@field shape SnowInteractionShape
 ---@field cursor? 'default'|'hand'|'text'|'crosshair'
@@ -601,7 +602,9 @@
 ---@field key string Stable instance key, 1..128 UTF-8 bytes.
 ---@field shape SnowInteractionShape Outer rect for this list, before content insets.
 ---@field orientation? SnowViewOrientation Vertical by default. Horizontal reserves space along the bottom.
----@field inset? number Nonnegative cross-axis inset on both sides in drawing units, default 0. The trailing inset expands to clear a scrollable thumb.
+---@field inset? number Nonnegative cross-axis inset on both sides in drawing units, default 0. Reserve mode expands the trailing inset for a scrollable thumb.
+---@field scrollbarVisibility? 'hover'|'always'|'hidden' Only on overflow. Hover is the default and includes active dragging. Hidden keeps wheel input.
+---@field scrollbarLayout? 'reserve'|'overlay' Reserve by default. Overlay leaves the content width or height unchanged. A hidden thumb reserves nothing.
 ---@field contentHeight? number|fun(width:number):number Vertical only. Measured height from 0 to 1000000, rounded once like the viewport.
 ---@field contentWidth? number|fun(height:number):number Horizontal only. Measured width from 0 to 1000000, rounded once like the viewport.
 
@@ -730,6 +733,7 @@
 ---@field arguments? table<string, SnowAgentArgument> Up to 16 named inputs. Unknown arguments are rejected.
 
 ---@class SnowWidgetDefinition
+---@field previewSurface? fun(context: SnowWidgetContext, model:any, surface:string, variant?:string):table|nil Offline only. Share opener options and prepare the model for a requested panel, dialog, popover, bar panel or floating id. Return nil on unsupported paths.
 ---@field agentActions? table<string, SnowAgentAction> Up to 16 actions by ID. See agent.actions. Dispatch reaches event as agent.action without a trusted gesture or extra permissions.
 ---@field outline? SnowWidgetOutline Desktop surface geometry. Requires widget.outline.
 ---@field name? string

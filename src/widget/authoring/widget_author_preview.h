@@ -26,6 +26,8 @@ struct PreviewRenderRequest
     std::string dataState = "ready";
     std::string surface = "desktop";
     std::string floatingId;
+    std::string barChoice;
+    std::string variant;
     int barThickness = 0;
     bool merged = false;
     std::optional<bool> singleIsland;
@@ -40,6 +42,10 @@ struct PreviewRenderRequest
     // Component-local pixels; -1 disables hover.
     int hoverX = -1;
     int hoverY = -1;
+    bool pressed = false;
+    std::string historyJson;
+    std::string scrollKey;
+    int scrollOffset = 0;
     std::optional<std::int64_t> timeMs;
     std::unordered_map<std::string, std::string> storage;
     std::optional<PreviewProfileOptions> profile;
@@ -112,6 +118,8 @@ struct PreviewRenderResult
     std::string dataState;
     std::string surface = "desktop";
     std::string floatingId;
+    std::string barChoice;
+    std::string variant;
     int barThickness = 0;
     bool merged = false;
     std::optional<bool> singleIsland;
@@ -122,6 +130,16 @@ struct PreviewRenderResult
     std::optional<PreviewOpener> opener;
     std::optional<PreviewPanelLayout> panelLayout;
     std::optional<PreviewTooltip> tooltip;
+    struct ScrollState
+    {
+        std::string key;
+        int offset = 0;
+        int maximum = 0;
+        bool horizontal = false;
+    };
+    std::vector<ScrollState> scrolls;
+    std::string pointerState;
+    std::string pointerTarget;
     std::optional<std::int64_t> timeMs;
     std::optional<PreviewProfileResult> performance;
     std::string ToJson() const;

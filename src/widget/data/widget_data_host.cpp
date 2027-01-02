@@ -750,7 +750,8 @@ WidgetEngine::RuntimeGetDataHistory(std::uint64_t subscriptionId, std::string& e
     error.clear();
     const auto binding = dataBroker_ ? dataBroker_->SubscriptionSnapshot(subscriptionId) : std::nullopt;
     if (!binding) { error = "unsubscribed"; return {}; }
-    if (previewOnly_ || binding->options.preview) return {};
+    const bool offline = previewOnly_ || binding->options.preview;
+    if (offline && !previewHistory_) return {};
     if (!binding->options.permissionGranted) { error = "permissionDenied"; return {}; }
     const auto* history = snowdesktop::widget_runtime::FindResourceHistoryContract(binding->topic);
     if (!history)
@@ -758,7 +759,6 @@ WidgetEngine::RuntimeGetDataHistory(std::uint64_t subscriptionId, std::string& e
         error = "historyUnavailable";
         return {};
     }
-    if (!widgetSystemDataProvider_) { error = "providerUnavailable"; return {}; }
     if (!query.deviceKey.empty() && (!history->deviceKey || query.deviceKey != history->deviceKey))
     {
         error = "invalidHistoryOptions";
@@ -775,6 +775,13 @@ WidgetEngine::RuntimeGetDataHistory(std::uint64_t subscriptionId, std::string& e
             return {};
         }
     }
+    if (offline)
+    {
+        if (history->requiresIncludeDetails && !includeGpuDetails) { error = "detailsRequired"; return {}; }
+        if (history->requiresAdapterId && query.deviceId.empty()) { error = "adapterRequired"; return {}; }
+        return previewHistory_->Read(binding->topic, query.deviceId, window);
+    }
+    if (!widgetSystemDataProvider_) { error = "providerUnavailable"; return {}; }
     if (history->requiresAdapterId)
     {
         const auto adapterId = query.deviceId;

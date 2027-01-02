@@ -480,6 +480,52 @@ void WidgetEngine::DispatchInteractionTransition(LuaWidget& widget,
     }
 }
 
+bool WidgetEngine::SetPreviewPointer(const std::wstring& widgetId, std::string_view surface,
+    int x, int y, bool pressed, std::string& target)
+{
+    const int index = FindWidget(widgetId);
+    if (!IsPreviewOnly() || index < 0 || !widgets_[index].preview) return false;
+    auto& widget = widgets_[index];
+    const auto apply = [&](auto& regions) {
+        const float px = static_cast<float>(x), py = static_cast<float>(y);
+        if (pressed) regions.PointerDown(px, py, 1);
+        else regions.UpdateHover(px, py);
+        target = pressed ? regions.PressedKey() : regions.HoveredKey();
+        RuntimeInvalidateHost(widgetId, std::nullopt, surface);
+        // A blank part of a desktop widget can still reveal its scrollbar.
+        return !pressed || !target.empty();
+    };
+    if (surface == "dock" || surface == "statusBar")
+    {
+        auto& frames = surface == "dock" ? widget.dockFrames : widget.statusBarFrames;
+        const auto frame = frames.find(nullptr);
+        return frame != frames.end() && apply(frame->second.regions);
+    }
+    if (pressed && HandleHostUiPointer(widgetId, x, y, 0, false, surface, std::nullopt, true))
+    {
+        target = hostScrollbarDrag_.id;
+        return true;
+    }
+    if (surface == "desktop" && !pressed)
+    {
+        UpdateInteractionHover(widgetId, x, y, surface);
+        target = InteractionRegionsForSurface(widget, surface).HoveredKey();
+        return true;
+    }
+    return apply(InteractionRegionsForSurface(widget, surface));
+}
+
+static bool HasHoverScrollbar(const auto& widget, std::string_view surface)
+{
+    for (const auto& control : widget.hostControls)
+        if (control.surface == surface && control.type == decltype(control.type)::Scroll &&
+            control.scrollbar == decltype(control.scrollbar)::Hover &&
+            (control.horizontal ? control.contentWidth > control.viewportWidth :
+                control.contentHeight > control.viewportHeight))
+            return true;
+    return false;
+}
+
 void WidgetEngine::UpdateInteractionHover(
     const std::wstring& widgetId, int x, int y,
     std::string_view surface)
@@ -489,6 +535,8 @@ void WidgetEngine::UpdateInteractionHover(
         auto& interactionRegions =
             InteractionRegionsForSurface(widget, surface);
         const bool receivesPointer = widget.widgetId == widgetId;
+        float lastX = 0.f, lastY = 0.f;
+        const bool hadPointer = interactionRegions.LastPointer(lastX, lastY);
         const auto transition = receivesPointer
             ? interactionRegions.UpdateHover(
                 static_cast<float>(x), static_cast<float>(y))
@@ -501,6 +549,8 @@ void WidgetEngine::UpdateInteractionHover(
                 QueueDeclarativeVisualFrame(widget, surface);
             RuntimeInvalidateHost(widget.widgetId);
         }
+        else if (hadPointer != receivesPointer && HasHoverScrollbar(widget, surface))
+            RuntimeInvalidateHost(widget.widgetId, std::nullopt, surface);
         // A single interaction region may contain several moving visual items.
         // Only opt-in widgets observe motion between enter and leave.
         if (receivesPointer && surface == "desktop" && interactionRegions.PressedKey().empty() &&
@@ -594,8 +644,15 @@ void WidgetEngine::ClearInteractionHover(std::string_view surface)
         const auto clearSurface = [&](std::string_view targetSurface) {
             auto& regions = InteractionRegionsForSurface(
                 widget, targetSurface);
+            float lastX = 0.f, lastY = 0.f;
+            const bool hadPointer = regions.LastPointer(lastX, lastY);
             const auto transition = regions.ClearHover();
-            if (!transition.Changed()) return;
+            if (!transition.Changed())
+            {
+                if (hadPointer && HasHoverScrollbar(widget, targetSurface))
+                    RuntimeInvalidateHost(widget.widgetId, std::nullopt, targetSurface);
+                return;
+            }
             const bool transitionHasAction =
                 regions.HasTransitionAction(transition);
             DispatchInteractionTransition(

@@ -17,7 +17,7 @@ LuaWidgetDataSnapshot BuildPreviewDataSnapshot(const DataSubscriptionSnapshot& b
 {
     LuaWidgetDataSnapshot result;
     result.topic = binding.topic;
-    const auto timestampNow = PreviewWallClockMilliseconds;
+    const auto timestampNow = CurrentWallClockMilliseconds();
     if (previewState == LuaWidgetPreviewDataState::PermissionDenied)
     {
         result.error = "permissionDenied";

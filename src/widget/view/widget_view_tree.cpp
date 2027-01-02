@@ -488,7 +488,7 @@ bool ApplyScrollState(ViewNode& node,
         childClip = IntersectRects(inheritedClip, clip);
         const ViewRect visibleFrame = childClip.value_or(clip);
         viewports.push_back({ node.key, visibleFrame, node.orientation,
-            viewportExtent, contentExtent, offset, maximum, initialized });
+            viewportExtent, contentExtent, offset, maximum, initialized, false, {}, node.showScrollbar });
     }
     for (auto& child : node.children)
         if (!ApplyScrollState(child, resolver, viewports, childClip,

@@ -147,6 +147,7 @@ constexpr auto kHostFeatures = std::to_array<std::string_view>({
     "interaction.pointerHoverMove",
     "interaction.pointerCapture",
     "interaction.region",
+    "interaction.region.clip",
     "interaction.scrollList",
     "interaction.scroll",
     "interaction.scroll.orientation",
@@ -1216,6 +1217,10 @@ std::span<const ApiMigration> ApiMigrations() noexcept
         {"feature", "interaction.scroll", "interaction.scrollList", "Declare the new list feature when migrating."},
         {"feature", "interaction.scroll.orientation", "interaction.scrollList", "The new feature supports both axes."},
         {"type", "SnowInteractionScrollDescriptor", "SnowScrollListDescriptor", "Supply the measured extent before rounding."},
+        {"property", "visible", "visibility",
+            "Map true to 'visible' and false to 'collapsed'. Use 'hidden' to reserve layout space."},
+        {"property", "clip", "overflow",
+            "On containers, map true to 'clip' and false to 'visible'. Clipping applies to descendants inside the content area."},
     };
     return entries;
 }

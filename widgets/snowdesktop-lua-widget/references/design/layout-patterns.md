@@ -28,7 +28,7 @@ Distinguish hover, keyboard focus, selection, disabled and pending states using 
 
 ## Where does the scrolling region end?
 
-A full-width list stretches to its own container edges. Put the horizontal inset on the rows. For immediate drawing, use the content rectangle from `interaction.scrollList` for both row layout and hit testing. For a declarative list, let the scroll node fill its parent and place padding on its child column. Keep any fixed header and footer outside. A side-by-side list ends at its own pane.
+A full-width list stretches to its own container edges. Put the horizontal inset on the rows. For immediate drawing, choose overlay for an uninterrupted card grid, or reserve space beside edge controls. Match clipped row input to the visible content rectangle. Check partially visible rounded targets. For a declarative list, let the scroll node fill its parent and place padding on its child column. Keep any fixed header and footer outside. A side-by-side list ends at its own pane.
 
 Check the visible text inside each row as well as the column bounds. Include the longest localized label, a right-aligned value with a unit and a trailing action. Check an exact fit and one extra row. Both the visible thumb and the area a pointer can drag must stay clear of the action.
 

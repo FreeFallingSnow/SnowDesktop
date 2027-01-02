@@ -14,6 +14,7 @@
 #include "widget/view/widget_surface_renderer.h"
 #include "widget_chrome_rules.h"
 #include "lua_stack.h"
+#include "lua_scrollbars.h"
 #include "common/types.h"
 #include "app/app.h"
 #include "common/l10n.h"
@@ -27,6 +28,28 @@
 #include "ui/input/private_pointer.h"
 #include "ui/input/touch_input.h"
 #include <optional>
+
+void DrawLuaScrollbars(ID2D1DeviceContext* context, const RECT& frame,
+    WidgetEngine& engine, const std::wstring& widgetId,
+    const std::vector<LuaWidget::HostControl>& controls,
+    bool hovered, bool lightTheme, float cellScale, std::string_view surface)
+{
+    if (controls.empty()) return;
+    const bool dragging = engine.IsHostScrollbarDragging(widgetId, surface);
+    for (const auto& ctrl : controls)
+    {
+        if (ctrl.surface != surface || !ctrl.DrawHostThumb(hovered, dragging) ||
+            (surface != "desktop" && ctrl.type != LuaWidget::HostControl::Type::Scroll)) continue;
+        const int content = ctrl.horizontal ? ctrl.contentWidth : ctrl.contentHeight;
+        const int visible = ctrl.horizontal ? ctrl.viewportWidth : ctrl.viewportHeight;
+        if (content <= visible || visible <= 0) continue;
+        const RECT viewport{ frame.left + ctrl.rect.left, frame.top + ctrl.rect.top,
+            frame.left + ctrl.rect.right, frame.top + ctrl.rect.bottom };
+        const int offset = engine.RuntimeGetScrollOffset(widgetId, ctrl.id, surface);
+        const auto draw = ctrl.horizontal ? DrawHorizontalScrollbarAt : DrawScrollbarAt;
+        draw(context, viewport, content, visible, offset, true, lightTheme, cellScale);
+    }
+}
 
 namespace
 {
@@ -795,35 +818,8 @@ void LuaScript::DrawInternal(ID2D1DeviceContext* context, RECT rect,
         if (surfacePaint && surfacePaint->revision != 0 &&
             !selected && !hovered && !data_->showTitle && scrollControls.empty())
             surfacePaint->appearance = effectSettings;
-        for (const auto& ctrl : scrollControls)
-        {
-            const int contentExtent = ctrl.horizontal
-                ? ctrl.contentWidth : ctrl.contentHeight;
-            const int viewportExtent = ctrl.horizontal
-                ? ctrl.viewportWidth : ctrl.viewportHeight;
-            if (contentExtent <= viewportExtent) continue;
-            const RECT viewport = {
-                frame.left + ctrl.rect.left,
-                frame.top + ctrl.rect.top,
-                frame.left + ctrl.rect.right,
-                frame.top + ctrl.rect.bottom
-            };
-            const int scrollOff = engine->RuntimeGetScrollOffset(
-                data_->id, ctrl.id);
-            const bool showScrollbar = hovered ||
-                !data_->bottomBarHover ||
-                engine->IsHostScrollbarDragging(data_->id);
-            if (ctrl.horizontal)
-                DrawHorizontalScrollbarAt(context, viewport,
-                    ctrl.contentWidth, ctrl.viewportWidth, scrollOff,
-                    showScrollbar, app_->IsLightContentTheme(),
-                    GetCellScale());
-            else
-                DrawScrollbarAt(context, viewport,
-                    ctrl.contentHeight, ctrl.viewportHeight, scrollOff,
-                    showScrollbar, app_->IsLightContentTheme(),
-                    GetCellScale());
-        }
+        DrawLuaScrollbars(context, frame, *engine, data_->id,
+            scrollControls, hovered, lightTheme, GetCellScale(), "desktop");
     }
 
     const bool locked = snowdesktop::lua_stack::PositionLocked(app_->widgets_, presentation);

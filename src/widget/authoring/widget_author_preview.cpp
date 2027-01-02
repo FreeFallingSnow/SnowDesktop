@@ -1,9 +1,12 @@
 #include "widget_author_preview.h"
 #include "platform/process_image.h"
 #include "widget_preview_bar.h"
+#include "widgets/lua_scrollbars.h"
+#include "common/utils.h"
 
 #include "common/constants.h"
 #include "common/json_value.h"
+#include <tuple>
 #include "data/data_paths.h"
 #include "platform/auto_start_launch.h"
 #include "common/l10n.h"
@@ -82,7 +85,7 @@ private:
     HRESULT result_ = E_FAIL;
 };
 
-std::string WideToUtf8(std::wstring_view value)
+std::string PreviewUtf8(std::wstring_view value)
 {
     if (value.empty()) return {};
     const int length = WideCharToMultiByte(CP_UTF8, 0, value.data(),
@@ -583,7 +586,7 @@ PreviewRenderResult RenderComparison(PreviewRenderRequest request)
         {
             primary.ok = false;
             primary.stage = variant.stage;
-            primary.error = WideToUtf8(request.outputPng.wstring()) + ": " + variant.error;
+            primary.error = PreviewUtf8(request.outputPng.wstring()) + ": " + variant.error;
             return;
         }
         primary.variants.insert(primary.variants.end(), variant.variants.begin(), variant.variants.end());
@@ -689,7 +692,7 @@ std::string PreviewRenderResult::ToJson() const
         << ",\"stage\":" << JsonString(stage)
         << ",\"error\":" << JsonString(error)
         << ",\"output\":"
-        << JsonString(WideToUtf8(outputPng.wstring()));
+        << JsonString(PreviewUtf8(outputPng.wstring()));
     WritePreviewReview(output, *this);
     output << ",\"width\":" << width
         << ",\"height\":" << height
@@ -712,7 +715,7 @@ std::string PreviewRenderResult::ToJson() const
         << ",\"foregroundTheme\":" << JsonString(foregroundTheme)
         << ",\"dataState\":" << JsonString(dataState)
         << ",\"background\":"
-        << JsonString(WideToUtf8(backgroundImage.wstring()))
+        << JsonString(PreviewUtf8(backgroundImage.wstring()))
         << ",\"contentOnly\":" << (contentOnly ? "true" : "false");
     if (!variants.empty())
     {
@@ -722,7 +725,7 @@ std::string PreviewRenderResult::ToJson() const
         {
             if (!first) output << ',';
             first = false;
-            output << "{\"output\":" << JsonString(WideToUtf8(image.output.wstring()))
+            output << "{\"output\":" << JsonString(PreviewUtf8(image.output.wstring()))
                 << ",\"surface\":" << JsonString(image.surface)
                 << ",\"width\":" << image.width << ",\"height\":" << image.height
                 << ",\"placementX\":" << image.placementX << ",\"placementY\":" << image.placementY
@@ -750,18 +753,117 @@ std::string PreviewRenderResult::ToJson() const
         output << ",\"panelLayout\":{\"showHeader\":" << (panelLayout->showHeader ? "true" : "false")
             << ",\"x\":" << panelLayout->x << ",\"y\":" << panelLayout->y
             << ",\"width\":" << panelLayout->width << ",\"height\":" << panelLayout->height << '}';
+    if (!barChoice.empty()) output << ",\"barChoice\":" << JsonString(barChoice);
+    if (!variant.empty()) output << ",\"variant\":" << JsonString(variant);
     if (!floatingId.empty()) output << ",\"floatingId\":" << JsonString(floatingId);
     if (requestedCornerRadius) output << ",\"requestedCornerRadius\":" << *requestedCornerRadius;
     if (tooltip)
         output << ",\"tooltip\":{\"key\":" << JsonString(tooltip->key)
-               << ",\"title\":" << JsonString(WideToUtf8(tooltip->title))
-               << ",\"text\":" << JsonString(WideToUtf8(tooltip->text))
+               << ",\"title\":" << JsonString(PreviewUtf8(tooltip->title))
+               << ",\"text\":" << JsonString(PreviewUtf8(tooltip->text))
                << ",\"x\":" << tooltip->x << ",\"y\":" << tooltip->y
                << ",\"width\":" << tooltip->width << ",\"height\":" << tooltip->height << '}';
+    if (!pointerState.empty())
+        output << ",\"pointer\":{\"state\":" << JsonString(pointerState)
+               << ",\"target\":" << JsonString(pointerTarget) << '}';
+    if (!scrolls.empty())
+    {
+        output << ",\"scrolls\":[";
+        bool first = true;
+        for (const auto& scroll : scrolls)
+        {
+            if (!first) output << ',';
+            first = false;
+            output << "{\"key\":" << JsonString(scroll.key)
+                   << ",\"offset\":" << scroll.offset << ",\"maximum\":" << scroll.maximum
+                   << ",\"horizontal\":" << (scroll.horizontal ? "true" : "false") << '}';
+        }
+        output << ']';
+    }
     if (timeMs) output << ",\"timeMs\":" << *timeMs;
     if (performance) output << ",\"performance\":" << performance->ToJson();
     output << '}';
     return output.str();
+}
+
+static bool LoadPreviewHistory(std::string_view json, std::int64_t now,
+    widget_runtime::WidgetResourceHistory& history, std::string& error)
+{
+    using namespace widget_runtime;
+    JsonValue streams;
+    if (!ParseJson(json, streams, &error) || !streams.IsArray() || streams.array.empty() ||
+        streams.array.size() > 64)
+    {
+        error = "history must be a JSON array of 1 to 64 streams";
+        return false;
+    }
+    std::vector<std::tuple<std::string, std::string, HistorySeries>> seen;
+    for (const auto& stream : streams.array)
+    {
+        const auto* topic = stream.Find("topic");
+        const auto* contract = topic && topic->IsString() ? FindResourceHistoryContract(topic->string) : nullptr;
+        const auto* samples = stream.Find("samples");
+        const auto* id = stream.Find("id");
+        const auto* metric = stream.Find("metric");
+        if (!contract || !samples || !samples->IsArray() || samples->array.empty() ||
+            samples->array.size() > WidgetResourceHistory::MaxPoints + 1 ||
+            (id && (!contract->deviceKey || !id->IsString() || id->string.empty())) ||
+            (contract->requiresAdapterId && !id) ||
+            stream.object.size() != 2u + (id ? 1u : 0u) + (metric ? 1u : 0u))
+        {
+            error = "supply a history topic, matching device id if needed, and 1 to 62 samples";
+            return false;
+        }
+        const std::string identity = id ? id->string : std::string{};
+        const WidgetHistoryMetric* channel = nullptr;
+        if (metric)
+        {
+            for (const auto& candidate : contract->metrics)
+                if (metric->IsString() && metric->string == candidate.name) channel = &candidate;
+            if (!channel || (channel->deviceOnly && !id))
+            {
+                error = "invalid history metric or missing device id";
+                return false;
+            }
+        }
+        const auto series = channel ? channel->series : HistorySeries::Default;
+        const auto key = std::make_tuple(topic->string, identity, series);
+        if (std::find(seen.begin(), seen.end(), key) != seen.end())
+        {
+            error = "duplicate history stream, combine both channels in one sample";
+            return false;
+        }
+        seen.push_back(key);
+        std::int64_t previous = -1;
+        for (const auto& sample : samples->array)
+        {
+            const auto& fields = sample.array;
+            if (!sample.IsArray() || fields.size() < 2 || fields.size() > 3 ||
+                !fields[0].IsNumber() || fields[0].number < 0 || fields[0].number > 120000 ||
+                std::floor(fields[0].number) != fields[0].number || fields[0].number >= static_cast<double>(now) ||
+                (fields.size() == 3 && (channel || !contract->secondary)) ||
+                std::any_of(fields.begin() + 1, fields.end(), [](const auto& field) {
+                    return !field.IsNull() && (!field.IsNumber() || !std::isfinite(field.number)); }))
+            {
+                error = "expected [ageMs,value,optionalSecondary] with integer age from 0 to 120000";
+                return false;
+            }
+            WidgetResourcePoint point;
+            point.timestampMs = now - static_cast<std::int64_t>(fields[0].number);
+            const auto bucket = point.timestampMs / WidgetResourceHistory::BucketMs;
+            if (bucket <= previous)
+            {
+                error = "supply one sample per second, oldest first";
+                return false;
+            }
+            previous = bucket;
+            if (fields[1].IsNumber())
+                (channel && channel->secondary ? point.secondary : point.primary) = fields[1].number;
+            if (fields.size() == 3 && fields[2].IsNumber()) point.secondary = fields[2].number;
+            history.Append(topic->string, identity, point, series);
+        }
+    }
+    return true;
 }
 
 PreviewRenderResult RenderWidgetPreview(
@@ -783,6 +885,7 @@ PreviewRenderResult RenderWidgetPreview(
     result.surface = request.surface;
     result.merged = request.merged;
     result.floatingId = request.floatingId;
+    result.variant = request.variant;
     result.timeMs = request.timeMs;
     const bool desktop = request.surface == "desktop";
     const bool status = request.surface == "status-bar";
@@ -800,7 +903,7 @@ PreviewRenderResult RenderWidgetPreview(
     const bool dock = request.surface == "dock-vertical" || request.surface == "dock-horizontal";
     const bool bar = status || dock;
     const bool hover = request.hoverX >= 0 && request.hoverY >= 0;
-    const bool barHover = hover && bar;
+    const bool barHover = hover && bar && !request.pressed;
     const bool framedDock = (dock || (dockPanel && withOpener)) && !request.canvasSize && !request.contentOnly;
     if (framedDock) result.singleIsland = request.singleIsland.value_or(false);
     if ((request.singleIsland.has_value() && !framedDock) || (!desktop && !bar && !panel) ||
@@ -808,8 +911,10 @@ PreviewRenderResult RenderWidgetPreview(
         (!bar && !withOpener && request.barThickness != 0) ||
         (request.merged && !status && !(statusPanel && withOpener)) ||
         (request.barThickness != 0 && (request.barThickness < 16 || request.barThickness > 192)) ||
-        (!desktop && request.profile) || (panel && hover) ||
-        (barHover && request.canvasSize > 0) ||
+        (request.profile && (!desktop || hover || !request.scrollKey.empty())) ||
+        (hover && bar && request.canvasSize > 0) || (request.pressed && !hover) ||
+        (!request.scrollKey.empty() && bar) ||
+        (!request.variant.empty() && (!panel || floating || request.variant.size() > 128)) ||
         (floating != !request.floatingId.empty()) || request.floatingId.size() > 128 ||
         (request.panelCornerRadius && (!panel || request.contentOnly || *request.panelCornerRadius < 0 ||
             *request.panelCornerRadius > widget_api::kMaxPanelCornerRadius)) ||
@@ -1058,6 +1163,18 @@ PreviewRenderResult RenderWidgetPreview(
         context->SetTarget(nullptr);
         return result;
     }
+    if (!request.historyJson.empty())
+    {
+        auto history = std::make_unique<widget_runtime::WidgetResourceHistory>();
+        if (!LoadPreviewHistory(request.historyJson,
+            request.timeMs.value_or(widget_runtime::PreviewWallClockMilliseconds), *history, result.error))
+        {
+            result.stage = "request.history";
+            engine.Shutdown();
+            return result;
+        }
+        engine.SetPreviewHistory(std::move(history));
+    }
     std::unique_ptr<WidgetAuthorProfile> profiler;
     if (request.profile)
     {
@@ -1083,6 +1200,18 @@ PreviewRenderResult RenderWidgetPreview(
     previewConfiguration.surface.primaryMonitor = false;
     previewConfiguration.dataState = *dataState;
     previewConfiguration.theme = ThemeFromAppearance(appearance->settings);
+    if (!request.barChoice.empty())
+    {
+        if (!(bar || dockPanel || statusPanel) || std::find(manifest.barChoices.begin(),
+            manifest.barChoices.end(), request.barChoice) == manifest.barChoices.end())
+        {
+            result.stage = "request.barChoice";
+            result.error = "select a declared bar choice on a bar item or its panel";
+            engine.Shutdown();
+            return result;
+        }
+        engine.SetBarChoiceProvider([choice = request.barChoice](const std::wstring&) { return choice; });
+    }
     if (!engine.EnsureWidgetDirectoryPreviewLoaded(kPreviewWidgetId,
             request.sourceDirectory, request.storage,
             &previewConfiguration))
@@ -1097,47 +1226,54 @@ PreviewRenderResult RenderWidgetPreview(
     }
     LuaWidgetPanelRequest popup;
     const UINT panelLayoutDpi = panel && !standalone ? request.dpi : 0;
-    if (standalone)
-    {
-        const bool popover = request.surface == "popover";
-        popup.surface = request.surface;
-        popup.showHeader = !popover;
-        const int defaultWidth = popover ? 360 : 520;
-        const int defaultHeight = popover ? 280 : request.surface == "dialog" ? 420 : 620;
-        result.componentWidth = request.panelWidth > 0 ? request.panelWidth : defaultWidth;
-        result.componentHeight = request.panelHeight > 0 ? request.panelHeight : defaultHeight;
-    }
-    else if (floating)
-    {
-        result.componentWidth = request.panelWidth > 0 ? request.panelWidth : 320;
-        result.componentHeight = request.panelHeight > 0 ? request.panelHeight : 240;
-    }
-    else if (!desktop)
+    bool transparentFloating = false;
+    if (!desktop)
     {
         const auto presentation = engine.GetBarPresentation(kPreviewWidgetId);
-        if (!presentation || ((dock || dockPanel) && !presentation->dock) ||
-            (statusPanel && !presentation->statusPanel) ||
-            (status && !presentation->statusContent && presentation->statusGlyph.empty()))
+        if ((bar || dockPanel || statusPanel) &&
+            (!presentation || ((dock || dockPanel) && !presentation->dock) ||
+            ((status || statusPanel) && !presentation->statusContent && presentation->statusGlyph.empty())))
         {
             result.stage = "request.surface";
             result.error = "the component does not declare the requested bar surface";
             engine.Shutdown();
             return result;
         }
-        if (dockPanel)
+        if (bar || dockPanel || statusPanel) result.barChoice = engine.CurrentBarChoice(kPreviewWidgetId);
+        if (panel)
         {
-            popup.title = presentation->title;
-            popup.barPopupEdge = vertical ? DockPosition::Left : DockPosition::Bottom;
-            popup.statusBarDpi = request.dpi;
-            result.componentWidth = request.panelWidth > 0 ? request.panelWidth : 420;
-            result.componentHeight = request.panelHeight > 0 ? request.panelHeight : 436;
-        }
-        else if (statusPanel)
-        {
-            popup = widget_panel_layout::StatusPanel(*presentation, request.dpi, DockPosition::Top);
+            if (statusPanel && presentation->statusPanel)
+            {
+                if (!request.variant.empty())
+                {
+                    result.stage = "request.variant";
+                    result.error = "a declared status panel does not use previewSurface variants";
+                    engine.Shutdown();
+                    return result;
+                }
+                popup = widget_panel_layout::StatusPanel(*presentation, request.dpi, DockPosition::Top);
+            }
+            else
+            {
+                if (dockPanel || statusPanel)
+                {
+                    popup.title = presentation->title;
+                    popup.barPopupEdge = statusPanel ? DockPosition::Top :
+                        vertical ? DockPosition::Left : DockPosition::Bottom;
+                    popup.statusBarDpi = request.dpi;
+                }
+                if (!engine.ResolvePreviewSurface(kPreviewWidgetId, request.surface,
+                    floating ? request.floatingId : request.variant, previewConfiguration.bounds,
+                    request.dpi, request.merged, popup, transparentFloating, result.error))
+                {
+                    result.stage = "request.surface";
+                    engine.Shutdown();
+                    return result;
+                }
+            }
             panelRadius = popup.cornerRadius;
-            result.componentWidth = popup.LayoutPixels(popup.width);
-            result.componentHeight = popup.LayoutPixels(popup.height);
+            result.componentWidth = request.panelWidth > 0 ? request.panelWidth : popup.LayoutPixels(popup.width);
+            result.componentHeight = request.panelHeight > 0 ? request.panelHeight : popup.LayoutPixels(popup.height);
         }
         if (bar || withOpener)
         {
@@ -1192,10 +1328,10 @@ PreviewRenderResult RenderWidgetPreview(
         resolvedStyle.theme = ThemeFromAppearance(appearance->settings);
         if (panel)
         {
-            panelRadius = request.contentOnly ? 0 : widget_api::ResolvePanelCornerRadius(
+            panelRadius = request.contentOnly || transparentFloating ? 0 : widget_api::ResolvePanelCornerRadius(
                 request.panelCornerRadius.value_or(panelRadius), result.componentWidth, result.componentHeight);
             resolvedStyle.theme.cornerRadius = static_cast<float>(panelRadius);
-            if (!floating || !request.contentOnly)
+            if (!floating || (!request.contentOnly && !transparentFloating))
                 engine.SetPanelTheme(appearance->settings, panelRadius, floating);
         }
     }
@@ -1231,16 +1367,11 @@ PreviewRenderResult RenderWidgetPreview(
     // Keep component theme APIs and declarative semantic tokens in sync with
     // the independently resolved custom material/foreground preview settings.
     engine.SetWidgetTheme(kPreviewWidgetId, resolvedStyle.theme);
+    const std::string inputSurface = desktop ? "desktop" : status ? "statusBar" :
+        dock ? "dock" : floating ? "floating:" + request.floatingId : popup.surface;
+    bool pointerActive = false;
     const auto renderFrame = [&]() {
         context->BeginDraw();
-        if (desktop && hover)
-        {
-            // Register the real regions before routing pointer input through the host.
-            engine.RenderWidget(kPreviewWidgetId, L"", context.Get(), componentBounds,
-                request.columns, request.rows);
-            engine.UpdateInteractionHover(kPreviewWidgetId,
-                request.hoverX, request.hoverY);
-        }
         context->Clear(D2D1::ColorF(0.0f, 0.0f, 0.0f, 0.0f));
         if (request.canvasSize == 0 && !request.contentOnly && !bar)
         {
@@ -1273,7 +1404,7 @@ PreviewRenderResult RenderWidgetPreview(
         if (!desktop)
         {
             // Dock and status items draw as foreground on the shared bar background.
-            if (panel && !request.contentOnly)
+            if (panel && !request.contentOnly && !transparentFloating)
             {
                 DrawHostBackground(context.Get(), resolvedStyle, componentBounds,
                     1.f, true, true, nullptr);
@@ -1296,7 +1427,7 @@ PreviewRenderResult RenderWidgetPreview(
                 {
                     WidgetPanelCornerClip clip(context.Get(), componentBounds, panelClip, radius);
                     rendered = engine.RenderWidgetPanel(kPreviewWidgetId, context.Get(),
-                        panelContent, surface, floating ? nullptr : &scrollbars, statusPanel,
+                        panelContent, surface, floating ? nullptr : &scrollbars, popup.statusBarPanel,
                         nullptr, request.dpi, panelLayoutDpi);
                 }
                 context->PopAxisAlignedClip();
@@ -1345,6 +1476,9 @@ PreviewRenderResult RenderWidgetPreview(
             request.columns, request.rows);
         if (!request.contentOnly)
         {
+            DrawLuaScrollbars(context.Get(), componentBounds, engine, kPreviewWidgetId,
+                engine.GetScrollControls(kPreviewWidgetId), pointerActive,
+                result.contentTheme == 1, CalculateWidgetCellScale(cellWidth, cellHeight), "desktop");
             DrawHostEdgeHighlight(
                 context.Get(), resolvedStyle, componentBounds, dpiScale, outline.Get());
         }
@@ -1352,7 +1486,47 @@ PreviewRenderResult RenderWidgetPreview(
         graphicsResult = context->EndDraw();
         return graphicsResult;
     };
+    // Register actual controls, then reflow at the requested offset before
+    // targeting a region. Only the final state is exported.
     graphicsResult = renderFrame();
+    const auto frameValid = [&] {
+        return SUCCEEDED(graphicsResult) && !engine.GetWidgetRuntimeFailure(kPreviewWidgetId);
+    };
+    const auto rejectInput = [&](const char* stage, const std::string& error) {
+        result.stage = stage;
+        result.error = error;
+        engine.Shutdown();
+        context->SetTarget(nullptr);
+    };
+    if (!request.scrollKey.empty() && frameValid())
+    {
+        int offset = 0, maximum = 0;
+        bool changed = false;
+        std::string error;
+        if (!engine.RuntimeScrollView(kPreviewWidgetId, request.scrollKey, request.scrollOffset,
+                false, offset, maximum, changed, error, inputSurface))
+        {
+            rejectInput("request.scroll", error);
+            return result;
+        }
+        if (changed) graphicsResult = renderFrame();
+    }
+    if (hover && frameValid())
+    {
+        const int x = request.hoverX - static_cast<int>(panelContent.left - componentBounds.left);
+        const int y = request.hoverY - static_cast<int>(panelContent.top - componentBounds.top);
+        if (x < 0 || y < 0 || x >= panelContent.right - panelContent.left ||
+            y >= panelContent.bottom - panelContent.top ||
+            !engine.SetPreviewPointer(kPreviewWidgetId, inputSurface, x, y,
+                request.pressed, result.pointerTarget))
+        {
+            rejectInput("request.hover", "pointer outside component content or no pressable region");
+            return result;
+        }
+        result.pointerState = request.pressed ? "pressed" : "hover";
+        pointerActive = true;
+        graphicsResult = renderFrame();
+    }
     if (FAILED(graphicsResult))
     {
         result.stage = "engine.render";
@@ -1371,6 +1545,17 @@ PreviewRenderResult RenderWidgetPreview(
         context->SetTarget(nullptr);
         return result;
     }
+    if (!bar && !profiler)
+    {
+        for (const auto& ctrl : engine.GetScrollControls(kPreviewWidgetId, inputSurface))
+        {
+            if (ctrl.type != LuaWidget::HostControl::Type::Scroll) continue;
+            const int maximum = ctrl.horizontal ? ctrl.contentWidth - ctrl.viewportWidth
+                                                : ctrl.contentHeight - ctrl.viewportHeight;
+            result.scrolls.push_back({ctrl.id, engine.RuntimeGetScrollOffset(
+                kPreviewWidgetId, ctrl.id, inputSurface), std::max(0, maximum), ctrl.horizontal});
+        }
+    }
     if (profiler)
     {
         engine.SetWidgetDesktopVisible(kPreviewWidgetId, true, true);
@@ -1387,21 +1572,13 @@ PreviewRenderResult RenderWidgetPreview(
     if (barHover || (bar && !request.contentOnly && !request.canvasSize))
     {
         PreviewTooltip tooltip;
-        if (barHover && (request.hoverX >= result.componentWidth || request.hoverY >= result.componentHeight ||
-            !engine.GetBarInteractionTooltip(kPreviewWidgetId, nullptr, dock,
-                request.hoverX, request.hoverY, tooltip.key, tooltip.title, tooltip.text)))
-        {
-            result.stage = "request.hover";
-            result.error = "no tooltip region at the requested bar coordinates";
-            engine.Shutdown();
-            context->SetTarget(nullptr);
-            return result;
-        }
+        const bool hasTooltip = barHover && engine.GetBarInteractionTooltip(kPreviewWidgetId, nullptr,
+            dock, request.hoverX, request.hoverY, tooltip.key, tooltip.title, tooltip.text);
         NativeTooltipTextLayout measured{};
-        if (barHover && dock)
+        if (hasTooltip && dock)
             graphicsResult = MeasureDockWidgetTooltip(dwrite.Get(), tooltip.title,
                 tooltip.text, dpiScale, {}, measured);
-        else if (barHover)
+        else if (hasTooltip)
         {
             ComPtr<IDWriteTextFormat> format;
             graphicsResult = CreateNativeTooltipTextFormat(dwrite.Get(), &format, dpiScale);
@@ -1415,7 +1592,7 @@ PreviewRenderResult RenderWidgetPreview(
         PreviewBarScene barScene;
         if (SUCCEEDED(graphicsResult))
         {
-            if (barHover)
+            if (hasTooltip)
             {
                 tooltip.width = static_cast<int>(std::ceil(measured.width));
                 tooltip.height = static_cast<int>(std::ceil(measured.height));
@@ -1461,7 +1638,7 @@ PreviewRenderResult RenderWidgetPreview(
                     static_cast<float>(result.placementX + result.componentWidth),
                     static_cast<float>(result.placementY + result.componentHeight)),
                 1.f, D2D1_INTERPOLATION_MODE_LINEAR);
-            if (barHover)
+            if (hasTooltip)
                 DrawNativeTooltip(context.Get(),
                     D2D1::RectF(static_cast<float>(tooltip.x), static_cast<float>(tooltip.y),
                         static_cast<float>(tooltip.x + tooltip.width),
@@ -1471,14 +1648,14 @@ PreviewRenderResult RenderWidgetPreview(
         }
         if (FAILED(graphicsResult))
         {
-            result.stage = barHover ? "graphics.tooltip" : "graphics.bar";
+            result.stage = hasTooltip ? "graphics.tooltip" : "graphics.bar";
             result.error = "cannot compose the bar preview: " + HresultText(graphicsResult);
             engine.Shutdown();
             context->SetTarget(nullptr);
             return result;
         }
         target = std::move(combined);
-        if (barHover) result.tooltip = std::move(tooltip);
+        if (hasTooltip) result.tooltip = std::move(tooltip);
     }
     if (request.canvasSize > 0)
     {
@@ -1643,10 +1820,10 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
     request.sourceDirectory = arguments[2];
     request.outputPng = arguments[3];
     resultPath = arguments[7];
-    request.locale = WideToUtf8(arguments[8]);
-    request.theme = WideToUtf8(arguments[9]);
-    request.appearance = WideToUtf8(arguments[10]);
-    request.dataState = WideToUtf8(arguments[11]);
+    request.locale = PreviewUtf8(arguments[8]);
+    request.theme = PreviewUtf8(arguments[9]);
+    request.appearance = PreviewUtf8(arguments[10]);
+    request.dataState = PreviewUtf8(arguments[11]);
     request.backgroundImage = arguments[12];
     int dpi = 0;
     if (!ParsePositiveInteger(arguments[4], 1, 8, request.columns) ||
@@ -1692,7 +1869,7 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
                 do
                 {
                     const auto end = value.find(L',', begin);
-                    request.profile->modules.push_back(WideToUtf8(value.substr(begin, end == value.npos ? value.npos : end - begin)));
+                    request.profile->modules.push_back(PreviewUtf8(value.substr(begin, end == value.npos ? value.npos : end - begin)));
                     if (end == value.npos) break;
                     begin = end + 1;
                 } while (begin <= value.size());
@@ -1740,6 +1917,45 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
                 releaseArguments();
                 return 2;
             }
+            continue;
+        }
+        if (pair == L"@preview.pressed=1")
+        {
+            request.pressed = true;
+            continue;
+        }
+        if (pair.substr(0, equals) == L"@preview.history")
+        {
+            request.historyJson = PreviewUtf8(pair.substr(equals + 1));
+            continue;
+        }
+        if (pair.substr(0, equals) == L"@preview.barChoice")
+        {
+            request.barChoice = PreviewUtf8(pair.substr(equals + 1));
+            continue;
+        }
+        if (pair.substr(0, equals) == L"@preview.variant")
+        {
+            request.variant = PreviewUtf8(pair.substr(equals + 1));
+            continue;
+        }
+        if (pair.substr(0, equals) == L"@preview.scroll")
+        {
+            const auto value = pair.substr(equals + 1);
+            const auto split = value.rfind(L'=');
+            const auto amount = split == value.npos ? std::wstring_view{} : value.substr(split + 1);
+            if (!request.scrollKey.empty() || !split || split == value.npos ||
+                (amount != L"end" && !ParsePositiveInteger(amount, 0, 1000000, request.scrollOffset)))
+            {
+                result.stage = "request.scroll";
+                result.error = "scroll requires a key followed by =end or =0..1000000";
+                result.outputPng = request.outputPng;
+                WriteResultFile(resultPath, result);
+                releaseArguments();
+                return 2;
+            }
+            request.scrollKey = PreviewUtf8(value.substr(0, split));
+            if (amount == L"end") request.scrollOffset = 1000000;
             continue;
         }
         if (pair.substr(0, equals) == L"@preview.hoverX" ||
@@ -1849,12 +2065,12 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
         }
         if (pair.substr(0, equals) == L"@preview.floatingId")
         {
-            request.floatingId = WideToUtf8(pair.substr(equals + 1));
+            request.floatingId = PreviewUtf8(pair.substr(equals + 1));
             continue;
         }
         if (pair.substr(0, equals) == L"@preview.surface")
         {
-            request.surface = WideToUtf8(pair.substr(equals + 1));
+            request.surface = PreviewUtf8(pair.substr(equals + 1));
             continue;
         }
         if (pair.substr(0, equals) == L"@preview.barThickness")
@@ -1870,8 +2086,8 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
             }
             continue;
         }
-        request.storage[WideToUtf8(pair.substr(0, equals))] =
-            WideToUtf8(pair.substr(equals + 1));
+        request.storage[PreviewUtf8(pair.substr(0, equals))] =
+            PreviewUtf8(pair.substr(equals + 1));
     }
     if ((request.hoverX >= 0) != (request.hoverY >= 0))
     {
@@ -1888,7 +2104,7 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
     if (((compareGrids || request.cellRatio) && request.surface != "desktop") ||
         (compareBars && (!bar || request.panelOnly)) || (compareGrids && request.cellRatio) ||
         ((compareGrids || compareBars) &&
-            (request.profile || request.canvasSize || request.contentOnly || request.hoverX >= 0)))
+            (request.profile || request.canvasSize || request.contentOnly || request.hoverX >= 0 || !request.scrollKey.empty())))
     {
         result.stage = "request.cellRatio";
         result.error = "incompatible grid and preview options";
@@ -2023,7 +2239,7 @@ std::optional<int> TryRunWidgetAuthorInstallCommand()
             const auto validation = validator.ValidateArchive(archive, &candidateManifest);
             if (!validation.Ok()) return report(1, "upgrade", FirstValidationError(validation));
             if (!engine.InstallAndVerifyWidgetPackage(baseline.wstring(), error))
-                return report(2, "baseline.install", WideToUtf8(error));
+                return report(2, "baseline.install", PreviewUtf8(error));
             const std::wstring packageId(candidateManifest.id.begin(), candidateManifest.id.end());
             const auto installed = engine.GetWidgetPackage(packageId);
             if (!installed || installed->builtin || installed->development)
@@ -2037,7 +2253,7 @@ std::optional<int> TryRunWidgetAuthorInstallCommand()
         }
         if (!engine.InstallAndVerifyWidgetPackage(
                 archive.wstring(), error, false, upgrade))
-            return report(1, upgrade ? "upgrade" : "install", WideToUtf8(error));
+            return report(1, upgrade ? "upgrade" : "install", PreviewUtf8(error));
         return report(0, upgrade ? "upgrade" : "install", {});
     };
     try

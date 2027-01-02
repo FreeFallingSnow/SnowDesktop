@@ -2058,13 +2058,17 @@ bool WidgetEngine::HandleHostScrollbarPointer(
         widget.hostControls.rbegin(), widget.hostControls.rend(),
         [&](const auto& item) {
             return item.enabled && item.id == drag.id &&
+                item.scrollbar != LuaWidget::HostControl::Scrollbar::Hidden &&
                 HostControlBelongsToSurface(item, normalizedSurface) &&
                 (item.type == LuaWidget::HostControl::Type::Scroll ||
                     (item.type == LuaWidget::HostControl::Type::Input &&
                         item.multiline));
         });
     if (control == widget.hostControls.rend())
+    {
+        hostScrollbarDrag_ = {};
         return true;
+    }
 
     const int contentExtent = drag.horizontal
         ? control->contentWidth : control->contentHeight;

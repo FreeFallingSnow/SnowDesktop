@@ -323,7 +323,7 @@ bool WidgetEngine::OwnsSurfaceWheel(const std::wstring& widgetId, int x, int y, 
 }
 
 bool WidgetEngine::HandleHostUiPointer(const std::wstring& widgetId, int x, int y,
-    int delta, bool wheel, std::string_view surface, std::optional<bool> horizontal)
+    int delta, bool wheel, std::string_view surface, std::optional<bool> horizontal, bool thumbOnly)
 {
     int index = FindWidget(widgetId);
     if (index < 0) return false;
@@ -425,6 +425,7 @@ bool WidgetEngine::HandleHostUiPointer(const std::wstring& widgetId, int x, int 
             return true;
         }
         if (wheel) continue;
+        if (it->scrollbar == LuaWidget::HostControl::Scrollbar::Hidden) continue;
         if (it->type == LuaWidget::HostControl::Type::Scroll ||
             (it->type == LuaWidget::HostControl::Type::Input &&
                 it->multiline))
@@ -468,6 +469,7 @@ bool WidgetEngine::HandleHostUiPointer(const std::wstring& widgetId, int x, int 
                 return true;
             }
         }
+        if (thumbOnly) continue;
         if (it->type == LuaWidget::HostControl::Type::Input)
         {
             const std::string inputId = it->id;
@@ -557,6 +559,7 @@ bool WidgetEngine::HandleHostUiPointer(const std::wstring& widgetId, int x, int 
             return true;
         }
     }
+    if (thumbOnly) return false;
     if (!wheel)
     {
         if (IsPanelSurface(normalizedSurface))

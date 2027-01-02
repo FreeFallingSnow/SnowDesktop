@@ -69,6 +69,7 @@ namespace snowdesktop::widget_runtime { struct WidgetMultiplayer; class WidgetSh
 #include "widget/tasks/widget_app_task_executor.h"
 #include "widget/permissions/widget_trusted_gesture.h"
 #include "widget/preview/widget_preview_context.h"
+#include "widget/packages/widget_resource_history.h"
 #include "widget/data/widget_system_data_provider.h"
 #include "widget/data/widget_audio_analysis_provider.h"
 #include "widget/view/widget_interaction_region.h"
@@ -317,6 +318,10 @@ public:
     bool InitPreview(ID2D1DeviceContext* d2dContext,
         IDWriteFactory* dwriteFactory);
     bool IsPreviewOnly() const { return previewOnly_; }
+    void SetPreviewHistory(std::unique_ptr<snowdesktop::widget_runtime::WidgetResourceHistory> samples)
+    {
+        if (previewOnly_) previewHistory_ = std::move(samples);
+    }
     // Host-internal device lifecycle; does not reload Lua or change the widget API.
     void ResetGraphicsResources(ID2D1DeviceContext* context);
 
@@ -1184,6 +1189,12 @@ public:
         std::string_view key) const;
     bool RuntimeInteractionFocused(const std::wstring& widgetId,
         std::string_view key) const;
+    // Visual authoring only. Uses real hit regions, without dispatching clicks.
+    bool ResolvePreviewSurface(const std::wstring& widgetId, std::string_view surface,
+        std::string_view variant, RECT bounds, UINT dpi, bool merged, LuaWidgetPanelRequest& request,
+        bool& transparent, std::string& error);
+    bool SetPreviewPointer(const std::wstring& widgetId, std::string_view surface,
+        int x, int y, bool pressed, std::string& target);
     void UpdateInteractionHover(const std::wstring& widgetId, int x, int y,
         std::string_view surface = "desktop");
     void ClearInteractionHover(std::string_view surface = {});
@@ -1450,7 +1461,7 @@ public:
     bool IsSurfaceSliderAt(const std::wstring& widgetId, int x, int y, std::string_view surface) const;
     bool HandleHostUiPointer(const std::wstring& widgetId, int x, int y,
         int delta, bool wheel, std::string_view surface = "desktop",
-        std::optional<bool> horizontal = std::nullopt);
+        std::optional<bool> horizontal = std::nullopt, bool thumbOnly = false);
     std::vector<LuaWidget::HostControl> GetScrollControls(
         const std::wstring& widgetId,
         std::string_view surface = "desktop") const;
@@ -1869,6 +1880,7 @@ private:
     std::atomic<bool> mediaSnapshotChanged_{ false };
     std::unique_ptr<AsyncHttpService> httpService_;
     bool previewOnly_ = false;
+    std::unique_ptr<snowdesktop::widget_runtime::WidgetResourceHistory> previewHistory_;
     using FocusedHostInput = snowdesktop::widget_runtime::WidgetFocusedHostInput;
     FocusedHostInput focusedHostInput_;
     std::wstring hostInputDropWidgetId_;

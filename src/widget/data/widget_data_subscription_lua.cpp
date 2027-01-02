@@ -6,6 +6,7 @@
 #include "widget/api/widget_calendar_query_options.h"
 #include "widget/api/widget_api_registry.h"
 #include "widget/packages/widget_resource_history.h"
+#include "widget/preview/widget_preview_context.h"
 #include "widget/runtime/widget_lua_binding_context.h"
 #include "widget/runtime/widget_engine.h"
 
@@ -961,8 +962,7 @@ static int lua_DataSubscriptionHistory(lua_State* state)
             lua_pop(state, 1);
         }
     }
-    window.asOfMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
+    window.asOfMs = snowdesktop::widget_runtime::CurrentWallClockMilliseconds();
     std::vector<snowdesktop::widget_runtime::WidgetResourcePoint> points;
     if (error.empty())
     {

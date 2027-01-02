@@ -778,7 +778,7 @@ int wmain(int argc, wchar_t** argv)
         std::cout << "],"
                "\"gpuDiagnostics\":{\"schemaVersion\":1,\"format\":\"jsonl\"},"
                "\"performanceProfile\":{\"schemaVersion\":1,\"backend\":\"perfetto\",\"processRole\":\"widget-preview\",\"maxSeconds\":60,\"workloads\":[\"idle\",\"redraw\"],\"moduleFiltering\":true,\"inputSampling\":true,\"modules\":[\"resource\",\"lua\",\"task\",\"frame\",\"input\",\"dock\",\"popup\",\"layout\",\"render\",\"icon\",\"cache\"]},"
-               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\",\"dock-panel-vertical\",\"floating\",\"panel\",\"dialog\",\"popover\"],\"floatingId\":true,\"cornerRadius\":true,\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"panelDimensions\":true,\"timeMs\":true,"
+               "\"preview\":{\"contentOnly\":true,\"surfaces\":[\"desktop\",\"status-bar\",\"status-panel\",\"dock-horizontal\",\"dock-vertical\",\"dock-panel\",\"dock-panel-vertical\",\"floating\",\"panel\",\"dialog\",\"popover\"],\"floatingId\":true,\"cornerRadius\":true,\"barThickness\":{\"min\":16,\"max\":192},\"hover\":true,\"pressed\":true,\"scroll\":true,\"barChoice\":true,\"previewSurface\":true,\"variant\":true,\"history\":true,\"panelDimensions\":true,\"timeMs\":true,"
                "\"cellRatio\":true,\"defaultCellRatios\":[\"92:116\",\"3:5\",\"1:1\"],\"paddingDip\":16,\"barFrame\":true,\"mergedStatusBar\":true,"
                "\"single\":true,\"surfaceAliases\":{\"dock\":\"dock-horizontal\"},\"barVariants\":true,\"panelLayout\":true,\"barPanelContext\":true,\"panelOnly\":true,\"dockNeighbours\":true,\"dockLayouts\":[\"multi-island\",\"single-island\"],\"review\":true},"
                "\"nativePreview\":{\"resultVersion\":2,"
@@ -1193,6 +1193,8 @@ int wmain(int argc, wchar_t** argv)
         int padding = 0;
         int barThickness = 0;
         int hoverX = -1, hoverY = -1;
+        bool pressed = false;
+        std::wstring scroll, barChoice, variant, historyJson;
         int panelWidth = 0, panelHeight = 0;
         bool paddingSpecified = false, merged = false, single = false, panelOnly = false;
         std::wstring cellRatio;
@@ -1262,6 +1264,47 @@ int wmain(int argc, wchar_t** argv)
             if (option == L"--merged") { merged = true; continue; }
             if (option == L"--single") { single = true; continue; }
             if (option == L"--panel-only") { panelOnly = true; continue; }
+            if (option == L"--pressed") { pressed = true; continue; }
+            if (option == L"--history")
+            {
+                if (++index >= argc || !historyJson.empty() || !argv[index][0])
+                {
+                    std::cerr << "{\"ok\":false,\"error\":\"supply one --history JSON array\"}\n";
+                    return 2;
+                }
+                historyJson = argv[index];
+                continue;
+            }
+            if (option == L"--variant")
+            {
+                if (++index >= argc || !variant.empty() || !argv[index][0])
+                {
+                    std::cerr << "{\"ok\":false,\"error\":\"supply one --variant ID\"}\n";
+                    return 2;
+                }
+                variant = argv[index];
+                continue;
+            }
+            if (option == L"--bar-choice")
+            {
+                if (++index >= argc || !barChoice.empty() || !argv[index][0])
+                {
+                    std::cerr << "{\"ok\":false,\"error\":\"supply one --bar-choice ID\"}\n";
+                    return 2;
+                }
+                barChoice = argv[index];
+                continue;
+            }
+            if (option == L"--scroll")
+            {
+                if (++index >= argc || !scroll.empty() || !argv[index][0])
+                {
+                    std::cerr << "{\"ok\":false,\"error\":\"supply one --scroll KEY=PX or KEY=end\"}\n";
+                    return 2;
+                }
+                scroll = argv[index];
+                continue;
+            }
             if ((option == L"--columns" || option == L"--rows" || option == L"--cell-ratio" ||
                     option == L"--dpi" || option == L"--canvas-size" ||
                     option == L"--padding" || option == L"--storage" ||
@@ -1499,13 +1542,18 @@ int wmain(int argc, wchar_t** argv)
             std::cerr << "{\"ok\":false,\"error\":\"bar thickness requires a status bar or Dock preview, and profile uses the desktop surface\"}\n";
             return 2;
         }
-        if ((hoverX >= 0) != (hoverY >= 0) ||
-            (hoverX >= 0 && (profiling || (!bar && surface != L"desktop") ||
-                (bar && canvasSize > 0))))
+        if ((hoverX >= 0) != (hoverY >= 0) || (pressed && hoverX < 0) ||
+            (hoverX >= 0 && (profiling || (bar && canvasSize > 0))) ||
+            (!scroll.empty() && (profiling || bar)))
         {
-            std::cerr << "{\"ok\":false,\"error\":\"hover needs both coordinates and a desktop or bar preview without square canvas on bars\"}\n";
+            std::cerr << "{\"ok\":false,\"error\":\"use paired hover coordinates for pointer states, scroll on desktop or panels, and no input states in profiles or square bar previews\"}\n";
             return 2;
         }
+        if (!historyJson.empty()) storage.push_back(L"@preview.history=" + historyJson);
+        if (!variant.empty()) storage.push_back(L"@preview.variant=" + variant);
+        if (!barChoice.empty()) storage.push_back(L"@preview.barChoice=" + barChoice);
+        if (pressed) storage.push_back(L"@preview.pressed=1");
+        if (!scroll.empty()) storage.push_back(L"@preview.scroll=" + scroll);
         const bool customPanel = dockPanel || surface == L"floating" ||
             surface == L"panel" || surface == L"dialog" || surface == L"popover";
         if (cornerRadius && ((!customPanel && surface != L"status-panel") || contentOnly))
@@ -1539,7 +1587,7 @@ int wmain(int argc, wchar_t** argv)
             std::cerr << "{\"ok\":false,\"error\":\"--cell-ratio requires desktop and --merged requires status-bar or a status-panel with its bar\"}\n";
             return 2;
         }
-        const bool compare = !single && !canvasSize && !profiling && !contentOnly && hoverX < 0;
+        const bool compare = !single && !canvasSize && !profiling && !contentOnly && hoverX < 0 && scroll.empty();
         if (surface == L"desktop" && cellRatio.empty() && compare)
             cellRatio = L"compare";
         if (cellRatio == L"default") cellRatio.clear();

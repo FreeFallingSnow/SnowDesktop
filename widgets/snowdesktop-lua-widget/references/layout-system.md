@@ -17,7 +17,7 @@ Read the target's sizing rules for the actual surface. A package grid span, an a
 
 ## Scrolling lists
 
-For immediate drawing, look up `function/interaction.scrollList` and both linked types. For a declarative tree, check `node/scroll` or the virtual list that already owns scrolling. Keep the viewport at the outer edge of its own list. Apply spacing inside the viewport. Use the same usable area for row drawing, clipping and input.
+For immediate drawing, look up `function/interaction.scrollList` and both linked types. For a declarative tree, check `node/scroll` or the virtual list that already owns scrolling. Keep the viewport at the outer edge of its own list. Apply spacing inside the viewport. Check the visible region against hit testing at both scroll limits. Inspect overlay and reserved space separately. Check thumb visibility during hover, press and drag independently of the bottom bar.
 
 Check an exact fit, just enough overflow to scroll, the last row, and resizing back to a fit. Verify that the thumb and its hit target clear trailing text and buttons. Check horizontal lists and nested panes against their own edges. Never infer thumb placement from an image with no thumb.
 

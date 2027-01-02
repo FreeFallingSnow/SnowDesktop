@@ -226,6 +226,7 @@ struct LuaWidget : LuaWidgetPanelState
     struct HostControl
     {
         enum class Type { Button, Toggle, Input, Scroll };
+        enum class Scrollbar { Hover, Always, Hidden, View };
         Type type = Type::Button;
         std::string id;
         std::string surface = "desktop";
@@ -264,6 +265,13 @@ struct LuaWidget : LuaWidgetPanelState
         bool selectPopup = false;
         int initialScrollOffset = 0;
         std::size_t maximumUtf8Bytes = 0;
+        // View paints its own thumb. Hidden keeps wheel/keyboard scrolling.
+        Scrollbar scrollbar = Scrollbar::Hover;
+        bool DrawHostThumb(bool hovered, bool dragging) const noexcept
+        {
+            return scrollbar == Scrollbar::Always ||
+                (scrollbar == Scrollbar::Hover && (hovered || dragging));
+        }
     };
 
     struct LogicalSlotPointerDrag

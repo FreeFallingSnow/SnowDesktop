@@ -717,6 +717,7 @@ struct ViewScrollViewport
     bool initialized = false;
     bool selectPopup = false;
     std::optional<ViewRect> scrollbarFrame;
+    bool showScrollbar = true;
 };
 
 struct ViewInputControl

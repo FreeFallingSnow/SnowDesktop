@@ -451,15 +451,16 @@ InteractionHoverTransition WidgetInteractionRegions::CommitFrame()
     }
     expandedSince_ = std::move(expandedSince);
 
-    if (!ContainsKey(pressedKey_))
-    {
-        pressedKey_.clear();
-        pressedDragImage_.clear();
-        pressedButton_ = -1;
-        pointerPressStarted_ = {};
-        clickCandidateKey_.clear();
-    }
-    if (!ContainsKey(clickCandidateKey_))
+    // A later frame may re-enable the same key before pointer up. A disabled
+    // target must lose the old press even when its identity is retained.
+    const auto unavailable = [this](std::string_view key) {
+        if (key.empty()) return false;
+        const auto* target = Find(key);
+        return !target || !target->enabled;
+    };
+    if (unavailable(pressedKey_))
+        CancelPointerPress();
+    if (unavailable(clickCandidateKey_))
         clickCandidateKey_.clear();
     const InteractionRegion* hovered = pointerKnown_
         ? HitTest(pointerX_, pointerY_) : nullptr;

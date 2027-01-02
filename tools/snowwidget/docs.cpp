@@ -111,9 +111,13 @@ struct Declarations
             }
             else if (!type.empty() && (line.starts_with("---@field ") || line.starts_with("---|")))
             {
-                types[type] += "  " + line.substr(4) + "\n";
                 if (type == "SnowViewNodeOptions" && line.starts_with("---@field "))
-                    properties[line.substr(10, line.find_first_of("? ", 10) - 10)] = line.substr(10);
+                {
+                    const auto name = line.substr(10, line.find_first_of("? ", 10) - 10);
+                    properties[name] = line.substr(10);
+                    if (widget_api::FindApiMigration("property", name)) continue;
+                }
+                types[type] += "  " + line.substr(4) + "\n";
             }
             else if (line.starts_with("function "))
             {
@@ -359,7 +363,8 @@ struct Catalog
             {
                 const auto& key = Field(p, "name").string;
                 const bool needed = Field(p, "required").boolean;
-                (needed ? required : optional) += " " + key;
+                if (!widget_api::FindApiMigration("property", key))
+                    (needed ? required : optional) += " " + key;
                 const auto& value = Field(Field(p, "default"), "expression").string;
                 appliesTo[key] += " " + name + (needed ? "*" : value.empty() ? "" : "=" + value);
             }

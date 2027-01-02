@@ -48,7 +48,7 @@ inline constexpr Command commands[] = {
         " [--corner-radius PX]"
         " [--bar-thickness 16..192]"
         " [--merged]"
-        " [--hover-x PX --hover-y PX]"
+        " [--hover-x PX --hover-y PX [--pressed]] [--scroll KEY=PX|end] [--bar-choice ID] [--variant ID] [--history JSON]"
         " [--panel-width PX]"
         " [--panel-height PX]"
         " [--time-ms UNIX_MS]"
