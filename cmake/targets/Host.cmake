@@ -138,6 +138,8 @@ snowdesktop_write_process_version("${thermal_rc}")
 set(thermal_bundle "${SNOWDESKTOP_VERSION_RESOURCE_DIR}/SnowDesktop.Thermal.rc")
 file(CONFIGURE OUTPUT "${thermal_bundle}" CONTENT [=[
 #include "app_icon.rc"
+// RC only honors code_page in the top-level resource file.
+#pragma code_page(65001)
 #include "SnowDesktop.Thermal.version.rc"
 ]=] @ONLY)
 set(thermal_res "${CMAKE_BINARY_DIR}/thermal-obj/$<CONFIG>/SnowDesktop.Thermal.res")
