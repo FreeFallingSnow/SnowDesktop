@@ -8,7 +8,7 @@
 | --- | --- |
 | 讨论或调整产品方向、交互与技术取舍，复盘或存取讨论 | 本地有独立私库 `SnowDesktop_Discussions/` 时，按其 `AGENTS.md` 查阅相关议题，形成关键结论或用户要求记录时归档。缺库时跳过，用户要求存取时说明缺口。私有内容不得写入主仓库、协作看板或对外材料。 |
 | 新增代码或向已有文件添加功能 | 将实现放在负责相应规则、状态或资源的模块。已有模块承担该职责时就地扩展，组合入口负责接线与调用顺序。见[按职责组织源码](.agents/rules/source-layout.md#按职责组织源码)。 |
-| 替换、迁移或移除实现，清理旧代码与文件，修改头文件、类职责、状态所有权或跨模块依赖，归档第三方与仓库内容 | [源码与文件归属](.agents/rules/source-layout.md)，先核对[旧代码与文件清理](.agents/rules/source-layout.md#旧代码与文件清理) |
+| 重构、去重、替换、迁移或移除实现，清理旧代码与文件，修改头文件、类职责、状态所有权或跨模块依赖，归档第三方与仓库内容 | [源码与文件归属](.agents/rules/source-layout.md)，先核对[旧代码与文件清理](.agents/rules/source-layout.md#旧代码与文件清理)，重构和去重按[重构验收](.agents/rules/source-layout.md#重构验收)核实 |
 | 编译前检查、静态分析、可达性与回退审查、编译、测试、性能测量、缺陷回归或实机验收 | [构建与验证](.agents/rules/validation.md)，工具选择与结果处理见[编译前工具检查](.agents/rules/validation.md#编译前工具检查) |
 | 提交、PR、Issue、版本发布、Steam 查询或更新说明 | [Git、Issue 与发布](.agents/rules/delivery.md) |
 | 设置界面、说明文案、图标、菜单或高级功能入口 | [产品界面规则](.agents/rules/product-ui.md) |
