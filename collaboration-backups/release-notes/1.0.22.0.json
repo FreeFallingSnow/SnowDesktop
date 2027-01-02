@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.22.0",
-  "revision": 666,
+  "revision": 674,
   "sources": {
     "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1": {
       "subject": "chore(version): 开始 1.0.22.0 开发周期 / Start the 1.0.22.0 development cycle"
@@ -1914,13 +1914,64 @@
       "batch": "5ceb915327594d8bae1b2b52379af03a",
       "edit": 0,
       "taskName": "收紧快捷导航原生窗口范围以避免壁纸引擎全屏误判"
+    },
+    "daafbf9e17d3b80c04f04b683dfc338f22e4c283": {
+      "subject": "chore(backup): 备份更新日志 v1.0.22.0 r666 / Back up release notes v1.0.22.0 r666",
+      "ledgerBackup": true
+    },
+    "9f364efb14dcc057edf463089f5ae4059da23df6": {
+      "subject": "chore(backup): 备份静态审查 SR-2976 r2 / Back up static reviews SR-2976 r2",
+      "ledgerBackup": true
+    },
+    "7fca1d5d788d7d05a9f962b0de5ded402a002f45": {
+      "subject": "chore(backup): 备份协作反馈 CF-068 r2 / Back up feedback CF-068 r2",
+      "ledgerBackup": true
+    },
+    "0f7b2e7250279656fa945d52f0990280fba6e86b": {
+      "subject": "try(cleanup): 清理未调用的内部函数与旧编辑框分支，编译通过，待验证 / Remove unused helpers and legacy edit control paths, build passed, validation pending",
+      "task": "task-87f9e2ab35a14b76a134da2e12fe3d29",
+      "batch": "5cbf5376886f430f8a59e2c64a03b0e6",
+      "edit": 0,
+      "taskName": "继续清理静态审查遗留函数与资源并合并重复实现"
+    },
+    "f24958071819219179853135e77d55116ff7c886": {
+      "subject": "try(input): 合并三个窗口的快捷键分派，编译通过，待验证 / Share shortcut routing across three windows, build passed, validation pending",
+      "task": "task-87f9e2ab35a14b76a134da2e12fe3d29",
+      "batch": "5cbf5376886f430f8a59e2c64a03b0e6",
+      "edit": 0,
+      "taskName": "继续清理静态审查遗留函数与资源并合并重复实现"
+    },
+    "4e8a37363f20e548c38b3ee1cd15a7727a506181": {
+      "subject": "try(l10n): 移除九个失去调用方的旧键，编译通过，待验证 / Remove nine orphaned localization keys, build passed, validation pending",
+      "task": "task-87f9e2ab35a14b76a134da2e12fe3d29",
+      "batch": "5cbf5376886f430f8a59e2c64a03b0e6",
+      "edit": 0,
+      "taskName": "继续清理静态审查遗留函数与资源并合并重复实现"
+    },
+    "8d5da78e45e7f62bc18745bec73e9db90b47b3b0": {
+      "subject": "feat(navigation): 快捷搜索跨屏切换时原屏渐隐、目标屏渐显 / Crossfade Quick Search between displays",
+      "task": "task-6801c99b946744c6810546122f417480",
+      "batch": "5cbf5376886f430f8a59e2c64a03b0e6",
+      "edit": 0,
+      "taskName": "快捷导航跨屏切换时原屏渐隐、目标屏渐显"
+    },
+    "abf71a95df2c2334b0ee90975cb80c9eba2cc5be": {
+      "subject": "chore(backup): 备份协作反馈 CF-074 r1 / Back up feedback CF-074 r1",
+      "ledgerBackup": true
+    },
+    "7cf610a243a28daf893adbc21dc856698ee6b2a4": {
+      "subject": "fix(menu): 避免扩展更新打断子菜单动画并保留父行高亮与悬停计时 / Keep extension updates from interrupting submenu entrances and preserve parent highlights and hover timing",
+      "task": "task-5491703978204d2b89b74735c143bdeb",
+      "batch": "d2cef2b0972042028d1cadf973fa82d6",
+      "edit": 0,
+      "taskName": "修复扩展回包打断子菜单动画、父行高亮丢失及悬停失效并用 Perfetto 对照"
     }
   },
   "ranges": {
     "development": {
       "base": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
       "mappedBase": "d1c1133a8a20e95b7b7547d05298fa1084b1c722",
-      "target": "626c2db6b4d2fe36e222d627fd915750a0add786",
+      "target": "7cf610a243a28daf893adbc21dc856698ee6b2a4",
       "label": "",
       "commits": [
         "bbb389f3d48ff9ba13dc38fee4a0a8987ac062d1",
@@ -2246,7 +2297,16 @@
         "c493ac7d3891b6027f94932be22eef9551f1745e",
         "624d5e430cfcd3c96aa632742547bdb87bcfdbcd",
         "a40b8128166bd64110d3dbfda8d9d513880f613f",
-        "626c2db6b4d2fe36e222d627fd915750a0add786"
+        "626c2db6b4d2fe36e222d627fd915750a0add786",
+        "daafbf9e17d3b80c04f04b683dfc338f22e4c283",
+        "9f364efb14dcc057edf463089f5ae4059da23df6",
+        "7fca1d5d788d7d05a9f962b0de5ded402a002f45",
+        "0f7b2e7250279656fa945d52f0990280fba6e86b",
+        "f24958071819219179853135e77d55116ff7c886",
+        "4e8a37363f20e548c38b3ee1cd15a7727a506181",
+        "8d5da78e45e7f62bc18745bec73e9db90b47b3b0",
+        "abf71a95df2c2334b0ee90975cb80c9eba2cc5be",
+        "7cf610a243a28daf893adbc21dc856698ee6b2a4"
       ],
       "prior": []
     }
@@ -14947,6 +15007,39 @@
         "action": "edit",
         "utc": "2027-01-02T11:11:02.534751+00:00",
         "rev": 2
+      },
+      {
+        "tasks": [
+          "audit-reachability"
+        ],
+        "commits": [
+          "9a2453ec4f9d7000f88645dc5d12196fdac8e0ee",
+          "808ef8dfe3c2f43feab6351c08f8ea70746f1577",
+          "f1dc5cab4ffa0b1a4dd991b3ac48244f54f02ed2",
+          "f377f8f34d2c39d35e627a94cd794a68a8d85938",
+          "7489181050153f250eed3a41a9fde420fef487da",
+          "c493ac7d3891b6027f94932be22eef9551f1745e"
+        ],
+        "at": "c493ac7d3891b6027f94932be22eef9551f1745e",
+        "changeAt": "c493ac7d3891b6027f94932be22eef9551f1745e",
+        "state": "ignore",
+        "kind": "internal",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "title": "",
+        "detail": "",
+        "enTitle": "",
+        "enDetail": "",
+        "reason": "静态审查追踪间接语言键，清理无调用的内部实现和预览测试状态，核对直接包含。现用调用、翻译和外部功能不变。",
+        "evidence": "pending",
+        "proof": "",
+        "reviewedFailures": [],
+        "action": "edit",
+        "utc": "2027-01-02T11:51:49.802889+00:00",
+        "rev": 3
       }
     ],
     "widget-layout-ownership": [
@@ -15003,6 +15096,64 @@
         "reviewedFailures": [],
         "action": "add",
         "utc": "2027-01-02T11:51:24.058296+00:00",
+        "rev": 1
+      }
+    ],
+    "navigation-wallpaper-pause": [
+      {
+        "tasks": [],
+        "commits": [
+          "626c2db6b4d2fe36e222d627fd915750a0add786"
+        ],
+        "at": "626c2db6b4d2fe36e222d627fd915750a0add786",
+        "changeAt": "626c2db6b4d2fe36e222d627fd915750a0add786",
+        "state": "include",
+        "kind": "fix",
+        "introduced": "69c7e503b3cda27a482f2376b77768687b15b404",
+        "affectedBases": [],
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "Fixed an issue where opening Quick Navigation could pause all wallpapers in Wallpaper Engine.",
+        "enDetail": "",
+        "title": "修复打开快捷导航时 Wallpaper Engine 可能暂停所有壁纸的问题。",
+        "detail": "",
+        "reason": "",
+        "evidence": "user",
+        "proof": "验收 83916ee5b8d44bc89cfea2ce1bb3929b，用户确认壁纸持续播放。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T11:51:43.639860+00:00",
+        "rev": 1
+      }
+    ],
+    "navigation-monitor-fade": [
+      {
+        "tasks": [],
+        "commits": [
+          "8d5da78e45e7f62bc18745bec73e9db90b47b3b0"
+        ],
+        "at": "8d5da78e45e7f62bc18745bec73e9db90b47b3b0",
+        "changeAt": "8d5da78e45e7f62bc18745bec73e9db90b47b3b0",
+        "state": "include",
+        "kind": "improvement",
+        "rank": 50,
+        "channels": [
+          "github",
+          "steam"
+        ],
+        "enTitle": "When you click Quick Search on another display, the panel fades out on the original display and fades in on the new one with your search intact.",
+        "enDetail": "",
+        "title": "在另一块屏幕上点击快捷搜索时，面板会在原屏渐隐、在目标屏渐显，搜索内容也会保留。",
+        "detail": "",
+        "reason": "",
+        "evidence": "checked",
+        "proof": "Run a68b799b293c4da0aaab66bad25966e2，双屏 Dock 往返保留搜索词，输入可继续。内置主屏录屏确认两向渐变，Perfetto 会话 ec0662eaa674477887b4f51231dfab08 两次合成时长均为 140ms。",
+        "reviewedFailures": [],
+        "action": "add",
+        "utc": "2027-01-02T12:32:11.109771+00:00",
         "rev": 1
       }
     ]
@@ -15106,7 +15257,7 @@
     }
   },
   "publications": [],
-  "updated": "2027-01-02T11:51:30.936457+00:00",
+  "updated": "2027-01-02T12:34:24.187866+00:00",
   "steam": {
     "builds": [
       {
