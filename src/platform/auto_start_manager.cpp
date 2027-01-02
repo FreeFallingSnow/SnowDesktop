@@ -1,4 +1,5 @@
 #include "auto_start_manager.h"
+#include "platform/process_image.h"
 #include "auto_start_elevation.h"
 #include "deployment_context.h"
 #include "diagnostics/diagnostic_log.h"
@@ -709,7 +710,7 @@ Target CurrentDeploymentTarget() noexcept
 
     Target target;
     target.owner = UnifiedAutoStartOwner::Portable;
-    try { target.executable = CurrentExecutablePath(); }
+    try { target.executable = process_image::ForRole(CurrentExecutablePath(), process_image::Desktop).wstring(); }
     catch (...) { target.error = ExceptionMessage(); }
     target.arguments = kPortableArgument;
     if (!target.executable.empty())

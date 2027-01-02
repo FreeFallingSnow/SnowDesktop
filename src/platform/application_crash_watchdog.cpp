@@ -1,4 +1,5 @@
 #include "application_crash_watchdog.h"
+#include "platform/process_image.h"
 
 #include "application_restart_policy.h"
 
@@ -90,7 +91,7 @@ bool StartForCurrentProcess(std::wstring_view executablePath)
         return false;
     }
 
-    const std::wstring executable(executablePath);
+    const auto executable = process_image::ForRole(executablePath, process_image::Recovery).wstring();
     std::wstring handleArgument(
         application_restart_policy::kWatchProcessHandlePrefix);
     handleArgument += std::to_wstring(

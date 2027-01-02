@@ -3,6 +3,7 @@
 #include "common/constants.h"
 #include "dock/dock_widget_regions.h"
 #include "resources/resource.h"
+#include "resources/module.h"
 #include "system/panel/system_panel_placement.h"
 #include "widget/preview/widget_preview_status_bar.h"
 
@@ -98,7 +99,7 @@ inline PreviewBarScene LayoutPreviewBar(SIZE slot, SIZE popup, int margin,
 inline bool DrawDockSampleIcon(ID2D1DeviceContext5* context, int id, RECT bounds)
 {
     using Microsoft::WRL::ComPtr;
-    const auto module = GetModuleHandleW(nullptr);
+    const auto module = SnowDesktopResourceModule();
     const auto resource = FindResourceW(module, MAKEINTRESOURCEW(id), RT_RCDATA);
     const auto size = resource ? SizeofResource(module, resource) : 0;
     const auto memory = resource ? LoadResource(module, resource) : nullptr;

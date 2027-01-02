@@ -3478,7 +3478,7 @@ struct SettingsWindowHost::Impl
             backupDataPageBackend->Refresh();
         // Refresh localized labels and aliases after the language change.
         RebuildSearchIndex();
-        std::wstring title = L("settings.shell.title");
+        std::wstring title = L("app.settings.title");
         if (title.empty())
             title = options.windowTitle;
         if (window && IsWindow(window))

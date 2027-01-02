@@ -1,4 +1,5 @@
 #include "settings_process.h"
+#include "platform/process_image.h"
 #include "settings_ipc_channel.h"
 
 #include <shellapi.h>
@@ -98,7 +99,11 @@ bool SettingsProcess::Running() const noexcept
     return impl_->process && WaitForSingleObject(impl_->process, 0) == WAIT_TIMEOUT;
 }
 DWORD SettingsProcess::ProcessId() const noexcept { return impl_->id; }
-std::string ExecutableIdentity() { return FileIdentity(ExecutablePath()); }
+// Both peers compare the desktop file identity in the same installation.
+std::string ExecutableIdentity()
+{
+    return FileIdentity(process_image::ForRole(ExecutablePath(), process_image::Desktop).wstring());
+}
 
 void SettingsProcess::Start(Channel& channel, std::wstring_view childCommand)
 {
@@ -164,7 +169,9 @@ void SettingsProcess::Start(Channel& channel, std::wstring_view childCommand)
     if (isolateExtensionPoints && !UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
         &extensionPointPolicy, sizeof(extensionPointPolicy), nullptr, nullptr))
         throw ProtocolError("cannot set Shell menu extension-point isolation");
-    const auto executable = ExecutablePath();
+    const auto* image = childCommand == L"--settings-ui" ? process_image::Settings :
+        childCommand == L"--shell-menu-helper" ? process_image::ShellMenu : process_image::StartMenu;
+    const auto executable = process_image::ForRole(ExecutablePath(), image).wstring();
     std::wstring command = L"\"" + executable + L"\" " + std::wstring(childCommand) + L" " +
         std::to_wstring(reinterpret_cast<std::uintptr_t>(childRead.value)) + L" " +
         std::to_wstring(reinterpret_cast<std::uintptr_t>(childWrite.value)) + L" " +

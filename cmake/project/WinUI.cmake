@@ -27,9 +27,13 @@ function(snowdesktop_enable_native_window_compatibility TARGET_NAME)
 endfunction()
 
 function(snowdesktop_configure_winui target)
-    # Pin the complete WinUI toolchain on the executable so NuGet restore,
-    # C++/WinRT projection generation, XAML compilation, and self-contained
-    # deployment all happen in the CMake-generated MSBuild project.
+    # Shared XAML code and the deploying application use the same SDK versions.
+    get_target_property(type ${target} TYPE)
+    if(type STREQUAL "EXECUTABLE")
+        set(self_contained true)
+    else()
+        set(self_contained false)
+    endif()
     set_property(TARGET ${target} PROPERTY VS_PACKAGE_REFERENCES
         "Microsoft.WindowsAppSDK_${SNOWDESKTOP_WINDOWSAPPSDK_PACKAGE_VERSION};Microsoft.Windows.CppWinRT_${SNOWDESKTOP_CPPWINRT_PACKAGE_VERSION}")
     set_property(TARGET ${target} PROPERTY VS_USER_PROPS
@@ -56,7 +60,7 @@ function(snowdesktop_configure_winui target)
         VS_GLOBAL_TargetPlatformVersion "${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}"
         VS_GLOBAL_UseCrtSDKReferenceStaticWarning "false"
         VS_GLOBAL_UseWinUI "true"
-        VS_GLOBAL_WindowsAppSDKSelfContained "true"
+        VS_GLOBAL_WindowsAppSDKSelfContained "${self_contained}"
         VS_GLOBAL_WindowsAppSdkUndockedRegFreeWinRTInitialize "true"
         VS_GLOBAL_WindowsPackageType "None")
 endfunction()

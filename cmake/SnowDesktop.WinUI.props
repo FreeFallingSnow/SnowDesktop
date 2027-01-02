@@ -53,7 +53,7 @@
        unit explicitly; keeping it here avoids baking an MSBuild path into
        CMake's filesystem source model. -->
   <ItemGroup>
-    <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
+    <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" Condition="'$(SnowDesktopDeployEntry)' != 'true'" />
   </ItemGroup>
 
   <!-- CMake's desktop vcxproj does not import the UWP preparation target that
@@ -210,9 +210,18 @@
         <DeploymentKind>Asset</DeploymentKind>
       </_SnowDesktopDeploymentFile>
     </ItemGroup>
+    <!-- A class library compiles XBF files but does not deploy them to the
+         application's root, where the existing ms-appx URIs resolve. -->
+    <Copy Condition="'$(SnowDesktopDeployEntry)' == 'true'"
+          SourceFiles="$(XamlGeneratedOutputPath)App.xbf;$(XamlGeneratedOutputPath)SettingsShell.xbf"
+          DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+    <ReadLinesFromFile File="$(ProjectDir)generated\process-images.txt"
+                       Condition="'$(SnowDesktopDeployEntry)' == 'true'">
+      <Output TaskParameter="Lines" ItemName="_SnowDesktopProcessImage" />
+    </ReadLinesFromFile>
     <WriteLinesToFile
         File="$(IntDir)SnowDesktop.deployment.items"
-        Lines="@(_SnowDesktopDeploymentFile-&gt;'%(DeploymentPath)&#x9;%(SourcePackage)&#x9;%(DeploymentKind)');@(_SnowDesktopSettingsIcon-&gt;'Assets\Settings\Icons\%(Filename)%(Extension)&#x9;SnowDesktop&#x9;Asset')"
+        Lines="SnowDesktop.dll&#x9;SnowDesktop.Runtime&#x9;Generated;@(_SnowDesktopProcessImage-&gt;'%(Identity)&#x9;SnowDesktop&#x9;Generated');@(_SnowDesktopDeploymentFile-&gt;'%(DeploymentPath)&#x9;%(SourcePackage)&#x9;%(DeploymentKind)');@(_SnowDesktopSettingsIcon-&gt;'Assets\Settings\Icons\%(Filename)%(Extension)&#x9;SnowDesktop&#x9;Asset')"
         Overwrite="true"
         Encoding="UTF-8" />
     <WriteLinesToFile

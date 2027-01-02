@@ -1,4 +1,5 @@
 #include "taskbar_symbol_resolver.h"
+#include "platform/process_image.h"
 #include <dbghelp.h>
 #include <shellapi.h>
 #include <winhttp.h>
@@ -522,10 +523,11 @@ SymbolStatus InspectSymbolStatus(SymbolFile file)
     return transfer.status;
 }
 
-static AutoHideResolution RunSymbolProcess(const std::filesystem::path& executable,
+static AutoHideResolution RunSymbolProcess(const std::filesystem::path& hostImage,
     const std::filesystem::path& cacheRoot, HANDLE cancel, SymbolFile file,
     const std::function<bool()>& cancelled, SymbolTransfer& transfer, SymbolStep& step)
 {
+    const auto executable = snowdesktop::process_image::ForRole(hostImage, snowdesktop::process_image::Symbols);
     AutoHideResolution result;
     SECURITY_ATTRIBUTES security{sizeof(security), nullptr, TRUE};
     Handle mapping{CreateFileMappingW(INVALID_HANDLE_VALUE, &security, PAGE_READWRITE,

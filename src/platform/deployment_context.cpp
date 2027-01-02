@@ -48,7 +48,7 @@ constexpr wchar_t kRuntimeHookOwnerLockFilename[] = L".owner.lock";
 constexpr wchar_t kStoreId[] = SNOWDESKTOP_WIDEN(SNOWDESKTOP_STORE_ID);
 constexpr wchar_t kPackageFamilyName[] =
     SNOWDESKTOP_WIDEN(SNOWDESKTOP_PACKAGE_FAMILY_NAME);
-constexpr wchar_t kPackageApplicationId[] = L"SnowDesktop";
+constexpr wchar_t kPackageApplicationId[] = L"SnowDesktopStartupHelper";
 constexpr wchar_t kPackagedStartupQueryArgumentPrefix[] =
     L"--snowdesktop-packaged-startup-operation=";
 constexpr wchar_t kPackagedStartupQueryMappingPrefix[] =

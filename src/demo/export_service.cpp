@@ -1,4 +1,5 @@
 #include "export_service.h"
+#include "platform/process_image.h"
 #include "artifact_io.h"
 #include <windows.h>
 #include <objbase.h>
@@ -41,10 +42,11 @@ struct ExportService::Impl
 ExportService::ExportService() : impl_(std::make_unique<Impl>()) {}
 ExportService::~ExportService() { Stop(); }
 ExportState ExportService::Current() const { std::lock_guard lock(impl_->mutex); return impl_->state; }
-bool ExportService::Start(const Scene& scene, const std::filesystem::path& executable, const std::filesystem::path& root, std::string& error)
+bool ExportService::Start(const Scene& scene, const std::filesystem::path& hostImage, const std::filesystem::path& root, std::string& error)
 {
     error.clear();
     if (Current().status == "running") { error = "demo_busy"; return false; }
+    const auto executable = snowdesktop::process_image::ForRole(hostImage, snowdesktop::process_image::NativePreview);
     if (!executable.is_absolute() || !std::filesystem::is_regular_file(executable) || !root.is_absolute())
     { error = "demo_invalid_host_or_root"; return false; }
     GUID guid{}; wchar_t buffer[40]{};

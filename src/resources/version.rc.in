@@ -15,7 +15,7 @@ VS_VERSION_INFO VERSIONINFO
 BEGIN
     BLOCK "StringFileInfo"
     BEGIN
-        BLOCK "040904B0"
+        BLOCK "@SNOWDESKTOP_LANGID@04B0"
         BEGIN
             VALUE "CompanyName", "FreeFallingSnow\0"
             VALUE "FileDescription", "@SNOWDESKTOP_FILE_DESCRIPTION@\0"
@@ -29,6 +29,6 @@ BEGIN
     END
     BLOCK "VarFileInfo"
     BEGIN
-        VALUE "Translation", 0x0409, 1200
+        VALUE "Translation", 0x@SNOWDESKTOP_LANGID@, 1200
     END
 END

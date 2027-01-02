@@ -117,7 +117,6 @@ function(snowdesktop_configure_native_test_host target)
             VS_GLOBAL_EnablePreviewMsixTooling
             VS_GLOBAL_TargetPlatformMinVersion VS_GLOBAL_TargetPlatformVersion
             VS_GLOBAL_UseCrtSDKReferenceStaticWarning VS_GLOBAL_UseWinUI
-            VS_GLOBAL_WindowsAppSDKSelfContained
             VS_GLOBAL_WindowsAppSdkUndockedRegFreeWinRTInitialize
             VS_GLOBAL_WindowsPackageType)
         get_target_property(HOST_VALUE SnowDesktop ${PROPERTY})
@@ -129,6 +128,7 @@ function(snowdesktop_configure_native_test_host target)
         endif()
     endforeach()
     set_target_properties(${target} PROPERTIES
+        VS_GLOBAL_WindowsAppSDKSelfContained "true"
         VS_GLOBAL_MSBuildProjectExtensionsPath "$(ProjectDir)obj\\$(MSBuildProjectName)\\"
         VS_GLOBAL_GeneratedFilesDir "generated\\native-drag-host\\winui\\$(Configuration)\\"
         VS_GLOBAL_XamlGeneratedOutputPath

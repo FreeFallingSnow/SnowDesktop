@@ -1,4 +1,5 @@
 #include "game_mode_guard.h"
+#include "platform/process_image.h"
 
 #include "common/constants.h"
 #include "platform/single_instance.h"
@@ -254,7 +255,7 @@ private:
 
 DWORD Start(const Presentation& presentation)
 {
-    const auto executable = ModulePath();
+    const auto executable = process_image::ForRole(ModulePath(), process_image::GameGuard).wstring();
     if (executable.empty()) return ERROR_FILE_NOT_FOUND;
     Handle parent;
     HANDLE inheritedParent = nullptr;
@@ -350,7 +351,7 @@ std::optional<int> TryRun(HINSTANCE instance, std::wstring_view arguments)
     const auto key = ReadNumber(argv[6]);
     const auto light = std::wstring_view(argv[7]);
     constexpr UINT validModifiers = MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN;
-    const auto executable = ModulePath();
+    const auto executable = process_image::ForRole(ModulePath(), process_image::Desktop).wstring();
     if (!parent.IsValid() || !ready.IsValid() || !committed.IsValid() ||
         executable.empty() || !IsSameExecutable(parent.Get(), executable) ||
         (modifiers & ~static_cast<std::uintptr_t>(validModifiers)) ||

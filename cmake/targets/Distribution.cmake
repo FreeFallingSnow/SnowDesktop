@@ -7,9 +7,9 @@ target_link_libraries(SnowDesktop PRIVATE
     SnowDesktopWorkshopManagerSupport)
 
 add_dependencies(SnowDesktop snowwidget SnowDesktopSteamBridge)
-snowdesktop_add_product_build(SnowDesktopReleaseBuild SnowDesktop SnowDesktopLauncher
+snowdesktop_add_product_build(SnowDesktopReleaseBuild SnowDesktopEntryDesktop SnowDesktopLauncher
     SnowDesktopSteamBridge SnowDesktopWorkshopManager snowwidget)
-snowdesktop_add_product_build(SnowDesktopDebugBuild SnowDesktop
+snowdesktop_add_product_build(SnowDesktopDebugBuild SnowDesktopEntryDesktop
     SnowDesktopSteamBridge SnowDesktopWorkshopManager)
 # Incremental output directories can retain renamed guides. Use the source
 # inventory for installation and add tools from the same rules that stage them.

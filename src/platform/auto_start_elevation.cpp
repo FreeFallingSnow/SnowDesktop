@@ -1,4 +1,5 @@
 #include "auto_start_elevation.h"
+#include "platform/process_image.h"
 #include "diagnostics/diagnostic_log.h"
 
 #include <windows.h>
@@ -129,7 +130,7 @@ bool RunElevated(const Target& target, bool enabled, int priority, std::wstring*
         Copy(view.value->executable, target.executable);
         Copy(view.value->arguments, target.arguments);
         Copy(view.value->directory, target.workingDirectory);
-        const std::wstring executable = ProcessPath(GetCurrentProcess());
+        const auto executable = process_image::ForRole(ProcessPath(GetCurrentProcess()), process_image::Startup).wstring();
         const std::wstring arguments = std::wstring(kArgument) + token;
         SHELLEXECUTEINFOW launch{};
         launch.cbSize = sizeof(launch);
@@ -219,7 +220,7 @@ std::optional<int> TryRunElevationCommand() noexcept
             Check(parent.value != nullptr, L"OpenProcess(startup owner)");
             Check(WaitForSingleObject(parent.value, 0) == WAIT_TIMEOUT, L"AutoStart.ElevationOwnerExited", ERROR_PROCESS_ABORTED);
             const auto parentPath = ProcessPath(parent.value);
-            const auto currentPath = ProcessPath(GetCurrentProcess());
+            const auto currentPath = process_image::ForRole(ProcessPath(GetCurrentProcess()), process_image::Desktop).wstring();
             Check(CompareStringOrdinal(parentPath.c_str(), -1, currentPath.c_str(), -1, TRUE) == CSTR_EQUAL,
                 L"AutoStart.ElevationOwnerImage", ERROR_INVALID_DATA);
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);

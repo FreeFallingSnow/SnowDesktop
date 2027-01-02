@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+include("${CMAKE_CURRENT_LIST_DIR}/SnowDesktop.ProcessNames.cmake")
 
 # Use this helper for every new first-party shipping executable. Standalone
 # Win32 helper projects read the same version.json as the main application.
@@ -38,7 +39,7 @@ function(snowdesktop_add_executable_version_resource target description)
     set(SNOWDESKTOP_FILE_TYPE "VFT_APP")
     set(SNOWDESKTOP_LEGAL_COPYRIGHT "Copyright (c) SnowDesktop contributors")
     set(resource "${CMAKE_CURRENT_BINARY_DIR}/generated/version/${target}.version.rc")
-    configure_file("${repository_root}/src/resources/version.rc.in" "${resource}" @ONLY)
+    snowdesktop_write_process_version("${resource}")
     target_sources("${target}" PRIVATE "${resource}")
 endfunction()
 

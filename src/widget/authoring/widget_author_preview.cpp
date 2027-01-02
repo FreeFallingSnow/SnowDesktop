@@ -1,4 +1,5 @@
 #include "widget_author_preview.h"
+#include "platform/process_image.h"
 #include "widget_preview_bar.h"
 
 #include "common/constants.h"
@@ -1904,7 +1905,7 @@ int TryRunWidgetAuthorPreviewHostCommand(bool& handled)
 bool CheckWidgetArchiveInstallation(const std::filesystem::path& archive,
     std::string& error)
 {
-    const auto host = std::filesystem::path(GetExecutableDirectoryPath()) / L"SnowDesktop.exe";
+    const auto host = std::filesystem::path(GetExecutableDirectoryPath()) / process_image::WidgetInstall;
     const auto resultPath = archive.parent_path() / L"install-check.json";
     using snowdesktop::auto_start_launch::QuoteArgument;
     std::wstring command = QuoteArgument(host.wstring()) +

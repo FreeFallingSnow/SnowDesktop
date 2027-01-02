@@ -63,21 +63,9 @@ target_link_libraries(SnowDesktopWorkshopManager PRIVATE
     d3d11 dxgi ole32 shell32 shlwapi user32 windowscodecs winhttp)
 
 if (MSVC)
-    set(SNOWDESKTOP_STEAM_BRIDGE_VERSION_RESOURCE
-        "${CMAKE_CURRENT_BINARY_DIR}/SnowDesktopSteamBridge.version.rc")
-    configure_file(
-        "${CMAKE_CURRENT_SOURCE_DIR}/version.rc.in"
-        "${SNOWDESKTOP_STEAM_BRIDGE_VERSION_RESOURCE}" @ONLY)
-    target_sources(SnowDesktopSteamBridge PRIVATE
-        "${SNOWDESKTOP_STEAM_BRIDGE_VERSION_RESOURCE}")
-
-    set(SNOWDESKTOP_WORKSHOP_MANAGER_VERSION_RESOURCE
-        "${CMAKE_CURRENT_BINARY_DIR}/SnowDesktopWorkshopManager.version.rc")
-    configure_file(
-        "${CMAKE_CURRENT_SOURCE_DIR}/manager_version.rc.in"
-        "${SNOWDESKTOP_WORKSHOP_MANAGER_VERSION_RESOURCE}" @ONLY)
+    snowdesktop_add_executable_version_resource(SnowDesktopSteamBridge "SnowDesktop Steam bridge")
+    snowdesktop_add_executable_version_resource(SnowDesktopWorkshopManager "SnowDesktop Workshop Creator Manager")
     target_sources(SnowDesktopWorkshopManager PRIVATE
-        "${SNOWDESKTOP_WORKSHOP_MANAGER_VERSION_RESOURCE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/manager_resources.rc")
 endif()
 

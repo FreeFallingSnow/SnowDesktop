@@ -99,10 +99,7 @@ set(SNOWDESKTOP_LEGAL_COPYRIGHT
     "Copyright (c) SnowDesktop contributors; portions copyright (c) TranslucentTB contributors")
 set(SNOWDESKTOP_EXE_VERSION_RESOURCE
     "${SNOWDESKTOP_VERSION_RESOURCE_DIR}/SnowDesktop.version.rc")
-configure_file(
-    "${CMAKE_SOURCE_DIR}/src/resources/version.rc.in"
-    "${SNOWDESKTOP_EXE_VERSION_RESOURCE}"
-    @ONLY)
+snowdesktop_write_process_version("${SNOWDESKTOP_EXE_VERSION_RESOURCE}")
 
 set(SNOWDESKTOP_FILE_DESCRIPTION "SnowDesktop Steam launcher")
 set(SNOWDESKTOP_ORIGINAL_FILENAME "SnowDesktopLauncher.exe")
@@ -111,11 +108,9 @@ set(SNOWDESKTOP_LEGAL_COPYRIGHT
     "Copyright (c) SnowDesktop contributors")
 set(SNOWDESKTOP_LAUNCHER_VERSION_RESOURCE
     "${SNOWDESKTOP_VERSION_RESOURCE_DIR}/SnowDesktopLauncher.version.rc")
-configure_file(
-    "${CMAKE_SOURCE_DIR}/src/resources/version.rc.in"
-    "${SNOWDESKTOP_LAUNCHER_VERSION_RESOURCE}"
-    @ONLY)
+snowdesktop_write_process_version("${SNOWDESKTOP_LAUNCHER_VERSION_RESOURCE}")
 
+set(SNOWDESKTOP_LANGID 0409)
 set(SNOWDESKTOP_FILE_DESCRIPTION "SnowDesktop taskbar hook")
 set(SNOWDESKTOP_ORIGINAL_FILENAME "SnowDesktopTaskbarHook.dll")
 set(SNOWDESKTOP_FILE_TYPE "VFT_DLL")

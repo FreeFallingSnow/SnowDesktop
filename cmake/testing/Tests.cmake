@@ -259,7 +259,7 @@ if (BUILD_TESTING)
         LINK_LIBRARIES SnowDesktopJson SnowDesktopWidgetPackages
         COMMAND_ARGUMENTS "$<TARGET_FILE_DIR:SnowDesktop>"
         LABELS core integration deployment behavior)
-    add_dependencies(SnowDesktopDeploymentManifestTests SnowDesktop)
+    add_dependencies(SnowDesktopDeploymentManifestTests SnowDesktopEntryDesktop)
     set_property(TEST behavior_manifest APPEND PROPERTY REQUIRED_FILES
         "$<TARGET_FILE_DIR:SnowDesktop>/SnowDesktop.deployment.json")
 

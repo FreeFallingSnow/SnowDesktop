@@ -20,7 +20,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repository = Split-Path $PSScriptRoot -Parent
-if (!$ExecutablePath) { $ExecutablePath = Join-Path $repository '.build/Release/SnowDesktop.exe' }
+if (!$ExecutablePath) { $ExecutablePath = Join-Path $repository '.build/Release/SnowDesktop.AnimationTest.exe' }
 if (!$OutputDirectory) {
     $directory = 'animation-test-' + [Guid]::NewGuid().ToString('N')
     $OutputDirectory = Join-Path $repository ".codex-probes/$directory"

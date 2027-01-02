@@ -1,4 +1,5 @@
 #include "shell_launch_process.h"
+#include "platform/process_image.h"
 #include "platform/operation_feedback.h"
 
 #include <shellapi.h>
@@ -267,7 +268,7 @@ StartedProcess Start(const Request& request, DWORD timeoutMs, bool reportDispatc
         if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                 inherited, sizeof(inherited), nullptr, nullptr))
             return failed(L"handle allowlist", GetLastError());
-        const auto executable = ExecutablePath();
+        const auto executable = process_image::ForRole(ExecutablePath(), process_image::ShellOpen).wstring();
         if (executable.empty()) return failed(L"executable path", GetLastError());
         std::wstring command = L"\"" + executable + L"\" " + kCommand + L" " +
             std::to_wstring(reinterpret_cast<std::uintptr_t>(childMapping.value)) + L" " +

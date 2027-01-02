@@ -26,7 +26,7 @@ Settings size: width 840-2400, height 520-1800 DIP. Native output is PNG/result.
 '@
     exit 0
 }
-if(-not $Executable){$Executable=Join-Path $root $(if($Kind -eq 'localization'){'.build/Release/tests/SnowDesktopLocalizationContractTests.exe'}else{'.build/Release/SnowDesktop.exe'})}
+if(-not $Executable){$Executable=Join-Path $root $(if($Kind -eq 'localization'){'.build/Release/tests/SnowDesktopLocalizationContractTests.exe'}elseif($Kind -eq 'settings'){'.build/Release/SnowDesktop.SettingsPreview.exe'}else{'.build/Release/SnowDesktop.NativePreview.exe'})}
 $Executable=[IO.Path]::GetFullPath($Executable)
 $argv=@()
 if($Kind -eq 'localization'){$argv=@($root)}else{

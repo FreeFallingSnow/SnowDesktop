@@ -8,6 +8,7 @@
 #include "navigation/navigation_settings.h"
 #include "common/l10n.h"
 #include "resources/resource.h"
+#include "resources/module.h"
 #include "settings/animation_settings.h"
 #include "common/utils.h"
 #include "ui/input/text_input_window.h"
@@ -883,7 +884,7 @@ void DesktopApp::DrawQuickNavigationActionIcon(ID2D1DeviceContext* context, Quic
     {
         constexpr int resources[] = {IDR_QUICK_NAV_ALL, IDR_QUICK_NAV_APP, 0, IDR_QUICK_NAV_WEB,
             IDR_QUICK_NAV_SETTINGS, IDR_QUICK_NAV_RUN, IDR_QUICK_NAV_CALCULATOR};
-        const HMODULE module = GetModuleHandleW(nullptr);
+        const HMODULE module = SnowDesktopResourceModule();
         const HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(resources[index]), RT_RCDATA);
         const HGLOBAL loaded = resource ? LoadResource(module, resource) : nullptr;
         auto* bytes = loaded ? static_cast<BYTE*>(LockResource(loaded)) : nullptr;

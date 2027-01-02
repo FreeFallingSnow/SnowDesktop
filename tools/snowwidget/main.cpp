@@ -1,5 +1,6 @@
 #include "widget/packages/widget_package_manager.h"
 #include "platform/application_version.h"
+#include "platform/process_image.h"
 #include "widget/packages/widget_package_publisher.h"
 #include "widget/packages/widget_package_validation.h"
 #include "widget/authoring/widget_author_lint.h"
@@ -350,7 +351,8 @@ int VerifyArchiveInstall(const std::filesystem::path& archive,
             << JsonEscape(error) << "}\n";
         return 2;
     };
-    const auto host = FindPreviewHost(options.host);
+    auto host = FindPreviewHost(options.host);
+    if (host) *host = snowdesktop::process_image::ForExternalHost(*host, snowdesktop::process_image::WidgetInstall);
     if (!host) return fail("SnowDesktop.exe not found; pass --host or set SNOWDESKTOP_HOST");
     const auto resultPath = CreateResultPath();
     if (!resultPath) return fail("cannot reserve installation check result path");
@@ -999,7 +1001,7 @@ int wmain(int argc, wchar_t** argv)
                 "\"error\":\"SnowDesktop.exe was not found; pass --host or set SNOWDESKTOP_HOST\"}\n";
             return 1;
         }
-        return RunNativePreviewHost(*host, argv[2], outputDirectory,
+        return RunNativePreviewHost(snowdesktop::process_image::ForExternalHost(*host, snowdesktop::process_image::NativePreview), argv[2], outputDirectory,
             dpi, locale, appearance, backgroundImage,
             canvasWidth, canvasHeight, padding, transparent, contentOnly, iconPreset, iconOnly);
     }
@@ -1584,7 +1586,7 @@ int wmain(int argc, wchar_t** argv)
             if (profileCpu) storage.push_back(L"@profile.cpu=1");
             if (profileOffline) storage.push_back(L"@profile.offline=1");
         }
-        return RunPreviewHost(*host, source, output,
+        return RunPreviewHost(snowdesktop::process_image::ForExternalHost(*host, snowdesktop::process_image::WidgetPreview), source, output,
             columns, rows, dpi, locale, theme, appearance,
             dataState, backgroundImage, canvasSize, padding, cellRatio, merged, (bar || withOpener) && compare, panelOnly, dockLayout,
             contentOnly, surface, floatingId, cornerRadius, barThickness, timeMs.has_value(), storage, profiling, profileModules,

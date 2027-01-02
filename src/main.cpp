@@ -14,6 +14,7 @@
 #include "app/app.h"
 #include "app/features/app_animation_test.h"
 #include "platform/application_version.h"
+#include "platform/process_image.h"
 #include "common/utils.h"
 #include "diagnostics/diagnostic_log.h"
 #include "diagnostics/diagnostic_retention.h"
@@ -260,7 +261,8 @@ static std::wstring GetCurrentExecutablePath()
 
 static bool LaunchRestartAfterProcess(DWORD processId)
 {
-    const std::wstring selfPath = GetCurrentExecutablePath();
+    const std::wstring selfPath = snowdesktop::process_image::ForRole(
+        GetCurrentExecutablePath(), snowdesktop::process_image::Desktop).wstring();
     if (selfPath.empty())
     {
         SetLastError(ERROR_FILE_NOT_FOUND);
@@ -331,7 +333,7 @@ void ShowStartupFailure(const snowdesktop::operation_feedback::Failure& failure)
 }
 }
 
-int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int showCommand)
+extern "C" __declspec(dllexport) int WINAPI RunSnowDesktop(HINSTANCE instance, PWSTR commandLine, int showCommand)
 {
     const std::wstring_view arguments = commandLine ? commandLine : L"";
     if (const auto result = snowdesktop::game_mode_guard::TryRun(instance, arguments))

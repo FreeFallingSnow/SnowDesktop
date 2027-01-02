@@ -12,6 +12,7 @@
 #include "types.h"
 #include "ui/render/font_cu_rules.h"
 #include "resources/resource.h"
+#include "resources/module.h"
 #include "data/data_paths.h"
 #include "desktop/desktop_window_discovery_rules.h"
 
@@ -159,7 +160,7 @@ namespace
 {
 HANDLE LoadEmbeddedFont(int resourceId)
 {
-    HMODULE module = GetModuleHandleW(nullptr);
+    HMODULE module = SnowDesktopResourceModule();
     HRSRC res = FindResourceW(
         module, MAKEINTRESOURCEW(resourceId), RT_RCDATA);
     if (res == nullptr) return nullptr;
@@ -270,7 +271,7 @@ IDWriteTextFormat* CreateFaTextFormat(IDWriteFactory* factory, float fontSize)
     // Cache font data on first call
     if (g_faFontData == nullptr)
     {
-        HMODULE module = GetModuleHandleW(nullptr);
+        HMODULE module = SnowDesktopResourceModule();
         HRSRC res = FindResourceW(module, MAKEINTRESOURCEW(IDR_FA_FONT), RT_RCDATA);
         if (res != nullptr)
         {
@@ -321,7 +322,7 @@ IDWriteTextFormat* CreateFluentTextFormat(
 
     if (g_fluentFontData == nullptr)
     {
-        HMODULE module = GetModuleHandleW(nullptr);
+        HMODULE module = SnowDesktopResourceModule();
         HRSRC resource = FindResourceW(module,
             MAKEINTRESOURCEW(IDR_FLUENT_REGULAR_FONT), RT_RCDATA);
         if (resource != nullptr)

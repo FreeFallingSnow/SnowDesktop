@@ -1,4 +1,5 @@
 #include "theme_preview.h"
+#include "platform/process_image.h"
 #include "ui/preview/preview_png_writer.h"
 #include "common/json_value.h"
 #include "steam/steam_child_environment.h"
@@ -150,7 +151,8 @@ static bool StageBuiltinBackground(const std::filesystem::path& host,
 {
     // Read the selected production host's resource, including when invoked by a
     // test executable. No installed asset directory or developer mode is needed.
-    const auto module = LoadLibraryExW(host.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    const auto resources = snowdesktop::process_image::ResourceModule(host);
+    const auto module = LoadLibraryExW(resources.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
     if (!module) return Fail(error, "previewFailed");
     struct ModuleCleanup { HMODULE value; ~ModuleCleanup() { FreeLibrary(value); } } cleanup{module};
     const auto resource = FindResourceW(module, MAKEINTRESOURCEW(IDR_THEME_PREVIEW_BACKGROUND), RT_RCDATA);
@@ -230,7 +232,8 @@ static bool IconSample(const std::filesystem::path& host, int resourceId, int si
 {
     const auto initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     struct ComCleanup { HRESULT result; ~ComCleanup() { if (SUCCEEDED(result)) CoUninitialize(); } } cleanup{initialized};
-    const auto module = LoadLibraryExW(host.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    const auto resources = snowdesktop::process_image::ResourceModule(host);
+    const auto module = LoadLibraryExW(resources.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
     if (!module) return Fail(error, "previewFailed");
     struct ModuleCleanup { HMODULE value; ~ModuleCleanup() { FreeLibrary(value); } } moduleCleanup{module};
     const auto resource = FindResourceW(module, MAKEINTRESOURCEW(resourceId), RT_RCDATA);
@@ -461,7 +464,7 @@ static bool RenderImages(const std::filesystem::path& host, const Package& packa
         const auto partDir = directory / std::to_wstring(index); const auto resultPath = directory / (std::to_wstring(index) + L".json");
         std::string output;
         const auto& part = parts[index];
-        if (!Run(host, {L"--native-component-preview", std::wstring(part.component.begin(), part.component.end()), partDir.wstring(),
+        if (!Run(snowdesktop::process_image::ForExternalHost(host, snowdesktop::process_image::NativePreview), {L"--native-component-preview", std::wstring(part.component.begin(), part.component.end()), partDir.wstring(),
             L"96", L"en-US", L"dark", stagedBackground.wstring(), images ? L"1024" : L"2048", images ? L"1024" : L"1536",
             L"32", L"0", L"0", resultPath.wstring(), snapshot.wstring(),
             std::wstring(part.themeId.begin(), part.themeId.end())}, output, 60000, error, cancel)) return false;

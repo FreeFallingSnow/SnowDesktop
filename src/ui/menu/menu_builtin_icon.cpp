@@ -1,5 +1,6 @@
 #include "menu_builtin_icon.h"
 #include "resources/resource.h"
+#include "resources/module.h"
 
 #include <array>
 #include <wincodec.h>
@@ -49,7 +50,7 @@ HBITMAP CreateBuiltinIconBitmap(BuiltinIcon icon, bool lightTheme, int pixelSize
     if (index == 0 || index >= kResources.size() ||
         pixelSize < 1 || pixelSize > 512)
         return nullptr;
-    HMODULE module = GetModuleHandleW(nullptr);
+    HMODULE module = SnowDesktopResourceModule();
     HRSRC resource = FindResourceW(module,
         MAKEINTRESOURCEW(kResources[index][lightTheme ? 0 : 1]), RT_RCDATA);
     if (!resource) return nullptr;
