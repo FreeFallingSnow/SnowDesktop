@@ -3334,7 +3334,7 @@
   "app.widget.placeholder.feature_required": "目前版本不支援此元件所需的功能。",
   "app.widget.placeholder.missing_features": "缺少的功能",
   "app.widget.placeholder.current_version": "目前版本為 SnowDesktop {0}。",
-  "settings.general.thermal.description": "授權獨立的監測程式讀取更多 CPU 和 GPU 溫度。部分處理器需要安裝 PawnIO 驅動程式。",
+  "settings.general.thermal.description": "啟用後，溫度監測程式可視需要以系統管理員權限執行 LibreHardwareMonitor，嘗試讀取存取受限的感測器。",
   "settings.general.thermal.title": "硬體溫度增強",
   "settings.general.thermal.driver": "取得 PawnIO",
   "settings.general.thermal.cpu.title": "CPU 溫度",
@@ -3345,7 +3345,7 @@
   "settings.general.thermal.pawnio.description": "部分處理器需要安裝此驅動程式才能讀取溫度。",
   "settings.general.thermal.unavailable": "溫度監測授權無法使用，請修復後再試。",
   "settings.general.thermal.checking": "正在偵測溫度…",
-  "settings.general.thermal.notRequired": "溫度讀取正常，無需授權。",
+  "settings.general.thermal.notRequired": "已取得 CPU 和目前顯示卡的溫度，無需額外授權。",
   "settings.general.thermal.recommendEnable": "部分溫度無法讀取，建議啟用增強功能。",
   "settings.general.thermal.recommendDriver": "無法讀取 CPU 溫度，建議安裝 PawnIO。",
   "settings.general.thermal.partial": "已啟用，仍有部分溫度無法讀取。",
@@ -3500,5 +3500,8 @@
   "process.widgetInstall": "SnowDesktop 元件安裝檢查",
   "process.nativePreview": "SnowDesktop 原生元件預覽",
   "process.settingsPreview": "SnowDesktop 設定介面預覽",
-  "process.animationTest": "SnowDesktop 動畫測試"
+  "process.animationTest": "SnowDesktop 動畫測試",
+  "settings.general.thermal.available": "已取得 CPU 和目前顯示卡的溫度。",
+  "settings.general.thermal.readVia": "已透過 {0} 取得溫度。",
+  "settings.general.thermal.missing": "本次未能取得此裝置的溫度。"
 }

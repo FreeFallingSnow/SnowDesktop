@@ -3334,7 +3334,7 @@
   "app.widget.placeholder.feature_required": "Bu sürüm, bu bileşenin gerektirdiği özellikleri desteklemiyor.",
   "app.widget.placeholder.missing_features": "Eksik özellikler",
   "app.widget.placeholder.current_version": "SnowDesktop {0} kullanıyorsunuz.",
-  "settings.general.thermal.description": "Ayrı bir işlemin ek CPU ve GPU sıcaklıklarını okumasına izin verin. Bazı işlemciler için PawnIO sürücüsü gerekir.",
+  "settings.general.thermal.description": "Bu seçenek etkinleştirildiğinde sıcaklık yardımcısı, erişimi kısıtlı sensörleri okumak için gerektiğinde LibreHardwareMonitor uygulamasını yönetici olarak çalıştırabilir.",
   "settings.general.thermal.title": "Gelişmiş sıcaklık izleme",
   "settings.general.thermal.driver": "PawnIO'yu indir",
   "settings.general.thermal.cpu.title": "CPU sıcaklığı",
@@ -3345,7 +3345,7 @@
   "settings.general.thermal.pawnio.description": "Bazı işlemcilerin sıcaklığını okumak için bu sürücü gerekir.",
   "settings.general.thermal.unavailable": "Sıcaklık izleme yetkisi kullanılamıyor. Yetkiyi onarıp tekrar deneyin.",
   "settings.general.thermal.checking": "Sıcaklıklar kontrol ediliyor…",
-  "settings.general.thermal.notRequired": "Sıcaklıklar okunabiliyor. Yetki gerekmiyor.",
+  "settings.general.thermal.notRequired": "CPU ve seçili GPU sıcaklıkları okundu. Ek yetki gerekmiyor.",
   "settings.general.thermal.recommendEnable": "Bazı değerler eksik. Gelişmiş izlemeyi etkinleştirin.",
   "settings.general.thermal.recommendDriver": "CPU sıcaklığı okunamıyor. PawnIO kurulması önerilir.",
   "settings.general.thermal.partial": "Etkin. Bazı sıcaklıklar hâlâ okunamıyor.",
@@ -3500,5 +3500,8 @@
   "process.widgetInstall": "SnowDesktop Widget kurulum denetimi",
   "process.nativePreview": "SnowDesktop Yerel widget önizlemesi",
   "process.settingsPreview": "SnowDesktop Ayarlar önizlemesi",
-  "process.animationTest": "SnowDesktop Animasyon testi"
+  "process.animationTest": "SnowDesktop Animasyon testi",
+  "settings.general.thermal.available": "CPU ve seçili GPU sıcaklıkları okundu.",
+  "settings.general.thermal.readVia": "Sıcaklık {0} aracılığıyla okundu.",
+  "settings.general.thermal.missing": "Bu denetimde cihazın sıcaklığı okunamadı."
 }

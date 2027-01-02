@@ -3334,7 +3334,7 @@
   "app.widget.placeholder.feature_required": "This build lacks features required by this widget.",
   "app.widget.placeholder.missing_features": "Missing features",
   "app.widget.placeholder.current_version": "You’re using SnowDesktop {0}.",
-  "settings.general.thermal.description": "Authorize a separate process to read more CPU and GPU temperatures. Some processors require the PawnIO driver.",
+  "settings.general.thermal.description": "When enabled, the temperature helper can run LibreHardwareMonitor as an administrator when needed to access restricted sensors.",
   "settings.general.thermal.title": "Enhanced temperature monitoring",
   "settings.general.thermal.driver": "Get PawnIO",
   "settings.general.thermal.cpu.title": "CPU temperature",
@@ -3345,7 +3345,7 @@
   "settings.general.thermal.pawnio.description": "Some processors require this driver to report their temperature.",
   "settings.general.thermal.unavailable": "Temperature monitoring authorization is unavailable. Repair it and try again.",
   "settings.general.thermal.checking": "Checking temperatures…",
-  "settings.general.thermal.notRequired": "Temperatures are available. No authorization needed.",
+  "settings.general.thermal.notRequired": "CPU and selected GPU temperatures are available. No additional authorization is needed.",
   "settings.general.thermal.recommendEnable": "Some readings are missing. Enable enhanced monitoring.",
   "settings.general.thermal.recommendDriver": "CPU temperature unavailable. Install PawnIO.",
   "settings.general.thermal.partial": "Enabled. Some temperatures are still unavailable.",
@@ -3500,5 +3500,8 @@
   "process.widgetInstall": "SnowDesktop Widget installation check",
   "process.nativePreview": "SnowDesktop Native widget preview",
   "process.settingsPreview": "SnowDesktop Settings preview",
-  "process.animationTest": "SnowDesktop Animation test"
+  "process.animationTest": "SnowDesktop Animation test",
+  "settings.general.thermal.available": "CPU and selected GPU temperatures are available.",
+  "settings.general.thermal.readVia": "Temperature read via {0}.",
+  "settings.general.thermal.missing": "No temperature reading for this device during this check."
 }

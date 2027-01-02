@@ -3334,7 +3334,7 @@
   "app.widget.placeholder.feature_required": "W tej wersji brakuje funkcji wymaganych przez widżet.",
   "app.widget.placeholder.missing_features": "Brakujące funkcje",
   "app.widget.placeholder.current_version": "Używasz wersji SnowDesktop {0}.",
-  "settings.general.thermal.description": "Zezwól osobnemu procesowi na odczyt dodatkowych temperatur CPU i GPU. Niektóre procesory wymagają sterownika PawnIO.",
+  "settings.general.thermal.description": "Po włączeniu tej opcji moduł pomiaru temperatury może w razie potrzeby uruchomić LibreHardwareMonitor z uprawnieniami administratora, aby uzyskać dostęp do chronionych czujników.",
   "settings.general.thermal.title": "Rozszerzone monitorowanie temperatury",
   "settings.general.thermal.driver": "Pobierz PawnIO",
   "settings.general.thermal.cpu.title": "Temperatura procesora",
@@ -3345,7 +3345,7 @@
   "settings.general.thermal.pawnio.description": "Niektóre procesory wymagają tego sterownika do odczytu temperatury.",
   "settings.general.thermal.unavailable": "Uprawnienia do monitorowania temperatury są niedostępne. Napraw je i spróbuj ponownie.",
   "settings.general.thermal.checking": "Sprawdzanie temperatur…",
-  "settings.general.thermal.notRequired": "Temperatury są dostępne. Autoryzacja nie jest potrzebna.",
+  "settings.general.thermal.notRequired": "Odczytano temperatury procesora i wybranej karty graficznej. Dodatkowe uprawnienia nie są potrzebne.",
   "settings.general.thermal.recommendEnable": "Brak części odczytów. Włącz rozszerzone monitorowanie.",
   "settings.general.thermal.recommendDriver": "Brak temperatury procesora. Zalecamy instalację PawnIO.",
   "settings.general.thermal.partial": "Włączono. Nadal brakuje części odczytów.",
@@ -3500,5 +3500,8 @@
   "process.widgetInstall": "SnowDesktop Sprawdzanie instalacji widżetu",
   "process.nativePreview": "SnowDesktop Podgląd widżetu natywnego",
   "process.settingsPreview": "SnowDesktop Podgląd ustawień",
-  "process.animationTest": "SnowDesktop Test animacji"
+  "process.animationTest": "SnowDesktop Test animacji",
+  "settings.general.thermal.available": "Odczytano temperatury procesora i wybranej karty graficznej.",
+  "settings.general.thermal.readVia": "Temperaturę odczytano za pomocą {0}.",
+  "settings.general.thermal.missing": "Podczas tej kontroli nie udało się odczytać temperatury urządzenia."
 }

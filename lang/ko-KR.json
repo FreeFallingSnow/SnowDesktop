@@ -3334,7 +3334,7 @@
   "app.widget.placeholder.feature_required": "현재 버전은 이 위젯에 필요한 기능을 지원하지 않습니다.",
   "app.widget.placeholder.missing_features": "지원되지 않는 기능",
   "app.widget.placeholder.current_version": "현재 SnowDesktop {0} 버전을 사용 중입니다.",
-  "settings.general.thermal.description": "별도 프로세스가 더 많은 CPU 및 GPU 온도 센서를 읽도록 허용합니다. 일부 프로세서에는 PawnIO 드라이버가 필요합니다.",
+  "settings.general.thermal.description": "이 기능을 켜면 온도 측정 도우미가 필요할 때 관리자 권한으로 LibreHardwareMonitor를 실행하여 접근이 제한된 센서의 값을 읽을 수 있습니다.",
   "settings.general.thermal.title": "온도 모니터링 강화",
   "settings.general.thermal.driver": "PawnIO 받기",
   "settings.general.thermal.cpu.title": "CPU 온도",
@@ -3345,7 +3345,7 @@
   "settings.general.thermal.pawnio.description": "일부 프로세서의 온도를 읽으려면 이 드라이버가 필요합니다.",
   "settings.general.thermal.unavailable": "온도 모니터링 권한을 사용할 수 없습니다. 복구한 후 다시 시도하세요.",
   "settings.general.thermal.checking": "온도 확인 중…",
-  "settings.general.thermal.notRequired": "온도를 읽을 수 있어 권한이 필요하지 않습니다.",
+  "settings.general.thermal.notRequired": "CPU와 선택한 GPU의 온도를 확인했습니다. 추가 권한이 필요하지 않습니다.",
   "settings.general.thermal.recommendEnable": "일부 온도를 읽을 수 없습니다. 모니터링 강화를 권장합니다.",
   "settings.general.thermal.recommendDriver": "CPU 온도를 읽을 수 없습니다. PawnIO 설치를 권장합니다.",
   "settings.general.thermal.partial": "활성화했지만 일부 온도를 읽을 수 없습니다.",
@@ -3500,5 +3500,8 @@
   "process.widgetInstall": "SnowDesktop 위젯 설치 검사",
   "process.nativePreview": "SnowDesktop 네이티브 위젯 미리 보기",
   "process.settingsPreview": "SnowDesktop 설정 화면 미리 보기",
-  "process.animationTest": "SnowDesktop 애니메이션 테스트"
+  "process.animationTest": "SnowDesktop 애니메이션 테스트",
+  "settings.general.thermal.available": "CPU와 선택한 GPU의 온도를 확인했습니다.",
+  "settings.general.thermal.readVia": "{0}을(를) 통해 온도를 읽었습니다.",
+  "settings.general.thermal.missing": "이번 확인에서는 이 장치의 온도를 읽지 못했습니다."
 }

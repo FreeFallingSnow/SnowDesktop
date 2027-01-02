@@ -3334,7 +3334,7 @@
   "app.widget.placeholder.feature_required": "В этой версии нет функций, необходимых виджету.",
   "app.widget.placeholder.missing_features": "Недостающие функции",
   "app.widget.placeholder.current_version": "Вы используете SnowDesktop {0}.",
-  "settings.general.thermal.description": "Разрешите отдельному процессу считывать показания дополнительных датчиков температуры ЦП и ГП. Для некоторых процессоров нужен драйвер PawnIO.",
+  "settings.general.thermal.description": "После включения этой функции помощник по мониторингу температуры при необходимости сможет запускать LibreHardwareMonitor с правами администратора для доступа к защищённым датчикам.",
   "settings.general.thermal.title": "Расширенный мониторинг температуры",
   "settings.general.thermal.driver": "Скачать PawnIO",
   "settings.general.thermal.cpu.title": "Температура ЦП",
@@ -3345,7 +3345,7 @@
   "settings.general.thermal.pawnio.description": "Для считывания температуры некоторых процессоров нужен этот драйвер.",
   "settings.general.thermal.unavailable": "Нет доступа к мониторингу температуры. Восстановите разрешение и повторите попытку.",
   "settings.general.thermal.checking": "Проверка температуры…",
-  "settings.general.thermal.notRequired": "Температуры доступны. Разрешение не требуется.",
+  "settings.general.thermal.notRequired": "Температура процессора и выбранной видеокарты доступна. Дополнительные разрешения не требуются.",
   "settings.general.thermal.recommendEnable": "Нет части показаний. Включите расширенный мониторинг.",
   "settings.general.thermal.recommendDriver": "Нет данных о температуре ЦП. Установите PawnIO.",
   "settings.general.thermal.partial": "Включено. Некоторые температуры по-прежнему недоступны.",
@@ -3500,5 +3500,8 @@
   "process.widgetInstall": "SnowDesktop Проверка установки виджета",
   "process.nativePreview": "SnowDesktop Предпросмотр встроенного виджета",
   "process.settingsPreview": "SnowDesktop Предпросмотр настроек",
-  "process.animationTest": "SnowDesktop Проверка анимации"
+  "process.animationTest": "SnowDesktop Проверка анимации",
+  "settings.general.thermal.available": "Температура процессора и выбранной видеокарты доступна.",
+  "settings.general.thermal.readVia": "Температура получена через {0}.",
+  "settings.general.thermal.missing": "При этой проверке не удалось получить температуру устройства."
 }

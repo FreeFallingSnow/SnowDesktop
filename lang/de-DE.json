@@ -3334,7 +3334,7 @@
   "app.widget.placeholder.feature_required": "In dieser Version fehlen Funktionen, die dieses Widget benötigt.",
   "app.widget.placeholder.missing_features": "Fehlende Funktionen",
   "app.widget.placeholder.current_version": "Sie verwenden SnowDesktop {0}.",
-  "settings.general.thermal.description": "Einem separaten Prozess erlauben, weitere CPU- und GPU-Temperaturen auszulesen. Einige Prozessoren benötigen den PawnIO-Treiber.",
+  "settings.general.thermal.description": "Bei Bedarf kann der Temperaturdienst nach der Aktivierung LibreHardwareMonitor mit Administratorrechten ausführen, um auf geschützte Sensoren zuzugreifen.",
   "settings.general.thermal.title": "Erweiterte Temperaturüberwachung",
   "settings.general.thermal.driver": "PawnIO herunterladen",
   "settings.general.thermal.cpu.title": "CPU-Temperatur",
@@ -3345,7 +3345,7 @@
   "settings.general.thermal.pawnio.description": "Bei einigen Prozessoren ist dieser Treiber für die Temperaturmessung erforderlich.",
   "settings.general.thermal.unavailable": "Die Berechtigung für die Temperaturüberwachung ist ungültig. Bitte reparieren und erneut versuchen.",
   "settings.general.thermal.checking": "Temperaturen werden geprüft…",
-  "settings.general.thermal.notRequired": "Temperaturen verfügbar. Keine Freigabe nötig.",
+  "settings.general.thermal.notRequired": "Die Temperaturen der CPU und der ausgewählten GPU sind verfügbar. Keine weitere Autorisierung erforderlich.",
   "settings.general.thermal.recommendEnable": "Messwerte fehlen. Erweiterte Überwachung empfohlen.",
   "settings.general.thermal.recommendDriver": "CPU-Temperatur fehlt. PawnIO empfohlen.",
   "settings.general.thermal.partial": "Aktiviert. Einige Messwerte fehlen weiterhin.",
@@ -3500,5 +3500,8 @@
   "process.widgetInstall": "SnowDesktop Prüfung der Widget-Installation",
   "process.nativePreview": "SnowDesktop Vorschau nativer Widgets",
   "process.settingsPreview": "SnowDesktop Einstellungsvorschau",
-  "process.animationTest": "SnowDesktop Animationstest"
+  "process.animationTest": "SnowDesktop Animationstest",
+  "settings.general.thermal.available": "Die Temperaturen der CPU und der ausgewählten GPU sind verfügbar.",
+  "settings.general.thermal.readVia": "Temperatur über {0} ausgelesen.",
+  "settings.general.thermal.missing": "Bei dieser Prüfung konnte die Temperatur des Geräts nicht ausgelesen werden."
 }
